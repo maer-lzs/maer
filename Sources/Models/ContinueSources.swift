@@ -87,7 +87,8 @@ nonisolated enum ContinueSources {
     /// The same over the position entries by item id, as the store holds them.
     static func started(positions: [String: [Double]],
                         serverKnows: Set<String>,
-                        minimumSeconds: Double = 30) -> [Extra] {
+                        minimumSeconds: Double = 30,
+                        episodeIsFollowed: (String) -> Bool = { _ in true }) -> [Extra] {
         var out: [Extra] = []
         for (id, stored) in positions {
             guard isLocallyTracked(id), !serverKnows.contains(id), stored.count >= 2 else { continue }
