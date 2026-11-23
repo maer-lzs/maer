@@ -40,6 +40,9 @@ extension EnvironmentValues {
     /// Start in colour, for the view of the type colours (a switch in the
     /// debug build); elsewhere false, so a shared tile keeps its tab's colour.
     @Entry var colourfulStart: Bool = false
+    /// The colour of what plays, which the always dark player takes
+    /// instead of its white; nil keeps it white.
+    @Entry var playingTint: Color? = nil
 }
 
 extension View {

@@ -8,6 +8,8 @@ import Combine
 import OSLog
 
 struct PlayerView: View {
+    /// The colour of what plays, for the view of the type colours.
+    @Environment(\.playingTint) private var playingTint
     @Environment(\.catalogFacts) private var catalogFacts
     @Environment(\.itemRouter) private var router
     @ObservedObject var viewModel: PlayerViewModel
@@ -199,7 +201,9 @@ struct PlayerView: View {
             }
         }
         .foregroundStyle(.white)
-        .tint(.white)
+        // White on the dark surface, or the colour of what plays when the
+        // screen names it (`SurfaceTint`).
+        .tint(playingTint ?? .white)
         // The question names both places and where each choice goes
         // (`ServerConflictWords`); only a conflict of the title on screen.
         .alert(

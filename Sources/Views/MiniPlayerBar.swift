@@ -281,7 +281,8 @@ private struct MiniPlayerLines: View {
                     // Active sleep timer, visible without opening the player.
                     Label(Self.shortTimer(sleep), systemImage: "moon.zzz.fill")
                         .labelStyle(.titleAndIcon)
-                        .foregroundStyle(AppTheme.accent)
+                        // The bar's tint: the accent, or what plays (`SurfaceTint`).
+                        .foregroundStyle(.tint)
                         .monospacedDigit()
                 }
                 // A song's only chapter is the song: the artist leads
@@ -373,7 +374,7 @@ private struct MiniPlayerRing: View {
                 .frame(width: ringSize, height: ringSize)
             Circle()
                 .trim(from: 0, to: max(0.01, fraction))
-                .stroke(AppTheme.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .stroke(.tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                 .frame(width: ringSize, height: ringSize)
                 .rotationEffect(.degrees(-90))
 
