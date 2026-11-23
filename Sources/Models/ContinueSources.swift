@@ -111,25 +111,26 @@ nonisolated enum ContinueSources {
             let position = stored[0]
             // A few seconds are a tap, not a started book.
             guard position >= minimumSeconds else { continue }
-            let duration = ProgressMark.markedDuration(stored) ?? 0
             // Finished titles belong to "played", not to "keep listening".
-            // Asked through the ONE played rule, never re-implemented here
-            // (the project fence caught exactly that in the first draft).
-            if duration > 0, ProgressMark.isPlayed(stored: stored, currentDuration: duration,
-                                                   tail: PlayedTail.seconds(forItemId: id)) {
-                continue
-            }
+            let reading = heard(id, stored: stored, otherDuration: 0)
+            if reading.isHeard { continue }
             out.append(Extra(id: id, position: position,
-                             updatedAtMs: stored[1], duration: duration))
+                             updatedAtMs: stored[1], duration: reading.duration))
         }
         return out.sorted { $0.updatedAtMs > $1.updatedAtMs }
     }
 
-    /// The duration of an entry and whether it counts as heard.
+    /// The duration of an entry and whether it counts as heard: the one
+    /// answer every class of the collection asks. The duration in the
+    /// entry comes first, else the one the caller knows (`otherDuration`,
+    /// 0 for none). The ONE played rule is asked every time, never
+    /// re-implemented here: a title marked as heard leaves also without a
+    /// duration, because its mark needs none; a length nobody knows tells
+    /// no end, so such a title stays.
     static func heard(_ id: String, stored: [Double], otherDuration: Double) -> (duration: Double, isHeard: Bool) {
         let duration = ProgressMark.markedDuration(stored) ?? otherDuration
-        return (duration, duration > 0 && ProgressMark.isPlayed(stored: stored, currentDuration: duration,
-                                                                tail: PlayedTail.seconds(forItemId: id)))
+        return (duration, ProgressMark.isPlayed(stored: stored, currentDuration: duration,
+                                                tail: PlayedTail.seconds(forItemId: id)))
     }
 
     /// The fourth class: episodes begun of shows nobody follows (browsed,
@@ -153,12 +154,9 @@ nonisolated enum ContinueSources {
         for (id, stored) in positions {
             guard ItemNamespace.isRSS(id), !episodeIsFollowed(id), stored.count >= 2,
                   stored[0] >= minimumSeconds else { continue }
-            let duration = ProgressMark.markedDuration(stored) ?? feedDuration(id)
-            if ProgressMark.isPlayed(stored: stored, currentDuration: duration,
-                                     tail: PlayedTail.seconds(forItemId: id)) {
-                continue
-            }
-            out.append(Extra(id: id, position: stored[0], updatedAtMs: stored[1], duration: duration))
+            let reading = heard(id, stored: stored, otherDuration: feedDuration(id))
+            if reading.isHeard { continue }
+            out.append(Extra(id: id, position: stored[0], updatedAtMs: stored[1], duration: reading.duration))
         }
         return out.sorted { $0.updatedAtMs > $1.updatedAtMs }
     }
