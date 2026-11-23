@@ -1152,6 +1152,12 @@ struct ArchiveSeriesPage: View {
         .padding(.horizontal)
     }
 
+    enum CountNoun: Equatable { case tracks, episodes, chapters }
+
+    nonisolated static func countNoun(itemId: String, isAlbum: Bool, curatedSeries: Bool?) -> CountNoun {
+        isAlbum || isTrack(itemId) ? .tracks : .episodes
+    }
+
     /// Whether the title is a single track of music, whatever flavour plays
     /// it: a Jamendo title and a Musopen recording. Its page counts it as a
     /// track and its menu carries the download entry of music, which asks
