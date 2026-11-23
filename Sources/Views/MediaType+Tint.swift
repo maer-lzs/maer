@@ -26,3 +26,39 @@ extension MediaType {
         }
     }
 }
+
+extension SurfaceTint {
+    /// The colour of a surface: its type colour, else the neutral colour
+    /// the caller names (the app's accent, the widget's primary).
+    static func color(_ surface: Surface, neutral: Color, colourfulStart: Bool = false,
+                      heading: HeadingVariant = .neutral) -> Color {
+        type(of: surface, colourfulStart: colourfulStart, heading: heading)?.tint ?? neutral
+    }
+}
+
+extension EnvironmentValues {
+    /// Start in colour, for the view of the type colours (a switch in the
+    /// debug build); elsewhere false, so a shared tile keeps its tab's colour.
+    @Entry var colourfulStart: Bool = false
+}
+
+extension View {
+    /// An element of Start in the colour of its medium, when Start is in
+    /// colour; otherwise unchanged.
+    func startElementTint(_ kind: MediaType?) -> some View {
+        modifier(StartElementTint(kind: kind))
+    }
+}
+
+private struct StartElementTint: ViewModifier {
+    let kind: MediaType?
+    @Environment(\.colourfulStart) private var colourfulStart
+
+    func body(content: Content) -> some View {
+        if colourfulStart, let type = SurfaceTint.type(of: .startElement(kind), colourfulStart: true) {
+            content.tint(type.tint)
+        } else {
+            content
+        }
+    }
+}

@@ -121,6 +121,22 @@ nonisolated enum AppGroup {
     }
 }
 
+/// The heading of "Continue" for the view of the type colours: the app's
+/// debug switch writes the variant, the widget reads it; neutral without it.
+nonisolated enum WidgetHeadingPreview {
+    static var url: URL? { AppGroup.containerURL?.appendingPathComponent("widget-heading-variant.txt") }
+
+    static func read() -> SurfaceTint.HeadingVariant {
+        guard let url, let text = try? String(contentsOf: url, encoding: .utf8) else { return .neutral }
+        return SurfaceTint.HeadingVariant(rawValue: text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? .neutral
+    }
+
+    static func write(_ variant: SurfaceTint.HeadingVariant) {
+        guard let url else { return }
+        try? variant.rawValue.write(to: url, atomically: true, encoding: .utf8)
+    }
+}
+
 /// Last-played book for the home-screen widget: the app writes (see
 /// PlayerViewModel+Widget), the widget reads. Separate process, hence via the
 /// App Group container. File belongs to BOTH targets.

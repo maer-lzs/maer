@@ -199,7 +199,9 @@ private struct ContinueListeningView: View {
         return VStack(alignment: .leading, spacing: spacing) {
             Label("Continue Listening", systemImage: "headphones")
                 .font(.caption.bold())
-                .foregroundStyle(.orange)
+                // Neutral, or the colour of the first row (`SurfaceTint`).
+                .foregroundStyle(SurfaceTint.color(.widgetHeading(first: rows.first?.kind), neutral: .primary,
+                                                   heading: WidgetHeadingPreview.read()))
             GeometryReader { space in
                 let height = WidgetRows.rowHeight(available: space.size.height, rows: rows.count, spacing: spacing)
                 // Square, as tall as the row; the cap keeps the title its
@@ -245,7 +247,7 @@ private struct ContinueListeningView: View {
                             .foregroundStyle(.secondary)
                         if row.showsProgress {
                             ProgressView(value: row.fraction ?? 0)
-                                .tint(.orange)
+                                .tint(Self.rowTint(row.kind))
                         }
                     }
                 }
@@ -255,7 +257,7 @@ private struct ContinueListeningView: View {
             Button(intent: ResumeListeningIntent(itemId: row.itemId)) {
                 Image(systemName: "play.circle.fill")
                     .font(compact ? .title3 : .title2)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Self.rowTint(row.kind))
             }
             .buttonStyle(.plain)
             .fixedSize()
@@ -339,7 +341,7 @@ private struct ContinueListeningView: View {
                 liveMark
             } else {
                 ProgressView(value: line.fraction ?? 0)
-                    .tint(.orange)
+                    .tint(Self.rowTint(Self.kind(ofSymbol: line.symbol)))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -511,7 +513,7 @@ private struct ContinueListeningView: View {
             .padding(.trailing, entry.cover == nil ? Self.placeholderRoom : 0)
             if !line.isLive {
                 ProgressView(value: line.fraction ?? 0)
-                    .tint(.orange)
+                    .tint(Self.rowTint(Self.kind(ofSymbol: line.symbol)))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -542,6 +544,17 @@ private struct ContinueListeningView: View {
     /// distance from the edge, and the text's margin beside it.
     private static let placeholderInset: CGFloat = 24
     private static let placeholderRoom: CGFloat = 72
+
+    /// A row in the colour of its medium (`SurfaceTint`); a row of no
+    /// known medium neutral.
+    private static func rowTint(_ kind: MediaType?) -> Color {
+        SurfaceTint.color(.widgetRow(kind), neutral: .primary)
+    }
+
+    /// The medium of a line, by the mark it carries.
+    private static func kind(ofSymbol symbol: String) -> MediaType? {
+        MediaType.allCases.first { $0.systemImage == symbol }
+    }
 
     private var empty: some View {
         VStack(spacing: 6) {

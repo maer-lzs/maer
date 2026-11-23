@@ -245,7 +245,9 @@ struct LibraryView: View {
                             NavigationBarNudge.Probe()
                                 .frame(width: 0, height: 0)
                                 .accessibilityHidden(true)
-                            if isShowingSearch { searchPage }
+                            if isShowingSearch {
+                                searchPage.tint(SurfaceTint.color(.search, neutral: AppTheme.accent))
+                            }
                         }
                     }
                 }
@@ -258,6 +260,9 @@ struct LibraryView: View {
         // far under the status bar, measured at the pixel on both SDKs), and
         // named here it holds for the tab root and every page pushed on it.
         .softTopScrollEdge()
+        // A media tab in its own colour, its pushed pages with it; Start
+        // neutral (`SurfaceTint`).
+        .tint(SurfaceTint.color(.tab(type), neutral: AppTheme.accent))
         // Only the visible tab's page tells the side column its brightness.
         .transformPreference(SideColumnSchemeKey.self) { if selectedMediaType != type { $0 = nil } }
         // Every hook pushes into the path of EXACTLY THIS tab, so a push on
@@ -1088,6 +1093,9 @@ struct LibraryView: View {
             // The bottom overlay lies outside the library's environment: the
             // wide bar sets its buttons right of the fold.
             .environment(\.foldLine, foldLine)
+            // In the colour of what plays (`SurfaceTint`).
+            .tint(SurfaceTint.color(.player(playing: MediaFamily.kind(for: session.item.id)),
+                                    neutral: AppTheme.accent))
             // Up-Next entry from EVERY tab: long-press on the mini player (tap
             // keeps opening the full player). A context menu adds no glass
             // surface and no layout change. The fresh GlassEffectContainer/

@@ -120,6 +120,8 @@ struct PlayerScreen: View {
             topInset: topInset,
             bottomInset: bottomInset
         )
+        // In the colour of what plays (`SurfaceTint`).
+        .tint(SurfaceTint.color(.player(playing: MediaFamily.kind(for: item.id)), neutral: AppTheme.accent))
         .task(id: item.id) {
             // A LibriVox book shows the cover its page shows, the feed's.
             if let feed = await LibriVoxCoverLoader.hiresCover(forItemId: item.id) { feedCovers[item.id] = feed }

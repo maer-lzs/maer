@@ -82,8 +82,10 @@
 			membershipExceptions = (
 				Localizable.xcstrings,
 				Models/MediaType.swift,
+				Models/SurfaceTint.swift,
 				Models/WholeNumber.swift,
 				Models/WidgetShared.swift,
+				"Views/MediaType+Tint.swift",
 			);
 			target = CF68E64D3002599A00C97B74 /* MaerWidgetsExtension */;
 		};

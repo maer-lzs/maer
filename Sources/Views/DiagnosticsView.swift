@@ -68,6 +68,7 @@ struct DiagnosticsView: View {
             Section {
                 NavigationLink { BookmarkMeasure.Page() } label: { Text(verbatim: "E1-Messung (Lesezeichen)") }
             }
+            ColourPreviewSection()
             #endif
 
             // The index of the diagnostics that live at their surface: they

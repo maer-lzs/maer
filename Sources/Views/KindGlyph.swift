@@ -44,6 +44,8 @@ extension View {
     /// its stack at the top right. nil (an id no family knows) marks nothing
     /// rather than guessing.
     func stackedKind(_ kind: MediaType?) -> some View {
+        // On Start in colour, the tile takes its kind's colour as well.
         environment(\.coverGlyphKind, kind)
+            .startElementTint(kind)
     }
 }

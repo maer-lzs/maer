@@ -18,6 +18,8 @@ struct HomeView: View {
     var isActive: Bool = true
     @ObservedObject var libraryViewModel: LibraryViewModel
     @ObservedObject private var queue = PlayQueue.shared
+    /// Start in colour, for the view of the type colours (`ColourPreview`).
+    @AppStorage(ColourPreview.colourfulStartKey) private var colourfulStart = false
 
     /// Recency-ordered ids of in-progress books + episodes. Resolved to the
     /// matching FeaturedCard (book vs podcast) in the view. The same cards
@@ -169,6 +171,9 @@ struct HomeView: View {
                     if browseVisible { browseSection }
                     if isEmpty { emptyState }
                 }
+                // Each element in the colour of its medium when Start is
+                // in colour (`startElementTint`).
+                .environment(\.colourfulStart, ColourPreview.colourfulStart && colourfulStart)
                 .padding(.top, TabContentLayout.topInset)
                 .bottomBarClearance()
                 .transition(.opacity)
@@ -289,6 +294,7 @@ struct HomeView: View {
         // The card itself lives in MixedMediaPage.swift. Row and page share it.
         HomeContinueCard(id: id, playerCoordinator: playerCoordinator,
                          libraryViewModel: libraryViewModel)
+            .startElementTint(MediaFamily.kind(for: id, markedForm: ListeningStore.startedForm(id)))
     }
 
     /// Routines and the lists that mix kinds, as the one name list
@@ -311,6 +317,7 @@ RowHeading<LibraryListRoute>.action("Up Next") { showQueueSheet = true }
                 LazyVStack(spacing: 0) {
                     ForEach(items.prefix(5)) { item in
                         PlayQueueRow(item: item, playerCoordinator: playerCoordinator)
+                            .startElementTint(MediaFamily.kind(for: item.id, markedForm: ListeningStore.startedForm(item.id)))
                             .padding(.horizontal)
                         Divider().padding(.leading, 88)
                     }
@@ -452,6 +459,7 @@ RowHeading<LibraryListRoute>.action("Up Next") { showQueueSheet = true }
         if !recentEpisodeItems.isEmpty {
             // The SHARED grid. Identical on the podcast tab.
             LatestEpisodesGrid(items: recentEpisodeItems, playerCoordinator: playerCoordinator)
+                .startElementTint(.podcasts)
         }
     }
 
@@ -559,6 +567,7 @@ RowHeading(title: "Rediscover",
         // Shared with the pool page. One tile.
         RediscoverTile(pick: pick, playerCoordinator: playerCoordinator,
                        libraryViewModel: libraryViewModel)
+            .startElementTint(MediaFamily.kind(for: pick.id))
     }
 
     /// "Recently Added": newly added books AND albums in one horizontal shelf,
@@ -598,6 +607,7 @@ RowHeading(title: "Rediscover",
     private func recentlyAddedTile(_ item: LibraryItem) -> some View {
         HomeRecentlyAddedTile(item: item, playerCoordinator: playerCoordinator,
                               libraryViewModel: libraryViewModel)
+            .startElementTint(MediaFamily.kind(for: item.id))
     }
 
     private var emptyState: some View {
