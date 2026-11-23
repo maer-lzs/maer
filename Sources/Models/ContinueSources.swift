@@ -125,6 +125,13 @@ nonisolated enum ContinueSources {
         return out.sorted { $0.updatedAtMs > $1.updatedAtMs }
     }
 
+    /// The duration of an entry and whether it counts as heard.
+    static func heard(_ id: String, stored: [Double], otherDuration: Double) -> (duration: Double, isHeard: Bool) {
+        let duration = ProgressMark.markedDuration(stored) ?? otherDuration
+        return (duration, duration > 0 && ProgressMark.isPlayed(stored: stored, currentDuration: duration,
+                                                                tail: PlayedTail.seconds(forItemId: id)))
+    }
+
     /// The fourth class: episodes begun of shows nobody follows (browsed,
     /// or a radio play from a feed of the catalogue), newest first. They
     /// join the EPISODE stream of the rows (`SharedRows.continueStreams`),
