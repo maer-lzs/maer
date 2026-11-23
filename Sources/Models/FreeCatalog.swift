@@ -900,8 +900,15 @@ nonisolated enum FreeCatalog {
     /// detail and for the songs of an album, so a bundle reached either way
     /// is held to the same bound.
     static func archiveTrackCountPlausible(_ count: Int, collections: [String]) -> Bool {
-        trackCountPlausible(count, cap: ArchiveItemForm.isCuratedSeriesCollection(collections: collections)
+        trackCountPlausible(count, cap: archiveIsSeries(collections: collections)
             ? seriesTrackCap : defaultTrackCap)
+    }
+
+    /// Whether an archive.org title belongs to a curated series, read from
+    /// its own collections: the one answer the bound above and the count
+    /// noun of a catalogue page both ask.
+    static func archiveIsSeries(collections: [String]) -> Bool {
+        ArchiveItemForm.isCuratedSeriesCollection(collections: collections)
     }
 
     /// The archive.org identifier out of `url_iarchive` (last path component).
