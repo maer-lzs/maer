@@ -40,6 +40,11 @@ struct CatalogFacts: Sendable {
     var sourceURL: @MainActor @Sendable (String) -> URL? = {
         CatalogFacts.register.sourceURL(forItemId: $0)
     }
+    /// Whether an archive item lies in a curated series (old time radio);
+    /// nil while its collections are not known.
+    var curatedSeries: @MainActor @Sendable (String) -> Bool? = {
+        CatalogFacts.register.isCuratedSeries(itemId: $0)
+    }
 
     /// The door's one grip on the register.
     @MainActor private static var register: FreeCatalogProvider { FreeCatalogProvider.shared }
@@ -54,7 +59,8 @@ struct CatalogFacts: Sendable {
         archiveForm: { _ in nil },
         librivoxBook: { _ in nil },
         jamendoTrack: { _ in nil },
-        sourceURL: { _ in nil })
+        sourceURL: { _ in nil },
+        curatedSeries: { _ in nil })
 
     /// The one decision five tiles made word for word: an item with a parts
     /// list opens the list, every other item its own page.

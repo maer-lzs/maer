@@ -1095,13 +1095,17 @@ struct ArchiveSeriesPage: View {
             if let author = detail.media.metadata?.authorName {
                 Text(verbatim: author).font(.subheadline).foregroundStyle(.secondary)
             }
-            // The honest second line. The episode count the tile
-            // could not carry without a second fetch. A single track of
-            // music counts as a track, whatever flavour plays it (`isTrack`).
-            Text(effectiveFlavor == .album || Self.isTrack(itemId)
-                 ? "\(tracks.count) tracks"
-                 : "\(tracks.count) episodes")
-                .font(.caption).foregroundStyle(.secondary)
+            // The honest second line. The count the tile could not carry
+            // without a second fetch: tracks, episodes or chapters by what
+            // the title is (`countNoun`).
+            Group {
+                switch Self.countNoun(itemId: itemId, isAlbum: effectiveFlavor == .album, curatedSeries: catalogFacts.curatedSeries(itemId)) {
+                case .tracks: Text("\(tracks.count) tracks")
+                case .episodes: Text("\(tracks.count) episodes")
+                case .chapters: Text("\(tracks.count) chapters")
+                }
+            }
+            .font(.caption).foregroundStyle(.secondary)
             // The rights as the book page names them; the source link
             // stands under the description.
             CatalogRightsSection(itemId: itemId, year: detail.media.metadata?.publishedYear?.value,
@@ -1152,10 +1156,20 @@ struct ArchiveSeriesPage: View {
         .padding(.horizontal)
     }
 
+    /// What the page counts.
     enum CountNoun: Equatable { case tracks, episodes, chapters }
 
+    /// An album and a single track count tracks; a curated series (old time
+    /// radio) episodes; a reading (LibriVox, Gutenberg, an audiobook of the
+    /// archive) chapters. While an archive item's collections are not
+    /// known, the page keeps episodes rather than guess.
     nonisolated static func countNoun(itemId: String, isAlbum: Bool, curatedSeries: Bool?) -> CountNoun {
-        isAlbum || isTrack(itemId) ? .tracks : .episodes
+        if isAlbum || isTrack(itemId) { return .tracks }
+        guard itemId.hasPrefix(FreeCatalog.archivePrefix) else { return .chapters }
+        switch curatedSeries {
+        case false?: return .chapters
+        default: return .episodes
+        }
     }
 
     /// Whether the title is a single track of music, whatever flavour plays

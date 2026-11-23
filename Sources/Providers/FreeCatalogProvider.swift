@@ -396,6 +396,12 @@ final class FreeCatalogProvider: AudioProvider {
         return ArchiveItemForm.hasParts(collections: collections)
     }
 
+    /// Whether the item lies in a curated series collection (its parts are
+    /// episodes); nil while its collections are not known.
+    func isCuratedSeries(itemId: String) -> Bool? {
+        itemCollections[itemId].map { ArchiveItemForm.isCuratedSeriesCollection(collections: $0) }
+    }
+
     /// Stated licence per item id, for the detail sheet.
     private var licences: [String: String] = [:]
     /// Reading version per item id ("Lesung 2"). A meta fact, never part

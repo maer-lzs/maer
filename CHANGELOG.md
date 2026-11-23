@@ -4,7 +4,8 @@
 
 **Keep Listening at once without a server.** A free audiobook you start
 on a device without a server stands in Keep Listening right away, not
-only after the next start of the app.
+only after the next start of the app. The page of a free audiobook
+counts its chapters, not episodes.
 
 **The question about a lower position says what each answer does.** When
 this device stands behind the position saved on the server, the full
