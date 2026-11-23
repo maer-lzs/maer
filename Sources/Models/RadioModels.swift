@@ -385,6 +385,8 @@ nonisolated enum ICYMetadata {
         }
         return (trimmed, nil)
     }
+
+    static func shownStreamTitle(_ raw: String?, station: String?) -> String? { raw }
 }
 
 /// Local station lists. Favorites and manual stations (persisted), plus

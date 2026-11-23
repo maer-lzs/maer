@@ -179,6 +179,33 @@ struct RadioModelsTests {
         #expect(ICYMetadata.parse(streamTitle: "   ") == nil)
     }
 
+    @Test("a stream title that only repeats the station name is no song; the station name stands")
+    func streamTitleOfTheStation() {
+        // Equal once case, accents, spaces and punctuation are set aside.
+        #expect(ICYMetadata.shownStreamTitle("Deutschlandfunk", station: "Deutschlandfunk") == nil)
+        #expect(ICYMetadata.shownStreamTitle("  DEUTSCHLANDFUNK ", station: "Deutschlandfunk") == nil)
+        #expect(ICYMetadata.shownStreamTitle("Radio Eins", station: "radioeins") == nil)
+        #expect(ICYMetadata.shownStreamTitle("FM4 - ", station: "FM4") == nil)
+        #expect(ICYMetadata.shownStreamTitle("Énergie", station: "Energie") == nil)
+        // The station's name as the catalog shows it, without its decorations.
+        #expect(ICYMetadata.shownStreamTitle("SWR3", station: "SWR3 | AAC 128k") == nil)
+        // A song, a show or a line that only contains the name stays.
+        #expect(ICYMetadata.shownStreamTitle("Miles Davis - So What", station: "Deutschlandfunk")
+                == "Miles Davis - So What")
+        #expect(ICYMetadata.shownStreamTitle("Deutschlandfunk Nachrichten", station: "Deutschlandfunk")
+                == "Deutschlandfunk Nachrichten")
+        #expect(ICYMetadata.shownStreamTitle("Nachrichten", station: nil) == "Nachrichten")
+        #expect(ICYMetadata.shownStreamTitle(nil, station: "FM4") == nil)
+    }
+
+    @Test("the player keeps only the stream title the rule shows", .needsTheSources)
+    func playerAsksTheRule() throws {
+        let player = SyncContractFenceTests.stripped(try String(
+            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
+        #expect(player.contains("let shown = ICYMetadata.shownStreamTitle(value, station: self.item?.media.metadata?.title)"))
+        #expect(player.contains("self.icyStreamTitle = shown"))
+    }
+
     @Test("store round-trips favorites, manual list and the capped recents ring")
     func storeRoundTrip() {
         let name = "radio-tests-\(UUID().uuidString)"
