@@ -821,7 +821,9 @@ struct PlayerView: View {
                         let target = scrubberSpan.absolute(position: scrubValue)
                         Task { await viewModel.seek(to: target) }
                     }
-                }
+                },
+                // White, or the colour of what plays (`SurfaceTint`).
+                color: playingTint ?? .white
             )
             // A new item starts the bar afresh, its range with it, so no
             // drag carries the previous title's duration into the next.

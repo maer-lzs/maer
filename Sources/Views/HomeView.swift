@@ -174,6 +174,7 @@ struct HomeView: View {
                 // Each element in the colour of its medium when Start is
                 // in colour (`startElementTint`).
                 .environment(\.colourfulStart, ColourPreview.colourfulStart && colourfulStart)
+                .onAppear { ColourPreview.takeWidgetHeadingArgument() }
                 .padding(.top, TabContentLayout.topInset)
                 .bottomBarClearance()
                 .transition(.opacity)

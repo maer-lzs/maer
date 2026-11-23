@@ -20,6 +20,18 @@ enum ColourPreview {
         false
         #endif
     }
+
+    /// The widget's heading variant from a launch argument
+    /// (`-colourPreviewWidgetHeading firstEntry`), written where the widget
+    /// reads it; debug builds only.
+    static func takeWidgetHeadingArgument() {
+        #if DEBUG
+        guard let raw = UserDefaults.standard.string(forKey: "colourPreviewWidgetHeading"),
+              let variant = SurfaceTint.HeadingVariant(rawValue: raw) else { return }
+        WidgetHeadingPreview.write(variant)
+        WidgetCenter.shared.reloadAllTimelines()
+        #endif
+    }
 }
 
 #if DEBUG
