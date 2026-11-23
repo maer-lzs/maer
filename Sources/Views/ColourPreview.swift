@@ -4,18 +4,18 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import SwiftUI
-import WidgetKit
 
 /// The view of the type colours, to look at both forms side by side: Start
 /// in colour and the heading of the "Continue" widget. Debug builds set it
 /// in the diagnostics; a release build reads neither and stays as it is.
+/// The widget reads its heading's variant whenever it draws.
 enum ColourPreview {
     /// Start in colour; a launch argument sets it as well.
     static let colourfulStartKey = "colourPreviewColourfulStart"
 
     static var colourfulStart: Bool {
         #if DEBUG
-        UserDefaults.standard.bool(forKey: colourfulStartKey)
+        AppStorageKeys.bool(colourfulStartKey)
         #else
         false
         #endif
@@ -26,10 +26,9 @@ enum ColourPreview {
     /// reads it; debug builds only.
     static func takeWidgetHeadingArgument() {
         #if DEBUG
-        guard let raw = UserDefaults.standard.string(forKey: "colourPreviewWidgetHeading"),
+        guard let raw = AppStorageKeys.string("colourPreviewWidgetHeading"),
               let variant = SurfaceTint.HeadingVariant(rawValue: raw) else { return }
         WidgetHeadingPreview.write(variant)
-        WidgetCenter.shared.reloadAllTimelines()
         #endif
     }
 }
@@ -51,10 +50,7 @@ struct ColourPreviewSection: View {
             } label: {
                 Text(verbatim: "Widget-Überschrift")
             }
-            .onChange(of: heading) { _, variant in
-                WidgetHeadingPreview.write(variant)
-                WidgetCenter.shared.reloadAllTimelines()
-            }
+            .onChange(of: heading) { _, variant in WidgetHeadingPreview.write(variant) }
         } header: {
             Text(verbatim: "Farb-Ansicht")
         }

@@ -42,7 +42,7 @@ struct AblageFenceTests {
     /// each with its reason: bytes that are not a document of the app.
     nonisolated static let stock: [String: (count: Int, reason: String)] = [
         "ImageCache.swift": (13, "cover bytes in the image cache, not a document; six of them are test seams that place or read a picture in a tier, two replace a kept cover with the fresh one in one step"),
-        "WidgetShared.swift": (7, "the app-group snapshot the widget reads, the Continue rows and the queue's cover thumbnails, outside the app's own container"),
+        "WidgetShared.swift": (8, "the app-group snapshot the widget reads, the Continue rows and the queue's cover thumbnails, outside the app's own container; and the heading variant of the view of the type colours, one line of text"),
         "PlayerViewModel+Widget.swift": (1, "artwork bytes for the widget in the app group"),
         "Lyrics.swift": (2, "lyrics cache, bytes keyed by song"),
         "UITestSeed.swift": (1, "the silent fixture the harness plays"),
