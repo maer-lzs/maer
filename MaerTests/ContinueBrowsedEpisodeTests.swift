@@ -39,6 +39,33 @@ struct ContinueBrowsedEpisodeTests {
         #expect(ContinueSources.startedEpisodes(positions: positions, episodeIsFollowed: { _ in false }).isEmpty)
     }
 
+    /// An entry carries a duration only when the player knew one while it
+    /// was written (`ProgressMark.entry`). Without it, a heard episode must
+    /// still leave: marked as heard (the sentinel needs no duration), or at
+    /// its end by the duration the feed states. Only an episode whose length
+    /// nobody knows stays, because nothing can tell its end.
+    @Test("an episode without a stored duration leaves when heard")
+    func heardWithoutStoredDuration() {
+        let positions: [String: [Double]] = [
+            "rss:feedA:marked": [ProgressMark.playedSentinel, now],
+            "rss:feedA:atEnd": [1_795, now - 1_000],
+            "rss:feedA:midway": [600, now - 2_000],
+            "rss:feedA:unknown": [600, now - 3_000],
+        ]
+        let feed: [String: Double] = ["rss:feedA:atEnd": 1_800, "rss:feedA:midway": 1_800]
+        let started = ContinueSources.startedEpisodes(positions: positions, episodeIsFollowed: { _ in false },
+                                                      feedDuration: { feed[$0] ?? 0 })
+        #expect(started.map(\.id) == ["rss:feedA:midway", "rss:feedA:unknown"], "\(started.map(\.id))")
+        #expect(started.first?.duration == 1_800, "the feed's duration is the episode's when the entry has none")
+    }
+
+    @Test("the rows hand the feed's duration to the rule", .needsTheSources)
+    func theRowsHandTheDuration() throws {
+        let rows = SyncContractFenceTests.stripped(try String(
+            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/SharedRows.swift"), encoding: .utf8))
+        #expect(rows.contains("feedDuration: {"))
+    }
+
     @Test("the episode stream takes the browsed episodes, each once", .needsTheSources) @MainActor
     func theStreamTakesThem() throws {
         func item(_ id: String) -> LibraryItem { LibraryItem(id: id, media: nil, addedAt: nil) }

@@ -134,6 +134,7 @@ nonisolated enum ContinueSources {
     /// heard episode leaves.
     static func startedEpisodes(positions: [String: [Double]],
                                 episodeIsFollowed: (String) -> Bool,
+                                feedDuration: (String) -> Double = { _ in 0 },
                                 minimumSeconds: Double = 30) -> [Extra] {
         var out: [Extra] = []
         for (id, stored) in positions {
