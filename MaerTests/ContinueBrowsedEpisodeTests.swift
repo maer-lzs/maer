@@ -26,26 +26,31 @@ struct ContinueBrowsedEpisodeTests {
             radioPlay: [900, now - 1_000],
             followed: [300, now - 2_000],
         ]
-        let ids = ContinueSources.started(positions: positions, serverKnows: [],
-                                          episodeIsFollowed: { $0.hasPrefix("rss:feedB:") }).map(\.id)
+        let ids = ContinueSources.startedEpisodes(positions: positions,
+                                                  episodeIsFollowed: { $0.hasPrefix("rss:feedB:") }).map(\.id)
         #expect(ids == [browsed, radioPlay], "\(ids)")
+        // Never among the books: the books tab and the preload read those.
+        #expect(ContinueSources.started(positions: positions, serverKnows: []).isEmpty)
     }
 
-    @Test("a tap of a few seconds is no episode begun; a heard one leaves")
+    @Test("a tap of a few seconds is no episode begun")
     func edges() {
-        let positions: [String: [Double]] = ["rss:feedA:short": [10, now]]
-        #expect(ContinueSources.started(positions: positions, serverKnows: [],
-                                        episodeIsFollowed: { _ in false }).isEmpty)
+        let positions: [String: [Double]] = ["rss:feedA:short": [10, now], "lv:book": [600, now]]
+        #expect(ContinueSources.startedEpisodes(positions: positions, episodeIsFollowed: { _ in false }).isEmpty)
     }
 
-    @Test("the collection of the rows asks whether a show is followed", .needsTheSources)
-    func theRowsAsk() throws {
-        let model = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/LibraryViewModel.swift"), encoding: .utf8))
-        #expect(model.contains("episodeIsFollowed: { Self.episodeIsFollowed($0) }"))
+    @Test("the episode stream takes the browsed episodes, each once", .needsTheSources) @MainActor
+    func theStreamTakesThem() throws {
+        func item(_ id: String) -> LibraryItem { LibraryItem(id: id, media: nil, addedAt: nil) }
+        let streams = SharedRows.continueStreams(books: [], episodes: [item("rss:feedB:ep2")], hidden: [:],
+                                                 browsed: [item("rss:feedA:ep1"), item("rss:feedB:ep2")])
+        #expect(streams.episodes.map(\.id) == ["rss:feedB:ep2", "rss:feedA:ep1"])
+        let rows = SyncContractFenceTests.stripped(try String(
+            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/SharedRows.swift"), encoding: .utf8))
+        #expect(rows.contains("episodeIsFollowed: { episodeIsFollowed($0) }"))
         let sources = SyncContractFenceTests.stripped(try String(
             contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/ContinueSources.swift"), encoding: .utf8))
-        #expect(sources.contains("Fourth instance"), "the head of the collection still counts three")
+        #expect(sources.contains("static func startedEpisodes(positions:"), "the fourth class lives outside the one collection")
     }
 }
 #endif

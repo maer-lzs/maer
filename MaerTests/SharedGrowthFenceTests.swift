@@ -252,7 +252,11 @@ struct SharedGrowthFenceTests {
     /// sync access reads, so an unknown access at start decides later.
     /// 801: the Jellyfin provider tells the session of a changed source
     /// through its one helper also after reading its libraries.
-    nonisolated static let sourcesStock = 801
+    /// 803: Continue takes the episodes begun of shows nobody follows, which
+    /// the shared rows resolve through the session and place by their feed
+    /// in the subscriptions (two, `SharedRows.browsedEpisodes`,
+    /// `SharedRows.episodeIsFollowed`).
+    nonisolated static let sourcesStock = 803
 
     /// A line that names `.shared` as the browser session of the system's
     /// sign-in window (`preferredBrowserSession: .shared`) chooses a policy,

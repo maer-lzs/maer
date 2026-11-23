@@ -18,10 +18,15 @@ enum SharedRows {
     /// The two streams of Continue, books and episodes, each on one clock
     /// (ms) by last played; `episodesShown` without the hidden ones. Books
     /// come filtered from the view model.
-    static func continueStreams(books: [LibraryEntry], episodes: [LibraryItem],
-                                hidden: [String: Double])
+    static func continueStreams(books: [LibraryEntry], episodes followedEpisodes: [LibraryItem],
+                                hidden: [String: Double],
+                                browsed: [LibraryItem] = browsedEpisodes())
         -> (books: [(id: String, ts: Double)], episodes: [(id: String, ts: Double)],
             episodesShown: [(id: String, ts: Double)]) {
+        // The episodes of the followed shows, then the ones begun of shows
+        // nobody follows (`ContinueSources.startedEpisodes`), each once.
+        let followedIds = Set(followedEpisodes.map(\.id))
+        let episodes = followedEpisodes + browsed.filter { !followedIds.contains($0.id) }
         let bookStream = books.map {
             (id: $0.id, ts: HomeSections.lastPlayedMs(
                 local: localTimestamp($0.id),
@@ -48,6 +53,24 @@ enum SharedRows {
             !ContinueHidden.isHidden(id: $0.id, lastUpdate: $0.ts, markers: hidden)
         }
         return (bookStream, episodeStream, shown)
+    }
+
+    /// The episodes begun of shows nobody follows, as items: the fourth
+    /// source of Continue (`ContinueSources.startedEpisodes`); an episode
+    /// this device cannot name any more stays out.
+    static func browsedEpisodes() -> [LibraryItem] {
+        ContinueSources.startedEpisodes(positions: ListeningStore.positions(),
+                                        episodeIsFollowed: { episodeIsFollowed($0) })
+            .compactMap { AppSession.shared.playableItem(forId: $0.id) }
+    }
+
+    /// Whether an episode belongs to a show this device follows, in either
+    /// home: its feed, from the subscriptions or the browsed halves, among
+    /// the followed feeds. An episode whose feed is unknown counts as
+    /// followed, so it never stands twice.
+    static func episodeIsFollowed(_ episodeId: String) -> Bool {
+        guard let feed = PodcastSubscriptions.shared.feedURL(forEpisodeId: episodeId) else { return true }
+        return PodcastShowSources.ownedFeedKeys().contains(PodcastIdentity.normalizeFeedURL(feed))
     }
 
     /// Continue across books and episodes, ranked by last played, as ids.

@@ -18,6 +18,12 @@ import OSLog
 /// Both extra classes keep their position in the SAME place: the
 /// `localPosition` second-backup. So this is one collection, not two add-on
 /// points. The next class plugs in here instead of being forgotten again.
+///
+/// Fourth instance: an episode heard of a show nobody follows (browsed, or
+/// a radio play from a feed of the catalogue) was in none of the sources:
+/// episodes came only from the followed shows' `nextUp`. It keeps its
+/// position in the same place, so its rule lives here (`startedEpisodes`);
+/// an episode of a followed show stays out, so it stands once.
 nonisolated enum ContinueSources {
     /// A started title outside the server library.
     struct Extra: Equatable {
@@ -87,8 +93,7 @@ nonisolated enum ContinueSources {
     /// The same over the position entries by item id, as the store holds them.
     static func started(positions: [String: [Double]],
                         serverKnows: Set<String>,
-                        minimumSeconds: Double = 30,
-                        episodeIsFollowed: (String) -> Bool = { _ in true }) -> [Extra] {
+                        minimumSeconds: Double = 30) -> [Extra] {
         var out: [Extra] = []
         for (id, stored) in positions {
             guard isLocallyTracked(id), !serverKnows.contains(id), stored.count >= 2 else { continue }
@@ -116,6 +121,30 @@ nonisolated enum ContinueSources {
             }
             out.append(Extra(id: id, position: position,
                              updatedAtMs: stored[1], duration: duration))
+        }
+        return out.sorted { $0.updatedAtMs > $1.updatedAtMs }
+    }
+
+    /// The fourth class: episodes begun of shows nobody follows (browsed,
+    /// or a radio play from a feed of the catalogue), newest first. They
+    /// join the EPISODE stream of the rows (`SharedRows.continueStreams`),
+    /// never the books: the books tab and the preload read the books. An
+    /// episode of a followed show comes through its show (`nextUp`), so it
+    /// stands once. The same edges as a book: a tap is no beginning, a
+    /// heard episode leaves.
+    static func startedEpisodes(positions: [String: [Double]],
+                                episodeIsFollowed: (String) -> Bool,
+                                minimumSeconds: Double = 30) -> [Extra] {
+        var out: [Extra] = []
+        for (id, stored) in positions {
+            guard ItemNamespace.isRSS(id), !episodeIsFollowed(id), stored.count >= 2,
+                  stored[0] >= minimumSeconds else { continue }
+            let duration = ProgressMark.markedDuration(stored) ?? 0
+            if duration > 0, ProgressMark.isPlayed(stored: stored, currentDuration: duration,
+                                                   tail: PlayedTail.seconds(forItemId: id)) {
+                continue
+            }
+            out.append(Extra(id: id, position: stored[0], updatedAtMs: stored[1], duration: duration))
         }
         return out.sorted { $0.updatedAtMs > $1.updatedAtMs }
     }
