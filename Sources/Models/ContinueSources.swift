@@ -132,6 +132,12 @@ nonisolated enum ContinueSources {
     /// episode of a followed show comes through its show (`nextUp`), so it
     /// stands once. The same edges as a book: a tap is no beginning, a
     /// heard episode leaves.
+    ///
+    /// An entry carries a duration only when the player knew one while it
+    /// was written; without it the feed's duration (`feedDuration`) speaks.
+    /// The played rule is asked every time, so an episode marked as heard
+    /// (whose mark needs no duration) leaves too. Only an episode whose
+    /// length nobody knows stays, because nothing can tell its end.
     static func startedEpisodes(positions: [String: [Double]],
                                 episodeIsFollowed: (String) -> Bool,
                                 feedDuration: (String) -> Double = { _ in 0 },
@@ -140,9 +146,9 @@ nonisolated enum ContinueSources {
         for (id, stored) in positions {
             guard ItemNamespace.isRSS(id), !episodeIsFollowed(id), stored.count >= 2,
                   stored[0] >= minimumSeconds else { continue }
-            let duration = ProgressMark.markedDuration(stored) ?? 0
-            if duration > 0, ProgressMark.isPlayed(stored: stored, currentDuration: duration,
-                                                   tail: PlayedTail.seconds(forItemId: id)) {
+            let duration = ProgressMark.markedDuration(stored) ?? feedDuration(id)
+            if ProgressMark.isPlayed(stored: stored, currentDuration: duration,
+                                     tail: PlayedTail.seconds(forItemId: id)) {
                 continue
             }
             out.append(Extra(id: id, position: stored[0], updatedAtMs: stored[1], duration: duration))

@@ -57,11 +57,14 @@ enum SharedRows {
 
     /// The episodes begun of shows nobody follows, as items: the fourth
     /// source of Continue (`ContinueSources.startedEpisodes`); an episode
-    /// this device cannot name any more stays out.
+    /// this device cannot name any more stays out. The episode's duration
+    /// from its feed tells its end where the entry carries none.
     static func browsedEpisodes() -> [LibraryItem] {
-        ContinueSources.startedEpisodes(positions: ListeningStore.positions(),
-                                        episodeIsFollowed: { episodeIsFollowed($0) })
-            .compactMap { AppSession.shared.playableItem(forId: $0.id) }
+        let session = AppSession.shared
+        return ContinueSources.startedEpisodes(positions: ListeningStore.positions(),
+                                               episodeIsFollowed: { episodeIsFollowed($0) },
+                                               feedDuration: { session.playableItem(forId: $0)?.media?.duration ?? 0 })
+            .compactMap { session.playableItem(forId: $0.id) }
     }
 
     /// Whether an episode belongs to a show this device follows, in either
