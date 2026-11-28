@@ -32,19 +32,27 @@ final class FreeCatalogStore: ObservableObject {
     private let loadRows: RowsLoad
     private let loadSources: SourcesLoad
     private let enabledRows: @MainActor () -> Set<FreeCatalogLoader.Rows.Row>
+    typealias IndexRun = @MainActor (CatalogRowStore) async -> Void
+    private let runIndex: IndexRun
 
-    /// A witness hands in its own database, network, loaders and switches.
+    /// A witness hands in its own database, network, loaders, switches and run of the index.
     init(rowStore: @escaping @Sendable () async -> CatalogRowStore? = { nil },
          online: @escaping @MainActor () -> Bool = { NetworkMonitor.shared.isConnected },
          loadRows: @escaping RowsLoad = { await FreeCatalogLoader.load() },
          loadSources: @escaping SourcesLoad = { await CatalogSourceLoader.load(onRow: $0) },
-         enabledRows: @escaping @MainActor () -> Set<FreeCatalogLoader.Rows.Row> = { CatalogRowKeep.enabled(.live) }) {
+         enabledRows: @escaping @MainActor () -> Set<FreeCatalogLoader.Rows.Row> = { CatalogRowKeep.enabled(.live) },
+         runIndex: @escaping IndexRun = { await CatalogIndexRun.runIfDue(store: $0) }) {
         self.rowStore = rowStore
         self.online = online
         self.loadRows = loadRows
         self.loadSources = loadSources
         self.enabledRows = enabledRows
+        self.runIndex = runIndex
     }
+
+    /// The sync access became readable after the start: the index is asked
+    /// once more, and the read decides now (`CatalogIndexRun.runIfDue`).
+    func indexOnceTheAccessReads() async {}
 
     private var restored = false
     private var restoring: Task<Void, Never>?
@@ -228,7 +236,8 @@ final class FreeCatalogStore: ObservableObject {
         // The index of the signed-in Mär Sync service, once a day per source
         // (`CatalogIndexRun`); without Mär Sync nothing runs.
         if let rowStore = await rowStore() {
-            Task { await CatalogIndexRun.runIfDue(store: rowStore) }
+            let run = runIndex
+            Task { await run(rowStore) }
         }
     }
 

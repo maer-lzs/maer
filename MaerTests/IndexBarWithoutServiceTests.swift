@@ -61,7 +61,7 @@ struct IndexBarWithoutServiceTests {
         let reader = CatalogIndexShelfReader(read: { _ in nil })
         let (provider, directory, document) = try await heldProvider(reader)
         defer { release(directory, document) }
-        await CatalogIndexRun.runIfDue(store: try await store(), index: reader, access: { nil })
+        await CatalogIndexRun.runIfDue(store: try await store(), index: reader, read: { .absent })
         await provider.awaitPendingSave()
         fromArchive(provider, "otr-n", collection: "oldtimeradio")
         #expect(provider.mayKeep(itemId: id("otr-n")), "the caution held a shelf that has no index to answer")
@@ -102,9 +102,94 @@ struct IndexBarWithoutServiceTests {
         let reader = CatalogIndexShelfReader(read: { _ in nil })
         let (provider, directory, document) = try await heldProvider(reader)
         defer { release(directory, document) }
-        await CatalogIndexRun.runIfDue(store: try await store(), index: reader, access: { nil })
+        await CatalogIndexRun.runIfDue(store: try await store(), index: reader, read: { .absent })
         fromArchive(provider, "loose-n", collection: nil)
         #expect(provider.mayKeep(itemId: id("loose-n")))
+    }
+
+    /// Counts the questions to the index; the service carries no catalogue.
+    @MainActor final class CountingReader: MaerSyncCatalogReading {
+        var asked = 0
+        func catalog(_ query: MaerSyncCatalogQuery, access: MaerSyncAccess) async throws -> MaerSyncCatalogAnswer {
+            asked += 1
+            return .absent
+        }
+    }
+
+    private let access = MaerSyncAccess(baseURL: URL(string: "https://sync.example")!, token: "t")
+
+    @Test("an unknown access is no answer: a licensed title of otr stays held")
+    func anUnknownAccessKeepsTheCaution() async throws {
+        let reader = CatalogIndexShelfReader(read: { _ in nil })
+        let (provider, directory, document) = try await heldProvider(reader)
+        defer { release(directory, document) }
+        await CatalogIndexRun.runIfDue(store: try await store(), index: reader, read: { .unknown })
+        await provider.awaitPendingSave()
+        fromArchive(provider, "otr-u", collection: "oldtimeradio")
+        #expect(!provider.mayKeep(itemId: id("otr-u")), "an unknown access counted as no service")
+        #expect(provider.barSaves == 0)
+    }
+
+    @Test("unknown, then no access on the read again: the read again answers for every source")
+    func unknownThenAbsentAnswersOnTheRead() async throws {
+        let reader = CatalogIndexShelfReader(read: { _ in nil })
+        let (provider, directory, document) = try await heldProvider(reader)
+        defer { release(directory, document) }
+        let rows = try await store()
+        await CatalogIndexRun.runIfDue(store: rows, index: reader, read: { .unknown })
+        await provider.awaitPendingSave()
+        fromArchive(provider, "otr-v", collection: "oldtimeradio")
+        #expect(!provider.mayKeep(itemId: id("otr-v")), "the unknown access answered")
+        await CatalogIndexRun.runIfDue(store: rows, index: reader, read: { .absent })
+        await provider.awaitPendingSave()
+        fromArchive(provider, "otr-w", collection: "oldtimeradio")
+        #expect(provider.mayKeep(itemId: id("otr-w")), "the read again did not decide")
+        #expect(provider.barSaves == 1)
+    }
+
+    @Test("unknown, then an access on the read again: only the second run asks the index")
+    func unknownThenAccessAsksOnTheRead() async throws {
+        let index = CatalogIndexShelfReader(read: { _ in nil })
+        let counting = CountingReader()
+        let rows = try await store()
+        await CatalogIndexRun.runIfDue(store: rows, reader: counting, index: index, sources: [.otr], read: { .unknown })
+        #expect(counting.asked == 0, "the unknown access asked the index")
+        let known = access
+        await CatalogIndexRun.runIfDue(store: rows, reader: counting, index: index, sources: [.otr], read: { .access(known) })
+        #expect(counting.asked >= 1, "the readable access did not ask the index")
+    }
+
+    @MainActor final class Runs {
+        var count = 0
+    }
+
+    @Test("once the access reads, the store runs the index once with its own database, without one never")
+    func theStoreRunsTheIndexOnceTheAccessReads() async throws {
+        let rows = try await store()
+        let runs = Runs()
+        let held = FreeCatalogStore(rowStore: { rows }, online: { false }, runIndex: { _ in runs.count += 1 })
+        await held.indexOnceTheAccessReads()
+        #expect(runs.count == 1)
+        let none = Runs()
+        let missing = FreeCatalogStore(rowStore: { nil }, online: { false }, runIndex: { _ in none.count += 1 })
+        await missing.indexOnceTheAccessReads()
+        #expect(none.count == 0)
+    }
+
+    @Test("the return to the app runs the index once the access reads; the run reads all three answers", .needsTheSources)
+    func theReturnRunsTheIndexOnceTheAccessReads() throws {
+        func flat(_ path: String) throws -> String {
+            SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent(path)))
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        let housekeeping = try flat("Sources/ViewModels/AppHousekeeping.swift")
+        #expect(housekeeping.contains(
+            "if AccessFollowers.followOnceTheAccessReads(by: \"scene active\") { Task { await FreeCatalogStore.shared.indexOnceTheAccessReads() } }"),
+            "the return does not run the index once the access reads")
+        #expect(housekeeping.components(separatedBy: "indexOnceTheAccessReads()").count == 2)
+        let catalog = try flat("Sources/Networking/MaerSyncCatalog.swift")
+        #expect(!catalog.contains("MaerSyncAccess.stored()"), "the run folds the unknown access into none")
+        #expect(catalog.contains("MaerSyncAccess.read()"))
     }
 
     @Test("an answer before the listener is attached reaches the provider")
