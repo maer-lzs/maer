@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A sign-in token never goes out without its server.** If signing out
+of Audiobookshelf leaves the token behind without the server address,
+Mär no longer hands it to any request after a restart, and the next
+sign-in never uses it.
+
 **A catalog title the index bars stays barred after a restart.** When
 the index of the free catalog says a title must not be kept on the
 device, that now holds after the app was closed, also if archive.org

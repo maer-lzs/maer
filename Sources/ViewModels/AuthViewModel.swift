@@ -85,8 +85,15 @@ final class AuthViewModel: ObservableObject {
         let storedURLString = storedURL.value ?? ""
 
         self.serverURLString = storedURLString
-        let url = Self.normalizedURL(from: storedURLString) ?? URL(string: "https://example.invalid")!
-        self.apiClient = Self.makeClient(baseURL: url, token: storedToken.value)
+        let storedAddress = Self.normalizedURL(from: storedURLString)
+        let url = storedAddress ?? URL(string: "https://example.invalid")!
+        // A token goes only to its own host: one left without an address
+        // (a sign-out whose delete did not hold) is never handed to the
+        // client, so no request carries it.
+        self.apiClient = Self.makeClient(baseURL: url, token: storedAddress == nil ? nil : storedToken.value)
+        if storedAddress == nil, storedToken.value != nil {
+            Logger.library.notice("AUTH token without address at start: not handed to the client")
+        }
         self.isLoggedIn = state.signedIn
         self.accessUnknown = state.unknown
         apiClient.accessUnknown = state.unknown
@@ -131,8 +138,11 @@ final class AuthViewModel: ObservableObject {
         let storedURLString = storedURL.value ?? ""
         serverURLString = storedURLString
         Self.sweepCookies(ofStored: storedURLString)
-        if let url = Self.normalizedURL(from: storedURLString) { apiClient.updateBaseURL(url) }
-        if let token = storedToken.value { apiClient.updateToken(token) }
+        // As at the start: a token only beside its address.
+        if let url = Self.normalizedURL(from: storedURLString) {
+            apiClient.updateBaseURL(url)
+            if let token = storedToken.value { apiClient.updateToken(token) }
+        }
         apiClient.accessUnknown = false
         accessUnknown = false
         isLoggedIn = state.signedIn
@@ -208,11 +218,11 @@ final class AuthViewModel: ObservableObject {
         signInMethods = (typed, methods)
     }
 
-    /// Signs out with address and token deleted, and reads both back: a
-    /// delete that did not hold is named in the log, never taken as done.
+    /// Signs out with address and token deleted, each once through the
+    /// seam (the token by `logout()`), and reads both back: a delete that
+    /// did not hold is named in the log, never taken as done.
     private func signOutLeavingNoPair() {
         deleteKey(KeychainKey.serverURL)
-        deleteKey(KeychainKey.apiToken)
         logout()
         let address = KeychainStore.read(forKey: KeychainKey.serverURL) == .missing ? "gone" : "stands"
         let token = KeychainStore.read(forKey: KeychainKey.apiToken) == .missing ? "gone" : "stands"
@@ -533,7 +543,7 @@ final class AuthViewModel: ObservableObject {
 
     /// The USER's sign-out. The only path that may drop the token.
     func logout() {
-        KeychainStore.delete(forKey: KeychainKey.apiToken)
+        deleteKey(KeychainKey.apiToken)
         // Empty the client too. `isAvailable` (tab visibility, search
         // fan-out) must flip with the logout, not only the root switch.
         apiClient.clearToken()
