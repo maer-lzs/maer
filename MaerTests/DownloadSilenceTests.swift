@@ -86,6 +86,9 @@ struct DownloadSilenceTests {
             case startThenSilent(head: String, body: Data)
             /// The head and the body, then close.
             case whole(head: String, body: Data)
+            /// The head and the body but its last `tail` bytes, after `gap`
+            /// seconds those, then close.
+            case withTail(head: String, body: Data, tail: Int, gap: Double)
         }
         private let listener: NWListener
         private let reply: @Sendable (String) -> Reply
@@ -117,6 +120,14 @@ struct DownloadSilenceTests {
                         })
                     case .startThenSilent(let head, let body):
                         connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in })
+                    case .withTail(let head, let body, let tail, let gap):
+                        let cut = body.count - tail
+                        connection.send(content: Data(head.utf8) + body.subdata(in: 0..<cut), completion: .contentProcessed { _ in })
+                        DispatchQueue.global().asyncAfter(deadline: .now() + gap) {
+                            connection.send(content: body.subdata(in: cut..<body.count), completion: .contentProcessed { _ in
+                                DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { connection.cancel() }
+                            })
+                        }
                     case .dribble(let head, let body, let chunks, let every, let wait):
                         DispatchQueue.global().asyncAfter(deadline: .now() + wait) {
                             connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in })

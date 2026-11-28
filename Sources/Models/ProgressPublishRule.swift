@@ -32,7 +32,8 @@ nonisolated enum ProgressPublishRule {
     ///     not downloading (paused, failed, done or unknown).
     ///   - lastPublished: the last fraction that went out, `nil` before the first.
     ///   - fraction: the new report; below zero means the size is unknown.
-    static func outcome(current: Double?, lastPublished: Double?, fraction: Double) -> Outcome {
+    ///   - trackEnd: stub, not read yet.
+    static func outcome(current: Double?, lastPublished: Double?, fraction: Double, trackEnd: Bool = false) -> Outcome {
         guard let current else { return .skip }
         if fraction < 0 {
             return current < 0 ? .skip : .indeterminate

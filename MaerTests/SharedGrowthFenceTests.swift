@@ -245,7 +245,10 @@ struct SharedGrowthFenceTests {
     /// that without Mär Sync, or with a service without a catalogue, every
     /// source has answered at the start; the inner run takes it as a seam
     /// without a default.
-    nonisolated static let sourcesStock = 803
+    /// 801: the download loop hands its reports and its task to the
+    /// manager running it, not to the app's one; in the app they are the
+    /// same, a witness's own manager now sees them.
+    nonisolated static let sourcesStock = 801
 
     /// A line that names `.shared` as the browser session of the system's
     /// sign-in window (`preferredBrowserSession: .shared`) chooses a policy,

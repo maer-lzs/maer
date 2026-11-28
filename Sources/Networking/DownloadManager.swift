@@ -91,12 +91,12 @@ final class DownloadManager {
     /// at least one percent since the last publish, the end, or the switch
     /// to "size unknown" once. Cuts the invalidation storm during downloads
     /// from dozens per second to about a hundred per download.
-    private func publishProgress(itemId: String, fraction: Double) {
+    private func publishProgress(itemId: String, fraction: Double, trackEnd: Bool = false) {
         var current: Double?
         if case .downloading(let shown) = phase[itemId] { current = shown }
         switch ProgressPublishRule.outcome(current: current,
                                            lastPublished: lastPublishedFraction[itemId],
-                                           fraction: fraction) {
+                                           fraction: fraction, trackEnd: trackEnd) {
         case .skip:
             return
         case .indeterminate:
@@ -1183,17 +1183,19 @@ final class DownloadManager {
                     resumeData: resumeData,
                     statedBytes: stated,
                     claim: claim,
-                    onProgress: { fraction in
+                    // The manager running this loop takes its own reports
+                    // and task, so a witness's manager sees them too.
+                    onProgress: { [weak self] fraction in
                         Task { @MainActor in
                             // -1 = indeterminate (no server size); pass the
                             // sentinel through instead of scaling it.
                             let value = fraction < 0 ? -1 : baseProgress + fraction * perTrackWeight
-                            DownloadManager.shared.publishProgress(itemId: itemId, fraction: value)
+                            self?.publishProgress(itemId: itemId, fraction: value)
                         }
                     },
-                    onTask: { task in
+                    onTask: { [weak self] task in
                         Task { @MainActor in
-                            DownloadManager.shared.controls[itemId]?.currentTask = task
+                            self?.controls[itemId]?.currentTask = task
                         }
                     }
                 )
