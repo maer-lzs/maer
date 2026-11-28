@@ -181,15 +181,31 @@ actor CatalogIndexShelfReader {
     private var kept: [String: (version: Int, ordered: [CatalogIndexShelf.Entry])] = [:]
     /// How often a source's rows were parsed and ordered.
     private(set) var parsed = 0
-    /// Told once a source was read in this run, rows or no run.
+    /// Told once per source and run that the source answered, rows or no run.
     private var onAnswered: Answered?
+    /// The sources that answered in this run, so a listener attached later
+    /// hears them too: no answer depends on who came first.
+    private var answered: Set<String> = []
 
-    func setOnAnswered(_ answered: Answered?) {
+    /// Attaches the listener and tells it every source that answered before.
+    func setOnAnswered(_ answered: Answered?) async {
         onAnswered = answered
+        guard let answered else { return }
+        for source in self.answered.sorted() { await answered(source) }
     }
 
-    /// Stub: tells nothing yet.
-    func answeredWithoutIndex(_ sources: [String], by: String) async {}
+    /// Sources that answer without an index to read: no service, or a
+    /// service that carries no catalogue, has no bar to tell.
+    func answeredWithoutIndex(_ sources: [String], by: String) async {
+        Logger.library.notice("CATALOG index answered without an index by=\(by, privacy: .public) sources=\(sources.count)")
+        for source in sources { await noteAnswered(source) }
+    }
+
+    /// The source answered in this run; the listener hears it once.
+    private func noteAnswered(_ source: String) async {
+        guard answered.insert(source).inserted else { return }
+        await onAnswered?(source)
+    }
 
     init(read: @escaping Read, version: Version? = nil) {
         self.read = read
@@ -235,6 +251,8 @@ actor CatalogIndexShelfReader {
     }
 
     private func ordered(_ source: String) async -> [CatalogIndexShelf.Entry]? {
+        // A kept version was an answer already, noted when it was read; a
+        // listener attached since hears it from `setOnAnswered`.
         if let version, let held = kept[source], await version(source) == held.version {
             return held.ordered.isEmpty ? nil : held.ordered
         }
@@ -243,10 +261,11 @@ actor CatalogIndexShelfReader {
             read = try await self.read(source)
         } catch {
             // A failed read is no answer: the source stays as unknown as before.
+            Logger.library.notice("CATALOG index \(source, privacy: .public) read failed, no answer: \(FailureReason.of(error), privacy: .public)")
             return nil
         }
         // Rows or no run: the index answered for this source in this run.
-        await onAnswered?(source)
+        await noteAnswered(source)
         guard let fresh = read, fresh.version > 0 else { return nil }
         if let held = kept[source], held.version == fresh.version {
             return held.ordered.isEmpty ? nil : held.ordered

@@ -241,7 +241,11 @@ struct SharedGrowthFenceTests {
     /// the store's hook where it starts, a witness's own sync never.
     /// 802: the app's catalog provider is handed the app's reader of the
     /// index, which tells it per source that the index answered.
-    nonisolated static let sourcesStock = 802
+    /// 803: the run of the index names the app's reader of the index, so
+    /// that without Mär Sync, or with a service without a catalogue, every
+    /// source has answered at the start; the inner run takes it as a seam
+    /// without a default.
+    nonisolated static let sourcesStock = 803
 
     /// A line that names `.shared` as the browser session of the system's
     /// sign-in window (`preferredBrowserSession: .shared`) chooses a policy,

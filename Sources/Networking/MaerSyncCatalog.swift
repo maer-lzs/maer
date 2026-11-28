@@ -224,11 +224,16 @@ nonisolated enum CatalogIndexRun {
 
     /// Reads every due source of the app from the signed-in service, one
     /// after the other; without Mär Sync nothing runs. A service without a
-    /// catalogue is asked again only the next day.
+    /// catalogue is asked again only the next day. Without Mär Sync, and
+    /// with a service without a catalogue, every source of archive.org has
+    /// answered: there is no index whose bars could be waited for.
     @MainActor static func runIfDue(store: CatalogRowStore, reader: any MaerSyncCatalogReading = MaerSyncHTTP(),
                                     index: CatalogIndexShelfReader = .shared,
                                     access stored: () -> MaerSyncAccess? = { MaerSyncAccess.stored() }) async {
-        guard let access = stored() else { return }
+        guard let access = stored() else {
+            await index.answeredWithoutIndex(CatalogIndexShelf.sources, by: "no-service")
+            return
+        }
         let ask: Ask = { try await reader.catalog($0, access: access) }
         await runIfDue(store: store, ask: ask, sources: sources(.live), index: index)
     }
@@ -237,7 +242,7 @@ nonisolated enum CatalogIndexRun {
     @MainActor private static var running = false
 
     @MainActor static func runIfDue(store: CatalogRowStore, ask: @escaping Ask, sources: [CatalogIndexSource],
-                                    index: CatalogIndexShelfReader = .shared) async {
+                                    index: CatalogIndexShelfReader? = nil) async {
         guard !running else { return }
         running = true
         defer { running = false }
@@ -259,6 +264,8 @@ nonisolated enum CatalogIndexRun {
                         Logger.library.error("CATALOG index \(other.rawValue, privacy: .public) read not noted: \(FailureReason.of(error), privacy: .public)")
                     }
                 }
+                // The app's run names the app's reader; a witness without one tells nobody.
+                await index?.answeredWithoutIndex(CatalogIndexShelf.sources, by: "no-catalog")
                 return
             }
         }

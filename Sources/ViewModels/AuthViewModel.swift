@@ -234,7 +234,7 @@ final class AuthViewModel: ObservableObject {
     /// caller signs out when it did not, so no pair is left mixed.
     private func putBackAddress(_ address: String?) -> Bool {
         guard let address else {
-            KeychainStore.delete(forKey: KeychainKey.serverURL)
+            deleteKey(KeychainKey.serverURL)
             return true
         }
         return saveAddress(address)

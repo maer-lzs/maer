@@ -16,7 +16,7 @@ import Testing
 @Suite(.serialized)
 struct IndexBarSourceTests {
     let licence = "http://creativecommons.org/licenses/by/3.0/"
-    nonisolated static let sources = ["librivox", "archive-buch", "otr", "netlabel", "schellack"]
+    nonisolated static let sources = CatalogIndexShelf.sources
 
     actor Answers {
         var sources: [String] = []

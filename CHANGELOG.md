@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Free titles can be kept without Mär Sync.** If the app could not read
+its list of titles barred from downloading, it waited for the catalogue
+of Mär Sync before letting you keep a title from archive.org. Without
+Mär Sync, or with a service that carries no catalogue, it waited for an
+answer that never came, until you opened every shelf. Now it knows at
+the start that there is nothing to wait for.
+
 **Mär Sync tells an error from silence.** When the service or the proxy
 in front of it answers with an error, such as 502, the Mär Sync page
 now says "The service answered with an error." with the status behind
