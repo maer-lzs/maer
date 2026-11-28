@@ -93,6 +93,9 @@ final class FreeCatalogProvider: AudioProvider {
     private(set) var barSaves = 0
     private var pendingBarSave: Task<Void, Never>?
 
+    /// The index answered for `source` in this run.
+    func indexAnswered(source: String) {}
+
     /// The bars into their document, sorted. The set follows wholly from
     /// the index read in this run, so an empty one is knowledge, not a
     /// failed read, and may replace a document that did not read. Such a

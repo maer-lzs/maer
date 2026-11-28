@@ -163,14 +163,22 @@ nonisolated enum CatalogIndexShelf {
 /// Reads the index of a source once per version and answers the questions
 /// of the rows from it.
 actor CatalogIndexShelfReader {
-    typealias Read = @Sendable (_ source: String) async -> (version: Int, rows: [Data])?
+    /// The rows of a source; nil when it has no run, a throw when the read failed.
+    typealias Read = @Sendable (_ source: String) async throws -> (version: Int, rows: [Data])?
     typealias Version = @Sendable (_ source: String) async -> Int?
+    typealias Answered = @Sendable (_ source: String) async -> Void
 
     private let read: Read
     private let version: Version?
     private var kept: [String: (version: Int, ordered: [CatalogIndexShelf.Entry])] = [:]
     /// How often a source's rows were parsed and ordered.
     private(set) var parsed = 0
+    /// Told once a source was read in this run, rows or no run.
+    private var onAnswered: Answered?
+
+    func setOnAnswered(_ answered: Answered?) {
+        onAnswered = answered
+    }
 
     init(read: @escaping Read, version: Version? = nil) {
         self.read = read
@@ -219,7 +227,7 @@ actor CatalogIndexShelfReader {
         if let version, let held = kept[source], await version(source) == held.version {
             return held.ordered.isEmpty ? nil : held.ordered
         }
-        guard let fresh = await read(source), fresh.version > 0 else { return nil }
+        guard let fresh = try? await read(source), fresh.version > 0 else { return nil }
         if let held = kept[source], held.version == fresh.version {
             return held.ordered.isEmpty ? nil : held.ordered
         }

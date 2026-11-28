@@ -108,6 +108,7 @@ struct IndexBarRestartTests {
         #expect(!provider.mayKeep(itemId: id("held-a")), "an unread bar document counted as empty")
         _ = try indexRow(provider, "held-a", load: true)
         #expect(provider.mayKeep(itemId: id("held-a")), "the index read in this run did not end the caution")
+        for source in IndexBarSourceTests.sources { provider.indexAnswered(source: source) }
         await provider.awaitPendingSave()
         #expect((try? Data(contentsOf: document)) != nil, "the bars were not written anew in a readable form")
         #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent(FreeCatalogProvider.keptDocument).path),
@@ -125,6 +126,7 @@ struct IndexBarRestartTests {
         #expect(!provider.mayKeep(itemId: id("held-b")), "a bar document of another form counted as empty")
         _ = try indexRow(provider, "held-b", load: false)
         _ = try indexRow(provider, "free-b", load: true)
+        for source in IndexBarSourceTests.sources { provider.indexAnswered(source: source) }
         await provider.awaitPendingSave()
         #expect(provider.mayKeep(itemId: id("free-b")))
         #expect(!provider.mayKeep(itemId: id("held-b")))
