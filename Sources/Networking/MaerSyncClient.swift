@@ -184,6 +184,12 @@ nonisolated enum MaerSyncFailure: Error, Equatable, Sendable {
     }
 }
 
+/// The status the service answered with, for the one place that puts a
+/// number behind a sentence; the named cases carry none.
+extension MaerSyncFailure: ReportedCode {
+    nonisolated var reportedCode: Int? { nil }
+}
+
 /// The last refusal the service gave this device, for the settings page:
 /// a refused write is the one failure that must not stay silent (a pot
 /// that shrank, a format the service holds newer), and the queue waits

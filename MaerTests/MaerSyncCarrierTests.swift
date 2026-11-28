@@ -159,8 +159,12 @@ struct MaerSyncCarrierTests {
         /// case drive a refusal that is not a throw, which is exactly the
         /// shape a proxy gives from outside its network.
         var healthStatus: Int? = 200
+        /// A failure the health route throws instead of answering, such as
+        /// an answer that does not read.
+        var healthFailure: Error?
         func health(at baseURL: URL) async throws -> Int? {
             try gate()
+            if let healthFailure { throw healthFailure }
             return healthStatus
         }
 
@@ -949,7 +953,8 @@ struct MaerSyncCarrierTests {
         #expect(await MaerSyncSignIn.perform(address: "https://sync.example.test", owner: "owner-a", password: "wrong", device: "dev-a", transport: transport) == .refused)
         transport.refuseToken = false
         transport.offline = true
-        #expect(await MaerSyncSignIn.perform(address: "https://sync.example.test", owner: "owner-a", password: "s", device: "dev-a", transport: transport) == .unreachable("status(503)"))
+        // The fake's offline is a 503: a status, so an answer and no silence.
+        #expect(await MaerSyncSignIn.perform(address: "https://sync.example.test", owner: "owner-a", password: "s", device: "dev-a", transport: transport) == .answeredWithError(status: 503))
         transport.offline = false
 
         let outcome = await MaerSyncSignIn.perform(address: " https://sync.example.test/ ", owner: " owner-a ", password: "s", device: "dev-a", transport: transport)
@@ -982,12 +987,12 @@ struct MaerSyncCarrierTests {
         transport.healthStatus = 200
     }
 
-    @Test("a status is not yet a verdict: 200 reached, 403 from the wrong network, everything else silence")
+    @Test("a status is not yet a verdict: 200 reached, 403 from the wrong network, every other status an answer with an error")
     func statusBecomesTheSentence() {
         #expect(MaerSyncSignIn.reach(forStatus: 200) == .reached)
         #expect(MaerSyncSignIn.reach(forStatus: 403) == .blockedHere)
-        #expect(MaerSyncSignIn.reach(forStatus: 404) == .silent)
-        #expect(MaerSyncSignIn.reach(forStatus: 503) == .silent)
+        #expect(MaerSyncSignIn.reach(forStatus: 404) == .answeredWithError(status: 404))
+        #expect(MaerSyncSignIn.reach(forStatus: 503) == .answeredWithError(status: 503))
         // No response object at all is silence, not a refusal: nothing said
         // anything, so nothing may be claimed about a network.
         #expect(MaerSyncSignIn.reach(forStatus: nil) == .silent)

@@ -33,6 +33,12 @@ enum MaerSyncSignIn {
         /// VPN gives this when the device is outside the tunnel, and
         /// "did not answer" would send the person to the wrong end.
         case blockedHere
+        /// The service answered, with a status that is no refusal of its
+        /// own name (404, 500, 502, 503). An answer, not silence: the person
+        /// looks at the service, not at their network.
+        case answeredWithError(status: Int)
+        /// The service answered, but the answer did not read. An answer too.
+        case answerUnreadable
         case unreachable(String)
         /// iOS refused the plain http address before a byte left the
         /// device (App Transport Security, URLError -1022). The service was
@@ -87,6 +93,11 @@ enum MaerSyncSignIn {
         /// answered with a refusal from outside its network, which is a
         /// different end of the line than a service that says nothing.
         case blockedHere
+        /// The same answer the sign-in tells apart: a status that is no
+        /// refusal of its own name.
+        case answeredWithError(status: Int)
+        /// The same answer the sign-in tells apart: it did not read.
+        case answerUnreadable
         case silent
         /// The same refusal the sign-in tells apart: the platform, not the
         /// service, said no, and nothing was asked.
@@ -122,6 +133,17 @@ enum MaerSyncSignIn {
         case 403: return .blockedHere
         default: return .silent
         }
+    }
+
+    /// The sentence both buttons show for a status that is an answer.
+    /// Pure, so the two buttons cannot tell two stories about one status.
+    nonisolated static func sentence(answeredWithError status: Int) -> String {
+        String(localized: "The service did not answer.")
+    }
+
+    /// The sentence both buttons show for an answer that did not read.
+    nonisolated static func sentenceForUnreadableAnswer() -> String {
+        String(localized: "The service did not answer.")
     }
 
     /// `acceptingKey` is the person's answer to a `keyChanged` event: the

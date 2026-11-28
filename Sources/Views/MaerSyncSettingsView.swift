@@ -377,6 +377,10 @@ struct MaerSyncSettingsView: View {
                 // so the two buttons cannot tell two stories about one 403.
                 setStatus(await AccessGuard.sentence(after: String(localized: "The service is not reachable from this network."),
                                                      address: serverURL), isError: true)
+            case .answeredWithError(let status):
+                setStatus(MaerSyncSignIn.sentence(answeredWithError: status), isError: true)
+            case .answerUnreadable:
+                setStatus(MaerSyncSignIn.sentenceForUnreadableAnswer(), isError: true)
             case .silent:
                 setStatus(await AccessGuard.sentence(after: String(localized: "The service did not answer."),
                                                      address: serverURL), isError: true)
@@ -470,6 +474,10 @@ struct MaerSyncSettingsView: View {
             setStatus(String(localized: "The service refused the sign-in."), isError: true)
         case .blockedHere:
             setStatus(String(localized: "The service is not reachable from this network."), isError: true)
+        case .answeredWithError(let status):
+            setStatus(MaerSyncSignIn.sentence(answeredWithError: status), isError: true)
+        case .answerUnreadable:
+            setStatus(MaerSyncSignIn.sentenceForUnreadableAnswer(), isError: true)
         case .unreachable:
             setStatus(String(localized: "The service did not answer."), isError: true)
         case .plainAddressRefused:

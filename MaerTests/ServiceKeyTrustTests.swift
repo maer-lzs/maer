@@ -232,7 +232,8 @@ struct ServiceKeyTrustTests {
         #expect(await signIn(transport, at: host) == .serviceIsOlder)
         transport.keyPathAbsent = false
         transport.offline = true
-        #expect(await signIn(transport, at: host) == .unreachable("status(503)"))
+        // The fake's offline is a 503: a status, so an answer and no silence.
+        #expect(await signIn(transport, at: host) == .answeredWithError(status: 503))
         transport.offline = false
 
         #expect(transport.tokenRequests == 0, "the secret never left for a service without a key")
