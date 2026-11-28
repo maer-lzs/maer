@@ -125,5 +125,22 @@ struct SignOutReadBackTests {
         #expect(server.requests.allSatisfy { !($0.authorization ?? "").contains("token-left") },
                 "a request carried the token left behind: \(server.requests.map(\.path))")
     }
+
+    final class Unlock { var open = false }
+
+    @Test("a token left without an address stays out of the client on the read after the first unlock")
+    func aTokenLeftWithoutAddressStaysOutOnTheReread() {
+        let unlock = Unlock()
+        let auth = AuthViewModel(read: { key in
+            guard unlock.open else { return .unreadable }
+            return key == KeychainKey.apiToken ? .value("token-left") : .missing
+        })
+        // The precondition: the start could not read the keychain.
+        #expect(auth.accessUnknown)
+        unlock.open = true
+        #expect(!auth.rereadIfUnknown(), "a token without an address reads as signed in")
+        #expect(auth.apiClient.token == nil, "the re-read handed the client a token without an address: \(auth.apiClient.token ?? "-")")
+        #expect(!auth.apiClient.isAvailable)
+    }
 }
 #endif
