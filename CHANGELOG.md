@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**The download ring moves on at the end of each track.** When a title
+with several tracks downloads, the ring now stands on the share of each
+finished track right away. Before, it could stop just short of it until
+the next track sent its first bytes.
+
 **Free titles can be kept without Mär Sync.** If the app could not read
 its list of titles barred from downloading, it waited for the catalogue
 of Mär Sync before letting you keep a title from archive.org. Without

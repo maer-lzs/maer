@@ -1203,6 +1203,9 @@ final class DownloadManager {
                 // The backup exclusion sits on the Downloads directory, once.
 
                 completedFraction += perTrackWeight
+                // The end of the track goes out through the rule, so the ring
+                // does not wait for the next track's first piece.
+                publishProgress(itemId: itemId, fraction: completedFraction, trackEnd: true)
             }
 
             // Loaded means every track lies here as a file: a track the
