@@ -148,7 +148,10 @@ enum AppHousekeeping {
             SyncHistoryStore.rereadDeviceIdIfUnknown(by: "scene active")
             // First: a sync access unreadable at start is read again, so the
             // pull below already goes over the service.
-            AccessFollowers.followOnceTheAccessReads(by: "scene active")
+            if AccessFollowers.followOnceTheAccessReads(by: "scene active") {
+                // The index waited on the unknown access; the read decides now.
+                Task { await FreeCatalogStore.shared.indexOnceTheAccessReads() }
+            }
             // Pull only: coming back is not an occasion to write the pot.
             let stands = pot
             stands.reconcile(pushing: false, caller: "scene active")

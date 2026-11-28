@@ -52,7 +52,10 @@ final class FreeCatalogStore: ObservableObject {
 
     /// The sync access became readable after the start: the index is asked
     /// once more, and the read decides now (`CatalogIndexRun.runIfDue`).
-    func indexOnceTheAccessReads() async {}
+    func indexOnceTheAccessReads() async {
+        guard let store = await rowStore() else { return }
+        await runIndex(store)
+    }
 
     private var restored = false
     private var restoring: Task<Void, Never>?

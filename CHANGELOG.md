@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Titles barred from downloading stay barred after a restart while the
+device is locked.** If the app started before the device was first
+unlocked, it could not read its Mär Sync sign-in and took that for no Mär
+Sync at all, so it stopped holding back titles from archive.org that the
+catalogue had barred. Now it waits until the sign-in can be read when you
+come back to the app, and decides then.
+
 **The download ring moves on at the end of each track.** When a title
 with several tracks downloads, the ring now stands on the share of each
 finished track right away. Before, it could stop just short of it until

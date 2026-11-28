@@ -248,7 +248,9 @@ struct SharedGrowthFenceTests {
     /// 801: the download loop hands its reports and its task to the
     /// manager running it, not to the app's one; in the app they are the
     /// same, a witness's own manager now sees them.
-    nonisolated static let sourcesStock = 801
+    /// 802: the return to the app runs the app's catalogue index once the
+    /// sync access reads, so an unknown access at start decides later.
+    nonisolated static let sourcesStock = 802
 
     /// A line that names `.shared` as the browser session of the system's
     /// sign-in window (`preferredBrowserSession: .shared`) chooses a policy,

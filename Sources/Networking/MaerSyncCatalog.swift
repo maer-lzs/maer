@@ -226,14 +226,24 @@ nonisolated enum CatalogIndexRun {
     /// after the other; without Mär Sync nothing runs. A service without a
     /// catalogue is asked again only the next day. Without Mär Sync, and
     /// with a service without a catalogue, every source of archive.org has
-    /// answered: there is no index whose bars could be waited for.
+    /// answered: there is no index whose bars could be waited for. An access
+    /// that cannot be read (the device not unlocked since it started) is no
+    /// answer: unknown never becomes empty, the read again on the return to
+    /// the app decides (`FreeCatalogStore.indexOnceTheAccessReads`).
     /// `chosen` names the sources for a witness; the app reads its switches.
     @MainActor static func runIfDue(store: CatalogRowStore, reader: any MaerSyncCatalogReading = MaerSyncHTTP(),
                                     index: CatalogIndexShelfReader = .shared,
                                     sources chosen: [CatalogIndexSource]? = nil,
                                     read: () -> MaerSyncAccessRead = { MaerSyncAccess.read() }) async {
-        guard let access = read().access else {
+        let access: MaerSyncAccess
+        switch read() {
+        case .access(let known):
+            access = known
+        case .absent:
             await index.answeredWithoutIndex(CatalogIndexShelf.sources, by: "no-service")
+            return
+        case .unknown:
+            Logger.library.notice("CATALOG index waits: access unknown")
             return
         }
         let ask: Ask = { try await reader.catalog($0, access: access) }

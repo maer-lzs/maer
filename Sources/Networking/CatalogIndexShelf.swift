@@ -183,7 +183,7 @@ actor CatalogIndexShelfReader {
     private(set) var parsed = 0
     /// Told once per source and run that the source answered, rows or no run.
     private var onAnswered: Answered?
-    /// The sources that answered in this run, so a listener attached later
+    /// The sources that answered since the process started, so a listener attached later
     /// hears them too: no answer depends on who came first.
     private var answered: Set<String> = []
 
@@ -196,12 +196,15 @@ actor CatalogIndexShelfReader {
 
     /// Sources that answer without an index to read: no service, or a
     /// service that carries no catalogue, has no bar to tell.
+    /// The line comes at every run, because it says why; `new` counts the
+    /// sources that answer only now.
     func answeredWithoutIndex(_ sources: [String], by: String) async {
-        Logger.library.notice("CATALOG index answered without an index by=\(by, privacy: .public) sources=\(sources.count)")
+        let new = Set(sources).subtracting(answered).count
+        Logger.library.notice("CATALOG index answered without an index by=\(by, privacy: .public) sources=\(sources.count) new=\(new)")
         for source in sources { await noteAnswered(source) }
     }
 
-    /// The source answered in this run; the listener hears it once.
+    /// The source answered since the process started; the listener hears it once.
     private func noteAnswered(_ source: String) async {
         guard answered.insert(source).inserted else { return }
         await onAnswered?(source)

@@ -76,9 +76,12 @@ enum AccessFollowers {
     /// session goes on as after a sign-in and every runner starts again
     /// (`restart`). While it is unknown the families stay with the service
     /// and nothing goes to iCloud (`MaerSyncAccessRead.servesFamilies`).
-    static func followOnceTheAccessReads(by caller: String) {
-        guard MaerSyncCarriers.session.rereadIfUnknown() else { return }
+    /// Answers whether the access became known now.
+    @discardableResult
+    static func followOnceTheAccessReads(by caller: String) -> Bool {
+        guard MaerSyncCarriers.session.rereadIfUnknown() else { return false }
         register.followAll(by: caller, restart: true)
+        return true
     }
 
     /// An accepted key change names the same account: the runners keep
