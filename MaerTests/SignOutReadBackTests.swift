@@ -1,0 +1,129 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import Foundation
+import OSLog
+import Testing
+@testable import Maer
+
+/// A sign-out deletes each key once, through the one seam, and reads both
+/// back after: a token the seam left standing is named in the log, never
+/// deleted a second time behind the seam's back. A token left without an
+/// address goes to no host after a restart, and no new sign-in takes it.
+@MainActor
+@Suite(.serialized)
+struct SignOutReadBackTests {
+    /// A model whose sign-in fails on the way back (the address before is
+    /// not put back), so it signs out leaving no pair; every delete it asks
+    /// is written down, and `keeps` stays in the keychain.
+    private func signingOut(keeping keeps: String?, deletes: @escaping (String) -> Void) -> AuthViewModel {
+        var saves = 0
+        return AuthViewModel(read: { key in
+            switch key {
+            case KeychainKey.serverURL: return .value("https://abs.a.example")
+            case KeychainKey.apiToken: return .value("token-of-a")
+            default: return .missing
+            }
+        }, saveAddress: { address in
+            saves += 1
+            if saves == 1 { KeychainStore.save(address, forKey: KeychainKey.serverURL); return true }
+            return false
+        }, storeToken: { _ in .old }, deleteKey: { key in
+            deletes(key)
+            if key != keeps { KeychainStore.delete(forKey: key) }
+        })
+    }
+
+    private func readBackLines(since: Date) throws -> [String] {
+        let logStore = try OSLogStore(scope: .currentProcessIdentifier)
+        return try logStore.getEntries(at: logStore.position(date: since)).compactMap { $0 as? OSLogEntryLog }
+            .filter { $0.subsystem == AppLogSubsystem.value && $0.category == "library" }
+            .map(\.composedMessage).filter { $0.hasPrefix("AUTH sign-out read back") }
+    }
+
+    @Test("a token the seam leaves standing on the way out is read back as standing")
+    func aTokenThatDoesNotGoIsReadBack() async throws {
+        let stand = ABSSignInSwitchTests.Stand()
+        defer { stand.restore() }
+        KeychainStore.save("https://abs.a.example", forKey: KeychainKey.serverURL)
+        KeychainStore.save("token-of-a", forKey: KeychainKey.apiToken)
+        let server = try await ABSLoopback.start(login: .accept("token-of-b"), libraries: .accept)
+        defer { server.stop() }
+        let since = Date()
+        let auth = signingOut(keeping: KeychainKey.apiToken, deletes: { _ in })
+        auth.serverURLString = server.address
+        auth.loginMode = .password
+        auth.username = "hoerer"
+        auth.password = "passwort-fuer-b"
+        await auth.connect()
+        #expect(!auth.isLoggedIn)
+        let lines = try readBackLines(since: since)
+        // Other sign-outs of the suite write their lines in the same window.
+        #expect(lines.contains { $0.contains("address=gone") && $0.contains("token=stands") }, "the line: \(lines)")
+    }
+
+    @Test("logout deletes the token through the seam and never behind it")
+    func logoutDeletesTheTokenThroughTheSeam() {
+        let stand = ABSSignInSwitchTests.Stand()
+        defer { stand.restore() }
+        KeychainStore.save("token-kept", forKey: KeychainKey.apiToken)
+        var asked: [String] = []
+        let auth = AuthViewModel(read: { _ in .missing }, deleteKey: { asked.append($0) })
+        auth.logout()
+        #expect(asked == [KeychainKey.apiToken], "\(asked)")
+        #expect(KeychainStore.load(forKey: KeychainKey.apiToken) == "token-kept", "logout deleted the token behind the seam")
+    }
+
+    @Test("a sign-out leaving no pair asks the seam for each key once")
+    func aSignOutDeletesEachKeyOnce() async throws {
+        let stand = ABSSignInSwitchTests.Stand()
+        defer { stand.restore() }
+        KeychainStore.save("https://abs.a.example", forKey: KeychainKey.serverURL)
+        KeychainStore.save("token-of-a", forKey: KeychainKey.apiToken)
+        let server = try await ABSLoopback.start(login: .accept("token-of-b"), libraries: .accept)
+        defer { server.stop() }
+        var asked: [String] = []
+        let auth = signingOut(keeping: nil, deletes: { asked.append($0) })
+        auth.serverURLString = server.address
+        auth.loginMode = .password
+        auth.username = "hoerer"
+        auth.password = "passwort-fuer-b"
+        await auth.connect()
+        #expect(!auth.isLoggedIn)
+        #expect(asked.sorted() == [KeychainKey.apiToken, KeychainKey.serverURL].sorted(), "\(asked)")
+    }
+
+    @Test("Fence: the token leaves the keychain only through the seam", .needsTheSources)
+    func theTokenGoesOnlyThroughTheSeam() throws {
+        let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/AuthViewModel.swift"))
+        #expect(!source.contains("KeychainStore.delete(forKey: KeychainKey.apiToken)"), "a delete of the token behind the seam")
+    }
+
+    @Test("a token left without an address goes to no host after a restart, and no new sign-in takes it")
+    func aTokenLeftWithoutAddressGoesNowhere() async throws {
+        let stand = ABSSignInSwitchTests.Stand()
+        defer { stand.restore() }
+        KeychainStore.delete(forKey: KeychainKey.serverURL)
+        KeychainStore.save("token-left", forKey: KeychainKey.apiToken)
+        // The start after the restart reads the keychain as it stands.
+        let auth = AuthViewModel()
+        #expect(!auth.isLoggedIn)
+        #expect(auth.apiClient.token == nil, "the client holds a token without an address: \(auth.apiClient.token ?? "-")")
+        #expect(!auth.apiClient.isAvailable)
+        let server = try await ABSLoopback.start(login: .accept("token-of-b"), libraries: .accept)
+        defer { server.stop() }
+        auth.serverURLString = server.address
+        auth.loginMode = .password
+        auth.username = "hoerer"
+        auth.password = "passwort-fuer-b"
+        await auth.connect()
+        #expect(auth.isLoggedIn)
+        #expect(auth.apiClient.token == "token-of-b")
+        #expect(server.requests.allSatisfy { !($0.authorization ?? "").contains("token-left") },
+                "a request carried the token left behind: \(server.requests.map(\.path))")
+    }
+}
+#endif
