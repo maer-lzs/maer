@@ -16,7 +16,11 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct MaerSyncSignOutReadBackTests {
-    let base = URL(string: "https://sync-signout.example.test")!
+    /// The address and account of the other sign-in witnesses of the host
+    /// (`FeedAuthWayTests`): a sign-in of another account counts as a change
+    /// of owner, and that replaces the feed credentials of the next witness.
+    let base = URL(string: "https://sync.example.test")!
+    let owner = "probe"
 
     /// The host's own access, put back afterwards, with the mark of this
     /// case's address lifted.
@@ -38,7 +42,7 @@ struct MaerSyncSignOutReadBackTests {
     private func signedIn() throws -> Stand {
         let stand = Stand()
         try #require(MaerSyncAccess.stored() == nil, "the test host carries a service access")
-        MaerSyncSignIn.store(MaerSyncAccess(baseURL: base, token: "token-of-a"), owner: "owner-a")
+        MaerSyncSignIn.store(MaerSyncAccess(baseURL: base, token: "token-of-a"), owner: owner)
         FeedKeyStore.keep(Data(repeating: 7, count: 32), for: base)
         return stand
     }
@@ -81,7 +85,7 @@ struct MaerSyncSignOutReadBackTests {
         MaerSyncSignIn.signOut(delete: seam(keeping: nil, asked: asked))
         #expect(asked.keys.sorted() == [KeychainKey.maerSyncToken, feedAccount].sorted(), "\(asked.keys)")
         #expect(AppStorageKeys.maerSyncURLValue == base.absoluteString, "the address stays for the next sign-in")
-        #expect(AppStorageKeys.maerSyncOwnerValue == "owner-a", "the account stays for the next sign-in")
+        #expect(AppStorageKeys.maerSyncOwnerValue == owner, "the account stays for the next sign-in")
     }
 
     @Test("a clean sign-out reads both keys back as gone")
@@ -97,8 +101,10 @@ struct MaerSyncSignOutReadBackTests {
     @Test("Fence: the sign-out deletes its keys only through the seam", .needsTheSources)
     func theTokenGoesOnlyThroughTheSeam() throws {
         let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncSignIn.swift"))
+        // The body only: the signature names the default of the seam.
         let head = try #require(source.range(of: "static func signOut("))
-        let signOut = try #require(String(source[head.upperBound...]).components(separatedBy: "\n    }\n").first)
+        let open = try #require(source.range(of: "-> MaerSyncSignOutReadBack {", range: head.upperBound..<source.endIndex))
+        let signOut = try #require(String(source[open.upperBound...]).components(separatedBy: "\n    }\n").first)
         #expect(!signOut.contains("setMaerSyncToken(\"\")"), "the token deleted behind the seam")
         #expect(!signOut.contains("KeychainStore.delete("), "a key deleted behind the seam")
         #expect(!signOut.contains("FeedKeyStore.forget("), "the feed key deleted behind the seam")
@@ -119,7 +125,7 @@ struct MaerSyncSignOutReadBackTests {
         let stand = try signedIn()
         defer { stand.restore(base) }
         MaerSyncSignIn.signOut(delete: seam(keeping: KeychainKey.maerSyncToken, asked: Asked()))
-        MaerSyncSignIn.store(MaerSyncAccess(baseURL: base, token: "token-of-b"), owner: "owner-a")
+        MaerSyncSignIn.store(MaerSyncAccess(baseURL: base, token: "token-of-b"), owner: owner)
         #expect(MaerSyncAccess.stored()?.token == "token-of-b")
         #expect(MaerSyncCarriers.session.access?.token == "token-of-b", "the sign-in did not lift the sign-out")
     }

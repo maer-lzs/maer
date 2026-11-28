@@ -305,6 +305,8 @@ nonisolated enum AppStorageKeys {
     /// no service; the secret is sent once at sign-in and kept nowhere.
     static let maerSyncURL = "maerSyncURL"
     static let maerSyncOwner = "maerSyncOwner"
+    /// The addresses this device signed out of (`MaerSyncSignedOutMark`).
+    static let maerSyncSignedOut = "maerSyncSignedOut"
     static var maerSyncURLValue: String {
         get { UserDefaults.standard.string(forKey: maerSyncURL) ?? "" }
         set { UserDefaults.standard.set(newValue, forKey: maerSyncURL) }

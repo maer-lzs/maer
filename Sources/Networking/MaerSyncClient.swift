@@ -26,7 +26,12 @@ nonisolated struct MaerSyncAccess: Equatable, Sendable {
     static func read() -> MaerSyncAccessRead {
         let signpost = PerfSignpost.accessRead()
         defer { signpost.end() }
-        return MaerSyncAccessRead.of(url: AppStorageKeys.maerSyncURLValue, token: AppStorageKeys.maerSyncTokenRead)
+        let url = AppStorageKeys.maerSyncURLValue
+        // Under a sign-out mark a token that stayed is no access: the
+        // address stays on purpose, and with it a token would be a whole
+        // sign-in again after a restart.
+        if let base = MaerSyncPaths.normalized(url), MaerSyncSignedOutMark.isSet(base) { return .absent }
+        return MaerSyncAccessRead.of(url: url, token: AppStorageKeys.maerSyncTokenRead)
     }
 }
 

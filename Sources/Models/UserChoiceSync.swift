@@ -245,6 +245,9 @@ nonisolated enum UserChoiceCatalog {
         "jamendoClientId": .machine,
         "maerSyncURL": .machine,
         "maerSyncOwner": .machine,
+        // Device: this device signed out of the sync service at these
+        // addresses; a sign-in on another device does not sign this one in.
+        "maerSyncSignedOut": .device,
         // Machine: sync/queue state
         "pendingBookmarkOps": .machine,
         "absPendingPlayedWrites": .machine,

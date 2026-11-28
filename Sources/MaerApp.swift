@@ -271,6 +271,9 @@ struct MaerApp: App {
         // Row switches that one key used to share start from the old
         // choice, before the first render reads them.
         AppRows.carryOldChoices()
+        // A sign-out of the sync service whose token stayed is deleted again
+        // and read back; under its mark no session takes the token anyway.
+        MaerSyncSignIn.repeatSignOutAtStart()
         // The listening stock and its tables: installs the synchronous read of
         // the tables and loads the stock from them (from the old keys once, on
         // the first start of the move), so every write from here on lands in

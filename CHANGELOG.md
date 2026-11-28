@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Signing out of Mär Sync holds.** After you sign out, the app checks
+that the sign-in is really gone from the device. If it could not be
+removed, nothing syncs with it, also not after the app restarts, and
+the app tries again to remove it at the next start. Only a new sign-in
+connects again.
+
 **A sign-in token never goes out without its server.** If signing out
 of Audiobookshelf leaves the token behind without the server address,
 Mär no longer hands it to any request after a restart, and the next

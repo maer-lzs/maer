@@ -349,6 +349,8 @@ enum MaerSyncSignIn {
         AppStorageKeys.maerSyncURLValue = access.baseURL.absoluteString
         AppStorageKeys.maerSyncOwnerValue = owner
         AppStorageKeys.setMaerSyncToken(access.token)
+        // Only a sign-in lifts a sign-out at its address.
+        MaerSyncSignedOutMark.lift(access.baseURL)
         MaerSyncCarriers.session.reloadAccess()
         // The feed credentials change their way with the access: from
         // here on they travel with the service, so the twins that sat in
@@ -402,23 +404,48 @@ enum MaerSyncSignIn {
     /// out is not a reason to forget whom this device has met. The feed key
     /// goes: the next sign-in derives it again from the password, and a
     /// device signed out holds nothing that opens a sealed block.
+    ///
+    /// The mark comes first: from then on no session takes a token at this
+    /// address, also one the keychain kept, also after a restart. Both keys
+    /// go once each through `delete` and are read back into the log line
+    /// and the result; a token that stayed is named, never deleted a second
+    /// time behind the seam.
     @discardableResult
     static func signOut(delete: @escaping (String) -> Void = { KeychainStore.delete(forKey: $0) }) -> MaerSyncSignOutReadBack {
-        if let base = MaerSyncPaths.normalized(AppStorageKeys.maerSyncURLValue) { FeedKeyStore.forget(for: base) }
-        AppStorageKeys.setMaerSyncToken("")
+        let base = MaerSyncPaths.normalized(AppStorageKeys.maerSyncURLValue)
+        if let base { MaerSyncSignedOutMark.set(base) }
+        let readBack = deleteAndReadBack(at: base, delete: delete, by: "sign-out")
         MaerSyncCarriers.session.reloadAccess()
         // The way back: without the service the switch decides again, and
         // with the switch on the credentials return to the iCloud keychain.
         PodcastFeedAuth.rewriteAll(by: "sign-out")
         AccessFollowers.followAll(by: "sign-out")
-        return MaerSyncSignOutReadBack(token: .unknown, feedKey: .unknown)
+        return readBack
     }
 
-    /// At the start: a sign-out whose token stayed is deleted again and
-    /// read back. Nil when no sign-out is marked.
+    /// At the start: under a sign-out mark at the stored address, a token
+    /// or feed key still standing is deleted again and read back. Nil when
+    /// no sign-out is marked there; nothing is deleted when both are gone.
     @discardableResult
     static func repeatSignOutAtStart(delete: @escaping (String) -> Void = { KeychainStore.delete(forKey: $0) }) -> MaerSyncSignOutReadBack? {
-        nil
+        guard let base = MaerSyncPaths.normalized(AppStorageKeys.maerSyncURLValue),
+              MaerSyncSignedOutMark.isSet(base) else { return nil }
+        let now = readBack(at: base)
+        guard now != MaerSyncSignOutReadBack(token: .gone, feedKey: .gone) else { return now }
+        return deleteAndReadBack(at: base, delete: delete, by: "start")
+    }
+
+    private static func deleteAndReadBack(at base: URL?, delete: (String) -> Void, by: String) -> MaerSyncSignOutReadBack {
+        delete(KeychainKey.maerSyncToken)
+        if let account = base.flatMap(FeedKeyStore.account(for:)) { delete(account) }
+        let back = readBack(at: base)
+        Logger.library.notice("MAERSYNC sign-out read back by=\(by, privacy: .public) token=\(back.token.rawValue, privacy: .public) feedKey=\(back.feedKey.rawValue, privacy: .public)")
+        return back
+    }
+
+    private static func readBack(at base: URL?) -> MaerSyncSignOutReadBack {
+        let feed = base.flatMap(FeedKeyStore.account(for:)).map { MaerSyncKeyReadBack.of(KeychainStore.read(forKey: $0)) }
+        return MaerSyncSignOutReadBack(token: .of(AppStorageKeys.maerSyncTokenRead), feedKey: feed ?? .gone)
     }
 }
 
@@ -426,6 +453,15 @@ enum MaerSyncSignIn {
 /// readable now (a locked device), which is not gone.
 nonisolated enum MaerSyncKeyReadBack: String, Equatable, Sendable {
     case gone, stands, unknown
+
+    /// An item that is there but does not decode still stands.
+    static func of(_ read: KeychainRead) -> MaerSyncKeyReadBack {
+        switch read {
+        case .missing: return .gone
+        case .unreadable: return .unknown
+        case .value, .undecodable: return .stands
+        }
+    }
 }
 
 /// What a sign-out read back of the token and the feed key.
@@ -437,6 +473,36 @@ nonisolated struct MaerSyncSignOutReadBack: Equatable, Sendable {
 /// That this device signed out of the service at an address: while it
 /// stands, no session takes a token still standing there, and only a
 /// sign-in lifts it.
+/// Kept per device beside the address (`UserChoiceCatalog`, class device),
+/// as the normalized addresses.
 nonisolated enum MaerSyncSignedOutMark {
-    static func lift(_ base: URL, defaults: UserDefaults = AppStorageKeys.store) {}
+    static let key = AppStorageKeys.maerSyncSignedOut
+
+    static func isSet(_ base: URL, defaults: UserDefaults = .standard) -> Bool {
+        marks(defaults).contains(name(of: base))
+    }
+
+    /// One spelling per address: the sign-in hands its own URL, the
+    /// sign-out the normalized stored one, and both must meet.
+    private static func name(of base: URL) -> String {
+        (MaerSyncPaths.normalized(base.absoluteString) ?? base).absoluteString
+    }
+
+    static func set(_ base: URL, defaults: UserDefaults = .standard) {
+        var marks = marks(defaults)
+        guard marks.insert(name(of: base)).inserted else { return }
+        defaults.set(marks.sorted(), forKey: key)
+        Logger.library.notice("MAERSYNC signed out mark set host=\(base.host ?? "-", privacy: .public)")
+    }
+
+    static func lift(_ base: URL, defaults: UserDefaults = .standard) {
+        var marks = marks(defaults)
+        guard marks.remove(name(of: base)) != nil else { return }
+        if marks.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(marks.sorted(), forKey: key) }
+        Logger.library.notice("MAERSYNC signed out mark lifted host=\(base.host ?? "-", privacy: .public)")
+    }
+
+    private static func marks(_ defaults: UserDefaults) -> Set<String> {
+        Set(defaults.stringArray(forKey: key) ?? [])
+    }
 }
