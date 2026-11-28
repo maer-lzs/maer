@@ -1096,6 +1096,9 @@ struct UserChoiceGateTests {
             "podcastICloudSync", "warnCellularDownload",
             "driveModeCarRouteUID", "driveModeCarRouteName", "driveModeAutoStart",
             "lastSelectedTab",
+            // This device signed out of the sync service at an address; a
+            // sign-in on another device does not sign this one in.
+            "maerSyncSignedOut",
             "podcastFeedsNeedingSignIn", "podcastFeedRefusals", "serverlessMode",
             "podcastFreeTwinSearched", "podcastFreeTwinDeclined", "podcastPaidTwin",
             "nextStepsDismissed", "foreignImportsDone",

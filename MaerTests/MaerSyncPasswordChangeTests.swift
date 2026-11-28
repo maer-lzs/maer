@@ -133,8 +133,12 @@ struct MaerSyncPasswordChangeTests {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let signIn = SyncContractFenceTests.stripped(try String(
             contentsOf: root.appendingPathComponent("Sources/Networking/MaerSyncSignIn.swift"), encoding: .utf8))
-        let out = try #require(signIn.range(of: "static func signOut()"))
-        #expect(signIn[out.upperBound...].prefix(400).contains("FeedKeyStore.forget("))
+        // Through the seam of the sign-out, which reads it back
+        // (`MaerSyncSignOutReadBackTests.aSignOutDeletesEachKeyOnce` runs it).
+        let out = try #require(signIn.range(of: "static func signOut("))
+        #expect(signIn[out.upperBound...].prefix(900).contains("deleteAndReadBack(at: base, delete: delete, by: \"sign-out\")"))
+        let way = try #require(signIn.range(of: "private static func deleteAndReadBack("))
+        #expect(signIn[way.upperBound...].prefix(400).contains("FeedKeyStore.account(for:)) { delete(account) }"))
         var holders: [String] = []
         for file in ProjectFileIntegrityTests.sourceFiles() {
             let text = SyncContractFenceTests.stripped(try SourceTree.text(file))

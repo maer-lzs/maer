@@ -224,8 +224,11 @@ struct MaerSyncVersion6Tests {
     nonisolated static let secretWords = ["password", "proof", "feed", "secret", "keys", "salt", "owner", "account"]
 
     /// Interpolations that carry one of the words and no secret, each by
-    /// name: the form the service reported is a word, not the salt.
-    nonisolated static let namedHarmless: Set<String> = ["salt.form.rawValue, privacy: .public"]
+    /// name: the form the service reported is a word, not the salt; what a
+    /// sign-out read back of the feed key is a word too (gone, stands,
+    /// unknown), never the key.
+    nonisolated static let namedHarmless: Set<String> = ["salt.form.rawValue, privacy: .public",
+                                                         "back.feedKey.rawValue, privacy: .public"]
 
     nonisolated static func carriesASecret(_ part: String) -> Bool {
         !namedHarmless.contains(part) && secretWords.contains { part.lowercased().contains($0) }

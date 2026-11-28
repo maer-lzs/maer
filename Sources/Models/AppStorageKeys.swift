@@ -307,6 +307,13 @@ nonisolated enum AppStorageKeys {
     static let maerSyncOwner = "maerSyncOwner"
     /// The addresses this device signed out of (`MaerSyncSignedOutMark`).
     static let maerSyncSignedOut = "maerSyncSignedOut"
+    static var maerSyncSignedOutValue: [String] {
+        get { UserDefaults.standard.stringArray(forKey: maerSyncSignedOut) ?? [] }
+        set {
+            if newValue.isEmpty { UserDefaults.standard.removeObject(forKey: maerSyncSignedOut) }
+            else { UserDefaults.standard.set(newValue, forKey: maerSyncSignedOut) }
+        }
+    }
     static var maerSyncURLValue: String {
         get { UserDefaults.standard.string(forKey: maerSyncURL) ?? "" }
         set { UserDefaults.standard.set(newValue, forKey: maerSyncURL) }

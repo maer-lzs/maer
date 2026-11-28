@@ -473,13 +473,12 @@ nonisolated struct MaerSyncSignOutReadBack: Equatable, Sendable {
 /// That this device signed out of the service at an address: while it
 /// stands, no session takes a token still standing there, and only a
 /// sign-in lifts it.
-/// Kept per device beside the address (`UserChoiceCatalog`, class device),
-/// as the normalized addresses.
+/// Kept per device beside the address, behind the door
+/// (`AppStorageKeys.maerSyncSignedOutValue`; `UserChoiceCatalog`, class
+/// device), as the normalized addresses.
 nonisolated enum MaerSyncSignedOutMark {
-    static let key = AppStorageKeys.maerSyncSignedOut
-
-    static func isSet(_ base: URL, defaults: UserDefaults = .standard) -> Bool {
-        marks(defaults).contains(name(of: base))
+    static func isSet(_ base: URL) -> Bool {
+        marks.contains(name(of: base))
     }
 
     /// One spelling per address: the sign-in hands its own URL, the
@@ -488,21 +487,19 @@ nonisolated enum MaerSyncSignedOutMark {
         (MaerSyncPaths.normalized(base.absoluteString) ?? base).absoluteString
     }
 
-    static func set(_ base: URL, defaults: UserDefaults = .standard) {
-        var marks = marks(defaults)
+    static func set(_ base: URL) {
+        var marks = marks
         guard marks.insert(name(of: base)).inserted else { return }
-        defaults.set(marks.sorted(), forKey: key)
+        AppStorageKeys.maerSyncSignedOutValue = marks.sorted()
         Logger.library.notice("MAERSYNC signed out mark set host=\(base.host ?? "-", privacy: .public)")
     }
 
-    static func lift(_ base: URL, defaults: UserDefaults = .standard) {
-        var marks = marks(defaults)
+    static func lift(_ base: URL) {
+        var marks = marks
         guard marks.remove(name(of: base)) != nil else { return }
-        if marks.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(marks.sorted(), forKey: key) }
+        AppStorageKeys.maerSyncSignedOutValue = marks.sorted()
         Logger.library.notice("MAERSYNC signed out mark lifted host=\(base.host ?? "-", privacy: .public)")
     }
 
-    private static func marks(_ defaults: UserDefaults) -> Set<String> {
-        Set(defaults.stringArray(forKey: key) ?? [])
-    }
+    private static var marks: Set<String> { Set(AppStorageKeys.maerSyncSignedOutValue) }
 }
