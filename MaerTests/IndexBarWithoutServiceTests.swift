@@ -1,0 +1,168 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import Foundation
+import Testing
+@testable import Maer
+
+/// Without Mär Sync, or with a service that carries no catalogue, the
+/// caution of a bar document that did not read ends at the start: no source
+/// has bars to tell. The reader of the index keeps the answers of this run
+/// and tells them to a listener that is attached late.
+@MainActor
+@Suite(.serialized)
+struct IndexBarWithoutServiceTests {
+    let licence = "http://creativecommons.org/licenses/by/3.0/"
+
+    actor Answers {
+        var sources: [String] = []
+        func note(_ source: String) { sources.append(source) }
+    }
+
+    /// A provider over a home whose bar document does not read, attached to `reader`.
+    private func heldProvider(_ reader: CatalogIndexShelfReader?) async throws -> (FreeCatalogProvider, URL, URL) {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("index-bar-without-service-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let document = directory.appendingPathComponent(FreeCatalogProvider.barsDocument)
+        try Data("[]".utf8).write(to: document)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: document.path)
+        let provider = FreeCatalogProvider(ablage: Ablage(directory: directory), reader: reader)
+        await provider.awaitAttached()
+        return (provider, directory, document)
+    }
+
+    private func release(_ directory: URL, _ document: URL) {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: document.path)
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    private func fromArchive(_ provider: FreeCatalogProvider, _ identifier: String, collection: String?) {
+        _ = provider.remember(popular: ArchivePopularDoc(identifier: identifier, title: nil, creator: nil, downloads: nil,
+                                                         runtime: nil, licenseurl: licence, year: nil, subject: nil,
+                                                         collection: collection.map { ArchiveStringList([$0]) }))
+    }
+
+    private func id(_ identifier: String) -> String { FreeCatalog.archivePrefix + identifier }
+
+    private func store() async throws -> CatalogRowStore {
+        try await CatalogRowStore(connection: SQLiteConnection(path: ":memory:"))
+    }
+
+    private func written(_ document: URL) throws -> [String] {
+        try JSONDecoder().decode([String].self, from: Data(contentsOf: document))
+    }
+
+    @Test("without Mär Sync the start is the answer of every source: a licence of a never opened shelf counts")
+    func withoutTheServiceTheStartAnswers() async throws {
+        let reader = CatalogIndexShelfReader(read: { _ in nil })
+        let (provider, directory, document) = try await heldProvider(reader)
+        defer { release(directory, document) }
+        await CatalogIndexRun.runIfDue(store: try await store(), index: reader, access: { nil })
+        await provider.awaitPendingSave()
+        fromArchive(provider, "otr-n", collection: "oldtimeradio")
+        #expect(provider.mayKeep(itemId: id("otr-n")), "the caution held a shelf that has no index to answer")
+        #expect(provider.barSaves == 1, "the document was not written anew")
+        #expect(try written(document) == [])
+    }
+
+    @Test("a service without a catalogue is the answer of every source")
+    func aServiceWithoutCatalogueAnswers() async throws {
+        let reader = CatalogIndexShelfReader(read: { _ in nil })
+        let (provider, directory, document) = try await heldProvider(reader)
+        defer { release(directory, document) }
+        await CatalogIndexRun.runIfDue(store: try await store(), ask: { _ in .absent },
+                                       sources: CatalogIndexSource.allCases, index: reader)
+        await provider.awaitPendingSave()
+        fromArchive(provider, "otr-k", collection: "oldtimeradio")
+        #expect(provider.mayKeep(itemId: id("otr-k")))
+        #expect(provider.barSaves == 1)
+    }
+
+    @Test("with a service and an index, a run that is not due ends no caution")
+    func aServiceWithIndexKeepsTheCaution() async throws {
+        let reader = CatalogIndexShelfReader(read: { _ in nil })
+        let (provider, directory, document) = try await heldProvider(reader)
+        defer { release(directory, document) }
+        let rows = try await store()
+        let now = Date().timeIntervalSince1970 * 1000
+        for source in CatalogIndexSource.allCases { try await rows.noteIndexRead(source.rawValue, atMs: now, notBeforeMs: nil) }
+        await CatalogIndexRun.runIfDue(store: rows, ask: { _ in .absent }, sources: CatalogIndexSource.allCases, index: reader)
+        await provider.awaitPendingSave()
+        fromArchive(provider, "otr-h", collection: "oldtimeradio")
+        #expect(!provider.mayKeep(itemId: id("otr-h")), "a source whose index was not read counted")
+        #expect(provider.barSaves == 0)
+    }
+
+    @Test("without Mär Sync a title of no known source counts too")
+    func withoutTheServiceAnUnknownCollectionCounts() async throws {
+        let reader = CatalogIndexShelfReader(read: { _ in nil })
+        let (provider, directory, document) = try await heldProvider(reader)
+        defer { release(directory, document) }
+        await CatalogIndexRun.runIfDue(store: try await store(), index: reader, access: { nil })
+        fromArchive(provider, "loose-n", collection: nil)
+        #expect(provider.mayKeep(itemId: id("loose-n")))
+    }
+
+    @Test("an answer before the listener is attached reaches the provider")
+    func anAnswerBeforeTheListenerReachesTheProvider() async throws {
+        let reader = CatalogIndexShelfReader(read: { _ in nil })
+        _ = await reader.answer(query: ArchiveOrgClient.oldTimeRadioQuery, rows: 10, page: 1)
+        let (provider, directory, document) = try await heldProvider(reader)
+        defer { release(directory, document) }
+        fromArchive(provider, "otr-e", collection: "oldtimeradio")
+        #expect(provider.mayKeep(itemId: id("otr-e")), "the answer of the reader was lost before the listener")
+        for source in CatalogIndexShelf.sources where source != "otr" { provider.indexAnswered(source: source) }
+        await provider.awaitPendingSave()
+        #expect(provider.barSaves == 1, "the fifth answer did not write the document")
+    }
+
+    @Test("a source whose version was read already is told to a listener attached later, once")
+    func aKnownVersionIsToldOnce() async throws {
+        let answers = Answers()
+        let reader = CatalogIndexShelfReader(read: { _ in (version: 3, rows: []) }, version: { _ in 3 })
+        _ = await reader.answer(query: ArchiveOrgClient.oldTimeRadioQuery, rows: 10, page: 1)
+        await reader.setOnAnswered { await answers.note($0) }
+        _ = await reader.answer(query: ArchiveOrgClient.oldTimeRadioQuery, rows: 10, page: 1)
+        let told = await answers.sources
+        #expect(told == ["otr"], "\(told)")
+    }
+
+    @Test("the bars of the last source's page stand in the document written anew")
+    func theLastPageBarsReachTheDocument() async throws {
+        let (provider, directory, document) = try await heldProvider(nil)
+        defer { release(directory, document) }
+        for source in CatalogIndexShelf.sources { provider.indexAnswered(source: source) }
+        let last = try #require(CatalogIndexShelf.sources.last)
+        let entry = try #require(CatalogIndexShelf.entry(CatalogIndexShelfTests.json(
+            "lva:barred-last", step: 1, licence: licence, extra: ["laden": false])))
+        _ = provider.remember(popular: CatalogIndexShelf.doc(entry, source: last))
+        await provider.awaitPendingSave()
+        #expect(try written(document) == [id("barred-last")])
+    }
+
+    @Test("a failed read is no answer, also not to a listener attached later")
+    func aFailedReadIsNotToldLater() async {
+        struct Unreadable: Error {}
+        let answers = Answers()
+        let reader = CatalogIndexShelfReader(read: { _ in throw Unreadable() })
+        _ = await reader.answer(query: ArchiveOrgClient.oldTimeRadioQuery, rows: 10, page: 1)
+        await reader.setOnAnswered { await answers.note($0) }
+        let told = await answers.sources
+        #expect(told.isEmpty, "\(told)")
+    }
+
+    @Test("putting the address back deletes through the seam", .needsTheSources)
+    func putBackDeletesThroughTheSeam() throws {
+        let text = SyncContractFenceTests.stripped(try SourceTree.text(
+            SourceTree.root.appendingPathComponent("Sources/ViewModels/AuthViewModel.swift")))
+        let start = try #require(text.range(of: "private func putBackAddress("))
+        let body = text[start.upperBound...].prefix(300)
+        #expect(!body.contains("KeychainStore.delete("), "putBackAddress deletes past the seam")
+        #expect(body.contains("deleteKey(KeychainKey.serverURL)"))
+    }
+}
+#endif

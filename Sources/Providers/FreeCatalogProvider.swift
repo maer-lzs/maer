@@ -47,12 +47,20 @@ final class FreeCatalogProvider: AudioProvider {
         // The reader of the index tells the provider which source answered;
         // a witness without one tells it itself.
         if let reader {
-            Task { [weak self] in
+            attaching = Task { [weak self] in
                 await reader.setOnAnswered { source in
                     await MainActor.run { _ = self?.indexAnswered(source: source) }
                 }
             }
         }
+    }
+
+    /// The listener being attached to the reader of the index.
+    private var attaching: Task<Void, Never>?
+
+    /// For witnesses: the listener is attached.
+    func awaitAttached() async {
+        await attaching?.value
     }
 
     /// The kept titles as the document holds them; a Gutenberg title kept

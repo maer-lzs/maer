@@ -225,16 +225,19 @@ nonisolated enum CatalogIndexRun {
     /// Reads every due source of the app from the signed-in service, one
     /// after the other; without Mär Sync nothing runs. A service without a
     /// catalogue is asked again only the next day.
-    @MainActor static func runIfDue(store: CatalogRowStore, reader: any MaerSyncCatalogReading = MaerSyncHTTP()) async {
-        guard let access = MaerSyncAccess.stored() else { return }
+    @MainActor static func runIfDue(store: CatalogRowStore, reader: any MaerSyncCatalogReading = MaerSyncHTTP(),
+                                    index: CatalogIndexShelfReader = .shared,
+                                    access stored: () -> MaerSyncAccess? = { MaerSyncAccess.stored() }) async {
+        guard let access = stored() else { return }
         let ask: Ask = { try await reader.catalog($0, access: access) }
-        await runIfDue(store: store, ask: ask, sources: sources(.live))
+        await runIfDue(store: store, ask: ask, sources: sources(.live), index: index)
     }
 
     /// One run at a time; a start while one runs comes back at once.
     @MainActor private static var running = false
 
-    @MainActor static func runIfDue(store: CatalogRowStore, ask: @escaping Ask, sources: [CatalogIndexSource]) async {
+    @MainActor static func runIfDue(store: CatalogRowStore, ask: @escaping Ask, sources: [CatalogIndexSource],
+                                    index: CatalogIndexShelfReader = .shared) async {
         guard !running else { return }
         running = true
         defer { running = false }

@@ -188,6 +188,9 @@ actor CatalogIndexShelfReader {
         onAnswered = answered
     }
 
+    /// Stub: tells nothing yet.
+    func answeredWithoutIndex(_ sources: [String], by: String) async {}
+
     init(read: @escaping Read, version: Version? = nil) {
         self.read = read
         self.version = version
