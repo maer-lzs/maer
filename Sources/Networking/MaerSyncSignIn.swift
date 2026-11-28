@@ -402,7 +402,8 @@ enum MaerSyncSignIn {
     /// out is not a reason to forget whom this device has met. The feed key
     /// goes: the next sign-in derives it again from the password, and a
     /// device signed out holds nothing that opens a sealed block.
-    static func signOut() {
+    @discardableResult
+    static func signOut(delete: @escaping (String) -> Void = { KeychainStore.delete(forKey: $0) }) -> MaerSyncSignOutReadBack {
         if let base = MaerSyncPaths.normalized(AppStorageKeys.maerSyncURLValue) { FeedKeyStore.forget(for: base) }
         AppStorageKeys.setMaerSyncToken("")
         MaerSyncCarriers.session.reloadAccess()
@@ -410,5 +411,32 @@ enum MaerSyncSignIn {
         // with the switch on the credentials return to the iCloud keychain.
         PodcastFeedAuth.rewriteAll(by: "sign-out")
         AccessFollowers.followAll(by: "sign-out")
+        return MaerSyncSignOutReadBack(token: .unknown, feedKey: .unknown)
     }
+
+    /// At the start: a sign-out whose token stayed is deleted again and
+    /// read back. Nil when no sign-out is marked.
+    @discardableResult
+    static func repeatSignOutAtStart(delete: @escaping (String) -> Void = { KeychainStore.delete(forKey: $0) }) -> MaerSyncSignOutReadBack? {
+        nil
+    }
+}
+
+/// What a sign-out reads back of one key: gone, still standing, or not
+/// readable now (a locked device), which is not gone.
+nonisolated enum MaerSyncKeyReadBack: String, Equatable, Sendable {
+    case gone, stands, unknown
+}
+
+/// What a sign-out read back of the token and the feed key.
+nonisolated struct MaerSyncSignOutReadBack: Equatable, Sendable {
+    var token: MaerSyncKeyReadBack
+    var feedKey: MaerSyncKeyReadBack
+}
+
+/// That this device signed out of the service at an address: while it
+/// stands, no session takes a token still standing there, and only a
+/// sign-in lifts it.
+nonisolated enum MaerSyncSignedOutMark {
+    static func lift(_ base: URL, defaults: UserDefaults = AppStorageKeys.store) {}
 }
