@@ -982,8 +982,8 @@ struct MaerSyncCarrierTests {
         transport.healthStatus = 403
         #expect(await MaerSyncSignIn.test(address: "https://sync.example.test", transport: transport) == .blockedHere)
         transport.healthStatus = 500
-        #expect(await MaerSyncSignIn.test(address: "https://sync.example.test", transport: transport) == .silent,
-                "a status that is neither an answer nor the proxy's refusal stays silence")
+        #expect(await MaerSyncSignIn.test(address: "https://sync.example.test", transport: transport) == .answeredWithError(status: 500),
+                "a status other than 200 and the proxy's refusal is an answer with an error, no silence")
         transport.healthStatus = 200
     }
 

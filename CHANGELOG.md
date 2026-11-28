@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Mär Sync tells an error from silence.** When the service or the proxy
+in front of it answers with an error, such as 502, the Mär Sync page
+now says "The service answered with an error." with the status behind
+it, on signing in and on testing the connection; before, it said the
+service did not answer. An answer that cannot be read says so. Only a
+service that does not answer at all is called silent.
+
 **Signing out of Mär Sync holds.** After you sign out, the app checks
 that the sign-in is really gone from the device. If it could not be
 removed, nothing syncs with it, also not after the app restarts, and

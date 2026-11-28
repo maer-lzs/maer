@@ -112,10 +112,18 @@ enum MaerSyncSignIn {
         (error as? URLError)?.code == .appTransportSecurityRequiresSecureConnection
     }
 
-    /// The outcome of a transport error on the sign-in: the platform's
-    /// refusal by its own name, everything else as silence with its reason.
+    /// The outcome of a failure without a name of its own on the sign-in:
+    /// a status and an answer that did not read are answers, the
+    /// platform's refusal keeps its name, and only a throw of the transport
+    /// is silence, with its reason. The salt, the token and the key step
+    /// all end here, so none of them calls a 502 of the proxy silence.
     nonisolated static func outcome(forTransportError error: Error) -> Outcome {
-        isPlatformRefusal(error) ? .plainAddressRefused : .unreachable(MaerSyncFailure.reason(of: error))
+        switch error as? MaerSyncFailure {
+        case .status(let status)?: return .answeredWithError(status: status)
+        case .unreadable?: return .answerUnreadable
+        default: break
+        }
+        return isPlatformRefusal(error) ? .plainAddressRefused : .unreachable(MaerSyncFailure.reason(of: error))
     }
 
     /// What a status on the health route means. Pure, so the sentence the
@@ -127,23 +135,29 @@ enum MaerSyncSignIn {
     /// VPN gives 403 to a device outside the tunnel, and telling that
     /// person "the service did not answer" sends them to the wrong end,
     /// where they will look at the service instead of at their network.
+    /// Every other status is an answer too, with an error: a 502 of the
+    /// proxy is no silence. Only no response at all is.
     nonisolated static func reach(forStatus status: Int?) -> Reach {
         switch status {
         case 200: return .reached
         case 403: return .blockedHere
-        default: return .silent
+        case let status?: return .answeredWithError(status: status)
+        case nil: return .silent
         }
     }
 
-    /// The sentence both buttons show for a status that is an answer.
-    /// Pure, so the two buttons cannot tell two stories about one status.
+    /// The sentence both buttons show for a status that is an answer, with
+    /// the status behind it. Pure, so the two buttons cannot tell two
+    /// stories about one status.
     nonisolated static func sentence(answeredWithError status: Int) -> String {
-        String(localized: "The service did not answer.")
+        ErrorSentence.with(String(localized: "The service answered with an error."), code: status)
     }
 
-    /// The sentence both buttons show for an answer that did not read.
+    /// The sentence both buttons show for an answer that did not read: the
+    /// app's sentence for that class, without a bracket, since nothing
+    /// reported a number.
     nonisolated static func sentenceForUnreadableAnswer() -> String {
-        String(localized: "The service did not answer.")
+        String(localized: "The server response could not be read.")
     }
 
     /// `acceptingKey` is the person's answer to a `keyChanged` event: the
@@ -346,17 +360,26 @@ enum MaerSyncSignIn {
     }
 
     /// Whether the service answers at the address, without a token, and
-    /// HOW it answered. A throw is the only real silence; a status is an
-    /// answer and goes through the rule.
+    /// HOW it answered. A throw of the transport is the only real silence;
+    /// a status is an answer and goes through the rule, and so is an
+    /// answer that did not read.
     static func test(address: String, transport: any MaerSyncTransport = MaerSyncHTTP()) async -> Reach {
         guard let base = MaerSyncPaths.normalized(address) else { return .badAddress }
         do {
             let status = try await transport.health(at: base)
             let reach = Self.reach(forStatus: status)
-            if reach == .blockedHere {
+            switch reach {
+            case .blockedHere:
                 Logger.library.notice("MAERSYNC test blocked host=\(base.host ?? "-", privacy: .public) status=403; not reachable from this network")
+            case .answeredWithError(let status):
+                Logger.library.notice("MAERSYNC test answered with an error host=\(base.host ?? "-", privacy: .public) status=\(status, privacy: .public)")
+            default:
+                break
             }
             return reach
+        } catch MaerSyncFailure.unreadable {
+            Logger.library.notice("MAERSYNC test answer unreadable host=\(base.host ?? "-", privacy: .public)")
+            return .answerUnreadable
         } catch {
             Logger.library.notice("MAERSYNC test silent host=\(base.host ?? "-", privacy: .public) reason=\(MaerSyncFailure.reason(of: error), privacy: .public)")
             return Self.isPlatformRefusal(error) ? .plainAddressRefused : .silent

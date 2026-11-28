@@ -36135,6 +36135,34 @@
         }
       }
     },
+    "The service answered with an error." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Dienst hat mit einem Fehler geantwortet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El servicio ha respondido con un error."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le service a répondu par une erreur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Il servizio ha risposto con un errore."
+          }
+        }
+      }
+    },
     "The service asked for sign-in settings this Mär does not accept. Nothing was sent." : {
       "localizations" : {
         "de" : {

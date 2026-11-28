@@ -187,7 +187,10 @@ nonisolated enum MaerSyncFailure: Error, Equatable, Sendable {
 /// The status the service answered with, for the one place that puts a
 /// number behind a sentence; the named cases carry none.
 extension MaerSyncFailure: ReportedCode {
-    nonisolated var reportedCode: Int? { nil }
+    nonisolated var reportedCode: Int? {
+        if case .status(let status) = self { return status }
+        return nil
+    }
 }
 
 /// The last refusal the service gave this device, for the settings page:
