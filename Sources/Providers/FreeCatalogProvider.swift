@@ -13,7 +13,7 @@ import OSLog
 /// the player routes by prefix like everywhere else.
 @MainActor
 final class FreeCatalogProvider: AudioProvider {
-    static let shared = FreeCatalogProvider(ablage: .documents)
+    static let shared = FreeCatalogProvider(ablage: .documents, reader: CatalogIndexShelfReader.shared)
 
     /// Asks Jamendo for one track by its id; the app's client, a witness's own.
     var fetchJamendoTrack: (String) async throws -> JamendoTrack? = { try await JamendoClient.track(id: $0) }
@@ -27,8 +27,9 @@ final class FreeCatalogProvider: AudioProvider {
     var musopenAllowed: () -> Bool = { ExternalSources.isAllowed(ExternalSources.musopen) }
 
     /// The provider over a given home of its documents; one for the app,
-    /// others for witnesses.
-    init(ablage: Ablage) {
+    /// others for witnesses. `reader` is the index that says which source
+    /// answered (the app's own; a witness tells the provider itself).
+    init(ablage: Ablage, reader: CatalogIndexShelfReader? = nil) {
         self.ablage = ablage
         // A document there that does not read (before the first unlock) is
         // not an empty one: the memory starts empty, nothing is saved over it.
@@ -36,12 +37,21 @@ final class FreeCatalogProvider: AudioProvider {
         kept = Self.readKept(ablage)
         for item in kept where itemsById[item.id] == nil { itemsById[item.id] = item }
         // The bars of the index outlast a restart. A bar document that does
-        // not read, or reads in another form, is no empty one: until the
-        // index is read in this run no licence of archive.org counts.
+        // not read, or reads in another form, is no empty one: no licence of
+        // archive.org counts until the index answered for its source.
         switch ablage.loadNow([String].self, name: Self.barsDocument) {
         case .loaded(let bars): indexBarred = Set(bars)
         case .fresh: break
-        case .corrupt: barsHeld = true
+        case .corrupt: heldSources = Set(CatalogIndexShelf.sources)
+        }
+        // The reader of the index tells the provider which source answered;
+        // a witness without one tells it itself.
+        if let reader {
+            Task { [weak self] in
+                await reader.setOnAnswered { source in
+                    await MainActor.run { _ = self?.indexAnswered(source: source) }
+                }
+            }
         }
     }
 
@@ -86,15 +96,30 @@ final class FreeCatalogProvider: AudioProvider {
     private var indexBarred: Set<String> = []
     /// The bars on the device (`indexBarred`), so they outlast a restart.
     nonisolated static let barsDocument = "catalog-index-bars.json"
-    /// The bar document did not read or had another form: no licence of
-    /// archive.org counts until the index is read in this run.
-    private var barsHeld = false
+    /// The bar document did not read or had another form: the sources of
+    /// archive.org whose index has not answered in this run. A licence of
+    /// theirs, or of a title naming none of them, does not count yet.
+    private var heldSources: Set<String> = []
     /// For witnesses: how often the bars were handed to the document.
     private(set) var barSaves = 0
     private var pendingBarSave: Task<Void, Never>?
 
-    /// The index answered for `source` in this run.
-    func indexAnswered(source: String) {}
+    /// The index answered for `source` in this run. When the last held
+    /// source answered, the bars are written anew; says whether they were.
+    @discardableResult
+    func indexAnswered(source: String) -> Bool {
+        guard heldSources.remove(source) != nil, heldSources.isEmpty else { return false }
+        Logger.library.notice("CATALOG index bars written anew: every source of archive.org answered in this run")
+        saveBars()
+        return true
+    }
+
+    /// Whether the caution holds this title of archive.org.
+    private func heldByCaution(_ doc: ArchivePopularDoc) -> Bool {
+        guard !heldSources.isEmpty else { return false }
+        guard let source = CatalogIndexShelf.source(ofCollections: doc.collection?.values ?? []) else { return true }
+        return heldSources.contains(source)
+    }
 
     /// The bars into their document, sorted. The set follows wholly from
     /// the index read in this run, so an empty one is knowledge, not a
@@ -372,16 +397,18 @@ final class FreeCatalogProvider: AudioProvider {
         // whatever licence it states.
         // The bar holds until the index lifts it: a later answer of
         // archive.org (which says nothing about it) does not.
-        // Each change is written once; the first row of the index in this
-        // run ends a held document and writes it anew.
+        // Each change is written once. A row of the index is an answer of
+        // its source; while a held document waits for other sources it is
+        // not written, it is written anew once the last one answered.
         if let load = doc.mayLoad {
             let changed = load ? indexBarred.remove(id) != nil : indexBarred.insert(id).inserted
-            if changed || barsHeld {
-                barsHeld = false
+            let source = CatalogIndexShelf.source(ofCollections: doc.collection?.values ?? [])
+            let writtenAnew = source.map { indexAnswered(source: $0) } ?? false
+            if changed, !writtenAnew, heldSources.isEmpty {
                 saveBars()
             }
         }
-        if indexBarred.contains(id) || barsHeld {
+        if indexBarred.contains(id) || heldByCaution(doc) {
             statedLicence.remove(id)
         } else if FreeCatalog.mayDownload(licenceURL: doc.licenseurl) {
             statedLicence.insert(id)

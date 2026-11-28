@@ -91,6 +91,14 @@ nonisolated enum CatalogIndexShelf {
         }
     }
 
+    /// The sources of the index that are archive.org's.
+    static let sources = ["librivox", "archive-buch", "otr", "netlabel", "schellack"]
+
+    /// The source of the index whose collection an item names, nil for none.
+    static func source(ofCollections collections: [String]) -> String? {
+        sources.first { source in collections.contains { $0 == collection(of: source) } }
+    }
+
     /// Which source of the index a question of a row is. Only the
     /// questions of the rows and shelves; a genre, a search or anything else
     /// names none and stays with archive.org.
@@ -193,7 +201,7 @@ actor CatalogIndexShelfReader {
                 return (state.version, Array(try await store.indexRows(source).values))
             } catch {
                 Logger.library.error("CATALOG index \(source, privacy: .public) unreadable: \(String(describing: error), privacy: .public)")
-                return nil
+                throw error
             }
         },
         version: { source in
@@ -227,7 +235,16 @@ actor CatalogIndexShelfReader {
         if let version, let held = kept[source], await version(source) == held.version {
             return held.ordered.isEmpty ? nil : held.ordered
         }
-        guard let fresh = try? await read(source), fresh.version > 0 else { return nil }
+        let read: (version: Int, rows: [Data])?
+        do {
+            read = try await self.read(source)
+        } catch {
+            // A failed read is no answer: the source stays as unknown as before.
+            return nil
+        }
+        // Rows or no run: the index answered for this source in this run.
+        await onAnswered?(source)
+        guard let fresh = read, fresh.version > 0 else { return nil }
         if let held = kept[source], held.version == fresh.version {
             return held.ordered.isEmpty ? nil : held.ordered
         }

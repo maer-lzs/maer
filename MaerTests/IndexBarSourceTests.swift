@@ -112,7 +112,8 @@ struct IndexBarSourceTests {
     func theDocumentIsWrittenWhenAllAnswered() async throws {
         let (provider, directory, document) = try heldProvider()
         defer { release(directory, document) }
-        try indexRow(provider, "barred-s", source: "schellack", load: false)
+        // A row is its source's answer: one of the four, so the fifth is still to come.
+        try indexRow(provider, "barred-s", source: "otr", load: false)
         for source in Self.sources.dropLast() { provider.indexAnswered(source: source) }
         await provider.awaitPendingSave()
         #expect(provider.barSaves == 0, "the document was written before all sources answered")
@@ -126,7 +127,9 @@ struct IndexBarSourceTests {
     @Test("the app's reader tells the app's provider", .needsTheSources)
     func theSharedReaderTellsTheProvider() throws {
         let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Providers/FreeCatalogProvider.swift"))
-        #expect(source.contains("CatalogIndexShelfReader.shared.setOnAnswered"), "no one tells the provider that a source answered")
+        #expect(source.contains("FreeCatalogProvider(ablage: .documents, reader: CatalogIndexShelfReader.shared)"),
+                "the app's provider is not told that a source answered")
+        #expect(source.contains("reader.setOnAnswered"))
     }
 }
 #endif

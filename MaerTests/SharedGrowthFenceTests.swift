@@ -239,7 +239,9 @@ struct SharedGrowthFenceTests {
     /// one.
     /// 801: the moment a list was heard travels; only the app's sync takes
     /// the store's hook where it starts, a witness's own sync never.
-    nonisolated static let sourcesStock = 801
+    /// 802: the app's catalog provider is handed the app's reader of the
+    /// index, which tells it per source that the index answered.
+    nonisolated static let sourcesStock = 802
 
     /// A line that names `.shared` as the browser session of the system's
     /// sign-in window (`preferredBrowserSession: .shared`) chooses a policy,
