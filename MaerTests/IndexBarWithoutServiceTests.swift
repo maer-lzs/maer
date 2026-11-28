@@ -178,16 +178,12 @@ struct IndexBarWithoutServiceTests {
 
     @Test("the return to the app runs the index once the access reads; the run reads all three answers", .needsTheSources)
     func theReturnRunsTheIndexOnceTheAccessReads() throws {
-        func flat(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent(path)))
-                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        }
-        let housekeeping = try flat("Sources/ViewModels/AppHousekeeping.swift")
+        let housekeeping = try FetchAnswerTests.squeezedSource("Sources/ViewModels/AppHousekeeping.swift")
         #expect(housekeeping.contains(
             "if AccessFollowers.followOnceTheAccessReads(by: \"scene active\") { Task { await FreeCatalogStore.shared.indexOnceTheAccessReads() } }"),
             "the return does not run the index once the access reads")
         #expect(housekeeping.components(separatedBy: "indexOnceTheAccessReads()").count == 2)
-        let catalog = try flat("Sources/Networking/MaerSyncCatalog.swift")
+        let catalog = try FetchAnswerTests.squeezedSource("Sources/Networking/MaerSyncCatalog.swift")
         #expect(!catalog.contains("MaerSyncAccess.stored()"), "the run folds the unknown access into none")
         #expect(catalog.contains("MaerSyncAccess.read()"))
     }
