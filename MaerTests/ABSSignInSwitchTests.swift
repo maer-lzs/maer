@@ -16,6 +16,7 @@ import Testing
 /// before, a failed sign-in leaves the shared client as it was, and only a
 /// sign-in that worked hands it address and token. Through the real
 /// `connect()` against a loopback server that writes down what it was sent.
+extension SignOutSuites {
 @MainActor
 @Suite(.serialized)
 struct ABSSignInSwitchTests {
@@ -373,88 +374,16 @@ struct ABSSignInSwitchTests {
     func aDeleteThatDoesNotHoldIsReadBack() async throws {
         let stand = Stand()
         defer { stand.restore() }
-        KeychainStore.save("https://abs.a.example", forKey: KeychainKey.serverURL)
-        KeychainStore.save("token-of-a", forKey: KeychainKey.apiToken)
-        let server = try await ABSLoopback.start(login: .accept("token-of-b"), libraries: .accept)
-        defer { server.stop() }
-        var saves = 0
-        let since = Date()
-        let auth = AuthViewModel(read: { key in
-            switch key {
-            case KeychainKey.serverURL: return .value("https://abs.a.example")
-            case KeychainKey.apiToken: return .value("token-of-a")
-            default: return .missing
-            }
-        }, saveAddress: { address in
-            saves += 1
-            if saves == 1 { KeychainStore.save(address, forKey: KeychainKey.serverURL); return true }
-            return false
-        }, storeToken: { _ in .old }, deleteKey: { key in
-            // The address does not go; the token does.
-            if key != KeychainKey.serverURL { KeychainStore.delete(forKey: key) }
-        })
-        auth.serverURLString = server.address
-        auth.loginMode = .password
-        auth.username = "hoerer"
-        auth.password = "passwort-fuer-b"
-        await auth.connect()
-        #expect(!auth.isLoggedIn)
-        let logStore = try OSLogStore(scope: .currentProcessIdentifier)
-        let lines = try logStore.getEntries(at: logStore.position(date: since)).compactMap { $0 as? OSLogEntryLog }
-            .filter { $0.subsystem == AppLogSubsystem.value && $0.category == "library" }
-            .map(\.composedMessage).filter { $0.hasPrefix("AUTH sign-out read back") }
-        // Other sign-outs of the suite write their lines in the same window.
+        let lines = try await SignOutSuites.SignOutReadBackTests.readBackOfSignOut(keeping: [KeychainKey.serverURL])
         #expect(lines.contains { $0.contains("address=stands") && $0.contains("token=gone") }, "the line: \(lines)")
-    }
-
-    /// The sign-in whose token is not taken, as above, with `deleteKey` as
-    /// given; answers the read-back lines of its sign-out.
-    private func signOutReadBack(deleteKey: @escaping (String) -> Void) async throws -> [String] {
-        KeychainStore.save("https://abs.a.example", forKey: KeychainKey.serverURL)
-        KeychainStore.save("token-of-a", forKey: KeychainKey.apiToken)
-        let server = try await ABSLoopback.start(login: .accept("token-of-b"), libraries: .accept)
-        defer { server.stop() }
-        var saves = 0
-        let since = Date()
-        let auth = AuthViewModel(read: { key in
-            switch key {
-            case KeychainKey.serverURL: return .value("https://abs.a.example")
-            case KeychainKey.apiToken: return .value("token-of-a")
-            default: return .missing
-            }
-        }, saveAddress: { address in
-            saves += 1
-            if saves == 1 { KeychainStore.save(address, forKey: KeychainKey.serverURL); return true }
-            return false
-        }, storeToken: { _ in .old }, deleteKey: deleteKey)
-        auth.serverURLString = server.address
-        auth.loginMode = .password
-        auth.username = "hoerer"
-        auth.password = "passwort-fuer-b"
-        await auth.connect()
-        #expect(!auth.isLoggedIn)
-        let logStore = try OSLogStore(scope: .currentProcessIdentifier)
-        return try logStore.getEntries(at: logStore.position(date: since)).compactMap { $0 as? OSLogEntryLog }
-            .filter { $0.subsystem == AppLogSubsystem.value && $0.category == "library" }
-            .map(\.composedMessage).filter { $0.hasPrefix("AUTH sign-out read back") }
-    }
-
-    @Test("a token that stays on the way out is read back: the log line says it stands")
-    func aTokenThatStaysIsReadBack() async throws {
-        let stand = Stand()
-        defer { stand.restore() }
-        let lines = try await signOutReadBack(deleteKey: { key in
-            // The token does not go; the address does.
-            if key != KeychainKey.apiToken { KeychainStore.delete(forKey: key) }
-        })
-        #expect(lines.contains { $0.contains("address=gone") && $0.contains("token=stands") }, "the line: \(lines)")
     }
 
     @Test("when neither delete holds, the log line says both stand")
     func bothThatStayAreReadBack() async throws {
         let stand = Stand()
         defer { stand.restore() }
-        let lines = try await signOutReadBack(deleteKey: { _ in })
+        let lines = try await SignOutSuites.SignOutReadBackTests.readBackOfSignOut(
+            keeping: [KeychainKey.serverURL, KeychainKey.apiToken])
         #expect(lines.contains { $0.contains("address=stands") && $0.contains("token=stands") }, "the line: \(lines)")
     }
 
@@ -587,6 +516,7 @@ struct ABSSignInSwitchTests {
         }
         #expect(builders == ["AuthViewModel.swift"], "another place builds a client: \(builders)")
     }
+}
 }
 
 /// A plain HTTP/1.1 Audiobookshelf stand-in on the loopback: `/login` and

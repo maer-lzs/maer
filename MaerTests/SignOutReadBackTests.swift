@@ -9,6 +9,18 @@ import OSLog
 import Testing
 @testable import Maer
 
+/// The two suites that sign out through the real keychain and read the
+/// sign-out lines back from the one log window. They run one after the
+/// other, never side by side: the line carries no mark of its sign-out,
+/// so a witness running beside another could pass on the other's line.
+@Suite(.serialized)
+struct SignOutSuites {}
+
+/// The sign-in suite under its own name, for the witnesses that put the
+/// keychain back with its `Stand`.
+typealias ABSSignInSwitchTests = SignOutSuites.ABSSignInSwitchTests
+
+extension SignOutSuites {
 /// A sign-out deletes each key once, through the one seam, and reads both
 /// back after: a token the seam left standing is named in the log, never
 /// deleted a second time behind the seam's back. A token left without an
@@ -18,8 +30,8 @@ import Testing
 struct SignOutReadBackTests {
     /// A model whose sign-in fails on the way back (the address before is
     /// not put back), so it signs out leaving no pair; every delete it asks
-    /// is written down, and `keeps` stays in the keychain.
-    private func signingOut(keeping keeps: String?, deletes: @escaping (String) -> Void) -> AuthViewModel {
+    /// is written down, and the keys in `keeps` stay in the keychain.
+    static func signingOut(keeping keeps: Set<String>, deletes: @escaping (String) -> Void) -> AuthViewModel {
         var saves = 0
         return AuthViewModel(read: { key in
             switch key {
@@ -33,35 +45,43 @@ struct SignOutReadBackTests {
             return false
         }, storeToken: { _ in .old }, deleteKey: { key in
             deletes(key)
-            if key != keeps { KeychainStore.delete(forKey: key) }
+            if !keeps.contains(key) { KeychainStore.delete(forKey: key) }
         })
     }
 
-    private func readBackLines(since: Date) throws -> [String] {
+    /// The read-back lines of the sign-outs since `since`.
+    static func readBackLines(since: Date) throws -> [String] {
         let logStore = try OSLogStore(scope: .currentProcessIdentifier)
         return try logStore.getEntries(at: logStore.position(date: since)).compactMap { $0 as? OSLogEntryLog }
             .filter { $0.subsystem == AppLogSubsystem.value && $0.category == "library" }
             .map(\.composedMessage).filter { $0.hasPrefix("AUTH sign-out read back") }
     }
 
-    @Test("a token the seam leaves standing on the way out is read back as standing")
-    func aTokenThatDoesNotGoIsReadBack() async throws {
-        let stand = ABSSignInSwitchTests.Stand()
-        defer { stand.restore() }
+    /// One sign-out through `signingOut` with address and token of a server
+    /// before, the keys in `keeps` left standing; answers its read-back
+    /// lines. The suites of `SignOutSuites` run one after the other, so no
+    /// other sign-out of theirs writes into the window.
+    static func readBackOfSignOut(keeping keeps: Set<String>) async throws -> [String] {
         KeychainStore.save("https://abs.a.example", forKey: KeychainKey.serverURL)
         KeychainStore.save("token-of-a", forKey: KeychainKey.apiToken)
         let server = try await ABSLoopback.start(login: .accept("token-of-b"), libraries: .accept)
         defer { server.stop() }
         let since = Date()
-        let auth = signingOut(keeping: KeychainKey.apiToken, deletes: { _ in })
+        let auth = signingOut(keeping: keeps, deletes: { _ in })
         auth.serverURLString = server.address
         auth.loginMode = .password
         auth.username = "hoerer"
         auth.password = "passwort-fuer-b"
         await auth.connect()
-        #expect(!auth.isLoggedIn)
-        let lines = try readBackLines(since: since)
-        // Other sign-outs of the suite write their lines in the same window.
+        #expect(!auth.isLoggedIn, "the precondition: the sign-in ended in a sign-out")
+        return try readBackLines(since: since)
+    }
+
+    @Test("a token the seam leaves standing on the way out is read back as standing")
+    func aTokenThatDoesNotGoIsReadBack() async throws {
+        let stand = ABSSignInSwitchTests.Stand()
+        defer { stand.restore() }
+        let lines = try await Self.readBackOfSignOut(keeping: [KeychainKey.apiToken])
         #expect(lines.contains { $0.contains("address=gone") && $0.contains("token=stands") }, "the line: \(lines)")
     }
 
@@ -86,7 +106,7 @@ struct SignOutReadBackTests {
         let server = try await ABSLoopback.start(login: .accept("token-of-b"), libraries: .accept)
         defer { server.stop() }
         var asked: [String] = []
-        let auth = signingOut(keeping: nil, deletes: { asked.append($0) })
+        let auth = Self.signingOut(keeping: [], deletes: { asked.append($0) })
         auth.serverURLString = server.address
         auth.loginMode = .password
         auth.username = "hoerer"
@@ -142,5 +162,6 @@ struct SignOutReadBackTests {
         #expect(auth.apiClient.token == nil, "the re-read handed the client a token without an address: \(auth.apiClient.token ?? "-")")
         #expect(!auth.apiClient.isAvailable)
     }
+}
 }
 #endif
