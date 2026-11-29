@@ -88,19 +88,22 @@ nonisolated enum CatalogIndexRun {
     static let dayMs: Double = 24 * 3_600_000
     /// How often a walk starts again when the version moves under it.
     static let walksAtMost = 3
-    /// The most pages one walk asks for. The service names no total, so a
-    /// fixed ceiling: 10 000 pages of 5000 rows lie far above any source.
-    static let pagesAtMost = 10_000
-    /// The most rows one walk holds (stub; the walk does not read it yet).
+    /// The most rows one walk holds. The service names no total; the
+    /// largest source measured on 29.11.2026 was netlabel with 77 299 rows,
+    /// and the ceiling lies over twice that, so a growing catalogue fits
+    /// for a long time. It holds the memory, not only the loop.
     static let rowsAtMost = 200_000
-    /// The most pages of one walk at a page size (stub).
-    static func pageCeiling(pageSize: Int) -> Int { pagesAtMost }
+    /// The most pages of one walk at a page size: the row ceiling, rounded up.
+    static func pageCeiling(pageSize: Int) -> Int {
+        let size = max(pageSize, 1)
+        return (rowsAtMost + size - 1) / size
+    }
 
     private enum Walk {
         case whole(version: Int, rows: [MaerSyncCatalogRow], etag: String?, address: String)
         case answer(MaerSyncCatalogAnswer)
         case moved
-        /// A cursor came again, or the walk went over the most pages.
+        /// A cursor came again, or the walk reached the ceiling.
         case endless(String)
     }
 
@@ -187,9 +190,13 @@ nonisolated enum CatalogIndexRun {
 
     /// Walks every page of one address; starts again when the version
     /// moves between two pages. The tag goes only with the address it came
-    /// with, on the first page. A cursor the walk has asked already, or a
-    /// walk over `pagesAtMost`, ends it without taking anything: a service
-    /// that names the same next page again would be asked without end.
+    /// with, on the first page. A cursor the walk has asked already ends it
+    /// without taking anything: a service that names the same next page
+    /// again would be asked without end. So does the ceiling: a page whose
+    /// rows would lift the walk over `rowsAtMost` is not added, and a walk
+    /// stops at the pages that ceiling allows. Reaching the ceiling says so
+    /// in a line of its own, because a catalogue that outgrows it would
+    /// otherwise stay old without a word.
     private static func pages(_ name: String, since: Int?, tag: CatalogRowStore.IndexState?,
                               ask: Ask, pageSize: Int) async throws -> Walk {
         for _ in 0..<walksAtMost {
@@ -214,11 +221,14 @@ nonisolated enum CatalogIndexRun {
                 if after == nil { firstTag = page.etag }
                 if let version, version != page.version { moved = true; break }
                 version = page.version
+                guard rows.count + page.rows.count <= rowsAtMost, page.next == nil || asked < pageCeiling(pageSize: pageSize) else {
+                    Logger.library.notice("CATALOG index \(name, privacy: .public) reached the ceiling of \(rowsAtMost) rows after \(asked) pages, nothing taken")
+                    return .endless("the ceiling of \(rowsAtMost) rows")
+                }
                 rows += page.rows
                 after = page.next
                 if let next = page.next {
                     guard cursors.insert(next).inserted else { return .endless("a cursor came again") }
-                    guard asked < pagesAtMost else { return .endless("more than \(pagesAtMost) pages") }
                 }
             } while after != nil
             if moved { continue }
