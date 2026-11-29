@@ -860,13 +860,13 @@ struct ServerHeadersFenceTests {
         let prepare = try #require(http.range(of: "static func prepare("))
         let applied = try #require(http.range(of: "ServerHeaders.apply(to: &out)"))
         #expect(prepare.upperBound < applied.lowerBound)
-        #expect(http.components(separatedBy: "try ServerHeaders.admit(").count - 1 == 6,
-                "webSocket, data, bytes, download, upload and the sign-in flow each hold a request whose headers cannot be read")
+        #expect(http.components(separatedBy: "try ServerHeaders.admit(").count - 1 == 7,
+                "webSocket, data, bytes, chunks, download, upload and the sign-in flow each hold a request whose headers cannot be read")
         // Every delegate a request is asked with, written plainly or chosen
         // by the sign-in flow, is a redirect guard; a way that hands its
         // guard through an expression counts as well.
         let delegates = http.components(separatedBy: "delegate: ").dropFirst().map { String($0.prefix(100)) }
-        #expect(delegates.count == 5, "data, bytes, download, upload and the sign-in flow each ask with a delegate: \(delegates.count)")
+        #expect(delegates.count == 6, "data, bytes, chunks, download, upload and the sign-in flow each ask with a delegate: \(delegates.count)")
         let guarded = ["RedirectGuard.following()", "redirects ?? RedirectGuard.following()",
                        "followsRedirects ? RedirectGuard.following() : RedirectGuard.followingNone()"]
         #expect(delegates.allSatisfy { delegate in guarded.contains { delegate.hasPrefix($0) } },
