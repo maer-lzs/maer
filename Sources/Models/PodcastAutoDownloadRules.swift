@@ -239,4 +239,9 @@ nonisolated enum PodcastAutoDownloadRules {
                        stillDownloaded: Set<String>) -> Set<String> {
         ownedByAutomation.subtracting(deleted).intersection(stillDownloaded)
     }
+
+    /// Whether the run takes an episode that is not on the disk.
+    static func takes(hasPhase: Bool, partial: Bool, begunByRun: Bool) -> Bool {
+        true
+    }
 }

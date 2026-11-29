@@ -351,14 +351,17 @@ enum PodcastAutoDownload {
     /// Deleting spends nothing, so the own downloads over the count go
     /// without Wi-Fi too.
     ///
-    /// The source of each episode is asked of `router`, so a witness can
-    /// answer it without the session.
-    static func run(shows: [PodcastShow], router: ItemRouter = .live) async {
-        let onWiFi = await NetworkStatus.isOnWiFi()
+    /// The source of each episode is asked of `router`, the downloads of
+    /// `disk` and the network of `wifi`, so a witness can answer them
+    /// without the session.
+    static func run(shows: [PodcastShow], router: ItemRouter = .live,
+                    disk: any AutoDownloadDisk = DownloadManager.shared,
+                    wifi: () async -> Bool = { await NetworkStatus.isOnWiFi() }) async {
+        let onWiFi = await wifi()
         if !onWiFi {
             Logger.library.notice("AUTODOWNLOAD no Wi-Fi: tidying only, nothing fetched (cellular is never used unattended)")
         }
-        let dm = DownloadManager.shared
+        let dm = disk
         let owned = ownedByAutomation
         // The automatism does not know the player; the episode the player
         // holds is the standby pointer, and it counts as playing.
@@ -410,13 +413,14 @@ enum PodcastAutoDownload {
             }
             AppStorageKeys.set(failure, for: errorKey(show.id))
         }
-        sweep()
+        sweep(disk: disk)
     }
 
     /// Delete finished automatic downloads after the keep window. And only
     /// those. Anything downloaded by hand is untouched, whatever its age.
-    static func sweep(now: Double = Date().timeIntervalSince1970) {
-        let dm = DownloadManager.shared
+    static func sweep(now: Double = Date().timeIntervalSince1970,
+                      disk: any AutoDownloadDisk = DownloadManager.shared) {
+        let dm = disk
         let owned = ownedByAutomation
         guard !owned.isEmpty else { return }
         let items: [PodcastAutoDownloadRules.Item] = owned.map { id in
@@ -442,6 +446,19 @@ enum PodcastAutoDownload {
             ownedByAutomation: owned, deleted: expired, stillDownloaded: stillThere)
     }
 }
+
+/// What the automatic run asks of the downloads and does with them.
+protocol AutoDownloadDisk: AnyObject {
+    func isDownloaded(itemId: String) -> Bool
+    func downloadPhase(itemId: String) -> DownloadManager.DownloadPhase?
+    func hasPartialDownload(itemId: String) -> Bool
+    func loadCachedDetail(forItemId itemId: String) -> LibraryItemDetail?
+    @discardableResult
+    func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool
+    func deleteDownload(itemId: String)
+}
+
+extension DownloadManager: AutoDownloadDisk {}
 
 /// Feed-only episode of an ABS show → playable `rss:` item: streams from the
 /// original host, progress runs local+iCloud (no server download needed). Same

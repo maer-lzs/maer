@@ -715,6 +715,9 @@ final class DownloadManager {
         return false
     }
 
+    /// The phase of a download, running, paused or failed; nil without one.
+    func downloadPhase(itemId: String) -> DownloadPhase? { phase[itemId] }
+
     /// True if an incomplete download folder exists (aborted/failed earlier).
     /// A new download will only fetch the missing files.
     func hasPartialDownload(itemId: String) -> Bool {
@@ -1023,13 +1026,14 @@ final class DownloadManager {
     /// title as. `nil` only where no surface is involved (the player healing
     /// its own tracks); such a download is left out of every deletion per
     /// kind and falls only with its own delete or with deleting everything.
-    func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async {
-        guard !isDownloading(itemId: item.id) else { return }
+    @discardableResult
+    func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {
+        guard !isDownloading(itemId: item.id) else { return true }
         // The offer asks the same question; a way past it (a self-heal, an
         // automatism) still takes no copy the source's rights do not allow.
         guard provider.mayKeep(itemId: item.id) else {
             Logger.library.notice("DOWNLOAD not taken, the source may not keep this title: \(item.id, privacy: .public)")
-            return
+            return true
         }
         if let kind, kinds[item.id] != kind {
             kinds[item.id] = kind
@@ -1040,20 +1044,20 @@ final class DownloadManager {
         let tracks = ChapterModel.ordered(item.media.tracks ?? [])
         guard !tracks.isEmpty else {
             phase[item.id] = .failed(String(localized: "No downloadable track found."))
-            return
+            return true
         }
 
         let itemId = item.id
         guard let dir = itemDirectory(itemId) else {
             phase[itemId] = .failed(String(localized: "Download failed"))
-            return
+            return true
         }
         // "Downloaded" alone is not enough: corrupted/undersized tracks are
         // excluded from the map, and every index must lie there by the one
         // count (`isComplete`). A re-download run replaces exactly those.
         if downloadedItemIds.contains(itemId),
            Self.isComplete(trackCount: tracks.count, present: Set(Self.trackMap(in: dir).keys)) {
-            return
+            return true
         }
         // A sign-in the tracks need that cannot be read now sends nothing
         // without it, and nothing failed: no request, no phase. A later
@@ -1061,7 +1065,7 @@ final class DownloadManager {
         // that is not on the disk.
         guard provider.streamAuthHeaders(forItemId: itemId) != nil else {
             Logger.library.notice("DOWNLOAD waits, the sign-in cannot be read now: \(itemId, privacy: .public)")
-            return
+            return true
         }
         // Fail fast when the disk clearly cannot hold the remaining tracks.
         // A mid-download abort would otherwise surface as a cryptic write
@@ -1075,7 +1079,7 @@ final class DownloadManager {
         if missingBytes > 0, let free = freeDiskBytes(),
            free < missingBytes + 200 * 1024 * 1024 {
             phase[itemId] = .failed(String(localized: "Not enough free storage for this download."))
-            return
+            return true
         }
 
         // An older folder named by the id keeps its form; a new one carries
@@ -1084,7 +1088,7 @@ final class DownloadManager {
             if !FileManager.default.fileExists(atPath: dir.appendingPathComponent(Self.idFileName).path),
                !Self.settle(dir, for: itemId) {
                 phase[itemId] = .failed(String(localized: "Download failed"))
-                return
+                return true
             }
         } else if !FileManager.default.fileExists(atPath: dir.path) {
             // The first track's move into the folder fails on its own and
@@ -1107,7 +1111,7 @@ final class DownloadManager {
             Logger.library.notice("DOWNLOAD cancelled before its start: \(itemId, privacy: .public)")
             controls[itemId] = nil
             phase[itemId] = nil
-            return
+            return true
         }
         controls[itemId] = DownloadControl(detail: item, provider: provider, resumeData: nil)
         phase[itemId] = .downloading(0)
@@ -1285,6 +1289,7 @@ final class DownloadManager {
             controls[itemId]?.currentTask = nil
             lastPublishedFraction[itemId] = nil
         }
+        return true
     }
 
     /// The resume data a failed download left: from the silence rule, or
