@@ -208,6 +208,9 @@ nonisolated enum CatalogStockFetch {
         /// Through the seam (`Ablage`), like every file of the app.
         let ablage: Ablage
         let name: String
+        /// Told the name of every small document written beside the file,
+        /// for a witness that counts the writes.
+        var onSave: (@Sendable (String) -> Void)?
         var totalName: String { name + ".total" }
         var data: URL { ablage.url(for: name) }
 
@@ -245,8 +248,14 @@ nonisolated enum CatalogStockFetch {
                 return false
             }
             try ablage.append(slice, name: name)
-            if let stated { try ablage.saveNow(stated, name: totalName) }
-            if !tags.isEmpty { try ablage.saveNow(tags, name: tagName) }
+            if let stated {
+                try ablage.saveNow(stated, name: totalName)
+                onSave?(totalName)
+            }
+            if !tags.isEmpty {
+                try ablage.saveNow(tags, name: tagName)
+                onSave?(tagName)
+            }
             return true
         }
 
@@ -304,8 +313,13 @@ nonisolated enum CatalogStockFetch {
 
     /// The dump through `open`, the door by default; a witness answers the
     /// slices itself, chunk by chunk.
+    /// `pause` waits what a `Retry-After` asks for; a witness hears it.
     static func gutenbergStock(partial: DumpPartial? = nil, url: URL = gutenbergDump,
-                               open: DumpOpen = dumpOpen) async throws -> [CatalogStockEntry] {
+                               open: DumpOpen = dumpOpen,
+                               pause: @escaping @Sendable (Double) async -> Void = { seconds in
+                                   // bearable, because a cancelled wait only asks sooner, and the run checks the cancel itself
+                                   try? await Task.sleep(for: .seconds(seconds))
+                               }) async throws -> [CatalogStockEntry] {
         try await gutenbergRun(partial: partial, url: url, open: open)
     }
 
@@ -519,6 +533,11 @@ nonisolated enum CatalogStockFetch {
     /// (held equals its total) and ends as before. Pure.
     static func dumpShrankUnderResume(resumed: Bool, held: Int, known: Int?) -> Bool {
         resumed && held > 0 && held != known
+    }
+
+    /// Whether two tags name the same version. Pure.
+    enum DumpTag {
+        static func same(_ one: String, _ other: String) -> Bool { one == other }
     }
 
     /// Whether the version changed between two slices: a tag was held and

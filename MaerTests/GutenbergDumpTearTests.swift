@@ -223,16 +223,23 @@ struct GutenbergDumpTearTests {
         #expect(works?.map(\.id) == Self.works)
     }
 
-    @Test("an answer of a server error with a body adds nothing")
+    @Test("a server error with a body adds nothing, the bytes held stay, and the run goes on")
     func aServerErrorAddsNothing() async throws {
+        let file = try GutenbergDumpTests.excerpt()
         let (partial, folder) = try partial()
         defer { try? FileManager.default.removeItem(at: folder) }
-        await #expect(throws: (any Error).self) {
-            _ = try await CatalogStockFetch.gutenbergStock(partial: partial, open: { request in
-                Self.answer(request, status: 503, bytes: Data("busy".utf8), tears: false, contentRange: nil)
-            })
-        }
-        #expect(partial.load().body.isEmpty)
+        let log = Log()
+        let works = try? await CatalogStockFetch.gutenbergStock(partial: partial, open: { request in
+            log.note(Self.start(of: request))
+            switch log.starts.count {
+            case 1: return Self.tearing(file, request, cut: 1000)
+            case 2: return Self.answer(request, status: 503, bytes: Data("busy".utf8), tears: false, contentRange: nil)
+            default: return Self.tearing(file, request, cut: file.count)
+            }
+        }, pause: { _ in })
+        #expect(log.starts == [0, 1000, 1000], "\(log.starts)")
+        #expect(works?.map(\.id) == Self.works)
+        #expect(partial.load().body == file, "the body of the server error was added")
     }
 
     @Test("a 206 that does not start at the byte held adds nothing and is asked again")
