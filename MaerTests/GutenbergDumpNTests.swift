@@ -131,6 +131,65 @@ struct GutenbergDumpNTests {
         #expect(log.starts.count == 1)
     }
 
+    // MARK: - A rest of more than 30 s at the door
+
+    /// A rest longer than the door waits for ends the question unasked
+    /// (`HostCourtesy.Resting`); in the run that is one attempt without
+    /// bytes, no end of the run and no loop.
+    @Test("a long rest at the door costs one attempt, the bytes held stay, and the run goes on")
+    func aLongRestCostsAnAttempt() async throws {
+        let file = try GutenbergDumpTests.excerpt()
+        let (partial, folder) = try partial()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = Tear.Log()
+        let works = try? await CatalogStockFetch.gutenbergStock(partial: partial, open: { request in
+            log.note(Tear.start(of: request))
+            switch log.starts.count {
+            case 1: return Tear.tearing(file, request, cut: 1000)
+            case 2: throw HostCourtesy.Resting(host: GutenbergRoute.mirrorHost, remaining: .seconds(600))
+            default: return Tear.tearing(file, request, cut: file.count)
+            }
+        })
+        #expect(log.starts == [0, 1000, 1000], "\(log.starts)")
+        #expect(works?.map(\.id) == Self.works)
+        #expect(partial.load().body == file)
+    }
+
+    @Test("a rest that does not end costs the budget and ends the run, with the bytes held, without a loop")
+    func aLastingRestEndsTheRun() async throws {
+        let file = try GutenbergDumpTests.excerpt()
+        let (partial, folder) = try partial()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = Tear.Log()
+        await #expect(throws: HostCourtesy.Resting.self) {
+            _ = try await CatalogStockFetch.gutenbergStock(partial: partial, open: { request in
+                log.note(Tear.start(of: request))
+                guard log.starts.count <= 40 else { throw Tear.Torn() }
+                if log.starts.count == 1 { return Tear.tearing(file, request, cut: 1000) }
+                throw HostCourtesy.Resting(host: GutenbergRoute.mirrorHost, remaining: .seconds(3600))
+            })
+        }
+        #expect(log.starts == [0, 1000, 1000, 1000, 1000], "\(log.starts)")
+        #expect(partial.load().body.count == 1000, "the bytes held did not stay")
+    }
+
+    @MainActor
+    @Test("a long rest of www asks pglaf instead")
+    func aLongRestOfWwwAsksTheMirror() async throws {
+        var hosts: [String] = []
+        let status = try await GutenbergMirror.open(URLRequest(url: GutenbergDumpTearTests.dumpOnWww), rests: { _ in false },
+                                                    status: { (code: Int) in code }) { request in
+            let host = request.url?.host() ?? "-"
+            hosts.append(host)
+            if host == GutenbergRoute.mainHost {
+                throw HostCourtesy.Resting(host: host, remaining: .seconds(600))
+            }
+            return 206
+        }
+        #expect(hosts == [GutenbergRoute.mainHost, GutenbergRoute.mirrorHost], "\(hosts)")
+        #expect(status == 206)
+    }
+
     // MARK: - Small documents only when they change
 
     @Test("the total and the tags beside the file are written once, not per chunk")
