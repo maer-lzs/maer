@@ -105,6 +105,9 @@ final class UserChoiceCloudSync {
     /// source switch (`UserChoiceCatalog.touchesSources`), as a change here
     /// takes it: the clients are built and the sources signal goes out.
     var sourcesAdopted: @MainActor () -> Void = { AppSession.shared.reconfigureSources() }
+    /// Keys a later build makes travel, for a witness that plays the update;
+    /// the app knows only its catalogue.
+    private let alsoTravels: (String) -> Bool
     /// Collected during one reconcile, handed to the adopter once at its end.
     private var pendingSubscriptionsAdded: [(feedURL: String, t: Double)] = []
     private var pendingSubscriptionsRemoved: [String] = []
@@ -119,8 +122,10 @@ final class UserChoiceCloudSync {
          serviceAddress: @escaping () -> String? = { nil },
          shelf: RestingShelf? = nil,
          stamps: ChoiceStampRows? = nil,
-         idFormSettled: @escaping () -> Bool = { SubsonicProvider.idFormSettled() }) {
+         idFormSettled: @escaping () -> Bool = { SubsonicProvider.idFormSettled() },
+         alsoTravels: @escaping (String) -> Bool = { _ in false }) {
         self.defaults = defaults
+        self.alsoTravels = alsoTravels
         self.itemIdMap = itemIdMap
         self.identity = identity
         self.serviceAddress = serviceAddress
@@ -593,7 +598,17 @@ final class UserChoiceCloudSync {
         // an old key stays in it untouched (see `NavidromeRekey.foldedChoices`).
         let cloud = NavidromeRekey.foldedChoices(blob.compactMapValues(UserChoiceEntry.from(plist:)), map)
         let allKeys = Set(cloud.keys).union(localEntries.keys)
+        // Only what travels is taken. A statement under a key of this
+        // device or of the machine, or of a family this build does not know
+        // (a foreign or a later client), never takes the device's value and
+        // never becomes a stamp; the document keeps it as it is, as it keeps
+        // a statement of an unknown kind. The same check as the tombstones.
+        var passedOver = 0
         for key in allKeys {
+            guard isTravelingCloudKey(key) else {
+                passedOver += 1
+                continue
+            }
             let cloudEntry = cloud[key]
             let decision = UserChoiceMerge.decide(local: localEntries[key], cloud: cloudEntry)
             switch decision {
@@ -668,6 +683,9 @@ final class UserChoiceCloudSync {
             subscriptionAdopter?(subscriptionsAdded, subscriptionsRemoved)
         }
 
+        if passedOver > 0 {
+            Logger.library.notice("CHOICE passed over document=\(passedOver): keys that do not travel")
+        }
         let beforePrune = blob.count
         pruneOverflow(&blob)
         if blobChanged || blob.count != beforePrune {
@@ -1018,6 +1036,7 @@ final class UserChoiceCloudSync {
     }
 
     private func isTravelingCloudKey(_ key: String) -> Bool {
+        if alsoTravels(key) { return true }
         if UserChoiceCatalog.travelingScalars.contains(key) { return true }
         if UserChoiceCatalog.travelingPrefixes.contains(where: { key.hasPrefix($0) }) { return true }
         return [UserChoiceCatalog.favoritePrefix, UserChoiceCatalog.recentStationPrefix,

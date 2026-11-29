@@ -162,9 +162,10 @@ struct ChoiceCarrierTests {
 
         // A statement the far side wrote is read through the carrier and
         // adopted when the carrier says the far side moved.
-        carrier.blob["someForeignKey"] = UserChoiceEntry(value: .bool(true), t: 2000).plist
+        // A key that travels: one that does not is passed over.
+        carrier.blob["librarySortOption"] = UserChoiceEntry(value: .string("title"), t: 2000).plist
         carrier.onChange?()
-        #expect(defaults.object(forKey: "someForeignKey") as? Bool == true)
+        #expect(defaults.string(forKey: "librarySortOption") == "title")
     }
 
     /// The seam's fence: the runner holds every rule and no store

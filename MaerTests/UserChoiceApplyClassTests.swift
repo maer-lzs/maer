@@ -74,5 +74,33 @@ struct UserChoiceApplyClassTests {
         #expect(stamps != nil, "the precondition: the stamps were read")
         #expect(stamps?["sleepTimerLastMinutes"] == nil, "the skipped statement became a stamp")
     }
+
+    /// A key a later build makes travel: this build passes it over without
+    /// a stamp, so the build after the update takes it.
+    @Test("a key passed over as unknown is taken after an update that knows it")
+    func anUnknownKeyIsTakenAfterTheUpdate() {
+        let cloud = UserChoiceFakeCloud()
+        let suite = "apply-class-update-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        var clock = 100_000.0
+        let key = "laterFamily.L"
+        let entry = UserChoiceEntry(value: .double(7000), t: 7000)
+        cloud.storage[UserChoiceCloudSync.blobKey] = [key: entry.plist]
+
+        let before = UserChoiceCloudSync(defaults: defaults, cloud: cloud, syncEnabled: { true },
+                                         now: { clock += 1; return clock }, idFormSettled: { true })
+        before.reconcile()
+        #expect(defaults.object(forKey: key) == nil, "the build that does not know the key took it")
+        #expect(before.localStamps()?[key] == nil, "the passed over key became a stamp")
+        #expect(UserChoiceEntry.from(plist: blob(cloud)[key]) == entry, "the document lost the statement")
+
+        let after = UserChoiceCloudSync(defaults: defaults, cloud: cloud, syncEnabled: { true },
+                                        now: { clock += 1; return clock }, idFormSettled: { true },
+                                        alsoTravels: { $0.hasPrefix("laterFamily.") })
+        after.reconcile()
+        #expect(defaults.object(forKey: key) as? Double == 7000, "the build that knows the key did not take it")
+        #expect(after.localStamps()?[key] == 7000)
+    }
 }
 #endif
