@@ -222,6 +222,14 @@ nonisolated enum CatalogStockFetch {
             return (ablage.grownBytes(name: name) ?? Data(), total)
         }
 
+        /// The version the slices named (`ETag`): a run after a restart that
+        /// meets another one starts over instead of splicing two versions.
+        var tagName: String { name + ".etag" }
+        func loadTag() -> String? {
+            if case .loaded(let held) = ablage.loadNow(String.self, name: tagName) { return held }
+            return nil
+        }
+
         /// Appends a slice that follows `held` bytes of the run. When the
         /// file on the disk is not those bytes (the lever emptied the stocks
         /// while the run went on), the slice is not kept: the run goes on
@@ -229,13 +237,14 @@ nonisolated enum CatalogStockFetch {
         /// without its head, which a run after a restart would splice.
         /// Answers whether the slice was kept.
         @discardableResult
-        func append(_ slice: Data, after held: Int, total stated: Int?) throws -> Bool {
+        func append(_ slice: Data, after held: Int, total stated: Int?, tag: String? = nil) throws -> Bool {
             guard ablage.grownCount(name: name) == held else {
                 reset()
                 return false
             }
             try ablage.append(slice, name: name)
             if let stated { try ablage.saveNow(stated, name: totalName) }
+            if let tag { try ablage.saveNow(tag, name: tagName) }
             return true
         }
 
@@ -255,6 +264,7 @@ nonisolated enum CatalogStockFetch {
         func reset() {
             ablage.removeNow(name: name)
             ablage.removeNow(name: totalName)
+            ablage.removeNow(name: tagName)
             ablage.removeNow(name: emptyName)
         }
     }
@@ -266,16 +276,16 @@ nonisolated enum CatalogStockFetch {
     static let emptyReadsBeforeRefetch = 2
     static func dumpGivesUp(emptyReads: Int) -> Bool { emptyReads >= emptyReadsBeforeRefetch }
 
-    /// One answer of the service: its head, then its bytes in pieces as
-    /// they arrive. A tear ends the pieces with an error, after the pieces
+    /// One answer of the service: its head, then its bytes in chunks as
+    /// they arrive. A tear ends the chunks with an error, after the chunks
     /// that did arrive.
     struct DumpAnswer: Sendable {
         let response: HTTPURLResponse?
-        let pieces: AsyncThrowingStream<Data, Error>
+        let chunks: AsyncThrowingStream<Data, Error>
 
         /// An answer whose bytes are all there at once.
         static func whole(_ data: Data, _ response: HTTPURLResponse?) -> DumpAnswer {
-            DumpAnswer(response: response, pieces: AsyncThrowingStream { continuation in
+            DumpAnswer(response: response, chunks: AsyncThrowingStream { continuation in
                 continuation.yield(data)
                 continuation.finish()
             })
@@ -283,22 +293,18 @@ nonisolated enum CatalogStockFetch {
     }
     typealias DumpOpen = @Sendable (URLRequest) async throws -> DumpAnswer
 
-    /// The door, piece by piece.
+    /// The door, chunk by chunk: the mirror as for every file of www, and
+    /// the bytes of a slice as they arrive, so a tear keeps them.
     static let dumpOpen: DumpOpen = { request in
-        let (data, response) = try await HTTP.data(for: request, lane: .mass)
-        return .whole(data, response)
+        let (response, chunks) = try await HTTP.chunks(for: request, lane: .mass)
+        return DumpAnswer(response: response, chunks: chunks)
     }
 
     /// The dump through `open`, the door by default; a witness answers the
-    /// slices itself, piece by piece.
+    /// slices itself, chunk by chunk.
     static func gutenbergStock(partial: DumpPartial? = nil, url: URL = gutenbergDump,
                                open: DumpOpen = dumpOpen) async throws -> [CatalogStockEntry] {
-        try await gutenbergStock(partial: partial, url: url) { request in
-            let answer = try await open(request)
-            var data = Data()
-            for try await piece in answer.pieces { data.append(piece) }
-            return (data, answer.response)
-        }
+        try await gutenbergRun(partial: partial, url: url, open: open)
     }
 
     /// A witness that answers each slice whole.
@@ -306,36 +312,71 @@ nonisolated enum CatalogStockFetch {
         partial: DumpPartial? = nil, url: URL = gutenbergDump,
         wire: (URLRequest) async throws -> (Data, HTTPURLResponse?)
     ) async throws -> [CatalogStockEntry] {
+        try await gutenbergRun(partial: partial, url: url) { request in
+            let (data, response) = try await wire(request)
+            return .whole(data, response)
+        }
+    }
+
+    /// The chunks of a slice go onto the file as they arrive: a slice that
+    /// tears keeps what came, and the next question asks from there. pglaf
+    /// tears every slice of 4 MiB after two to five minutes (measured on
+    /// 28.11.2026: 0,7 to 7 KB/s, no slice whole), so a slice read whole
+    /// never came in and the run made no progress at all.
+    private static func gutenbergRun(partial: DumpPartial?, url: URL,
+                                     open: (URLRequest) async throws -> DumpAnswer) async throws -> [CatalogStockEntry] {
         // The file on the disk for this run; it falls away once a slice was
         // refused, and the run goes on from memory alone.
         var partial = partial
         var (body, knownTotal) = partial?.load() ?? (Data(), nil)
+        var knownTag = partial?.loadTag()
         // What was held came from the disk and has not met the service yet.
         var resumed = !body.isEmpty
         if resumed {
             Logger.library.notice("STOCK gutenberg dump resumes held=\(body.count)")
         }
         var attemptsLeft = gutenbergSliceAttempts
+        /// Drops what is held: the next question asks from the first byte.
+        func startOver() {
+            partial?.reset()
+            body = Data()
+            knownTotal = nil
+            knownTag = nil
+            resumed = false
+        }
+        /// One chunk onto the bytes held and onto the disk.
+        func keep(_ chunk: Data) {
+            let held = body.count
+            body.append(chunk)
+            do {
+                if let disk = partial, try !disk.append(chunk, after: held, total: knownTotal, tag: knownTag) {
+                    // Once is enough: every later chunk would find the same
+                    // file, empty it again and say so again.
+                    Logger.library.notice("STOCK gutenberg dump slice not kept: the file on the disk is not the run's head held=\(held); the run goes on without it")
+                    partial = nil
+                }
+            } catch {
+                // The run goes on from memory; only its resumability is lost.
+                Logger.library.error("STOCK gutenberg dump slice not kept reason=\(FailureReason.of(error), privacy: .public)")
+            }
+        }
         while true {
             var request = URLRequest(url: url)
             request.setValue("bytes=\(body.count)-\(body.count + gutenbergSliceBytes - 1)",
                              forHTTPHeaderField: "Range")
             request.timeoutInterval = 120
-            let data: Data
-            let response: HTTPURLResponse?
+            let answer: DumpAnswer
             do {
-                (data, response) = try await wire(request)
+                answer = try await open(request)
             } catch {
-                // A torn slice costs the slice, never the run: the budget
-                // is per slice, so it is restored after every slice that
-                // did arrive. Otherwise four tears spread over six slices
-                // would throw the whole run away, which is exactly the
-                // all-or-nothing this construction exists against.
+                // A slice that did not open costs one of the budget, never
+                // the run: the budget is restored by every slice that
+                // brought bytes.
                 attemptsLeft -= 1
                 guard attemptsLeft > 0, !error.isCancellation else { throw error }
                 continue
             }
-            let http = response
+            let http = answer.response
             if let http, http.statusCode >= 400 {
                 // 416 means we asked past the end: whatever we hold IS
                 // the file (a file sized an exact multiple of the slice
@@ -346,10 +387,7 @@ nonisolated enum CatalogStockFetch {
                     // and the bytes held are the head of an OLD file.
                     if dumpShrankUnderResume(resumed: resumed, held: body.count, known: knownTotal) {
                         Logger.library.notice("STOCK gutenberg dump shorter than held=\(body.count) total=\(knownTotal ?? 0); starting over")
-                        partial?.reset()
-                        body = Data()
-                        knownTotal = nil
-                        resumed = false
+                        startOver()
                         attemptsLeft = gutenbergSliceAttempts
                         continue
                     }
@@ -358,43 +396,79 @@ nonisolated enum CatalogStockFetch {
                 throw APIError.http(http.statusCode, "")
             }
             // A host that ignored the Range answered with everything, so
-            // what arrived IS the file and the loop is over.
+            // what arrived IS the file and the loop is over; but only whole:
+            // a torn 200 keeps nothing, it is no slice of the file held.
             if dumpAnswerReplacesBody(status: http?.statusCode) {
-                body = data
+                do {
+                    var whole = Data()
+                    for try await chunk in answer.chunks { whole.append(chunk) }
+                    body = whole
+                } catch {
+                    attemptsLeft -= 1
+                    guard attemptsLeft > 0, !error.isCancellation else { throw error }
+                    continue
+                }
                 break
             }
-            let stated = statedTotal(fromContentRange: http?.value(forHTTPHeaderField: "Content-Range"))
-            if dumpChangedUpstream(held: body.count, known: knownTotal, stated: stated) {
-                Logger.library.notice("STOCK gutenberg dump changed upstream total=\(knownTotal ?? 0)->\(stated ?? 0); starting over")
-                partial?.reset()
-                body = Data()
-                knownTotal = stated
+            let contentRange = http?.value(forHTTPHeaderField: "Content-Range")
+            let stated = statedTotal(fromContentRange: contentRange)
+            let tag = http?.value(forHTTPHeaderField: "ETag")
+            // Another version between two slices, or between a tear and the
+            // next question: its bytes never go onto the old ones.
+            if dumpChangedUpstream(held: body.count, known: knownTotal, stated: stated)
+                || dumpTagChanged(held: body.count, known: knownTag, stated: tag) {
+                Logger.library.notice("STOCK gutenberg dump changed upstream total=\(knownTotal ?? 0)->\(stated ?? 0) tagChanged=\(knownTag != tag, privacy: .public); starting over")
+                startOver()
                 attemptsLeft = gutenbergSliceAttempts
                 continue
             }
+            guard DumpSliceAppend.appends(status: http?.statusCode, contentRange: contentRange, held: body.count) else {
+                Logger.library.notice("STOCK gutenberg dump answer not added status=\(http?.statusCode ?? 0) range=\(contentRange ?? "-", privacy: .public) held=\(body.count)")
+                attemptsLeft -= 1
+                guard attemptsLeft > 0 else { throw APIError.decoding("catalogue dump answered another range") }
+                continue
+            }
             knownTotal = stated ?? knownTotal
-            let held = body.count
-            body.append(data)
+            knownTag = tag ?? knownTag
             resumed = false
+            var brought = 0
+            var tear: Error?
             do {
-                if let disk = partial, try !disk.append(data, after: held, total: knownTotal) {
-                    // Once is enough: every later slice would find the same
-                    // file, empty it again and say so again.
-                    Logger.library.notice("STOCK gutenberg dump slice not kept: the file on the disk is not the run's head held=\(held); the run goes on without it")
-                    partial = nil
+                for try await chunk in answer.chunks {
+                    keep(chunk)
+                    brought += chunk.count
                 }
             } catch {
-                // The run goes on from memory; only its resumability is lost.
-                Logger.library.error("STOCK gutenberg dump slice not kept reason=\(FailureReason.of(error), privacy: .public)")
+                tear = error
             }
-            attemptsLeft = gutenbergSliceAttempts
-            let slice = DumpSlice(bytes: data.count, statedTotal: stated)
+            // A slice that brought bytes, torn or not, restores the budget:
+            // the run moves on, however often the host tears.
+            if brought > 0 { attemptsLeft = gutenbergSliceAttempts }
+            // The file is taken only at the size its total names; more is
+            // no version of it.
+            if let total = knownTotal, body.count > total {
+                Logger.library.notice("STOCK gutenberg dump longer than its total held=\(body.count) total=\(total); starting over")
+                startOver()
+                attemptsLeft -= 1
+                guard attemptsLeft > 0 else { throw APIError.decoding("catalogue dump longer than its total") }
+                continue
+            }
+            if let tear {
+                if tear.isCancellation { throw tear }
+                Logger.library.notice("STOCK gutenberg dump slice torn held=\(body.count) brought=\(brought) reason=\(FailureReason.of(tear), privacy: .public)")
+                if brought == 0 {
+                    attemptsLeft -= 1
+                    guard attemptsLeft > 0 else { throw tear }
+                }
+                continue
+            }
+            let slice = DumpSlice(bytes: brought, statedTotal: stated)
             if dumpIsComplete(held: body.count, slice: slice, sliceSize: gutenbergSliceBytes) {
                 break
             }
             // An answer that brought NOTHING and claims no completeness
             // would spin forever; treat it as a tear instead.
-            if data.isEmpty {
+            if brought == 0 {
                 attemptsLeft -= 1
                 guard attemptsLeft > 0 else { throw APIError.decoding("catalogue dump stalled") }
             }
@@ -441,9 +515,26 @@ nonisolated enum CatalogStockFetch {
         resumed && held > 0 && held != known
     }
 
-    /// Whether the pieces of an answer go onto the bytes held. Pure.
+    /// Whether the version changed between two slices: a tag was held and
+    /// the service now names another one. Pure.
+    static func dumpTagChanged(held: Int, known: String?, stated: String?) -> Bool {
+        guard held > 0, let known, let stated else { return false }
+        return known != stated
+    }
+
+    /// Whether the chunks of an answer go onto the bytes held: only a 206
+    /// whose `Content-Range` starts at the byte held. Another status,
+    /// another start or no range adds nothing. Pure.
     enum DumpSliceAppend {
-        static func appends(status: Int?, contentRange: String?, held: Int) -> Bool { true }
+        static func appends(status: Int?, contentRange: String?, held: Int) -> Bool {
+            status == 206 && start(fromContentRange: contentRange) == held
+        }
+
+        /// `bytes 400-999/1000` → 400; nil for `bytes */1000` or no header.
+        static func start(fromContentRange raw: String?) -> Int? {
+            guard let raw, raw.hasPrefix("bytes "), let dash = raw.firstIndex(of: "-") else { return nil }
+            return Int(raw[raw.index(raw.startIndex, offsetBy: 6)..<dash])
+        }
     }
 
     /// What a collection COSTS on the wire, in megabytes. Measured, not

@@ -135,7 +135,7 @@ struct CatalogStockRunTests {
         let ask = try #require(fetch.range(of: "if dumpShrankUnderResume(resumed: resumed, held: body.count, known: knownTotal) {"))
         let end = try #require(fetch.range(of: "break } throw APIError.http(http.statusCode, \"\")"))
         #expect(ask.lowerBound < end.lowerBound, "asked before the 416 is taken as the end")
-        #expect(fetch.contains("body.append(data) resumed = false"), "a slice from the service ends the resumed state")
+        #expect(fetch.contains("knownTag = tag ?? knownTag resumed = false"), "a slice from the service ends the resumed state")
     }
 
     // MARK: - Wiring
@@ -144,9 +144,9 @@ struct CatalogStockRunTests {
     func theDumpIsWired() throws {
         let fetch = try Self.source("Sources/Networking/CatalogStockFetch.swift")
         #expect(fetch.contains("var (body, knownTotal) = partial?.load() ?? (Data(), nil)"))
-        let append = try #require(fetch.range(of: "try !disk.append(data, after: held, total: knownTotal)"))
-        let grow = try #require(fetch.range(of: "body.append(data)"))
-        #expect(grow.lowerBound < append.lowerBound, "each slice kept on the disk as it arrives")
+        let append = try #require(fetch.range(of: "try !disk.append(chunk, after: held, total: knownTotal, tag: knownTag)"))
+        let grow = try #require(fetch.range(of: "body.append(chunk)"))
+        #expect(grow.lowerBound < append.lowerBound, "each chunk kept on the disk as it arrives")
         let service = try Self.source("Sources/ViewModels/CatalogStockService.swift")
         // One way since the dump stopped running daily: the whole fetch,
         // which the first run and the thirty-day run both take.

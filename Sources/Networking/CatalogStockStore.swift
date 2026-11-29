@@ -114,7 +114,7 @@ nonisolated struct CatalogStockStore: Sendable {
             if (try? FileManager.default.removeItem(at: file)) != nil { gone += 1 }
         }
         let ablage = Ablage(directory: directory)
-        for file in files where file.lastPathComponent.hasSuffix(dump + ".total") || file.lastPathComponent.hasSuffix(dump + ".empty") {
+        for file in files where [".total", ".etag", ".empty"].contains(where: { file.lastPathComponent.hasSuffix(dump + $0) }) {
             ablage.removeNow(name: file.lastPathComponent)
         }
         for file in files where file.pathExtension == "corrupt" {

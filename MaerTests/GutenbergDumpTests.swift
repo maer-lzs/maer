@@ -250,7 +250,9 @@ struct GutenbergDumpTests {
         let end = try #require(fetch.range(of: "static func dumpChangedUpstream(", range: start.upperBound..<fetch.endIndex))
         let stock = fetch[start.upperBound..<end.lowerBound]
         let resets = stock.components(separatedBy: "partial?.reset()").count - 1
-        #expect(resets == 4, "only the starts over reset the file: shrank, changed upstream, not UTF-8, empty twice")
+        #expect(resets == 3, "only the start over, not UTF-8 and empty twice reset the file")
+        let startsOver = stock.components(separatedBy: "startOver()").count - 1
+        #expect(startsOver == 4, "the start over and its three callers: shrank, changed upstream, longer than its total")
     }
 }
 #endif

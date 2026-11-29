@@ -124,6 +124,59 @@ nonisolated enum HTTP {
         }
     }
 
+    /// A body read in chunks as it arrives (the catalogue dump): a tear
+    /// ends the chunks with its error after those that came. Gutenberg's
+    /// mirror as in `data`; no retry, the caller runs a loop of its own.
+    static func chunks(for request: URLRequest, lane: Lane) async throws -> (HTTPURLResponse?, AsyncThrowingStream<Data, Error>) {
+        let prepared = prepare(request, lane: lane)
+        do {
+            try ServerHeaders.admit(prepared)
+            return try await GutenbergMirror.open(prepared) { asked in
+                let (bytes, response) = try await courteously(asked) {
+                    try await session(lane).bytes(for: asked, delegate: RedirectGuard.following())
+                }
+                let chunks = ByteChunks(bytes)
+                return (response as? HTTPURLResponse, AsyncThrowingStream(unfolding: { try await chunks.next() }))
+            }
+        } catch {
+            log(failure: error, request: prepared, lane: lane)
+            throw error
+        }
+    }
+
+    /// The bytes of one answer in chunks of 64 KiB, read one after the other.
+    private actor ByteChunks {
+        static let size = 64 * 1024
+        private var iterator: URLSession.AsyncBytes.AsyncIterator
+        private var tear: Error?
+        private var done = false
+
+        init(_ bytes: URLSession.AsyncBytes) { iterator = bytes.makeAsyncIterator() }
+
+        /// The next chunk; the chunk before a tear comes first, the tear
+        /// with the question after it.
+        func next() async throws -> Data? {
+            if let tear { self.tear = nil; done = true; throw tear }
+            guard !done else { return nil }
+            var chunk = Data()
+            chunk.reserveCapacity(Self.size)
+            // A copy across the awaits, written back after: an actor's own
+            // property is not handed to a mutating async call.
+            var reading = iterator
+            defer { iterator = reading }
+            do {
+                while chunk.count < Self.size {
+                    guard let byte = try await reading.next() else { done = true; break }
+                    chunk.append(byte)
+                }
+            } catch {
+                guard !chunk.isEmpty else { done = true; throw error }
+                tear = error
+            }
+            return chunk.isEmpty ? nil : chunk
+        }
+    }
+
     /// A file downloaded to a temporary location (the importer).
     static func download(from url: URL, lane: Lane = .api) async throws -> (URL, URLResponse) {
         let prepared = prepare(URLRequest(url: url), lane: lane)

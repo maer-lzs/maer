@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**The Gutenberg catalogue comes in over a slow connection.** While
+gutenberg.org is down, the app fetches its catalogue from a second
+server. That server breaks off every few minutes, and the app lost
+everything it had fetched since the last break. Now it keeps what arrived
+and asks for the rest, so the catalogue comes in over several tries.
+
 **Titles barred from downloading stay barred after a restart while the
 device is locked.** If the app started before the device was first
 unlocked, it could not read its Mär Sync sign-in and took that for no Mär

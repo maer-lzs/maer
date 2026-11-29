@@ -23,18 +23,25 @@ enum GutenbergMirror {
         return mirror
     }
 
-    /// The same for any answer that names its status, a stream included.
-    static func open<Answer>(_ request: URLRequest, rests: (URL) -> Bool = wwwRests,
-                             status: (Answer) -> Int?,
-                             ask: (URLRequest) async throws -> Answer) async throws -> Answer {
-        try await ask(request)
-    }
-
     /// One request through `ask`; a server error or a rest of www asks the
     /// mirror once with the same headers. When the mirror fails too, the
     /// answer of www stands (or its error), never a second round.
     static func fetch(_ request: URLRequest, rests: (URL) -> Bool = wwwRests,
                       ask: (URLRequest) async throws -> (Data, HTTPURLResponse?)) async throws -> (Data, HTTPURLResponse?) {
+        try await open(request, rests: rests, status: { $0.1?.statusCode }, ask: ask)
+    }
+
+    /// The same for an answer read in chunks (`HTTP.chunks`).
+    static func open(_ request: URLRequest,
+                     ask: (URLRequest) async throws -> (HTTPURLResponse?, AsyncThrowingStream<Data, Error>))
+        async throws -> (HTTPURLResponse?, AsyncThrowingStream<Data, Error>) {
+        try await open(request, status: { $0.0?.statusCode }, ask: ask)
+    }
+
+    /// The same for any answer that names its status.
+    static func open<Answer>(_ request: URLRequest, rests: (URL) -> Bool = wwwRests,
+                             status: (Answer) -> Int?,
+                             ask: (URLRequest) async throws -> Answer) async throws -> Answer {
         guard let url = request.url, let mirror = GutenbergRoute.mirror(of: url) else {
             return try await ask(request)
         }
@@ -45,19 +52,21 @@ enum GutenbergMirror {
             Logger.library.notice("GUTENBERG www rests, asking the mirror")
             return try await ask(onMirror)
         }
-        let first: (Data, HTTPURLResponse?)
+        let first: Answer
         do {
             first = try await ask(request)
         } catch is HostCourtesy.Resting {
             Logger.library.notice("GUTENBERG www rests, asking the mirror")
             return try await ask(onMirror)
         }
-        guard GutenbergRoute.asksMirror(status: first.1?.statusCode, resting: false) else { return first }
-        Logger.library.notice("GUTENBERG www status=\(first.1?.statusCode ?? 0), asking the mirror")
+        let firstStatus = status(first)
+        guard GutenbergRoute.asksMirror(status: firstStatus, resting: false) else { return first }
+        Logger.library.notice("GUTENBERG www status=\(firstStatus ?? 0), asking the mirror")
         do {
             let second = try await ask(onMirror)
-            if let status = second.1?.statusCode, (200...299).contains(status) { return second }
-            Logger.library.notice("GUTENBERG mirror status=\(second.1?.statusCode ?? 0) too")
+            let secondStatus = status(second)
+            if let secondStatus, (200...299).contains(secondStatus) { return second }
+            Logger.library.notice("GUTENBERG mirror status=\(secondStatus ?? 0) too")
         } catch {
             Logger.library.notice("GUTENBERG mirror failed too: \(FailureReason.of(error), privacy: .public)")
         }

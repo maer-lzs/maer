@@ -67,8 +67,8 @@ struct UserAgentFenceTests {
         let setInPrepare = try #require(http.range(of: "AppUserAgent.applyIfMissing(to: &out)"))
         #expect(prepare.upperBound < setInPrepare.lowerBound)
         // Every way through the door starts with `prepare`.
-        #expect(http.components(separatedBy: "= prepare(").count - 1 == 5,
-                "webSocket, data, bytes, download and upload each prepare their request")
+        #expect(http.components(separatedBy: "= prepare(").count - 1 == 6,
+                "webSocket, data, bytes, chunks, download and upload each prepare their request")
     }
 
     /// A media asset asks its server itself. Every asset that goes to the

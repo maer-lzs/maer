@@ -40,7 +40,7 @@ struct GutenbergDumpTearTests {
         if let contentRange { headers["Content-Range"] = contentRange }
         if let etag { headers["ETag"] = etag }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: headers)
-        let pieces = AsyncThrowingStream<Data, Error> { continuation in
+        let chunks = AsyncThrowingStream<Data, Error> { continuation in
             var index = 0
             while index < bytes.count {
                 continuation.yield(bytes.subdata(in: index..<min(index + 100, bytes.count)))
@@ -48,7 +48,7 @@ struct GutenbergDumpTearTests {
             }
             continuation.finish(throwing: tears ? Torn() : nil)
         }
-        return CatalogStockFetch.DumpAnswer(response: response, pieces: pieces)
+        return CatalogStockFetch.DumpAnswer(response: response, chunks: chunks)
     }
 
     /// A 206 from the asked byte that tears after `cut` bytes unless the end comes first.
@@ -170,6 +170,17 @@ struct GutenbergDumpTearTests {
         })
         #expect(second.starts == [1000, 0], "\(second.starts)")
         #expect(works?.map(\.id) == Self.works)
+    }
+
+    @Test("the lever takes the version beside an unfinished dump")
+    func theLeverTakesTheVersion() throws {
+        let (partial, folder) = try partial()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try partial.append(Data("head".utf8), after: 0, total: 4586, tag: "v1")
+        #expect(partial.loadTag() == "v1")
+        CatalogStockStore.shared.clear(in: folder)
+        let after = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        #expect(after.isEmpty, "left after the lever: \(after)")
     }
 
     @Test("a torn 200 keeps nothing")
@@ -315,7 +326,7 @@ struct GutenbergDumpTearTests {
     func theRuleIsTheOneWayOntoTheFile() throws {
         let text = try FetchAnswerTests.squeezedSource("Sources/Networking/CatalogStockFetch.swift")
         #expect(text.components(separatedBy: "DumpSliceAppend.appends(").count == 2, "the rule is asked in one place")
-        #expect(text.contains("HTTP.pieces(for: request, lane: .mass)"), "the app does not read the dump in pieces")
+        #expect(text.contains("HTTP.chunks(for: request, lane: .mass)"), "the app does not read the dump in chunks")
     }
 }
 #endif
