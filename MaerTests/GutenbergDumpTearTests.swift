@@ -127,6 +127,30 @@ struct GutenbergDumpTearTests {
         #expect(partial.load().body == file, "bytes of two versions were spliced")
     }
 
+    /// A tag is the server's mark, not the file's: www and pglaf name their
+    /// own for the same bytes. Across the two the total carries.
+    @Test("slices from www and pglaf in turn, each with its own tag and the same total: every byte stays and the file is taken")
+    func theTagsOfTwoHostsDoNotStartOver() async throws {
+        let file = try GutenbergDumpTests.excerpt()
+        let (partial, folder) = try partial()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let hosts = [GutenbergRoute.mainHost, GutenbergRoute.mirrorHost]
+        let log = Log()
+        let works = try? await CatalogStockFetch.gutenbergStock(partial: partial, open: { request in
+            log.note(Self.start(of: request))
+            // A run that starts over at every change of host never ends;
+            // the witness stops it after a dozen questions.
+            guard log.starts.count <= 12 else { throw Torn() }
+            let host = hosts[(log.starts.count - 1) % hosts.count]
+            var asked = request
+            asked.url = URL(string: "https://\(host)/cache/epub/feeds/pg_catalog.csv")
+            return Self.tearing(file, asked, cut: 1600, etag: host == GutenbergRoute.mainHost ? "\"www-1\"" : "\"pglaf-1\"")
+        })
+        #expect(log.starts == [0, 1600, 3200], "\(log.starts)")
+        #expect(works?.map(\.id) == Self.works)
+        #expect(partial.load().body == file)
+    }
+
     @Test("another total between two tears adds nothing and starts over")
     func anotherTotalBetweenTearsStartsOver() async throws {
         let file = try GutenbergDumpTests.excerpt()
