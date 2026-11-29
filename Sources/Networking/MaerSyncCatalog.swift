@@ -91,6 +91,10 @@ nonisolated enum CatalogIndexRun {
     /// The most pages one walk asks for. The service names no total, so a
     /// fixed ceiling: 10 000 pages of 5000 rows lie far above any source.
     static let pagesAtMost = 10_000
+    /// The most rows one walk holds (stub; the walk does not read it yet).
+    static let rowsAtMost = 200_000
+    /// The most pages of one walk at a page size (stub).
+    static func pageCeiling(pageSize: Int) -> Int { pagesAtMost }
 
     private enum Walk {
         case whole(version: Int, rows: [MaerSyncCatalogRow], etag: String?, address: String)
