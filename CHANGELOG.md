@@ -9,6 +9,11 @@ their cleanup, also when you start it in the moment they are about to.
 Before, such an episode could become one of theirs and go a day after
 you heard it.
 
+**The catalogue from Mär Sync never reads without end.** If the service
+named the same next page again, the app asked for it forever while its
+memory grew. Now such a read stops and keeps the catalogue it had, and
+so does a read longer than any catalogue can be.
+
 **Settings of one device stay on it.** When the app syncs your choices
 between devices, it now takes only the ones that are meant to travel,
 such as sorts, favourites and the chosen stream of a station. A setting

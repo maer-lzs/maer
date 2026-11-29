@@ -96,6 +96,8 @@ nonisolated enum CatalogIndexRun {
         case whole(version: Int, rows: [MaerSyncCatalogRow], etag: String?, address: String)
         case answer(MaerSyncCatalogAnswer)
         case moved
+        /// A cursor came again, or the walk went over the most pages.
+        case endless(String)
     }
 
     /// The address a tag belongs to: source, delta and page.
@@ -149,6 +151,8 @@ nonisolated enum CatalogIndexRun {
                 return outcome(of: other)
             case .moved:
                 return .nothingTaken("the version moved in every walk")
+            case .endless(let why):
+                return .nothingTaken(why)
             }
         }
         switch try await pages(name, since: nil, tag: known, ask: ask, pageSize: pageSize) {
@@ -161,6 +165,8 @@ nonisolated enum CatalogIndexRun {
             return outcome(of: other)
         case .moved:
             return .nothingTaken("the version moved in every walk")
+        case .endless(let why):
+            return .nothingTaken(why)
         }
     }
 
@@ -177,7 +183,9 @@ nonisolated enum CatalogIndexRun {
 
     /// Walks every page of one address; starts again when the version
     /// moves between two pages. The tag goes only with the address it came
-    /// with, on the first page.
+    /// with, on the first page. A cursor the walk has asked already, or a
+    /// walk over `pagesAtMost`, ends it without taking anything: a service
+    /// that names the same next page again would be asked without end.
     private static func pages(_ name: String, since: Int?, tag: CatalogRowStore.IndexState?,
                               ask: Ask, pageSize: Int) async throws -> Walk {
         for _ in 0..<walksAtMost {
@@ -187,6 +195,8 @@ nonisolated enum CatalogIndexRun {
             var firstAddress = ""
             var firstTag: String?
             var moved = false
+            var cursors: Set<String> = []
+            var asked = 0
             repeat {
                 var query = MaerSyncCatalogQuery(source: name, after: after, count: pageSize, since: since, ifNoneMatch: nil)
                 if after == nil {
@@ -194,6 +204,7 @@ nonisolated enum CatalogIndexRun {
                     if let tag, tag.etagAddress == firstAddress { query.ifNoneMatch = tag.etag }
                 }
                 let answer = try await ask(query)
+                asked += 1
                 guard case .page(let page) = answer else { return .answer(answer) }
                 guard page.format == format else { return .answer(.refused(-page.format)) }
                 if after == nil { firstTag = page.etag }
@@ -201,6 +212,10 @@ nonisolated enum CatalogIndexRun {
                 version = page.version
                 rows += page.rows
                 after = page.next
+                if let next = page.next {
+                    guard cursors.insert(next).inserted else { return .endless("a cursor came again") }
+                    guard asked < pagesAtMost else { return .endless("more than \(pagesAtMost) pages") }
+                }
             } while after != nil
             if moved { continue }
             return .whole(version: version ?? 0, rows: rows, etag: firstTag, address: firstAddress)
