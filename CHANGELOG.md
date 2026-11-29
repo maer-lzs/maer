@@ -101,7 +101,10 @@ in the moment before it searches. When Project Gutenberg is down for
 maintenance, its rows say "Gutenberg is not answering right now." instead
 of a reading error, and a Gutenberg title shows without its subtitle on
 tiles. An AntennaPod import that cannot read part of the database now
-says so instead of importing a part. Subscribing during a gpodder sync
+says so instead of importing a part. Signing in to Pocket Casts no longer
+follows a redirect, so your password never goes to another address, and
+reading your Pocket Casts lists goes only to its own servers over https.
+Subscribing during a gpodder sync
 is sent with a second sync right after it. A sign-in whose server address
 cannot be stored on the device keeps the sign-in before instead of
 pairing the old address with the new access after the next start.
