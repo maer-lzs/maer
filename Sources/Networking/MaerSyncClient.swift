@@ -220,7 +220,9 @@ nonisolated enum MaerSyncFormatHold {
 nonisolated enum MaerSyncRefusalFooter: Equatable {
     case triesAgain, waitsForUpdate
 
-    static func of(kind: String, formatHolds: [String: Int]) -> MaerSyncRefusalFooter { .triesAgain }
+    static func of(kind: String, formatHolds: [String: Int]) -> MaerSyncRefusalFooter {
+        formatHolds[kind] == nil ? .triesAgain : .waitsForUpdate
+    }
 }
 
 /// One kind at rest: the form the service holds, and the refusal that

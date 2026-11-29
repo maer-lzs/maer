@@ -270,7 +270,10 @@ final class MaerSyncSession {
     /// The resting kinds with the form the service holds.
     var formatHolds: [String: Int] { rests.mapValues(\.format) }
     /// Whether the refusal the page shows belongs to a kind that rests.
-    var refusalWaitsForUpdate: Bool { false }
+    var refusalWaitsForUpdate: Bool {
+        guard let lastRefusal else { return false }
+        return MaerSyncRefusalFooter.of(kind: lastRefusal.kind, formatHolds: formatHolds) == .waitsForUpdate
+    }
     /// The service offered a different key than the one held. Nothing runs
     /// until a person has looked at both fingerprints and accepted or not;
     /// the settings page shows the event from here.

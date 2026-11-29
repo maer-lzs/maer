@@ -20,6 +20,8 @@ struct MaerSyncSettingsView: View {
     /// Through the one reader of the access, never the token beside it.
     @State private var signedIn = MaerSyncAccess.stored() != nil
     @State private var refusal = MaerSyncCarriers.session.lastRefusal
+    /// Whether the kind of that refusal rests until an update (`MaerSyncRefusalFooter`).
+    @State private var refusalWaits = MaerSyncCarriers.session.refusalWaitsForUpdate
 
     @State private var isWorking = false
     /// The new password, typed twice, and whether its section is open. It
@@ -245,7 +247,7 @@ struct MaerSyncSettingsView: View {
                     }
                     .accessibilityIdentifier("maer-sync-refusal")
                 } footer: {
-                    Text("Nothing was lost: the device keeps what it wrote and tries again at the next occasion. A pot that shrank or a format the service holds newer is not something this device decides on its own.")
+                    refusalFooterText(refusalWaits ? .waitsForUpdate : .triesAgain)
                 }
             }
         }
@@ -497,8 +499,21 @@ struct MaerSyncSettingsView: View {
     /// What the page reads off the session, read again after every change
     /// this page makes: the last refusal, the refused token, the withdrawn
     /// password and an older service.
+    /// The sentence under a refusal, chosen by the rule. Until the wording
+    /// of a resting kind is set, both cases say today's sentence.
+    private func refusalFooterText(_ footer: MaerSyncRefusalFooter) -> Text {
+        switch footer {
+        case .triesAgain:
+            Text("Nothing was lost: the device keeps what it wrote and tries again at the next occasion. A pot that shrank or a format the service holds newer is not something this device decides on its own.")
+        case .waitsForUpdate:
+            // Today's sentence until the wording of a resting kind is set.
+            Text("Nothing was lost: the device keeps what it wrote and tries again at the next occasion. A pot that shrank or a format the service holds newer is not something this device decides on its own.")
+        }
+    }
+
     private func refreshFromSession() {
         refusal = MaerSyncCarriers.session.lastRefusal
+        refusalWaits = MaerSyncCarriers.session.refusalWaitsForUpdate
         tokenRefused = MaerSyncCarriers.session.unauthorized
         passwordWithdrawn = MaerSyncCarriers.session.passwordWithdrawn
         serviceOlder = MaerSyncCarriers.session.serviceOlder
