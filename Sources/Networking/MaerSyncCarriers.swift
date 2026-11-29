@@ -265,8 +265,12 @@ final class MaerSyncSession {
     /// The form each kind is written and read in by this build, by kind.
     let ownFormats: [String: Int]
     /// The kinds that rest because the service holds their document in a
-    /// form newer than this build reads.
-    private var rests: [String: MaerSyncRest] = [:]
+    /// form newer than this build reads. A change of the forms held rings
+    /// `onRefusalChange` too: the sentence under a refusal reads whether its
+    /// kind rests, and the rest begins after the refusal and ends without one.
+    private var rests: [String: MaerSyncRest] = [:] {
+        didSet { if oldValue.mapValues(\.format) != rests.mapValues(\.format) { onRefusalChange?() } }
+    }
     /// The resting kinds with the form the service holds.
     var formatHolds: [String: Int] { rests.mapValues(\.format) }
     /// Whether the refusal the page shows belongs to a kind that rests.
