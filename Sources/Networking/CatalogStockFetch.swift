@@ -266,10 +266,45 @@ nonisolated enum CatalogStockFetch {
     static let emptyReadsBeforeRefetch = 2
     static func dumpGivesUp(emptyReads: Int) -> Bool { emptyReads >= emptyReadsBeforeRefetch }
 
-    /// `wire` is the door by default; a witness answers the slices itself.
+    /// One answer of the service: its head, then its bytes in pieces as
+    /// they arrive. A tear ends the pieces with an error, after the pieces
+    /// that did arrive.
+    struct DumpAnswer: Sendable {
+        let response: HTTPURLResponse?
+        let pieces: AsyncThrowingStream<Data, Error>
+
+        /// An answer whose bytes are all there at once.
+        static func whole(_ data: Data, _ response: HTTPURLResponse?) -> DumpAnswer {
+            DumpAnswer(response: response, pieces: AsyncThrowingStream { continuation in
+                continuation.yield(data)
+                continuation.finish()
+            })
+        }
+    }
+    typealias DumpOpen = @Sendable (URLRequest) async throws -> DumpAnswer
+
+    /// The door, piece by piece.
+    static let dumpOpen: DumpOpen = { request in
+        let (data, response) = try await HTTP.data(for: request, lane: .mass)
+        return .whole(data, response)
+    }
+
+    /// The dump through `open`, the door by default; a witness answers the
+    /// slices itself, piece by piece.
+    static func gutenbergStock(partial: DumpPartial? = nil, url: URL = gutenbergDump,
+                               open: DumpOpen = dumpOpen) async throws -> [CatalogStockEntry] {
+        try await gutenbergStock(partial: partial, url: url) { request in
+            let answer = try await open(request)
+            var data = Data()
+            for try await piece in answer.pieces { data.append(piece) }
+            return (data, answer.response)
+        }
+    }
+
+    /// A witness that answers each slice whole.
     static func gutenbergStock(
-        partial: DumpPartial? = nil,
-        wire: (URLRequest) async throws -> (Data, HTTPURLResponse?) = { try await HTTP.data(for: $0, lane: .mass) }
+        partial: DumpPartial? = nil, url: URL = gutenbergDump,
+        wire: (URLRequest) async throws -> (Data, HTTPURLResponse?)
     ) async throws -> [CatalogStockEntry] {
         // The file on the disk for this run; it falls away once a slice was
         // refused, and the run goes on from memory alone.
@@ -282,7 +317,7 @@ nonisolated enum CatalogStockFetch {
         }
         var attemptsLeft = gutenbergSliceAttempts
         while true {
-            var request = URLRequest(url: gutenbergDump)
+            var request = URLRequest(url: url)
             request.setValue("bytes=\(body.count)-\(body.count + gutenbergSliceBytes - 1)",
                              forHTTPHeaderField: "Range")
             request.timeoutInterval = 120
@@ -404,6 +439,11 @@ nonisolated enum CatalogStockFetch {
     /// (held equals its total) and ends as before. Pure.
     static func dumpShrankUnderResume(resumed: Bool, held: Int, known: Int?) -> Bool {
         resumed && held > 0 && held != known
+    }
+
+    /// Whether the pieces of an answer go onto the bytes held. Pure.
+    enum DumpSliceAppend {
+        static func appends(status: Int?, contentRange: String?, held: Int) -> Bool { true }
     }
 
     /// What a collection COSTS on the wire, in megabytes. Measured, not

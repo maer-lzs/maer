@@ -23,6 +23,13 @@ enum GutenbergMirror {
         return mirror
     }
 
+    /// The same for any answer that names its status, a stream included.
+    static func open<Answer>(_ request: URLRequest, rests: (URL) -> Bool = wwwRests,
+                             status: (Answer) -> Int?,
+                             ask: (URLRequest) async throws -> Answer) async throws -> Answer {
+        try await ask(request)
+    }
+
     /// One request through `ask`; a server error or a rest of www asks the
     /// mirror once with the same headers. When the mirror fails too, the
     /// answer of www stands (or its error), never a second round.
