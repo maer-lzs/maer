@@ -413,6 +413,16 @@ enum PodcastAutoDownload {
                 let provider = router.provider(item.id)
                 do {
                     let detail = try await provider.fetchItemDetail(itemId: item.id)
+                    // The wait for the details is a window: a download by
+                    // hand that began in it is left alone. Asked again with
+                    // the phase of now, and nothing waits between this
+                    // question, the note and the download's first check.
+                    guard PodcastAutoDownloadRules.takes(hasPhase: dm.downloadPhase(itemId: item.id) != nil,
+                                                         partial: dm.hasPartialDownload(itemId: item.id),
+                                                         begunByRun: begunByRun) else {
+                        Logger.library.notice("AUTODOWNLOAD left to the download by hand: \(item.id, privacy: .public)")
+                        continue
+                    }
                     begunThisSession.insert(item.id)
                     // The entry stands before the load: a load that ends
                     // with the app leaves a partial folder the note names.

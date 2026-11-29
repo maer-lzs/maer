@@ -5,8 +5,9 @@
 **Automatic downloads leave yours alone.** An episode you are
 downloading yourself, have paused, or whose download failed is no longer
 taken over by the automatic downloads, and so it is never deleted by
-their cleanup. Before, such an episode could become one of theirs and
-go a day after you heard it.
+their cleanup, also when you start it in the moment they are about to.
+Before, such an episode could become one of theirs and go a day after
+you heard it.
 
 **Settings of one device stay on it.** When the app syncs your choices
 between devices, it now takes only the ones that are meant to travel,
