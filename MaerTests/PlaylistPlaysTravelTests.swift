@@ -266,5 +266,52 @@ struct PlaylistPlaysTravelTests {
         #expect(statement(cloud, "L")?.value == .double(9001), "the older moment stayed in the document")
         #expect(PlaylistPlaysStore.moments(defaults: a.defaults)["L"] == 9001, "the older moment took this device's")
     }
+
+    /// More lists and stations in the document than a device keeps: the
+    /// first round takes the newest fifty lists and the newest eight
+    /// stations and says so once. From the second round on, a statement the
+    /// device stamped and does not hold reads as a tombstone with the same
+    /// stamp, and an equal stamp decides nothing: the round is still.
+    @Test("sixty lists and twelve stations past what a device keeps: the first round adopts once, the second and third are still")
+    func roundsPastTheKeepAreStill() throws {
+        let cloud = UserChoiceFakeCloud()
+        let b = device(cloud, now: 100_000)
+        defer { cleanup(b.suite) }
+        for i in 0..<60 {
+            put(cloud, UserChoiceCatalog.playlistPlayPrefix + "l\(i)",
+                UserChoiceEntry(value: .double(10_000 + Double(i)), t: 10_000 + Double(i)))
+        }
+        for i in 0..<12 {
+            let station = RadioStation(id: "radio:rb:s\(i)", name: "S\(i)", streamURL: "http://s\(i)")
+            put(cloud, UserChoiceCatalog.recentStationPrefix + station.id,
+                UserChoiceEntry(value: .data(try JSONEncoder().encode(station)), t: 20_000 + Double(i)))
+        }
+        // Told by this sync only, so another suite's sync cannot count.
+        var told = 0
+        let token = NotificationCenter.default.addObserver(forName: .continueHiddenChanged, object: b.sync, queue: nil) { _ in
+            told += 1
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        b.sync.reconcile()
+        #expect(told == 1, "the first round told the rows \(told) times")
+        #expect(PlaylistPlaysStore.moments(defaults: b.defaults).count == PlaylistPlays.keep)
+        #expect(PlaylistPlaysStore.moments(defaults: b.defaults)["l59"] != nil && PlaylistPlaysStore.moments(defaults: b.defaults)["l9"] == nil,
+                "not the newest fifty lists")
+        #expect(RadioStore.recents(defaults: b.defaults).map(\.id).sorted()
+                == (4..<12).map { "radio:rb:s\($0)" }.sorted(), "not the newest eight stations")
+        let document = NSDictionary(dictionary: blob(cloud))
+        let moments = PlaylistPlaysStore.moments(defaults: b.defaults)
+        let recents = RadioStore.recents(defaults: b.defaults).map(\.id)
+
+        for round in 2...3 {
+            told = 0
+            b.sync.reconcile()
+            #expect(told == 0, "round \(round) told the rows \(told) times")
+            #expect(NSDictionary(dictionary: blob(cloud)) == document, "round \(round) wrote the document")
+            #expect(PlaylistPlaysStore.moments(defaults: b.defaults) == moments, "round \(round) moved the lists")
+            #expect(RadioStore.recents(defaults: b.defaults).map(\.id) == recents, "round \(round) moved the stations")
+        }
+    }
 }
 #endif
