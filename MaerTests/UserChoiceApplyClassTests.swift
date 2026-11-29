@@ -36,6 +36,51 @@ struct UserChoiceApplyClassTests {
         #expect(UserChoiceCatalog.travelingScalars.contains("librarySortOption"))
     }
 
+    /// Every decided family of elements, under the name it is stored by,
+    /// with the prefix its statements travel under. `radioRecentTimes` rides
+    /// with the stations' statements.
+    static let familyOfStore: [String: String] = [
+        "radioFavorites": UserChoiceCatalog.favoritePrefix,
+        "recentSearches": UserChoiceCatalog.searchPrefix,
+        "continueHiddenMarkers": UserChoiceCatalog.hiddenPrefix,
+        "radioRecents": UserChoiceCatalog.recentStationPrefix,
+        "radioRecentTimes": UserChoiceCatalog.recentStationPrefix,
+        "playlistPlays": UserChoiceCatalog.playlistPlayPrefix,
+        "premiumMarkedFeeds": UserChoiceCatalog.premiumMarkPrefix,
+        "blockedFeedKeys": UserChoiceCatalog.feedBlockPrefix,
+        "knownServers": UserChoiceCatalog.knownServerPrefix,
+        "podcastSubscriptions": UserChoiceCatalog.subscriptionPrefix,
+        "radioManualStations": UserChoiceCatalog.manualStationPrefix,
+        "radioVariantSelection": UserChoiceCatalog.variantPrefix,
+    ]
+
+    @Test("every family of the catalogue travels, and every decided family has its prefix")
+    func everyFamilyTravels() {
+        for family in UserChoiceCatalog.familyPrefixes {
+            #expect(UserChoiceCatalog.travels(cloudKey: family + "k"), "the family \(family) does not travel")
+        }
+        for (store, family) in Self.familyOfStore {
+            #expect(UserChoiceCatalog.statics[store] == .travels, "\(store) is not a decided family that travels")
+            #expect(UserChoiceCatalog.travels(cloudKey: family + "k"), "\(store) is decided, its prefix \(family) does not travel")
+        }
+        #expect(Set(Self.familyOfStore.values) == Set(UserChoiceCatalog.familyPrefixes),
+                "a family of the catalogue without its decided store, or the other way round")
+    }
+
+    @Test("a chosen variant of a station in the document is taken after a round")
+    func aVariantIsTaken() {
+        let cloud = UserChoiceFakeCloud()
+        let b = device(cloud)
+        defer { UserDefaults().removePersistentDomain(forName: b.suite) }
+        let key = "radio:rb:v"
+        let entry = UserChoiceEntry(value: .string("https://stream.example/hq"), t: 50_000)
+        cloud.storage[UserChoiceCloudSync.blobKey] = [UserChoiceCatalog.variantPrefix + key: entry.plist]
+        b.sync.reconcile()
+        #expect(RadioStore.allVariantSelections(defaults: b.defaults)[key] == "https://stream.example/hq",
+                "the chosen variant was not taken")
+        #expect(b.sync.localStamps()?[UserChoiceCatalog.variantPrefix + key] == 50_000)
+    }
+
     @Test("a statement of a device key and of a machine key stays out of the settings and in the document; one that travels is taken")
     func onlyWhatTravelsIsTaken() {
         let cloud = UserChoiceFakeCloud()

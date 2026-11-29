@@ -1036,15 +1036,7 @@ final class UserChoiceCloudSync {
     }
 
     private func isTravelingCloudKey(_ key: String) -> Bool {
-        if alsoTravels(key) { return true }
-        if UserChoiceCatalog.travelingScalars.contains(key) { return true }
-        if UserChoiceCatalog.travelingPrefixes.contains(where: { key.hasPrefix($0) }) { return true }
-        return [UserChoiceCatalog.favoritePrefix, UserChoiceCatalog.recentStationPrefix,
-                UserChoiceCatalog.playlistPlayPrefix,
-                UserChoiceCatalog.manualStationPrefix, UserChoiceCatalog.searchPrefix,
-                UserChoiceCatalog.hiddenPrefix, UserChoiceCatalog.premiumMarkPrefix,
-                UserChoiceCatalog.feedBlockPrefix, UserChoiceCatalog.knownServerPrefix,
-                UserChoiceCatalog.subscriptionPrefix].contains { key.hasPrefix($0) }
+        alsoTravels(key) || UserChoiceCatalog.travels(cloudKey: key)
     }
 
     /// Rebuilds the local recent-searches list from the merged element state

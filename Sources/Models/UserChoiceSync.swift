@@ -486,6 +486,17 @@ nonisolated enum UserChoiceCatalog {
                                  premiumMarkPrefix, feedBlockPrefix, knownServerPrefix,
                                  playlistPlayPrefix]
 
+    /// Whether a key of the document travels: a travelling scalar, a
+    /// travelling prefix or a family. The one rule a round asks, the
+    /// tombstones too. Pure.
+    static func travels(cloudKey key: String) -> Bool {
+        if travelingScalars.contains(key) { return true }
+        if travelingPrefixes.contains(where: { key.hasPrefix($0) }) { return true }
+        return [favoritePrefix, recentStationPrefix, playlistPlayPrefix, manualStationPrefix,
+                searchPrefix, hiddenPrefix, premiumMarkPrefix, feedBlockPrefix,
+                knownServerPrefix, subscriptionPrefix].contains { key.hasPrefix($0) }
+    }
+
     /// The same question for a cloud key: the id stands behind the
     /// family's prefix, so the prefix is stripped before asking. Asking
     /// the whole key would have missed the anchor.
