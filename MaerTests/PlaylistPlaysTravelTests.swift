@@ -220,11 +220,11 @@ struct PlaylistPlaysTravelTests {
         #expect(own.contains("PlaylistPlaysStore.moments("), "Listen Again does not read the moments at each build")
     }
 
-    /// A client up to 3.10 knows no `playlistPlay.` prefix. It takes such a
-    /// statement as a plain value into its settings and never states it
-    /// back: the newer moment of the other device stays in the document.
-    /// Measured with a prefix this build does not know, the same path.
-    @Test("a statement of a family this build does not know is kept in its settings and never sent back")
+    /// A client up to 3.10 knows no `playlistPlay.` prefix. A build that does
+    /// not know a family passes its statements over: not into its settings,
+    /// never stated back, the newer moment of the other device stays in the
+    /// document. Measured with a prefix this build does not know.
+    @Test("a statement of a family this build does not know is passed over and never sent back")
     func anUnknownFamilyIsNeverSentBack() {
         let cloud = UserChoiceFakeCloud()
         let old = device(cloud, now: 2000)
@@ -243,7 +243,7 @@ struct PlaylistPlaysTravelTests {
                 "the old client sent its old value back: \(String(describing: blob(cloud)[key]))")
         #expect(UserChoiceEntry.from(plist: blob(cloud)["playedTailSeconds"])?.value == .double(30),
                 "the round did not write the document")
-        #expect(old.defaults.object(forKey: key) as? Double == 9000, "it is no longer kept silently: \(String(describing: old.defaults.object(forKey: key)))")
+        #expect(old.defaults.object(forKey: key) == nil, "a family this build does not know reached its settings: \(String(describing: old.defaults.object(forKey: key)))")
     }
 
     /// A note writes the whole document from the view of the last round. A
