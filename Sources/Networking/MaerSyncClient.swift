@@ -214,6 +214,15 @@ nonisolated enum MaerSyncFormatHold {
     }
 }
 
+/// Which sentence stands under a refusal: a kind that rests at a newer form
+/// waits for an update of this app, every other one tries again at the next
+/// occasion. The one place that decides.
+nonisolated enum MaerSyncRefusalFooter: Equatable {
+    case triesAgain, waitsForUpdate
+
+    static func of(kind: String, formatHolds: [String: Int]) -> MaerSyncRefusalFooter { .triesAgain }
+}
+
 /// One kind at rest: the form the service holds, and the refusal that
 /// started the rest, for the settings page after a launch.
 nonisolated struct MaerSyncRest: Codable, Equatable, Sendable {

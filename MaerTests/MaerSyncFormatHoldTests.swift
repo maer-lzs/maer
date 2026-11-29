@@ -139,6 +139,68 @@ struct MaerSyncFormatHoldTests {
         #expect(writes(transport, MaerSyncSession.standsKind) == written + 1)
         let stored = try transport.stands()
         #expect(stored["rss:a:1"] != nil && stored["rss:a:2"] != nil, "what waited did not go out")
+        #expect(!s.refusalWaitsForUpdate, "the page still says the stands wait for an update")
+    }
+
+    // MARK: - The sentence under a refusal
+
+    @Test("the rule: a kind that rests waits for an update, every other one tries again")
+    func theFooterRule() {
+        let holds = [MaerSyncSession.standsKind: 3]
+        #expect(MaerSyncRefusalFooter.of(kind: MaerSyncSession.standsKind, formatHolds: holds) == .waitsForUpdate)
+        #expect(MaerSyncRefusalFooter.of(kind: MaerSyncSession.playlistsKind, formatHolds: holds) == .triesAgain,
+                "another kind rests, this one tries again")
+        #expect(MaerSyncRefusalFooter.of(kind: MaerSyncSession.standsKind, formatHolds: [:]) == .triesAgain)
+    }
+
+    @Test("a refusal at a newer form waits for an update; the refusal of a shrink tries again")
+    func theSessionNamesTheFooterOfItsRefusal() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        try newerStands(transport)
+        transport.refuseEveryWrite = olderForm
+        let s = session(transport, defaults: defaults)
+        let carrier = MaerSyncStandCarrier(session: s)
+        carrier.write(upserts: ["rss:a:1": [100, 1_000]], removing: [], by: "witness")
+        await carrier.refresh(by: "witness")
+        try #require(s.lastRefusal?.kind == MaerSyncSession.standsKind)
+        #expect(s.refusalWaitsForUpdate, "the refusal of a resting kind says it tries again")
+
+        let (shrinkDefaults, shrinkName) = suite()
+        defer { shrinkDefaults.removePersistentDomain(forName: shrinkName) }
+        let shrinking = FakeTransport()
+        shrinking.refuseEveryWrite = "shrank below the floor"
+        let other = session(shrinking, defaults: shrinkDefaults)
+        let otherCarrier = MaerSyncStandCarrier(session: other)
+        otherCarrier.write(upserts: ["rss:a:1": [100, 1_000]], removing: [], by: "witness")
+        await otherCarrier.refresh(by: "witness")
+        try #require(other.lastRefusal?.kind == MaerSyncSession.standsKind)
+        #expect(!other.refusalWaitsForUpdate, "the refusal of a shrink says it waits for an update")
+    }
+
+    @Test("after a launch the page still reads that the resting kind waits for an update")
+    func theFooterOutlastsALaunch() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        try newerStands(transport)
+        transport.refuseEveryWrite = olderForm
+        let before = MaerSyncStandCarrier(session: session(transport, defaults: defaults))
+        before.write(upserts: ["rss:a:1": [100, 1_000]], removing: [], by: "witness")
+        await before.refresh(by: "witness")
+        let s = session(transport, defaults: defaults)
+        try #require(s.lastRefusal?.kind == MaerSyncSession.standsKind)
+        #expect(s.refusalWaitsForUpdate, "after a launch the resting kind says it tries again")
+    }
+
+    @Test("the page chooses the sentence under a refusal through the rule, in one place", .needsTheSources)
+    func thePageChoosesThroughTheRule() throws {
+        let page = try FetchAnswerTests.squeezedSource("Sources/Views/MaerSyncSettingsView.swift")
+        #expect(page.components(separatedBy: "refusalFooterText(").count == 3, "one definition and one use")
+        #expect(page.contains("case .waitsForUpdate"), "the page does not name the case of a resting kind")
+        let session = try FetchAnswerTests.squeezedSource("Sources/Networking/MaerSyncCarriers.swift")
+        #expect(session.contains("MaerSyncRefusalFooter.of(kind:"), "the session does not ask the rule")
     }
 
     @Test("what is noted while the kind rests waits, and goes out once the document is gone")
