@@ -150,20 +150,52 @@ struct GutenbergDumpGapTests {
         #expect(partial.load().body.count == 1000, "the bytes held did not stay")
     }
 
+    /// The run goes in a task of its own, so the cancellation it meets is
+    /// that task's and never the witness's.
     @Test("a cancellation after a 502 ends the run without another question")
     func aCancellationEndsTheRun() async throws {
         let (partial, folder) = try partial()
         defer { try? FileManager.default.removeItem(at: folder) }
         let log = Tear.Log()
-        await #expect(throws: (any Error).self) {
-            _ = try await CatalogStockFetch.gutenbergStock(partial: partial, open: { request in
+        let pause = counting(Pauses())
+        let run = Task {
+            try await CatalogStockFetch.gutenbergStock(partial: partial, open: { request in
                 log.note(Tear.start(of: request))
                 guard log.starts.count <= 40 else { throw Tear.Torn() }
                 if log.starts.count == 2 { withUnsafeCurrentTask { $0?.cancel() } }
                 return N.status(request, 502)
-            }, pause: counting(Pauses()))
+            }, pause: pause)
         }
+        let result = await run.result
+        #expect(!Task.isCancelled, "the precondition: the witness itself was not cancelled")
+        guard case .failure(let error) = result else { Issue.record("the run ended without an error"); return }
+        #expect(error is CancellationError, "the run did not end with its cancellation: \(error)")
         #expect(log.starts.count == 2, "the run asked after its cancellation: \(log.starts.count)")
+    }
+
+    @Test("a cancellation during the gap reaches the sleep of the seam and ends the run without another question")
+    func aCancellationInTheGapEndsTheRun() async throws {
+        let (partial, folder) = try partial()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = Tear.Log()
+        let pauses = Pauses()
+        let run = Task {
+            try await CatalogStockFetch.gutenbergStock(partial: partial, open: { request in
+                log.note(Tear.start(of: request))
+                guard log.starts.count <= 40 else { throw Tear.Torn() }
+                return N.status(request, 502)
+            }, pause: { gap in
+                pauses.note(gap)
+                withUnsafeCurrentTask { $0?.cancel() }
+                try await CatalogStockFetch.dumpPause(gap)
+            })
+        }
+        let result = await run.result
+        #expect(!Task.isCancelled, "the precondition: the witness itself was not cancelled")
+        guard case .failure(let error) = result else { Issue.record("the run ended without an error"); return }
+        #expect(error is CancellationError, "the sleep of the seam did not end the run with the cancellation: \(error)")
+        #expect(pauses.all == [.seconds(2)], "the precondition: the run went into its first gap, \(pauses.all)")
+        #expect(log.starts.count == 1, "the run asked after its cancellation: \(log.starts.count)")
     }
 
     @Test("a run without an error never waits")

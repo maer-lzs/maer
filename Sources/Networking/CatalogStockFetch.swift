@@ -432,16 +432,22 @@ nonisolated enum CatalogStockFetch {
                 }
                 // A 429 or a server error, after the mirror was asked, costs
                 // one attempt like a tear without bytes: the bytes held stay.
-                // The `Retry-After` is the door's: the answer went through its
-                // courtesy (`HostCourtesy`), which rests the host for it, so the
-                // next question waits there (up to 30 s; a longer rest ends the
-                // question, and that costs an attempt too). A wait here as well
-                // would wait twice.
+                // A 429 and a 503 rest the host at the door: the answer went
+                // through its courtesy (`HostCourtesy`), which rests the host
+                // for its `Retry-After`, so the next question waits there (up
+                // to 30 s; a longer rest ends the question, and that costs an
+                // attempt too), and a wait here as well would wait twice. The
+                // door does not rest a host after 500, 502 or 504, so the run
+                // waits its own growing gap here (`DumpRetry.spacing`), or the
+                // next questions would follow at once.
                 if DumpRetry.retries(status: http.statusCode) {
                     attemptsLeft -= 1
                     Logger.library.notice("STOCK gutenberg dump status=\(http.statusCode) held=\(body.count) attemptsLeft=\(attemptsLeft)")
                     guard attemptsLeft > 0 else { throw APIError.http(http.statusCode, "") }
                     try Task.checkCancellation()
+                    if let gap = DumpRetry.spacing(status: http.statusCode, retry: gutenbergSliceAttempts - attemptsLeft) {
+                        try await pause(gap)
+                    }
                     continue
                 }
                 throw APIError.http(http.statusCode, "")
@@ -597,8 +603,14 @@ nonisolated enum CatalogStockFetch {
         static func retries(status: Int) -> Bool { status == 429 || (500...599).contains(status) }
 
         /// The gap before the next question after `status`, the `retry`th
-        /// in a row.
-        static func spacing(status: Int, retry: Int) -> Duration? { nil }
+        /// in a row: 2, 4, then 8 s at most, after a server error the door
+        /// does not rest the host for. Nil where the door rests it (429,
+        /// 503, `HostCourtesyRule.asksToRest`) and where the answer costs no
+        /// attempt.
+        static func spacing(status: Int, retry: Int) -> Duration? {
+            guard retries(status: status), !HostCourtesyRule.asksToRest(status: status) else { return nil }
+            return .seconds(1 << min(max(retry, 1), 3))
+        }
     }
 
     /// Whether the version changed between two slices: a tag was held and
