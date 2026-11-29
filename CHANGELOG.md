@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Music plays at normal speed.** Songs from Jamendo, Musopen, archive.org
+and your music server played at the default speed set for books, such as
+1.5, while the player shows no speed for music, so nothing told you or
+let you change it. Now music always plays at normal speed. A speed you
+set for a title stays and counts again where that title plays as a book.
+
 **Music from Project Gutenberg plays as music.** The recordings in
 Classical and on the music page now play like other music: the player
 shows their tracks with the buttons for songs, they play at normal

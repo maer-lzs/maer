@@ -5,10 +5,15 @@
 
 import Foundation
 
-/// The speed a title loads at. A stub until it is built: today's order for
-/// every title.
+/// The speed a title loads at. Music (`MediaFamily.isMusicByForm`, as the
+/// player's tools decide it) plays at 1.0: the player shows no speed for
+/// music, so the speed of books must never reach a song. Every other title
+/// takes its remembered speed, then the speed of its show, then the
+/// default. The remembered speed is only read, never deleted, so it counts
+/// again when the same title loads as a book.
 nonisolated enum PlaybackRateRule {
     static func atLoad(isMusic: Bool, remembered: Float?, showRate: Float?, fallback: Float) -> Float {
-        remembered ?? showRate ?? fallback
+        if isMusic { return 1.0 }
+        return remembered ?? showRate ?? fallback
     }
 }

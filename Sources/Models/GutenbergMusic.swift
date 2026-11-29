@@ -183,11 +183,4 @@ nonisolated enum GutenbergMusic {
     static func startedForm(itemId: String, known: Set<String>) -> ProgressMark.StartedForm? {
         itemId.hasPrefix(FreeCatalog.gutenbergPrefix) && known.contains(itemId) ? .album : nil
     }
-
-    /// The speed a Gutenberg music work loads at: 1.0, because the player
-    /// shows no speed for music. Nil for every other title, which keeps
-    /// its own order; the remembered speed of the work stays stored.
-    static func loadRate(itemId: String, isMusic: Bool) -> Float? {
-        itemId.hasPrefix(FreeCatalog.gutenbergPrefix) && isMusic ? 1.0 : nil
-    }
 }
