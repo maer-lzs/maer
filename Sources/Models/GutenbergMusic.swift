@@ -174,4 +174,9 @@ nonisolated enum GutenbergMusic {
         guard stock.surface == CatalogSource.gutenberg.rawValue else { return }
         known = Set(stock.entries.filter { $0.music == true }.map(\.id))
     }
+
+    /// The form a Gutenberg work starts in. A stub until it is built.
+    static func startedForm(itemId: String, known: Set<String>) -> ProgressMark.StartedForm? {
+        nil
+    }
 }
