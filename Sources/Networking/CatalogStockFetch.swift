@@ -313,13 +313,8 @@ nonisolated enum CatalogStockFetch {
 
     /// The dump through `open`, the door by default; a witness answers the
     /// slices itself, chunk by chunk.
-    /// `pause` waits what a `Retry-After` asks for; a witness hears it.
     static func gutenbergStock(partial: DumpPartial? = nil, url: URL = gutenbergDump,
-                               open: DumpOpen = dumpOpen,
-                               pause: @escaping @Sendable (Double) async -> Void = { seconds in
-                                   // bearable, because a cancelled wait only asks sooner, and the run checks the cancel itself
-                                   try? await Task.sleep(for: .seconds(seconds))
-                               }) async throws -> [CatalogStockEntry] {
+                               open: DumpOpen = dumpOpen) async throws -> [CatalogStockEntry] {
         try await gutenbergRun(partial: partial, url: url, open: open)
     }
 
@@ -333,6 +328,11 @@ nonisolated enum CatalogStockFetch {
             return .whole(data, response)
         }
     }
+
+    /// How often one run starts over for another version, before another
+    /// version costs an attempt like a tear without bytes. A server that
+    /// names another tag on every answer would otherwise never end.
+    static let gutenbergStartsOver = 3
 
     /// The chunks of a slice go onto the file as they arrive: a slice that
     /// tears keeps what came, and the next question asks from there. pglaf
@@ -353,24 +353,38 @@ nonisolated enum CatalogStockFetch {
             Logger.library.notice("STOCK gutenberg dump resumes held=\(body.count)")
         }
         var attemptsLeft = gutenbergSliceAttempts
+        var startsOver = 0
+        // What lies beside the file now: the total and the tags are written
+        // only when they change, not once per chunk.
+        var writtenTotal = knownTotal
+        var writtenTags = knownTags
         /// Drops what is held: the next question asks from the first byte.
         func startOver() {
             partial?.reset()
             body = Data()
             knownTotal = nil
             knownTags = [:]
+            writtenTotal = nil
+            writtenTags = [:]
             resumed = false
         }
         /// One chunk onto the bytes held and onto the disk.
         func keep(_ chunk: Data) {
             let held = body.count
             body.append(chunk)
+            let total = knownTotal == writtenTotal ? nil : knownTotal
+            let tags = knownTags == writtenTags ? [:] : knownTags
             do {
-                if let disk = partial, try !disk.append(chunk, after: held, total: knownTotal, tags: knownTags) {
-                    // Once is enough: every later chunk would find the same
-                    // file, empty it again and say so again.
-                    Logger.library.notice("STOCK gutenberg dump slice not kept: the file on the disk is not the run's head held=\(held); the run goes on without it")
-                    partial = nil
+                if let disk = partial {
+                    if try disk.append(chunk, after: held, total: total, tags: tags) {
+                        writtenTotal = knownTotal
+                        writtenTags = knownTags
+                    } else {
+                        // Once is enough: every later chunk would find the same
+                        // file, empty it again and say so again.
+                        Logger.library.notice("STOCK gutenberg dump slice not kept: the file on the disk is not the run's head held=\(held); the run goes on without it")
+                        partial = nil
+                    }
                 }
             } catch {
                 // The run goes on from memory; only its resumability is lost.
@@ -410,6 +424,20 @@ nonisolated enum CatalogStockFetch {
                     }
                     break
                 }
+                // A 429 or a server error, after the mirror was asked, costs
+                // one attempt like a tear without bytes: the bytes held stay.
+                // The `Retry-After` is the door's: the answer went through its
+                // courtesy (`HostCourtesy`), which rests the host for it, so the
+                // next question waits there (up to 30 s; a longer rest ends the
+                // question, and that costs an attempt too). A wait here as well
+                // would wait twice.
+                if DumpRetry.retries(status: http.statusCode) {
+                    attemptsLeft -= 1
+                    Logger.library.notice("STOCK gutenberg dump status=\(http.statusCode) held=\(body.count) attemptsLeft=\(attemptsLeft)")
+                    guard attemptsLeft > 0 else { throw APIError.http(http.statusCode, "") }
+                    try Task.checkCancellation()
+                    continue
+                }
                 throw APIError.http(http.statusCode, "")
             }
             // A host that ignored the Range answered with everything, so
@@ -423,6 +451,7 @@ nonisolated enum CatalogStockFetch {
                 } catch {
                     attemptsLeft -= 1
                     guard attemptsLeft > 0, !error.isCancellation else { throw error }
+                    Logger.library.notice("STOCK gutenberg dump whole answer torn attemptsLeft=\(attemptsLeft) reason=\(FailureReason.of(error), privacy: .public)")
                     continue
                 }
                 break
@@ -437,7 +466,16 @@ nonisolated enum CatalogStockFetch {
             // Another version between two slices, or between a tear and the
             // next question: its bytes never go onto the old ones.
             if dumpChangedUpstream(held: body.count, known: knownTotal, stated: stated) || tagChanged {
-                Logger.library.notice("STOCK gutenberg dump changed upstream total=\(knownTotal ?? 0)->\(stated ?? 0) tagChanged=\(tagChanged, privacy: .public) host=\(server, privacy: .public); starting over")
+                // At most three starts over in a run; after them another
+                // version costs an attempt, so a run never goes on forever.
+                guard startsOver < gutenbergStartsOver else {
+                    attemptsLeft -= 1
+                    Logger.library.notice("STOCK gutenberg dump changed upstream again after \(startsOver) starts over host=\(server, privacy: .public) attemptsLeft=\(attemptsLeft)")
+                    guard attemptsLeft > 0 else { throw APIError.decoding("catalogue dump changed upstream too often") }
+                    continue
+                }
+                startsOver += 1
+                Logger.library.notice("STOCK gutenberg dump changed upstream total=\(knownTotal ?? 0)->\(stated ?? 0) tagChanged=\(tagChanged, privacy: .public) host=\(server, privacy: .public); starting over \(startsOver)")
                 startOver()
                 attemptsLeft = gutenbergSliceAttempts
                 continue
@@ -535,16 +573,29 @@ nonisolated enum CatalogStockFetch {
         resumed && held > 0 && held != known
     }
 
-    /// Whether two tags name the same version. Pure.
+    /// Whether two tags name the same version: the mark `W/` says how the
+    /// server compares, not which version, so `W/"x"` and `"x"` are one.
+    /// Pure.
     enum DumpTag {
-        static func same(_ one: String, _ other: String) -> Bool { one == other }
+        static func same(_ one: String, _ other: String) -> Bool { bare(one) == bare(other) }
+
+        private static func bare(_ tag: String) -> Substring {
+            let trimmed = tag.trimmingCharacters(in: .whitespaces)
+            return trimmed.hasPrefix("W/") ? trimmed.dropFirst(2) : Substring(trimmed)
+        }
+    }
+
+    /// Which answers of a slice cost an attempt instead of ending the run.
+    /// Pure.
+    enum DumpRetry {
+        static func retries(status: Int) -> Bool { status == 429 || (500...599).contains(status) }
     }
 
     /// Whether the version changed between two slices: a tag was held and
     /// the service now names another one. Pure.
     static func dumpTagChanged(held: Int, known: String?, stated: String?) -> Bool {
         guard held > 0, let known, let stated else { return false }
-        return known != stated
+        return !DumpTag.same(known, stated)
     }
 
     /// Whether the chunks of an answer go onto the bytes held: only a 206

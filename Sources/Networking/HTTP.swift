@@ -135,8 +135,7 @@ nonisolated enum HTTP {
                 let (bytes, response) = try await courteously(asked) {
                     try await session(lane).bytes(for: asked, delegate: RedirectGuard.following())
                 }
-                let chunks = ByteChunks(bytes)
-                return (response as? HTTPURLResponse, AsyncThrowingStream(unfolding: { try await chunks.next() }))
+                return (response as? HTTPURLResponse, chunks(of: bytes))
             }
         } catch {
             log(failure: error, request: prepared, lane: lane)
@@ -144,36 +143,36 @@ nonisolated enum HTTP {
         }
     }
 
-    /// The bytes of one answer in chunks of 64 KiB, read one after the other.
-    private actor ByteChunks {
-        static let size = 64 * 1024
-        private var iterator: URLSession.AsyncBytes.AsyncIterator
-        private var tear: Error?
-        private var done = false
+    /// The size of a chunk handed on.
+    static let chunkSize = 64 * 1024
 
-        init(_ bytes: URLSession.AsyncBytes) { iterator = bytes.makeAsyncIterator() }
-
-        /// The next chunk; the chunk before a tear comes first, the tear
-        /// with the question after it.
-        func next() async throws -> Data? {
-            if let tear { self.tear = nil; done = true; throw tear }
-            guard !done else { return nil }
-            var chunk = Data()
-            chunk.reserveCapacity(Self.size)
-            // A copy across the awaits, written back after: an actor's own
-            // property is not handed to a mutating async call.
-            var reading = iterator
-            defer { iterator = reading }
-            do {
-                while chunk.count < Self.size {
-                    guard let byte = try await reading.next() else { done = true; break }
-                    chunk.append(byte)
+    /// The bytes of one answer in chunks of 64 KiB, read in ONE task: the
+    /// bytes never cross an actor one by one (before, every byte was an
+    /// await on an actor, about 22 million for the dump). The chunk before
+    /// a tear comes first, the tear after it; a stream that is let go ends
+    /// the reading.
+    private static func chunks(of bytes: URLSession.AsyncBytes) -> AsyncThrowingStream<Data, Error> {
+        AsyncThrowingStream { continuation in
+            let reading = Task {
+                var chunk = Data()
+                chunk.reserveCapacity(chunkSize)
+                do {
+                    for try await byte in bytes {
+                        chunk.append(byte)
+                        if chunk.count == chunkSize {
+                            continuation.yield(chunk)
+                            chunk = Data()
+                            chunk.reserveCapacity(chunkSize)
+                        }
+                    }
+                    if !chunk.isEmpty { continuation.yield(chunk) }
+                    continuation.finish()
+                } catch {
+                    if !chunk.isEmpty { continuation.yield(chunk) }
+                    continuation.finish(throwing: error)
                 }
-            } catch {
-                guard !chunk.isEmpty else { done = true; throw error }
-                tear = error
             }
-            return chunk.isEmpty ? nil : chunk
+            continuation.onTermination = { _ in reading.cancel() }
         }
     }
 

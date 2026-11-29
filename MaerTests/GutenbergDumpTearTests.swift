@@ -236,7 +236,7 @@ struct GutenbergDumpTearTests {
             case 2: return Self.answer(request, status: 503, bytes: Data("busy".utf8), tears: false, contentRange: nil)
             default: return Self.tearing(file, request, cut: file.count)
             }
-        }, pause: { _ in })
+        })
         #expect(log.starts == [0, 1000, 1000], "\(log.starts)")
         #expect(works?.map(\.id) == Self.works)
         #expect(partial.load().body == file, "the body of the server error was added")
