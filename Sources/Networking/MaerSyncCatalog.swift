@@ -88,6 +88,9 @@ nonisolated enum CatalogIndexRun {
     static let dayMs: Double = 24 * 3_600_000
     /// How often a walk starts again when the version moves under it.
     static let walksAtMost = 3
+    /// The most pages one walk asks for. The service names no total, so a
+    /// fixed ceiling: 10 000 pages of 5000 rows lie far above any source.
+    static let pagesAtMost = 10_000
 
     private enum Walk {
         case whole(version: Int, rows: [MaerSyncCatalogRow], etag: String?, address: String)
