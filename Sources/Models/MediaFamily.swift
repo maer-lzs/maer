@@ -62,12 +62,13 @@ nonisolated enum MediaFamily: String, CaseIterable, Sendable {
     /// (Continue, Recently Added, Rediscover, full pages. Every surface that
     /// shows "my audiobook library" asks HERE, never re-derives).
     ///
-    /// The catalog family is one family, its members are not: `lv:`/`gut:`
-    /// are readings (books), `jam:` and `mso:` are music by type, `lva:` is mixed and
-    /// decides per item. A song-addressed id (`lva:x#i`) is a track (music),
-    /// a whole work follows its started FORM; without a form the book side is
-    /// the honest home (the catalog's origin). `.unknown` is never quietly
-    /// filed. Callers log it where it surfaces.
+    /// The catalog family is one family, its members are not: `lv:` are
+    /// readings (books), `jam:` and `mso:` are music by type, `lva:` and
+    /// `gut:` are mixed and decide per item. A song-addressed id (`lva:x#i`)
+    /// is a track (music), a whole work follows its started FORM (a Gutenberg
+    /// music work starts as an album, `GutenbergMusic.startedForm`); without
+    /// a form the book side is the honest home (the catalog's origin).
+    /// `.unknown` is never quietly filed. Callers log it where it surfaces.
     static func booksTabMember(_ id: String,
                                markedForm: ProgressMark.StartedForm?) -> Bool {
         switch of(id) {
@@ -79,6 +80,7 @@ nonisolated enum MediaFamily: String, CaseIterable, Sendable {
                 if CatalogSongID.isSong(id) { return false }
                 return markedForm != .album
             }
+            if id.hasPrefix(FreeCatalog.gutenbergPrefix) { return markedForm != .album }
             return true
         }
     }

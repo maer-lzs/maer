@@ -10,9 +10,11 @@ import Foundation
 /// class exactly `M` (scores and recordings; `ML`, books about music, is
 /// not) makes a work music. Measured on the dump of 27.11.2026: 132 of the
 /// 1114 sound works, each with the class `M` alone. They leave the
-/// audiobook surfaces and stand in the classical area; the kind of the
-/// title (`MediaFamily`) stays a book, so a title already started keeps
-/// its place in Continue, its history and its download.
+/// audiobook surfaces and stand in the classical area, and they play as
+/// music: a work the kept stock knows as music starts in the form of an
+/// album (`startedForm`), and every tool of the player follows that form.
+/// A work started before keeps its form until its next start. Its page
+/// stays the work's page, and the history keeps one row per work.
 nonisolated enum GutenbergMusic {
     struct Parts: Equatable, Sendable {
         let composer: String?
@@ -175,8 +177,17 @@ nonisolated enum GutenbergMusic {
         known = Set(stock.entries.filter { $0.music == true }.map(\.id))
     }
 
-    /// The form a Gutenberg work starts in. A stub until it is built.
+    /// The form a Gutenberg work starts in: an album when the kept stock
+    /// knows it as music, else none. `known` comes as a value, so the rule
+    /// reads no shared state; without a read stock nothing is guessed.
     static func startedForm(itemId: String, known: Set<String>) -> ProgressMark.StartedForm? {
-        nil
+        itemId.hasPrefix(FreeCatalog.gutenbergPrefix) && known.contains(itemId) ? .album : nil
+    }
+
+    /// The speed a Gutenberg music work loads at: 1.0, because the player
+    /// shows no speed for music. Nil for every other title, which keeps
+    /// its own order; the remembered speed of the work stays stored.
+    static func loadRate(itemId: String, isMusic: Bool) -> Float? {
+        itemId.hasPrefix(FreeCatalog.gutenbergPrefix) && isMusic ? 1.0 : nil
     }
 }

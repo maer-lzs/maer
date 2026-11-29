@@ -121,9 +121,11 @@ final class ListenHistory {
 
     /// The row id of a catalog song: a track of a release takes its song
     /// address, a title that is one song (a song address already, or a
-    /// release of one track) keeps its id.
+    /// release of one track) keeps its id. A Gutenberg work keeps its id
+    /// too: no page answers a song address of Gutenberg.
     nonisolated static func catalogSongId(itemId: String, trackIndex: Int, trackCount: Int) -> String {
-        guard !CatalogSongID.isSong(itemId), trackCount > 1 else { return itemId }
+        guard !CatalogSongID.isSong(itemId), trackCount > 1,
+              !itemId.hasPrefix(FreeCatalog.gutenbergPrefix) else { return itemId }
         return CatalogSongID.make(album: itemId, index: trackIndex)
     }
 

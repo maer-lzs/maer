@@ -199,9 +199,13 @@ final class FreeCatalogProvider: AudioProvider {
 
     /// The form the collections give an item while they are warm, in the
     /// vocabulary of the mark; nil when they say nothing. The player asks
-    /// it before the start notes the mark.
+    /// it before the start notes the mark. A Gutenberg work takes its form
+    /// from the kept stock, never from a guess.
     func startedForm(itemId: String) -> ProgressMark.StartedForm? {
-        archiveForm(itemId: itemId).map { $0 == .album ? .album : .work }
+        if itemId.hasPrefix(FreeCatalog.gutenbergPrefix) {
+            return GutenbergMusic.startedForm(itemId: itemId, known: GutenbergMusic.known)
+        }
+        return archiveForm(itemId: itemId).map { $0 == .album ? .album : .work }
     }
 
     /// Session caches the rows fill (id → source object).

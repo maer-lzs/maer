@@ -72,6 +72,21 @@ struct GutenbergMusicFormTests {
                 "the provider does not ask the one rule of the form")
     }
 
+    @Test("a Gutenberg music work loads at 1.0; any other title keeps its own order of speeds")
+    func aMusicWorkLoadsAtOne() {
+        #expect(GutenbergMusic.loadRate(itemId: Self.music, isMusic: true) == 1.0)
+        #expect(GutenbergMusic.loadRate(itemId: Self.book, isMusic: false) == nil)
+        #expect(GutenbergMusic.loadRate(itemId: "lva:alb", isMusic: true) == nil)
+        #expect(GutenbergMusic.loadRate(itemId: "book-1", isMusic: false) == nil)
+    }
+
+    @Test("Fence: the load asks the speed of a Gutenberg music work first", .needsTheSources)
+    func theLoadAsksTheRate() throws {
+        let model = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"))
+        #expect(model.contains("playbackRate = GutenbergMusic.loadRate(itemId: item.id, isMusic: isMusicItem)"),
+                "the load does not ask the speed of a Gutenberg music work")
+    }
+
     // MARK: - What must keep working
 
     @Test("a Gutenberg book gets no form, stays in the books tab and opens its page")

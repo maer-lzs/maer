@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Music from Project Gutenberg plays as music.** The recordings in
+Classical and on the music page now play like other music: the player
+shows their tracks with the buttons for songs, they play at normal
+speed, and once heard they stand in Listen Again instead of Continue
+Listening. A recording you started before moves there the next time you
+play it. Its page stays the page of the work.
+
 **Automatic downloads leave yours alone.** An episode you are
 downloading yourself, have paused, or whose download failed is no longer
 taken over by the automatic downloads, and so it is never deleted by

@@ -797,10 +797,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
         isFinished = restart ? false : (item.userMediaProgress?.isFinished ?? false)
         // Remembered per-book speed; then a per-show podcast rate (if set);
         // otherwise the default speed from the settings instead of a hard 1.0.
+        // A Gutenberg music work plays at 1.0 first (`GutenbergMusic.loadRate`).
         let showRate: Float? = AppStorageKeys.podcastShowId(forEpisodeId: item.id).flatMap {
             AppStorageKeys.float(AppStorageKeys.podcastShowRate($0))
         }
-        playbackRate = AppStorageKeys.float(AppStorageKeys.playbackRate(item.id))
+        playbackRate = GutenbergMusic.loadRate(itemId: item.id, isMusic: isMusicItem)
+            ?? AppStorageKeys.float(AppStorageKeys.playbackRate(item.id))
             ?? showRate
             ?? AppStorageKeys.defaultPlaybackRateValue
         updateCurrentChapter()
