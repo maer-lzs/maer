@@ -200,8 +200,8 @@ struct GutenbergDumpTearTests {
     func theLeverTakesTheVersion() throws {
         let (partial, folder) = try partial()
         defer { try? FileManager.default.removeItem(at: folder) }
-        try partial.append(Data("head".utf8), after: 0, total: 4586, tag: "v1")
-        #expect(partial.loadTag() == "v1")
+        try partial.append(Data("head".utf8), after: 0, total: 4586, tags: [GutenbergRoute.mirrorHost: "v1"])
+        #expect(partial.loadTags() == [GutenbergRoute.mirrorHost: "v1"])
         CatalogStockStore.shared.clear(in: folder)
         let after = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         #expect(after.isEmpty, "left after the lever: \(after)")

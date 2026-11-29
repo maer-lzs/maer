@@ -222,12 +222,14 @@ nonisolated enum CatalogStockFetch {
             return (ablage.grownBytes(name: name) ?? Data(), total)
         }
 
-        /// The version the slices named (`ETag`): a run after a restart that
-        /// meets another one starts over instead of splicing two versions.
+        /// The version each server named (`ETag`, by host): a run after a
+        /// restart that meets another one from the same server starts over
+        /// instead of splicing two versions. A tag is the server's mark, not
+        /// the file's, so www and pglaf each keep their own.
         var tagName: String { name + ".etag" }
-        func loadTag() -> String? {
-            if case .loaded(let held) = ablage.loadNow(String.self, name: tagName) { return held }
-            return nil
+        func loadTags() -> [String: String] {
+            if case .loaded(let held) = ablage.loadNow([String: String].self, name: tagName) { return held }
+            return [:]
         }
 
         /// Appends a slice that follows `held` bytes of the run. When the
@@ -237,14 +239,14 @@ nonisolated enum CatalogStockFetch {
         /// without its head, which a run after a restart would splice.
         /// Answers whether the slice was kept.
         @discardableResult
-        func append(_ slice: Data, after held: Int, total stated: Int?, tag: String? = nil) throws -> Bool {
+        func append(_ slice: Data, after held: Int, total stated: Int?, tags: [String: String] = [:]) throws -> Bool {
             guard ablage.grownCount(name: name) == held else {
                 reset()
                 return false
             }
             try ablage.append(slice, name: name)
             if let stated { try ablage.saveNow(stated, name: totalName) }
-            if let tag { try ablage.saveNow(tag, name: tagName) }
+            if !tags.isEmpty { try ablage.saveNow(tags, name: tagName) }
             return true
         }
 
@@ -329,7 +331,8 @@ nonisolated enum CatalogStockFetch {
         // refused, and the run goes on from memory alone.
         var partial = partial
         var (body, knownTotal) = partial?.load() ?? (Data(), nil)
-        var knownTag = partial?.loadTag()
+        // Each server's own tag; across servers the total carries.
+        var knownTags = partial?.loadTags() ?? [:]
         // What was held came from the disk and has not met the service yet.
         var resumed = !body.isEmpty
         if resumed {
@@ -341,7 +344,7 @@ nonisolated enum CatalogStockFetch {
             partial?.reset()
             body = Data()
             knownTotal = nil
-            knownTag = nil
+            knownTags = [:]
             resumed = false
         }
         /// One chunk onto the bytes held and onto the disk.
@@ -349,7 +352,7 @@ nonisolated enum CatalogStockFetch {
             let held = body.count
             body.append(chunk)
             do {
-                if let disk = partial, try !disk.append(chunk, after: held, total: knownTotal, tag: knownTag) {
+                if let disk = partial, try !disk.append(chunk, after: held, total: knownTotal, tags: knownTags) {
                     // Once is enough: every later chunk would find the same
                     // file, empty it again and say so again.
                     Logger.library.notice("STOCK gutenberg dump slice not kept: the file on the disk is not the run's head held=\(held); the run goes on without it")
@@ -413,11 +416,14 @@ nonisolated enum CatalogStockFetch {
             let contentRange = http?.value(forHTTPHeaderField: "Content-Range")
             let stated = statedTotal(fromContentRange: contentRange)
             let tag = http?.value(forHTTPHeaderField: "ETag")
+            // The tag is compared with the one the same server named: www
+            // and pglaf mark the same bytes differently.
+            let server = http?.url?.host() ?? "-"
+            let tagChanged = dumpTagChanged(held: body.count, known: knownTags[server], stated: tag)
             // Another version between two slices, or between a tear and the
             // next question: its bytes never go onto the old ones.
-            if dumpChangedUpstream(held: body.count, known: knownTotal, stated: stated)
-                || dumpTagChanged(held: body.count, known: knownTag, stated: tag) {
-                Logger.library.notice("STOCK gutenberg dump changed upstream total=\(knownTotal ?? 0)->\(stated ?? 0) tagChanged=\(knownTag != tag, privacy: .public); starting over")
+            if dumpChangedUpstream(held: body.count, known: knownTotal, stated: stated) || tagChanged {
+                Logger.library.notice("STOCK gutenberg dump changed upstream total=\(knownTotal ?? 0)->\(stated ?? 0) tagChanged=\(tagChanged, privacy: .public) host=\(server, privacy: .public); starting over")
                 startOver()
                 attemptsLeft = gutenbergSliceAttempts
                 continue
@@ -429,7 +435,7 @@ nonisolated enum CatalogStockFetch {
                 continue
             }
             knownTotal = stated ?? knownTotal
-            knownTag = tag ?? knownTag
+            if let tag { knownTags[server] = tag }
             resumed = false
             var brought = 0
             var tear: Error?
