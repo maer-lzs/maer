@@ -161,6 +161,8 @@ struct CatalogIndexTests {
         if case .nothingTaken = await CatalogIndexRun.run(.archiveBuch, store: store, ask: service.ask, pageSize: 1, nowMs: 1) {} else {
             Issue.record("a half walk was taken")
         }
+        #expect(service.asked.map(\.after) == [nil, "lva:a"],
+                "the precondition: the first page was read, then the walk broke: \(service.asked.map(\.after))")
         #expect(try await store.indexRows("archive-buch").isEmpty)
     }
 
