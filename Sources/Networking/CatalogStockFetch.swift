@@ -303,6 +303,9 @@ nonisolated enum CatalogStockFetch {
         }
     }
     typealias DumpOpen = @Sendable (URLRequest) async throws -> DumpAnswer
+    /// A wait of the run; a cancellation ends it with an error.
+    typealias DumpPause = @Sendable (Duration) async throws -> Void
+    static let dumpPause: DumpPause = { try await Task.sleep(for: $0) }
 
     /// The door, chunk by chunk: the mirror as for every file of www, and
     /// the bytes of a slice as they arrive, so a tear keeps them.
@@ -311,22 +314,24 @@ nonisolated enum CatalogStockFetch {
         return DumpAnswer(response: response, chunks: chunks)
     }
 
-    /// The dump through `open`, the door by default; a witness answers the
-    /// slices itself, chunk by chunk.
+    /// The dump through `open`, the door by default, waiting through
+    /// `pause`; a witness answers the slices itself, chunk by chunk, and
+    /// counts the waits.
     static func gutenbergStock(partial: DumpPartial? = nil, url: URL = gutenbergDump,
-                               open: DumpOpen = dumpOpen) async throws -> [CatalogStockEntry] {
-        try await gutenbergRun(partial: partial, url: url, open: open)
+                               open: DumpOpen = dumpOpen, pause: DumpPause = dumpPause) async throws -> [CatalogStockEntry] {
+        try await gutenbergRun(partial: partial, url: url, open: open, pause: pause)
     }
 
     /// A witness that answers each slice whole.
     static func gutenbergStock(
         partial: DumpPartial? = nil, url: URL = gutenbergDump,
-        wire: (URLRequest) async throws -> (Data, HTTPURLResponse?)
+        wire: (URLRequest) async throws -> (Data, HTTPURLResponse?),
+        pause: DumpPause = dumpPause
     ) async throws -> [CatalogStockEntry] {
-        try await gutenbergRun(partial: partial, url: url) { request in
+        try await gutenbergRun(partial: partial, url: url, open: { request in
             let (data, response) = try await wire(request)
             return .whole(data, response)
-        }
+        }, pause: pause)
     }
 
     /// How often one run starts over for another version, before another
@@ -340,7 +345,8 @@ nonisolated enum CatalogStockFetch {
     /// 28.11.2026: 0,7 to 7 KB/s, no slice whole), so a slice read whole
     /// never came in and the run made no progress at all.
     private static func gutenbergRun(partial: DumpPartial?, url: URL,
-                                     open: (URLRequest) async throws -> DumpAnswer) async throws -> [CatalogStockEntry] {
+                                     open: (URLRequest) async throws -> DumpAnswer,
+                                     pause: DumpPause) async throws -> [CatalogStockEntry] {
         // The file on the disk for this run; it falls away once a slice was
         // refused, and the run goes on from memory alone.
         var partial = partial
@@ -589,6 +595,10 @@ nonisolated enum CatalogStockFetch {
     /// Pure.
     enum DumpRetry {
         static func retries(status: Int) -> Bool { status == 429 || (500...599).contains(status) }
+
+        /// The gap before the next question after `status`, the `retry`th
+        /// in a row.
+        static func spacing(status: Int, retry: Int) -> Duration? { nil }
     }
 
     /// Whether the version changed between two slices: a tag was held and
