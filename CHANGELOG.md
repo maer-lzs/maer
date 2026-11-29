@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Settings of one device stay on it.** When the app syncs your choices
+between devices, it now takes only the ones that are meant to travel,
+such as sorts, favourites and the chosen stream of a station. A setting
+that belongs to one device, or an access key, is never replaced by
+another device's value.
+
 **The Gutenberg catalogue comes in over a slow connection.** While
 gutenberg.org is down, the app fetches its catalogue from a second
 server. That server breaks off every few minutes, and the app lost

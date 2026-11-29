@@ -487,14 +487,14 @@ nonisolated enum UserChoiceCatalog {
                                  playlistPlayPrefix]
 
     /// Whether a key of the document travels: a travelling scalar, a
-    /// travelling prefix or a family. The one rule a round asks, the
-    /// tombstones too. Pure.
+    /// travelling prefix or a family of `familyPrefixes`. The one rule a
+    /// round asks, the tombstones too, and no second list beside the
+    /// catalogue: a list kept by hand beside it missed `radioVariant.`, and
+    /// a chosen variant stopped travelling. Pure.
     static func travels(cloudKey key: String) -> Bool {
         if travelingScalars.contains(key) { return true }
         if travelingPrefixes.contains(where: { key.hasPrefix($0) }) { return true }
-        return [favoritePrefix, recentStationPrefix, playlistPlayPrefix, manualStationPrefix,
-                searchPrefix, hiddenPrefix, premiumMarkPrefix, feedBlockPrefix,
-                knownServerPrefix, subscriptionPrefix].contains { key.hasPrefix($0) }
+        return familyPrefixes.contains { key.hasPrefix($0) }
     }
 
     /// The same question for a cloud key: the id stands behind the
