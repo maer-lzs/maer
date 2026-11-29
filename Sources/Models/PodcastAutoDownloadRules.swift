@@ -240,8 +240,11 @@ nonisolated enum PodcastAutoDownloadRules {
         ownedByAutomation.subtracting(deleted).intersection(stillDownloaded)
     }
 
-    /// Whether the run takes an episode that is not on the disk.
+    /// Whether the run takes an episode that is not on the disk. A phase
+    /// (running, paused, failed) or a partial folder the run did not begin
+    /// belongs to a download by hand, and the run leaves it; without either,
+    /// or with its own, it takes the episode.
     static func takes(hasPhase: Bool, partial: Bool, begunByRun: Bool) -> Bool {
-        true
+        hasPhase || partial ? begunByRun : true
     }
 }

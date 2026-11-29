@@ -56,10 +56,6 @@ struct UnobservedReadFenceTests {
          "a change token that is itself a publish path"),
         ("BookProgressReport.swift", "text",
          "the diagnosis report, built once when a book is tapped on the diagnostics page"),
-        ("PodcastHelpers.swift", "run",
-         "the automatic download pass of `PodcastAutoDownload`, awaited from the refresh"),
-        ("PodcastHelpers.swift", "sweep",
-         "the clean-up of finished automatic downloads"),
     ]
 
     /// The function a line sits in. It walks the chain of enclosing lines,

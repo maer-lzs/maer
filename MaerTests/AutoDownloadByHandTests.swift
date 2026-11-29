@@ -174,9 +174,10 @@ struct AutoDownloadByHandTests {
         let disk = Disk()
         disk.phases[s.e[0]] = .downloading(0.3)
         disk.onAsk = { id in
-            guard id == s.e[1] else { return }
-            disk.phases[s.e[0]] = nil
-            disk.downloaded.insert(s.e[0])
+            if id == s.e[1] {
+                disk.phases[s.e[0]] = nil
+                disk.downloaded.insert(s.e[0])
+            }
         }
         await s.run(disk)
         #expect(disk.asked.contains(s.e[1]), "the precondition: the run loaded the next episode")

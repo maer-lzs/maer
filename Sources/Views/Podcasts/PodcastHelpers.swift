@@ -334,6 +334,11 @@ enum PodcastAutoDownload {
         set { AppStorageKeys.set(Array(newValue), for: ownedKey) }
     }
 
+    /// What the run asked to load in this session, also where the download
+    /// began nothing: the phase it left (no room, for one) is the run's own
+    /// and is tried again. As long as the phases live, in memory.
+    private static var begunThisSession: Set<String> = []
+
     /// Why the last run could not fetch an episode of this show. Shown in the
     /// show's settings next to the switch. A background job that fails must
     /// be findable where it was switched on.
@@ -398,11 +403,23 @@ enum PodcastAutoDownload {
             guard onWiFi else { continue }
             var failure: String?
             for item in plan.fetch.compactMap({ byId[$0]?.item }) where !dm.isDownloaded(itemId: item.id) {
+                let begunByRun = ownedByAutomation.contains(item.id) || begunThisSession.contains(item.id)
+                guard PodcastAutoDownloadRules.takes(hasPhase: dm.downloadPhase(itemId: item.id) != nil,
+                                                     partial: dm.hasPartialDownload(itemId: item.id),
+                                                     begunByRun: begunByRun) else {
+                    Logger.library.notice("AUTODOWNLOAD left to the download by hand: \(item.id, privacy: .public)")
+                    continue
+                }
                 let provider = router.provider(item.id)
                 do {
                     let detail = try await provider.fetchItemDetail(itemId: item.id)
-                    await dm.download(item: detail, provider: provider, kind: .podcasts)
+                    begunThisSession.insert(item.id)
+                    // The entry stands before the load: a load that ends
+                    // with the app leaves a partial folder the note names.
+                    let wasOwn = ownedByAutomation.contains(item.id)
                     ownedByAutomation.insert(item.id)
+                    let began = await dm.download(item: detail, provider: provider, kind: .podcasts)
+                    if !began && !wasOwn { ownedByAutomation.remove(item.id) }
                 } catch {
                     // An episode that cannot be fetched used to fall
                     // out of the run silently. It says so now, and says why.
@@ -441,7 +458,9 @@ enum PodcastAutoDownload {
         if !expired.isEmpty {
             Logger.library.notice("AUTODOWNLOAD swept \(expired.count) finished downloads (kept manual ones)")
         }
-        let stillThere = Set(owned.filter { dm.isDownloaded(itemId: $0) })
+        // An own partial folder stays own: without its entry it would count
+        // as begun by hand after a launch, and the run would not go on.
+        let stillThere = Set(owned.filter { dm.isDownloaded(itemId: $0) || dm.hasPartialDownload(itemId: $0) })
         ownedByAutomation = PodcastAutoDownloadRules.forget(
             ownedByAutomation: owned, deleted: expired, stillDownloaded: stillThere)
     }

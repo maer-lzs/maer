@@ -70,10 +70,11 @@ struct DeletableDownloadTests {
             "Sources/Views/Podcasts/PodcastComponents.swift":
                 (1, "Folgenzeile, Tor isDeletableDownload, heute unerreichbar"),
             "Sources/Views/Podcasts/PodcastHelpers.swift":
-                (3, "Folgenmenue mit Tor isDeletableDownload, der Auto-Download-Fegelauf und das "
+                (4, "Folgenmenue mit Tor isDeletableDownload, der Auto-Download-Fegelauf und das "
                     + "Raeumen ueber der Anzahl, die beide NICHT von einem Knopf kommen: ihre Listen "
                     + "stammen aus PodcastAutoDownloadRules.expired und .hold, also entscheidet die "
-                    + "Regel und kein Tor, und beide fassen nur eigene Downloads an"),
+                    + "Regel und kein Tor, und beide fassen nur eigene Downloads an; dazu die "
+                    + "Anforderung im Protokoll AutoDownloadDisk, durch das die beiden loeschen"),
             "Sources/Providers/AudiobookPreloader.swift":
                 (1, "the download while listening: its list comes from AudiobookPreload.plan over its own "
                     + "downloads only (owned, held to isDeletableDownload), so the rule decides and no button"),

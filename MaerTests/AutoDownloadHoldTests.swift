@@ -156,7 +156,7 @@ struct AutoDownloadHoldTests {
     func offNeverLoads() throws {
         let helpers = SyncContractFenceTests.stripped(try String(
             contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/PodcastHelpers.swift"), encoding: .utf8))
-        let run = try #require(functionBody(of: "static func run(shows: [PodcastShow], router: ItemRouter = .live) async {", in: helpers))
+        let run = try #require(functionBody(of: "wifi: () async -> Bool = { await NetworkStatus.isOnWiFi() }) async {", in: helpers))
         #expect(run.contains("for show in shows where isEnabled(show.id) {"))
         #expect(run.components(separatedBy: "dm.download(").count - 1 == 1, "one download site, inside the loop over enabled shows")
         let stored = try #require(functionBody(of: "static func storedEnabled(", in: helpers))

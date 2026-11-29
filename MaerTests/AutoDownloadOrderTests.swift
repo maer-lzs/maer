@@ -220,11 +220,11 @@ struct AutoDownloadOrderTests {
     func theRunAsksTheSharedJudgementOnce() throws {
         let helpers = SyncContractFenceTests.stripped(try String(
             contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/PodcastHelpers.swift"), encoding: .utf8))
-        let run = try #require(functionBody(of: "static func run(shows: [PodcastShow], router: ItemRouter = .live) async {", in: helpers))
+        let run = try #require(functionBody(of: "wifi: () async -> Bool = { await NetworkStatus.isOnWiFi() }) async {", in: helpers))
         #expect(!run.contains("progress.state(") && !run.contains("PodcastProgressStore"), "no local question left in the run")
         #expect(run.components(separatedBy: "podcastPlayState(for:").count - 1 == 1, "one judgement per episode, built once")
         #expect(run.contains("PodcastAutoDownloadRules.protects(state($0.episode))"))
-        let sweep = try #require(functionBody(of: "static func sweep(now: Double = Date().timeIntervalSince1970) {", in: helpers))
+        let sweep = try #require(functionBody(of: "disk: any AutoDownloadDisk = DownloadManager.shared) {", in: helpers))
         #expect(sweep.contains("ListeningStore.backup(id)") && !sweep.contains("podcastPlayState"), "the clean-up keeps the local mark and its time")
     }
 }
