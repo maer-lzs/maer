@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Titles your service holds back stay held after a failed save.** The
+catalog of your Mär Sync service can hold a title of archive.org back
+from downloading. The app keeps that list on the device. If its very
+first save failed, the next start found no list and let every title
+with a free licence download. Now a start without the list waits for
+the service to answer before any archive.org download is offered.
+Without a service nothing waits.
+
 **Feed links with a password no longer open.** A podcast feed can name
 its website, transcript or support page with a user name and password
 inside the address. The buttons on the show and episode pages handed

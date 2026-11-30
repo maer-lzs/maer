@@ -37,8 +37,13 @@ struct CatalogOfflineTests {
         #expect(!FreeCatalog.gutenbergIsPublicDomain(""))
     }
 
-    private static func provider() -> FreeCatalogProvider {
+    /// A provider over a home whose bar document reads empty: the case of
+    /// a device whose bars were written. Without a document every title of
+    /// archive.org is held until the index answers (`IndexBarRestartTests`).
+    private static func provider() throws -> FreeCatalogProvider {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("catalog-offline-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("[]".utf8).write(to: directory.appendingPathComponent(FreeCatalogProvider.barsDocument))
         return FreeCatalogProvider(ablage: Ablage(directory: directory))
     }
 
@@ -49,7 +54,7 @@ struct CatalogOfflineTests {
 
     @Test("the catalog answers per remembered title; a recording old enough to be public domain by its year is no stated licence")
     func catalogAnswersPerTitle() throws {
-        let provider = Self.provider()
+        let provider = try Self.provider()
         let book = provider.remember(book: LibriVoxBook(id: "42", title: "T", language: nil, totaltimesecs: nil, url_iarchive: nil,
                                                         url_librivox: nil, url_rss: nil, authors: nil, sections: [], genres: nil))
         #expect(provider.mayKeep(itemId: book.id))
@@ -65,7 +70,7 @@ struct CatalogOfflineTests {
 
     @Test("a netlabel or 78 release with a stated licence offers its download, one without does not; its page carries the entry as an album")
     func archiveMusicOffersItsDownload() throws {
-        let provider = Self.provider()
+        let provider = try Self.provider()
         let licensed = try #require(provider.remember(popular: Self.archive("netlabel-with-licence", licence: "https://creativecommons.org/licenses/by-nc-sa/3.0/")))
         #expect(MediaDownloadOffer.isPossible(provider.capabilities, mayKeep: provider.mayKeep(itemId: licensed.id)))
         let unstated = try #require(provider.remember(popular: Self.archive("78-without-licence", licence: nil, year: "1928")))

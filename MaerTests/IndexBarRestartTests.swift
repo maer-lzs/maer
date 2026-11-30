@@ -10,18 +10,23 @@ import Testing
 
 /// The bar of the index (`laden` false) lives on the device and outlasts a
 /// restart: an answer of archive.org before the first read of the index
-/// keeps no barred title. A document that does not read, or one of another
-/// form, is no empty one: until the index is read in this run no licence
+/// keeps no barred title. A document that does not read, one of another
+/// form, or none at all is no empty one: until the index is read in this run no licence
 /// of archive.org counts. Then the index's set holds and is written anew.
 @MainActor
 @Suite(.serialized)
 struct IndexBarRestartTests {
     let licence = "http://creativecommons.org/licenses/by/3.0/"
 
-    private func home() throws -> (Ablage, URL) {
+    /// A home whose bar document reads empty, the case of a device whose
+    /// bars were written; `withBars` false leaves it without a document.
+    private func home(withBars: Bool = true) throws -> (Ablage, URL) {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("index-bars-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        if withBars {
+            try Data("[]".utf8).write(to: directory.appendingPathComponent(FreeCatalogProvider.barsDocument))
+        }
         return (Ablage(directory: directory), directory)
     }
 
@@ -145,7 +150,7 @@ struct IndexBarRestartTests {
 
     @Test("no bar document holds every archive.org title until its source answered, then the bars are written")
     func aMissingBarDocumentHoldsUntilTheIndex() async throws {
-        let (ablage, directory) = try home()
+        let (ablage, directory) = try home(withBars: false)
         defer { try? FileManager.default.removeItem(at: directory) }
         let provider = FreeCatalogProvider(ablage: ablage)
         fromArchive(provider, "otr-m", collection: "oldtimeradio")
@@ -162,7 +167,7 @@ struct IndexBarRestartTests {
 
     @Test("a first write of the bars that failed holds at the next start")
     func aFailedFirstWriteHoldsAtTheNextStart() async throws {
-        let (ablage, directory) = try home()
+        let (ablage, directory) = try home(withBars: false)
         defer {
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
             try? FileManager.default.removeItem(at: directory)
@@ -194,7 +199,6 @@ struct IndexBarRestartTests {
     func aReadBarDocumentFreesAtOnce() throws {
         let (ablage, directory) = try home()
         defer { try? FileManager.default.removeItem(at: directory) }
-        try Data("[]".utf8).write(to: directory.appendingPathComponent(FreeCatalogProvider.barsDocument))
         let provider = FreeCatalogProvider(ablage: ablage)
         fromArchive(provider, "otr-r", collection: "oldtimeradio")
         #expect(provider.mayKeep(itemId: id("otr-r")), "a bar document that reads held a free licence")
@@ -202,7 +206,7 @@ struct IndexBarRestartTests {
 
     @Test("without a bar document the title of a source that answered is free")
     func theAnsweredSourceIsFree() throws {
-        let (ablage, directory) = try home()
+        let (ablage, directory) = try home(withBars: false)
         defer { try? FileManager.default.removeItem(at: directory) }
         let provider = FreeCatalogProvider(ablage: ablage)
         _ = try indexRow(provider, "gb-a", load: true)

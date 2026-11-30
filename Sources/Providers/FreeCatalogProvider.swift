@@ -38,10 +38,15 @@ final class FreeCatalogProvider: AudioProvider {
         for item in kept where itemsById[item.id] == nil { itemsById[item.id] = item }
         // The bars of the index outlast a restart. A bar document that does
         // not read, or reads in another form, is no empty one: no licence of
-        // archive.org counts until the index answered for its source.
+        // archive.org counts until the index answered for its source. No
+        // document counts the same: the first write may have failed, so it
+        // says nothing about the bars. Without a service every source
+        // answers at the start.
         switch ablage.loadNow([String].self, name: Self.barsDocument) {
         case .loaded(let bars): indexBarred = Set(bars)
-        case .fresh: break
+        case .fresh:
+            heldSources = Set(CatalogIndexShelf.sources)
+            Logger.library.notice("CATALOG index bars held: no document, every source of archive.org until the index answered")
         case .corrupt: heldSources = Set(CatalogIndexShelf.sources)
         }
         // The reader of the index tells the provider which source answered;
@@ -104,7 +109,7 @@ final class FreeCatalogProvider: AudioProvider {
     private var indexBarred: Set<String> = []
     /// The bars on the device (`indexBarred`), so they outlast a restart.
     nonisolated static let barsDocument = "catalog-index-bars.json"
-    /// The bar document did not read or had another form: the sources of
+    /// The bar document was missing, did not read or had another form: the sources of
     /// archive.org whose index has not answered in this run. A licence of
     /// theirs, or of a title naming none of them, does not count yet.
     private var heldSources: Set<String> = []
