@@ -126,7 +126,12 @@ struct PodcastSourceView: View {
             }
         }
         .sheet(isPresented: Binding(get: { opmlShareURL != nil },
-                                    set: { if !$0 { opmlShareURL = nil } })) {
+                                    set: { shown in
+                                        // The share closed: the file goes, it may carry the access of a private feed.
+                                        guard !shown else { return }
+                                        if let opmlShareURL { LocalAddress.discardExport(opmlShareURL) }
+                                        opmlShareURL = nil
+                                    })) {
             if let opmlShareURL {
                 // Minimal share host. ShareLink needs a stable view context.
                 NavigationStack {

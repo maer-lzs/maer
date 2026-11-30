@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**A shared subscription list no longer stays on the device.** When you
+share your podcast subscriptions as OPML, the file can include the
+access links of private feeds. It stayed in the app's temporary folder
+after sharing. Now it is deleted when the share closes, and at the next
+start if the app ended before.
+
 **Downloads from archive.org are offered again with sources switched off.**
 With a Mär Sync service, a title from archive.org can be downloaded once
 the service has said whether it holds the title back. If you had

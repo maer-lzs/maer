@@ -118,6 +118,9 @@ enum AppHousekeeping {
         // Cover maintenance (TTL, size limit, orphaned persistent covers),
         // after the downloads' scan, inside the sweep's own task.
         Artwork.sweep()
+        // An export whose share did not close in its run may carry the
+        // access of a private feed: it goes at the start.
+        LocalAddress.clearExports()
         // Once per server address: this device's stores take Navidrome's
         // new ids, after the server reported 0.64 or later.
         Task { await NavidromeRekeyRun.runIfDue(by: "maintenance") }

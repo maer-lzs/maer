@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
+import OSLog
 import UIKit
 
 /// An address the app builds itself and hands to the system: the app's page
@@ -27,9 +28,35 @@ enum LocalAddress {
         return url
     }
 
-    /// An export that was shared goes: it may carry the access of a private feed.
-    static func discardExport(_ url: URL, folder: URL = exportsFolder) {}
+    /// An export that was shared goes: it may carry the access of a private
+    /// feed. Only a file in the folder of exports; anything else stays.
+    static func discardExport(_ url: URL, folder: URL = exportsFolder) {
+        guard let file = exportedFile(url, folder: folder) else {
+            Logger.library.error("EXPORT not discarded: the file lies outside the folder of exports")
+            return
+        }
+        do {
+            try FileManager.default.removeItem(at: file)
+            Logger.library.notice("EXPORT discarded after its share")
+        } catch CocoaError.fileNoSuchFile {
+            // Gone already: nothing left to carry.
+        } catch {
+            Logger.library.error("EXPORT not discarded: \(FailureReason.of(error), privacy: .public)")
+        }
+    }
 
     /// Every export left from a run that ended before its share closed goes.
-    static func clearExports(folder: URL = exportsFolder) {}
+    static func clearExports(folder: URL = exportsFolder) {
+        let left: [URL]
+        do {
+            left = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        } catch CocoaError.fileReadNoSuchFile {
+            return
+        } catch {
+            Logger.library.error("EXPORT folder not read: \(FailureReason.of(error), privacy: .public)")
+            return
+        }
+        for file in left { discardExport(file, folder: folder) }
+        if !left.isEmpty { Logger.library.notice("EXPORT cleared at the start: files=\(left.count)") }
+    }
 }
