@@ -133,12 +133,15 @@ final class FreeCatalogProvider: AudioProvider {
         }
 
         init(from decoder: Decoder) throws {
-            // The old form first; what is no list is read as the new one,
-            // and what is neither throws: another form, held as unread.
-            if let single = try? decoder.singleValueContainer(), let list = try? single.decode([String].self) {
-                bars = list
+            // The old form first; only a value of another type (an object)
+            // goes on to the new form, every other failure throws, and what
+            // is neither form throws there: another form, held as unread.
+            do {
+                bars = try decoder.singleValueContainer().decode([String].self)
                 sources = nil
                 return
+            } catch DecodingError.typeMismatch {
+                // No list: the new form, read below.
             }
             let keyed = try decoder.container(keyedBy: CodingKeys.self)
             bars = try keyed.decode([String].self, forKey: .bars)
