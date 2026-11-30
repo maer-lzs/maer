@@ -563,7 +563,9 @@ final class GPodderSync {
                 report.removedLocally += 1
                 let title = show.title.isEmpty ? show.feedURL : show.title
                 report.removedFeeds.append("\(title) · \(PodcastIdentity.maskedFeedURL(show.feedURL))")
-                Logger.gpodder.warning("gpodder removal APPLIED (local): title=\(title, privacy: .public) url=\(PodcastIdentity.maskedFeedURL(show.feedURL), privacy: .public) inPrev=\(prev.contains(norm))")
+                // The show's own title only: `title` falls back to the feed's
+                // address, which may carry the access of a private feed.
+                Logger.gpodder.warning("gpodder removal APPLIED (local): title=\(show.title, privacy: .public) url=\(PodcastIdentity.maskedFeedURL(show.feedURL), privacy: .public) inPrev=\(prev.contains(norm))")
                 // A server drop travels as the person's unsubscribe made on
                 // another client; the feed's stands stay.
                 subs.unsubscribe(id: show.id, notesCloud: true)

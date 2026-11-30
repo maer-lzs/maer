@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**A podcast without a title no longer puts its feed address in the log.**
+When your gpodder server removed a show that has no title, the app wrote
+the show's whole feed address into the system log, including the access
+link of a private feed. Now it writes only the show's own title next to
+a masked address.
+
 **A shared subscription list no longer stays on the device.** When you
 share your podcast subscriptions as OPML, the file can include the
 access links of private feeds. It stayed in the app's temporary folder
