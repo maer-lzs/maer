@@ -102,6 +102,36 @@ struct IndexBarEnabledSourcesTests {
         #expect(!provider.mayKeep(itemId: id("run-barred")), "the bar of the run was not carried")
     }
 
+    @Test("a second run in the same process carries a new bar too")
+    func aSecondRunCarriesItsBars() async throws {
+        let (ablage, directory) = try home()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try await CatalogIndexTests.store()
+        let reader = reader(store)
+        let provider = FreeCatalogProvider(ablage: ablage, reader: reader, enabledSources: { ["archive-buch"] })
+        await provider.awaitAttached()
+        let first = CatalogIndexTests.Service { _ in
+            .page(MaerSyncCatalogPage(format: 1, source: "archive-buch", version: 3,
+                                      rows: [row("later-a", load: true), row("later-b", load: true)],
+                                      next: nil, etag: "\"1-archive-buch-3\""))
+        }
+        _ = await CatalogIndexRun.run(.archiveBuch, store: store, ask: first.ask, nowMs: 1)
+        await reader.answeredByRun("archive-buch")
+        fromArchive(provider, "later-b", collection: "audio_bookspoetry")
+        #expect(provider.mayKeep(itemId: id("later-b")), "the precondition: the first run bars nothing")
+        // The next day, in the same process: the index now bars later-b.
+        let second = CatalogIndexTests.Service { _ in
+            .page(MaerSyncCatalogPage(format: 1, source: "archive-buch", version: 4,
+                                      rows: [row("later-a", load: true), row("later-b", load: false)],
+                                      next: nil, etag: "\"1-archive-buch-4\""))
+        }
+        _ = await CatalogIndexRun.run(.archiveBuch, store: store, ask: second.ask, nowMs: 2)
+        await reader.answeredByRun("archive-buch")
+        await provider.awaitPendingSave()
+        fromArchive(provider, "later-b", collection: "audio_bookspoetry")
+        #expect(!provider.mayKeep(itemId: id("later-b")), "the bar of a second run in the same process was not carried")
+    }
+
     @Test("a shelf asked before any run of the index is no answer")
     func aShelfBeforeTheFirstRunIsNoAnswer() async throws {
         let (ablage, directory) = try home()

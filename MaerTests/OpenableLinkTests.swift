@@ -275,6 +275,11 @@ struct LocalAddressTests {
         let housekeeping = try FetchAnswerTests.squeezedSource("Sources/ViewModels/AppHousekeeping.swift")
         let maintenance = housekeeping.components(separatedBy: "static func maintenance() {").dropFirst().first ?? ""
         #expect(maintenance.prefix(600).contains("LocalAddress.clearExports()"), "the start leaves the exports of an earlier run")
+        // Reading and deleting files stays off the main thread.
+        #expect(maintenance.prefix(600).contains("Task.detached(priority: .utility) { LocalAddress.clearExports() }"),
+                "the start clears the exports on the main thread")
+        let address = try FetchAnswerTests.squeezedSource("Sources/Views/LocalAddress.swift")
+        #expect(address.contains("nonisolated static func clearExports("), "clearing the exports is tied to the main actor")
     }
 
     // MARK: - What must keep working
