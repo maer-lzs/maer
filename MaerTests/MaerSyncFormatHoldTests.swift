@@ -142,6 +142,106 @@ struct MaerSyncFormatHoldTests {
         #expect(!s.refusalWaitsForUpdate, "the page still says the stands wait for an update")
     }
 
+    // MARK: - A record of the rests that does not read
+
+    /// The stands rest after a refusal; the key their rest is stored under.
+    private func restingRecord(_ transport: FakeTransport, defaults: UserDefaults) async throws -> String {
+        try newerStands(transport)
+        transport.refuseEveryWrite = olderForm
+        let before = MaerSyncStandCarrier(session: session(transport, defaults: defaults))
+        before.write(upserts: ["rss:a:1": [100, 1_000]], removing: [], by: "witness")
+        await before.refresh(by: "witness")
+        return try #require(defaults.dictionaryRepresentation().keys.first { $0.contains(MaerSyncSession.restsKey) },
+                            "the precondition: the rest is stored")
+    }
+
+    /// The stored record with one entry replaced by something that is no rest.
+    private func breakEntry(_ kind: String, under key: String, in defaults: UserDefaults) throws -> Data {
+        let data = try #require(defaults.data(forKey: key))
+        var record = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        record[kind] = "not a rest"
+        let broken = try JSONSerialization.data(withJSONObject: record)
+        defaults.set(broken, forKey: key)
+        return broken
+    }
+
+    @Test("a record of the rests that does not read keeps the stands from writing until a fetch decides, without a sentence")
+    func anUnreadableRecordKeepsResting() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        let key = try await restingRecord(transport, defaults: defaults)
+        defaults.set(Data("not a record".utf8), forKey: key)
+        let written = writes(transport, MaerSyncSession.standsKind)
+
+        let s = session(transport, defaults: defaults)
+        let after = MaerSyncStandCarrier(session: s)
+        after.write(upserts: ["rss:a:2": [100, 2_000]], removing: [], by: "witness")
+        await after.refresh(by: "witness")
+        #expect(writes(transport, MaerSyncSession.standsKind) == written, "the stands wrote again after an unreadable record")
+        #expect(s.formatHolds[MaerSyncSession.standsKind] == MaerSyncStandsWire.format + 1, "the fetch did not let the stands rest")
+        #expect(s.lastRefusal == nil, "the page shows a sentence for a rest it could not read")
+    }
+
+    @Test("an entry that does not read takes no other kind's rest with it")
+    func aBrokenEntryLeavesTheOthers() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        let key = try await restingRecord(transport, defaults: defaults)
+        _ = try breakEntry(MaerSyncSession.playlistsKind, under: key, in: defaults)
+
+        let s = session(transport, defaults: defaults)
+        #expect(s.formatHolds[MaerSyncSession.standsKind] == MaerSyncStandsWire.format + 1, "a broken entry took the stands' rest with it")
+        #expect(s.lastRefusal?.reason == olderForm, "the page lost the stands' sentence")
+    }
+
+    @Test("an unreadable entry stays stored while its kind waits for a fetch, even when another rest ends")
+    func theRecordStaysUntilAFetchDecides() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        let key = try await restingRecord(transport, defaults: defaults)
+        let broken = try breakEntry(MaerSyncSession.playlistsKind, under: key, in: defaults)
+
+        let s = session(transport, defaults: defaults,
+                        ownFormats: [MaerSyncSession.standsKind: MaerSyncStandsWire.format + 1])
+        #expect(s.formatHolds[MaerSyncSession.standsKind] == nil, "the precondition: the stands' rest ended at the start")
+        #expect(defaults.data(forKey: key) == broken, "the unreadable entry was dropped before a fetch decided its kind")
+    }
+
+    @Test("an unreadable record and a document this build reads: the fetch ends the wait, what waited goes in one write")
+    func aReadableDocumentEndsTheWait() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        let key = try await restingRecord(transport, defaults: defaults)
+        defaults.set(Data("not a record".utf8), forKey: key)
+        transport.documents[FakeTransport.key(MaerSyncSession.standsKind, "")] =
+            .init(body: try MaerSyncStandsWire.encode(["rss:x:1": [5, 500]]), format: MaerSyncStandsWire.format, version: 1)
+        transport.refuseEveryWrite = nil
+        let written = writes(transport, MaerSyncSession.standsKind)
+
+        let s = session(transport, defaults: defaults)
+        let after = MaerSyncStandCarrier(session: s)
+        after.write(upserts: ["rss:a:2": [100, 2_000]], removing: [], by: "witness")
+        await after.refresh(by: "witness")
+        #expect(writes(transport, MaerSyncSession.standsKind) == written + 1, "what waited did not go in one write")
+        #expect(s.formatHolds.isEmpty, "the stands still rest after a document in a form this build reads")
+        #expect(try transport.stands()["rss:a:2"] != nil)
+    }
+
+    @Test("Fence: reading and writing the rests do not fail without a line in the log", .needsTheSources)
+    func theRestsFailAloud() throws {
+        let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"))
+        let start = try #require(source.range(of: "private func loadRests()"), "the reading of the rests")
+        let end = try #require(source.range(of: "private func showRest()"), "the end of the writing")
+        let body = source[start.lowerBound..<end.lowerBound]
+        #expect(!body.contains("try?"), "the rests read or write through a silent try?")
+        #expect(body.contains("rests unreadable"), "an unreadable record has no line in the log")
+        #expect(body.contains("rests not written"), "a record that does not encode has no line in the log")
+    }
+
     // MARK: - The sentence under a refusal
 
     @Test("the rule: a kind that rests waits for an update, every other one tries again")
