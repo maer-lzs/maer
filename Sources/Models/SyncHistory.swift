@@ -99,8 +99,21 @@ nonisolated enum SyncHistory {
     static let ringLimit = 50
 
     /// A stored line of a removed feed as it may be read: an address in it,
-    /// before the separator or as the whole line, is shown masked.
-    static func redactedFeedLine(_ line: String) -> String { line }
+    /// on either side of the separator (` · `, or the long dash of the form
+    /// before July 2026) or as the whole line, goes through
+    /// `PodcastIdentity.shownFeedAddress`; a title stays.
+    static func redactedFeedLine(_ line: String) -> String {
+        for separator in [" · ", " \u{2014} "] {
+            guard let range = line.range(of: separator) else { continue }
+            return shownIfAddress(String(line[..<range.lowerBound])) + separator
+                + shownIfAddress(String(line[range.upperBound...]))
+        }
+        return shownIfAddress(line)
+    }
+
+    private static func shownIfAddress(_ part: String) -> String {
+        part.contains("://") ? PodcastIdentity.shownFeedAddress(part) : part
+    }
 
     /// Build an entry; `id`/`startedAt` injectable for tests.
     static func entry(
@@ -126,5 +139,37 @@ nonisolated enum SyncHistory {
     /// Ring buffer: newest first, capped at `limit`.
     static func trimmed(_ entries: [SyncHistoryEntry], limit: Int = ringLimit) -> [SyncHistoryEntry] {
         Array(entries.sorted { $0.startedAt > $1.startedAt }.prefix(limit))
+    }
+}
+
+extension SyncHistoryEntry {
+    /// Read as stored, the lines of removed feeds masked
+    /// (`SyncHistory.redactedFeedLine`): a history written before keeps no
+    /// address with its access in memory or on the page.
+    nonisolated init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try values.decode(UUID.self, forKey: .id),
+                  deviceId: try values.decode(String.self, forKey: .deviceId),
+                  startedAt: try values.decode(Date.self, forKey: .startedAt),
+                  duration: try values.decode(TimeInterval.self, forKey: .duration),
+                  service: try values.decode(Service.self, forKey: .service),
+                  direction: try values.decode(Direction.self, forKey: .direction),
+                  counters: try values.decode([Counter].self, forKey: .counters),
+                  error: try values.decodeIfPresent(String.self, forKey: .error),
+                  guardNote: try values.decodeIfPresent(String.self, forKey: .guardNote),
+                  removedFeeds: try values.decodeIfPresent([String].self, forKey: .removedFeeds)?
+                      .map(SyncHistory.redactedFeedLine))
+    }
+}
+
+/// The lines of removed feeds of a stored row as they stand, read past the
+/// masking of `SyncHistoryEntry`: the store finds the rows a build before
+/// wrote unmasked and writes them again.
+nonisolated struct SyncHistoryStoredLines: Codable, Equatable, Sendable {
+    let removedFeeds: [String]?
+
+    /// Whether masking changes a line of this row.
+    var needsMasking: Bool {
+        (removedFeeds ?? []).contains { SyncHistory.redactedFeedLine($0) != $0 }
     }
 }

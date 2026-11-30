@@ -100,10 +100,11 @@ final class GPodderSync {
     }
 
     /// The line the history keeps of a show the server removed here: its
-    /// title, or for a show without one its address, beside its address.
+    /// title, or for a show without one its shown address, beside its shown
+    /// address (`PodcastIdentity.shownFeedAddress`), never the access.
     nonisolated static func removedLine(title: String, feedURL: String) -> String {
-        let named = title.isEmpty ? feedURL : title
-        return "\(named) · \(PodcastIdentity.maskedFeedURL(feedURL))"
+        let shown = PodcastIdentity.shownFeedAddress(feedURL)
+        return "\(title.isEmpty ? shown : title) · \(shown)"
     }
 
     // MARK: - Manual conflict resolution (guard-blocked divergence)
@@ -545,7 +546,7 @@ final class GPodderSync {
             for norm in merge.removeFromServer {
                 let raw = visibleServerByNorm[norm] ?? norm
                 report.removedFromServer += 1
-                report.removedFeeds.append(PodcastIdentity.maskedFeedURL(raw))
+                report.removedFeeds.append(PodcastIdentity.shownFeedAddress(raw))
                 Logger.gpodder.warning("gpodder removal APPLIED (server): url=\(PodcastIdentity.maskedFeedURL(raw), privacy: .public) inPrev=\(prev.contains(norm))")
             }
         }

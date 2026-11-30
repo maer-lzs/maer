@@ -150,8 +150,9 @@ actor KeyedRowStore<Value: Codable & Equatable & Sendable> {
     }
 
     /// The statements of a write, encoded up front so the transaction on
-    /// the connection runs without a suspension.
-    private nonisolated static func statements(table: Table, upserted: [String: Value],
+    /// the connection runs without a suspension. Also the keeper's, for rows
+    /// it writes again as they now read (`RowKeeper.writeAgain`).
+    nonisolated static func statements(table: Table, upserted: [String: Value],
                                                removed: [String]) throws -> [SQLiteConnection.Statement] {
         let encoder = JSONEncoder()
         var out: [SQLiteConnection.Statement] = []

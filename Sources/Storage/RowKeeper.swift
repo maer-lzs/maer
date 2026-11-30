@@ -115,6 +115,41 @@ final class RowKeeper<Value: Codable & Equatable & Sendable> {
             ?? KeyedRowStore<Value>.Load(rows: [:], skipped: 0)
     }
 
+    /// Rows a build before stored in a form the value now reads otherwise
+    /// (masked, say) are written again as they read now. `Stored` is a
+    /// narrower look at the same payload that sees the old form, `stale`
+    /// says which rows; `current` gives the rows as the store holds them.
+    /// The keeper writes only what differs from what it read, and it read
+    /// these in the new form already, so they go as statements of the same
+    /// write. Says how many rows were handed on; a read or an encoding that
+    /// fails writes a line and hands on nothing for that row.
+    @discardableResult
+    func writeAgain<Stored: Codable & Equatable & Sendable>(as: Stored.Type, where stale: (Stored) -> Bool,
+                                                           current: @escaping @MainActor () -> Rows?) -> Int {
+        let stored: [String: Stored]
+        do {
+            guard let reader = try database.readerNow(),
+                  let narrow = KeyedRowStore<Stored>.Table(rawValue: table.rawValue) else { return 0 }
+            stored = try KeyedRowStore<Stored>.loadNow(table: narrow, reader: reader).rows
+        } catch {
+            Logger.library.error("\(self.label, privacy: .public) rows not read to write again: \(FailureReason.of(error), privacy: .public)")
+            return 0
+        }
+        let keys = Set(stored.filter { stale($0.value) }.keys)
+        guard !keys.isEmpty, let rows = current() else { return 0 }
+        let again = rows.filter { keys.contains($0.key) }
+        let statements: [SQLiteConnection.Statement]
+        do {
+            statements = try KeyedRowStore<Value>.statements(table: table, upserted: again, removed: [])
+        } catch {
+            Logger.library.error("\(self.label, privacy: .public) rows not written again: \(FailureReason.of(error), privacy: .public)")
+            return 0
+        }
+        Logger.library.notice("\(self.label, privacy: .public) rows written again in their new form: \(again.count) of \(keys.count)")
+        write(emptying: .refused, also: statements, current)
+        return again.count
+    }
+
     /// A start read taken: the chain learns its base, the store gets the
     /// rows (nil when the table holds nothing or the read failed).
     func started(with read: Result<KeyedRowStore<Value>.Load, Error>) -> Rows? {

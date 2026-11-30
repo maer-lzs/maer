@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**The sync history no longer keeps private feed addresses.** When gpodder
+removed a show, the sync history kept a line for it with its address.
+For a show without a title it kept the whole address, and an access code
+inside an address path stayed readable on every line. Now such an
+address shows only its server, and a history written before is read and
+stored the same way.
+
 **A podcast without a title no longer puts its feed address in the log.**
 When your gpodder server removed a show that has no title, the app wrote
 the show's whole feed address into the system log, including the access

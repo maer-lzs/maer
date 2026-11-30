@@ -100,9 +100,20 @@ nonisolated enum PodcastIdentity {
         return base + "?" + masked.joined(separator: "&")
     }
 
-    /// A feed address as it may be shown or stored for the person to read:
-    /// one that carries access in its path shows only its scheme and host.
-    nonisolated static func shownFeedAddress(_ raw: String) -> String { maskedFeedURL(raw) }
+    /// A feed address as it may be shown or stored for the person to read.
+    /// One without access stays; one whose only access is a known secret
+    /// parameter is masked (`maskedFeedURL`); any other access (in the path,
+    /// a user or password, another name of access) shows only scheme and
+    /// host. `maskedFeedURL` stays as it is: the identity is hashed from it.
+    nonisolated static func shownFeedAddress(_ raw: String) -> String {
+        guard PodcastFeedAddress.carriesAccess(raw) else { return raw }
+        let masked = maskedFeedURL(raw)
+        // What the mask left: its masked values read as no value at all.
+        guard PodcastFeedAddress.carriesAccess(masked.replacingOccurrences(of: "••••", with: "")) else { return masked }
+        guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = url.scheme, let host = url.host, !host.isEmpty else { return "…" }
+        return "\(scheme)://\(host)/…"
+    }
 
     /// Make feed URLs comparable (scheme/`www.`/query/trailing slash ignored) so
     /// http/https or slash variants of the same feed collapse together.

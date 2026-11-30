@@ -72,6 +72,11 @@ final class SyncHistoryStore: ObservableObject, SyncHistoryStoring {
             self.lastChecked = read.merging(self.lastChecked) { max($0, $1) }
         }
         Logger.library.notice("sync history loaded: \(self.entries.count) entries")
+        // A history a build before wrote with an unmasked feed address reads
+        // masked (`SyncHistoryEntry.init(from:)`) and is stored masked again.
+        entriesKeeper.writeAgain(as: SyncHistoryStoredLines.self, where: \.needsMasking) { [weak self] in
+            self.map { Self.keyed($0.entries) }
+        }
     }
 
     /// The ring as rows: one per entry, keyed by the entry's stable id.
