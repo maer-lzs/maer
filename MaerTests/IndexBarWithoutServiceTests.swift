@@ -69,6 +69,21 @@ struct IndexBarWithoutServiceTests {
         #expect(try written(document) == [])
     }
 
+    @Test("without Mär Sync and without a bar document a licence counts at the start")
+    func withoutTheServiceAMissingDocumentFrees() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("index-bar-without-service-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let reader = CatalogIndexShelfReader(read: { _ in nil })
+        let provider = FreeCatalogProvider(ablage: Ablage(directory: directory), reader: reader)
+        await provider.awaitAttached()
+        await CatalogIndexRun.runIfDue(store: try await store(), index: reader, read: { .absent })
+        await provider.awaitPendingSave()
+        fromArchive(provider, "otr-x", collection: "oldtimeradio")
+        #expect(provider.mayKeep(itemId: id("otr-x")), "without a service a missing bar document held a free licence")
+    }
+
     @Test("a service without a catalogue is the answer of every source")
     func aServiceWithoutCatalogueAnswers() async throws {
         let reader = CatalogIndexShelfReader(read: { _ in nil })

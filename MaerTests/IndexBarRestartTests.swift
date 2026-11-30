@@ -136,6 +136,79 @@ struct IndexBarRestartTests {
                 "the kept titles were touched")
     }
 
+    /// The same title as archive.org answers it, in `collection`.
+    private func fromArchive(_ provider: FreeCatalogProvider, _ identifier: String, collection: String) {
+        _ = provider.remember(popular: ArchivePopularDoc(identifier: identifier, title: nil, creator: nil, downloads: nil,
+                                                         runtime: nil, licenseurl: licence, year: nil, subject: nil,
+                                                         collection: ArchiveStringList([collection])))
+    }
+
+    @Test("no bar document holds every archive.org title until its source answered, then the bars are written")
+    func aMissingBarDocumentHoldsUntilTheIndex() async throws {
+        let (ablage, directory) = try home()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let provider = FreeCatalogProvider(ablage: ablage)
+        fromArchive(provider, "otr-m", collection: "oldtimeradio")
+        #expect(!provider.mayKeep(itemId: id("otr-m")), "no bar document counted as an empty one")
+        _ = try indexRow(provider, "gb-m", load: true)
+        fromArchive(provider, "otr-m", collection: "oldtimeradio")
+        #expect(!provider.mayKeep(itemId: id("otr-m")), "the answer of another source ended the caution")
+        for source in IndexBarSourceTests.sources { provider.indexAnswered(source: source) }
+        await provider.awaitPendingSave()
+        let document = directory.appendingPathComponent(FreeCatalogProvider.barsDocument)
+        let written = try? JSONDecoder().decode([String].self, from: Data(contentsOf: document))
+        #expect(written == [], "after every source answered no readable bar document stands: \(String(describing: written))")
+    }
+
+    @Test("a first write of the bars that failed holds at the next start")
+    func aFailedFirstWriteHoldsAtTheNextStart() async throws {
+        let (ablage, directory) = try home()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let first = FreeCatalogProvider(ablage: ablage)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+        for source in IndexBarSourceTests.sources { first.indexAnswered(source: source) }
+        await first.awaitPendingSave()
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+        #expect(first.barSaves == 1, "the bars were not tried after every source answered: \(first.barSaves)")
+        let document = directory.appendingPathComponent(FreeCatalogProvider.barsDocument)
+        try #require(!FileManager.default.fileExists(atPath: document.path), "the write did not fail")
+        let next = FreeCatalogProvider(ablage: ablage)
+        fromArchive(next, "otr-f", collection: "oldtimeradio")
+        #expect(!next.mayKeep(itemId: id("otr-f")), "the next start held nothing after the failed write")
+    }
+
+    @Test("a start without a bar document says it holds, as a line of state", .needsTheSources)
+    func aMissingBarDocumentSaysItHolds() throws {
+        let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Providers/FreeCatalogProvider.swift"))
+        let read = source.components(separatedBy: "name: Self.barsDocument) {").dropFirst().first ?? ""
+        let fresh = read.components(separatedBy: "case .fresh").dropFirst().first?
+            .components(separatedBy: "case .corrupt").first ?? ""
+        #expect(fresh.contains("CATALOG index bars held: no document"), "a start without a bar document holds silently")
+        #expect(!fresh.contains("Logger.library.error"), "a missing bar document is state, not a failure")
+    }
+
+    @Test("a bar document that reads frees a licence of archive.org at once")
+    func aReadBarDocumentFreesAtOnce() throws {
+        let (ablage, directory) = try home()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try Data("[]".utf8).write(to: directory.appendingPathComponent(FreeCatalogProvider.barsDocument))
+        let provider = FreeCatalogProvider(ablage: ablage)
+        fromArchive(provider, "otr-r", collection: "oldtimeradio")
+        #expect(provider.mayKeep(itemId: id("otr-r")), "a bar document that reads held a free licence")
+    }
+
+    @Test("without a bar document the title of a source that answered is free")
+    func theAnsweredSourceIsFree() throws {
+        let (ablage, directory) = try home()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let provider = FreeCatalogProvider(ablage: ablage)
+        _ = try indexRow(provider, "gb-a", load: true)
+        #expect(provider.mayKeep(itemId: id("gb-a")), "the row of a source that answered was held")
+    }
+
     @Test("the bars change only where the index is read, and every change is written", .needsTheSources)
     func theBarsChangeInOnePlace() throws {
         let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Providers/FreeCatalogProvider.swift"))
