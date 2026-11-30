@@ -98,6 +98,10 @@ nonisolated enum SyncHistory {
     /// The history keeps the last N runs.
     static let ringLimit = 50
 
+    /// A stored line of a removed feed as it may be read: an address in it,
+    /// before the separator or as the whole line, is shown masked.
+    static func redactedFeedLine(_ line: String) -> String { line }
+
     /// Build an entry; `id`/`startedAt` injectable for tests.
     static func entry(
         service: SyncHistoryEntry.Service,

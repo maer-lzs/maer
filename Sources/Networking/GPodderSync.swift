@@ -99,6 +99,13 @@ final class GPodderSync {
         catch { return ErrorSentence.of(error) }
     }
 
+    /// The line the history keeps of a show the server removed here: its
+    /// title, or for a show without one its address, beside its address.
+    nonisolated static func removedLine(title: String, feedURL: String) -> String {
+        let named = title.isEmpty ? feedURL : title
+        return "\(named) · \(PodcastIdentity.maskedFeedURL(feedURL))"
+    }
+
     // MARK: - Manual conflict resolution (guard-blocked divergence)
 
     /// A fetched local↔server picture for the resolution screen. Normalized keys
@@ -561,8 +568,7 @@ final class GPodderSync {
         for norm in merge.removeLocally {
             if let show = subs.shows.first(where: { PodcastIdentity.normalizeFeedURL($0.feedURL) == norm }) {
                 report.removedLocally += 1
-                let title = show.title.isEmpty ? show.feedURL : show.title
-                report.removedFeeds.append("\(title) · \(PodcastIdentity.maskedFeedURL(show.feedURL))")
+                report.removedFeeds.append(Self.removedLine(title: show.title, feedURL: show.feedURL))
                 // The show's own title only: `title` falls back to the feed's
                 // address, which may carry the access of a private feed.
                 Logger.gpodder.warning("gpodder removal APPLIED (local): title=\(show.title, privacy: .public) url=\(PodcastIdentity.maskedFeedURL(show.feedURL), privacy: .public) inPrev=\(prev.contains(norm))")

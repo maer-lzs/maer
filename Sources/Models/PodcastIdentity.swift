@@ -100,6 +100,10 @@ nonisolated enum PodcastIdentity {
         return base + "?" + masked.joined(separator: "&")
     }
 
+    /// A feed address as it may be shown or stored for the person to read:
+    /// one that carries access in its path shows only its scheme and host.
+    nonisolated static func shownFeedAddress(_ raw: String) -> String { maskedFeedURL(raw) }
+
     /// Make feed URLs comparable (scheme/`www.`/query/trailing slash ignored) so
     /// http/https or slash variants of the same feed collapse together.
     nonisolated static func normalizeFeedURL(_ raw: String) -> String {
