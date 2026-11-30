@@ -167,76 +167,76 @@ nonisolated enum LogSecretFence {
     /// The hits that are no secret, each with its reason, counted per file
     /// and expression; a name followed one step stands with what it came from.
     /// Measured 30.11.2026; a new hit is red, an entry without its hit too.
-    static let stock: [String: Int] = [
-        "ArchiveMusicLoader.swift: area.key": 3, // the name of a storage key or shelf, not a value
-        "ArchiveMusicLoader.swift: shelfKey": 1, // the name of a storage key or shelf, not a value
-        "ArchiveMusicPages.swift: area.key": 2, // the name of a storage key or shelf, not a value
-        "ArchiveMusicPages.swift: key": 1, // the name of a storage key or shelf, not a value
-        "ArchiveMusicPages.swift: shelf.key": 2, // the name of a storage key or shelf, not a value
-        "AudiobookPreloader.swift: enabled <- AppStorageKeys.bool(AppStorageKeys.audiobookPreloadEnabled, default: false)": 1, // the value of a setting, a switch
-        "AudiobookPreloader.swift: gb <- AppStorageKeys.int(AppStorageKeys.audiobookPreloadBudgetGB) ?? AudiobookPreload.defaultBudgetGB": 1, // the value of a setting, a number
-        "AuthViewModel.swift: address <- KeychainStore.read(forKey: KeychainKey.serverURL) == .missing ? \"gone\" : \"stands\"": 1, // a read-back word: gone or stands
-        "AuthViewModel.swift: token": 1, // a read-back word: gone or stands
-        "CarrierRows.swift: key": 1, // the name of a storage key, not a value
-        "CarrierRows.swift: owner": 1, // the name of a document in the carrier rows
-        "CarrierRows.swift: prefix <- spec.legacyPrefixes.first(where: { key.hasPrefix($0) }) {": 1, // the old prefix of a storage key
-        "CatalogRowStore.swift: key.rawValue": 1, // the name of a storage key, not a value
-        "CatalogShuffle.swift: area.key": 2, // the name of a shelf
-        "CatalogSourcePage.swift: key": 2, // the name of a shelf
-        "CatalogSourcePage.swift: shelfKey": 2, // the name of a shelf
-        "ChoiceCarrier.swift: Self.blobKey": 1, // the name of a storage key, not a value
-        "CoListenedShows.swift: fetched <- session.first(where: { PodcastIdentity.normalizeFeedURL($0.feedURL) == show.feedKey }),": 1, // a count
-        "DeadCatalogItems.swift: identifier <- key(id)": 2, // the id of a catalog item
-        "FeedAuthSync.swift: envelope <- FeedAuthRound.writes(hasFeed: feed != nil)": 2, // the state of the envelope, a word
-        "FeedKeyStore.swift: saved <- KeychainStore.save(feed.base64EncodedString(), forKey: account,": 1, // the outcome of saving the feed key, not the key
-        "FreeAudiobooksPage.swift: chip.key": 1, // the name of a shelf
-        "FreeCatalogLoader.swift: AppStorageKeys.jamendoActive": 1, // the name of a setting
-        "FreeCatalogStore.swift: key.rawValue": 2, // the name of a storage key, not a value
-        "HostCourtesy.swift: group <- states.sorted(by: { $0.key < $1.key }) where state.asked + state.held > 0 {": 1, // the name of a group of hosts
-        "JamendoLoader.swift: key": 1, // the name of a shelf
-        "JamendoLoader.swift: shelfKey": 1, // the name of a shelf
-        "JellyfinProvider.swift: AppStorageKeys.jellyfinActive": 1, // the name of a setting
-        "KeychainStore.swift: key": 3, // the name of a keychain entry, not its content
-        "LibraryView.swift: AppStorageKeys.absPodcastsActive": 1, // the name of a setting
-        "LibraryView.swift: AppStorageKeys.audiobooksTabEnabledValue": 1, // the name of a setting
-        "LibraryView.swift: AppStorageKeys.musicTabEnabledValue": 1, // the name of a setting
-        "LibraryView.swift: AppStorageKeys.podcastsTabEnabledValue": 1, // the name of a setting
-        "LibraryView.swift: AppStorageKeys.radioTabEnabledValue": 1, // the name of a setting
-        "LibraryView.swift: AppStorageKeys.rssActive": 1, // the name of a setting
-        "MaerPlaylistMerge.swift: item <- newer.removed.merging(older.removed, uniquingKeysWith: max)": 1, // the id of a playlist rule
-        "MaerSyncCarriers.swift: access.baseURL.host ?? \"-\"": 1, // the host of the own service, public by an earlier decision
-        "MaerSyncCarriers.swift: foreignKinds <- read.foreign.keys.sorted().joined(separator: \",\")": 1, // the names of kinds a newer build wrote
-        "MaerSyncCarriers.swift: stored <- try await transport.fetch(kind: family.kind, scope: scope, access: access)?.etag": 2, // the version tag of a document
-        "MaerSyncSignIn.swift: back.feedKey.rawValue": 1, // a read-back word: gone, stands or unknown
-        "MaerSyncSignIn.swift: back.token.rawValue": 1, // a read-back word: gone, stands or unknown
-        "MaerSyncSignIn.swift: salt.form.rawValue": 1, // the form the service reported, a word, not the salt
-        "PlayerCoordinator.swift: lastId <- AppStorageKeys.lastPlayedItemIdValue else { return }": 2, // the id of the last played item
-        "PlayerViewModel.swift: index <- localTrackFiles.sorted(by: { $0.key < $1.key }) where tracks.indices.contains(index) {": 13, // the index of a track
-        "PlaylistCarrier.swift: self.blobKey": 1, // the name of a storage key, not a value
-        "PocketCastsClient.swift: status <- try await sendOrUnreachable(request(url, json: json, token: token))": 1, // an HTTP status
-        "PodcastIdentity.swift: loserMasked <- maskedFeedURL(loser.feedURL)": 1, // a feed address, masked
-        "PodcastIdentity.swift: survivorMasked <- maskedFeedURL(survivor.feedURL)": 1, // a feed address, masked
-        "PodcastRefreshService.swift: granted <- await requestAuthorization()": 1, // whether notifications are allowed
-        "PodcastSubscriptions.swift: entry <- feedsNotFollowed[feedKey] else { return }": 2, // the caller's name, a parameter; the definition followed is another entry of the file
-        "PodcastSubscriptions.swift: feed": 1, // a count of episodes, or unasked or failed
-        "PodcastSubscriptions.swift: FeedRefusal.isLasting(record)": 1, // a truth value
-        "PodcastSubscriptions.swift: freshLine <- PodcastIdentity.addressLine(fresh.feedURL)": 3, // a feed address, hashed
-        "PodcastSubscriptions.swift: group.feedEpisodes": 1, // a count
-        "PodcastSubscriptions.swift: heldLine <- PodcastIdentity.addressLine(held.feedURL)": 3, // a feed address, hashed
-        "PodcastSubscriptions.swift: measured <- PodcastIdentity.addressLine(show.feedURL)": 2, // a feed address, hashed
-        "PodcastSubscriptions.swift: oldest <- group.oldestInFeed.map { Date(timeIntervalSince1970: $0 / 1000).formatted(.iso8601.year().month().day()) } ?? \"none\"": 1, // a date
-        "PodcastSubscriptions.swift: outcome <- await follow(urlString: offer.feedURL, notesCloud: notesCloud, isSingleUserAct: true,": 1, // the outcome of following, a word
-        "PodcastSubscriptions.swift: reason <- self.feedsNotFollowed[key]?.reason.rawValue ?? \"none\"": 1, // the reason of a refusal, a word
-        "PodcastsView.swift: mode <- AppStorageKeys.string(PodcastTileCount.storageKey) ?? \"nil\"": 1, // the value of a setting, a mode
-        "SecondaryShelf.swift: source.key": 1, // the name of a shelf
-        "ShellacSection.swift: area.key": 1, // the name of a shelf
-        "StandCarrier.swift: readBack <- cloud.dictionary(forKey: Self.blobKey)?.count ?? -1": 1, // a count
-        "StandCarrier.swift: Self.blobKey": 2, // the name of a storage key, not a value
-        "StandMirror.swift: removed <- unnamed > 0 ? 0 : try await store.remove(itemIds: held.subtracting(entries.keys))": 1, // a count
-        "StatsCarrier.swift: key": 1, // the name of a storage key, not a value
-        "SubsonicProvider.swift: AppStorageKeys.subsonicActive": 1, // the name of a setting
-        "UserChoiceCloudSync.swift: key": 3, // the name of a storage key, not a value
-        "UserChoiceCloudSync.swift: keys.joined(separator: \" \")": 1, // the names of storage keys, not values
+    static let stock: [String: (count: Int, reason: String)] = [
+        "ArchiveMusicLoader.swift: area.key": (3, "the name of a storage key or shelf, not a value"),
+        "ArchiveMusicLoader.swift: shelfKey": (1, "the name of a storage key or shelf, not a value"),
+        "ArchiveMusicPages.swift: area.key": (2, "the name of a storage key or shelf, not a value"),
+        "ArchiveMusicPages.swift: key": (1, "the name of a storage key or shelf, not a value"),
+        "ArchiveMusicPages.swift: shelf.key": (2, "the name of a storage key or shelf, not a value"),
+        "AudiobookPreloader.swift: enabled <- AppStorageKeys.bool(AppStorageKeys.audiobookPreloadEnabled, default: false)": (1, "the value of a setting, a switch"),
+        "AudiobookPreloader.swift: gb <- AppStorageKeys.int(AppStorageKeys.audiobookPreloadBudgetGB) ?? AudiobookPreload.defaultBudgetGB": (1, "the value of a setting, a number"),
+        "AuthViewModel.swift: address <- KeychainStore.read(forKey: KeychainKey.serverURL) == .missing ? \"gone\" : \"stands\"": (1, "a read-back word: gone or stands"),
+        "AuthViewModel.swift: token": (1, "a read-back word: gone or stands"),
+        "CarrierRows.swift: key": (1, "the name of a storage key, not a value"),
+        "CarrierRows.swift: owner": (1, "the name of a document in the carrier rows"),
+        "CarrierRows.swift: prefix <- spec.legacyPrefixes.first(where: { key.hasPrefix($0) }) {": (1, "the old prefix of a storage key"),
+        "CatalogRowStore.swift: key.rawValue": (1, "the name of a storage key, not a value"),
+        "CatalogShuffle.swift: area.key": (2, "the name of a shelf"),
+        "CatalogSourcePage.swift: key": (2, "the name of a shelf"),
+        "CatalogSourcePage.swift: shelfKey": (2, "the name of a shelf"),
+        "ChoiceCarrier.swift: Self.blobKey": (1, "the name of a storage key, not a value"),
+        "CoListenedShows.swift: fetched <- session.first(where: { PodcastIdentity.normalizeFeedURL($0.feedURL) == show.feedKey }),": (1, "a count"),
+        "DeadCatalogItems.swift: identifier <- key(id)": (2, "the id of a catalog item"),
+        "FeedAuthSync.swift: envelope <- FeedAuthRound.writes(hasFeed: feed != nil)": (2, "the state of the envelope, a word"),
+        "FeedKeyStore.swift: saved <- KeychainStore.save(feed.base64EncodedString(), forKey: account,": (1, "the outcome of saving the feed key, not the key"),
+        "FreeAudiobooksPage.swift: chip.key": (1, "the name of a shelf"),
+        "FreeCatalogLoader.swift: AppStorageKeys.jamendoActive": (1, "the name of a setting"),
+        "FreeCatalogStore.swift: key.rawValue": (2, "the name of a storage key, not a value"),
+        "HostCourtesy.swift: group <- states.sorted(by: { $0.key < $1.key }) where state.asked + state.held > 0 {": (1, "the name of a group of hosts"),
+        "JamendoLoader.swift: key": (1, "the name of a shelf"),
+        "JamendoLoader.swift: shelfKey": (1, "the name of a shelf"),
+        "JellyfinProvider.swift: AppStorageKeys.jellyfinActive": (1, "the name of a setting"),
+        "KeychainStore.swift: key": (3, "the name of a keychain entry, not its content"),
+        "LibraryView.swift: AppStorageKeys.absPodcastsActive": (1, "the name of a setting"),
+        "LibraryView.swift: AppStorageKeys.audiobooksTabEnabledValue": (1, "the name of a setting"),
+        "LibraryView.swift: AppStorageKeys.musicTabEnabledValue": (1, "the name of a setting"),
+        "LibraryView.swift: AppStorageKeys.podcastsTabEnabledValue": (1, "the name of a setting"),
+        "LibraryView.swift: AppStorageKeys.radioTabEnabledValue": (1, "the name of a setting"),
+        "LibraryView.swift: AppStorageKeys.rssActive": (1, "the name of a setting"),
+        "MaerPlaylistMerge.swift: item <- newer.removed.merging(older.removed, uniquingKeysWith: max)": (1, "the id of a playlist rule"),
+        "MaerSyncCarriers.swift: access.baseURL.host ?? \"-\"": (1, "the host of the own service, public by an earlier decision"),
+        "MaerSyncCarriers.swift: foreignKinds <- read.foreign.keys.sorted().joined(separator: \",\")": (1, "the names of kinds a newer build wrote"),
+        "MaerSyncCarriers.swift: stored <- try await transport.fetch(kind: family.kind, scope: scope, access: access)?.etag": (2, "the version tag of a document"),
+        "MaerSyncSignIn.swift: back.feedKey.rawValue": (1, "a read-back word: gone, stands or unknown"),
+        "MaerSyncSignIn.swift: back.token.rawValue": (1, "a read-back word: gone, stands or unknown"),
+        "MaerSyncSignIn.swift: salt.form.rawValue": (1, "the form the service reported, a word, not the salt"),
+        "PlayerCoordinator.swift: lastId <- AppStorageKeys.lastPlayedItemIdValue else { return }": (2, "the id of the last played item"),
+        "PlayerViewModel.swift: index <- localTrackFiles.sorted(by: { $0.key < $1.key }) where tracks.indices.contains(index) {": (13, "the index of a track"),
+        "PlaylistCarrier.swift: self.blobKey": (1, "the name of a storage key, not a value"),
+        "PocketCastsClient.swift: status <- try await sendOrUnreachable(request(url, json: json, token: token))": (1, "an HTTP status"),
+        "PodcastIdentity.swift: loserMasked <- maskedFeedURL(loser.feedURL)": (1, "a feed address, masked"),
+        "PodcastIdentity.swift: survivorMasked <- maskedFeedURL(survivor.feedURL)": (1, "a feed address, masked"),
+        "PodcastRefreshService.swift: granted <- await requestAuthorization()": (1, "whether notifications are allowed"),
+        "PodcastSubscriptions.swift: entry <- feedsNotFollowed[feedKey] else { return }": (2, "the caller's name, a parameter; the definition followed is another entry of the file"),
+        "PodcastSubscriptions.swift: feed": (1, "a count of episodes, or unasked or failed"),
+        "PodcastSubscriptions.swift: FeedRefusal.isLasting(record)": (1, "a truth value"),
+        "PodcastSubscriptions.swift: freshLine <- PodcastIdentity.addressLine(fresh.feedURL)": (3, "a feed address, hashed"),
+        "PodcastSubscriptions.swift: group.feedEpisodes": (1, "a count"),
+        "PodcastSubscriptions.swift: heldLine <- PodcastIdentity.addressLine(held.feedURL)": (3, "a feed address, hashed"),
+        "PodcastSubscriptions.swift: measured <- PodcastIdentity.addressLine(show.feedURL)": (2, "a feed address, hashed"),
+        "PodcastSubscriptions.swift: oldest <- group.oldestInFeed.map { Date(timeIntervalSince1970: $0 / 1000).formatted(.iso8601.year().month().day()) } ?? \"none\"": (1, "a date"),
+        "PodcastSubscriptions.swift: outcome <- await follow(urlString: offer.feedURL, notesCloud: notesCloud, isSingleUserAct: true,": (1, "the outcome of following, a word"),
+        "PodcastSubscriptions.swift: reason <- self.feedsNotFollowed[key]?.reason.rawValue ?? \"none\"": (1, "the reason of a refusal, a word"),
+        "PodcastsView.swift: mode <- AppStorageKeys.string(PodcastTileCount.storageKey) ?? \"nil\"": (1, "the value of a setting, a mode"),
+        "SecondaryShelf.swift: source.key": (1, "the name of a shelf"),
+        "ShellacSection.swift: area.key": (1, "the name of a shelf"),
+        "StandCarrier.swift: readBack <- cloud.dictionary(forKey: Self.blobKey)?.count ?? -1": (1, "a count"),
+        "StandCarrier.swift: Self.blobKey": (2, "the name of a storage key, not a value"),
+        "StandMirror.swift: removed <- unnamed > 0 ? 0 : try await store.remove(itemIds: held.subtracting(entries.keys))": (1, "a count"),
+        "StatsCarrier.swift: key": (1, "the name of a storage key, not a value"),
+        "SubsonicProvider.swift: AppStorageKeys.subsonicActive": (1, "the name of a setting"),
+        "UserChoiceCloudSync.swift: key": (3, "the name of a storage key, not a value"),
+        "UserChoiceCloudSync.swift: keys.joined(separator: \" \")": (1, "the names of storage keys, not values"),
     ]
 }
 
@@ -301,7 +301,7 @@ struct LogSecretFenceTests {
         }
         #expect(files.count > 300, "the precondition: every file under Sources was read (\(files.count))")
         #expect(forbidden.isEmpty, "print, NSLog or os_log in: \(forbidden)")
-        let drift = StockDrift.findings(counts: counts, stock: LogSecretFence.stock)
+        let drift = StockDrift.findings(counts: counts, stock: LogSecretFence.stock.mapValues(\.count))
         #expect(drift.isEmpty, "a log line shows a secret, or the stock stands above the count:\n\(drift.joined(separator: "\n"))")
     }
 
