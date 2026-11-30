@@ -53,7 +53,7 @@ struct IndexBarWithoutServiceTests {
     }
 
     private func written(_ document: URL) throws -> [String] {
-        try JSONDecoder().decode([String].self, from: Data(contentsOf: document))
+        try JSONDecoder().decode(FreeCatalogProvider.BarsDocument.self, from: Data(contentsOf: document)).bars
     }
 
     @Test("without Mär Sync the start is the answer of every source: a licence of a never opened shelf counts")
@@ -205,7 +205,8 @@ struct IndexBarWithoutServiceTests {
 
     @Test("an answer before the listener is attached reaches the provider")
     func anAnswerBeforeTheListenerReachesTheProvider() async throws {
-        let reader = CatalogIndexShelfReader(read: { _ in nil })
+        // A run without rows answers; no run at all would not, unknown is no "no bars".
+        let reader = CatalogIndexShelfReader(read: { _ in (version: 1, rows: []) })
         _ = await reader.answer(query: ArchiveOrgClient.oldTimeRadioQuery, rows: 10, page: 1)
         let (provider, directory, document) = try await heldProvider(reader)
         defer { release(directory, document) }

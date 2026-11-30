@@ -13,7 +13,8 @@ import OSLog
 /// the player routes by prefix like everywhere else.
 @MainActor
 final class FreeCatalogProvider: AudioProvider {
-    static let shared = FreeCatalogProvider(ablage: .documents, reader: CatalogIndexShelfReader.shared)
+    static let shared = FreeCatalogProvider(ablage: .documents, reader: CatalogIndexShelfReader.shared,
+                                            enabledSources: { Set(CatalogIndexRun.sources(.live).map(\.rawValue)) })
 
     /// Asks Jamendo for one track by its id; the app's client, a witness's own.
     var fetchJamendoTrack: (String) async throws -> JamendoTrack? = { try await JamendoClient.track(id: $0) }
@@ -34,6 +35,7 @@ final class FreeCatalogProvider: AudioProvider {
     init(ablage: Ablage, reader: CatalogIndexShelfReader? = nil,
          enabledSources: (@MainActor () -> Set<String>)? = nil) {
         self.ablage = ablage
+        self.enabledSources = enabledSources ?? { Set(CatalogIndexShelf.sources) }
         // A document there that does not read (before the first unlock) is
         // not an empty one: the memory starts empty, nothing is saved over it.
         keptUnread = ablage.liesUnreadInPlace(Self.keptDocument)
@@ -44,20 +46,26 @@ final class FreeCatalogProvider: AudioProvider {
         // archive.org counts until the index answered for its source. No
         // document counts the same: the first write may have failed, so it
         // says nothing about the bars. Without a service every source
-        // answers at the start.
-        switch ablage.loadNow([String].self, name: Self.barsDocument) {
-        case .loaded(let bars): indexBarred = Set(bars)
+        // answers at the start. Only switched-on sources are held; the
+        // document speaks for the sources it names (`BarsDocument`), one of
+        // the old form for all five.
+        switch ablage.loadNow(BarsDocument.self, name: Self.barsDocument) {
+        case .loaded(let document):
+            indexBarred = Set(document.bars)
+            spokenFor = Set(document.sources ?? CatalogIndexShelf.sources)
         case .fresh:
-            heldSources = Set(CatalogIndexShelf.sources)
-            Logger.library.notice("CATALOG index bars held: no document, every source of archive.org until the index answered")
-        case .corrupt: heldSources = Set(CatalogIndexShelf.sources)
+            Logger.library.notice("CATALOG index bars held: no document, every switched-on source of archive.org until the index answered")
+            // Every source switched off: nothing to wait for, the document comes now.
+            if heldSources.isEmpty { saveBars() }
+        case .corrupt: break
         }
-        // The reader of the index tells the provider which source answered;
-        // a witness without one tells it itself.
+        // The reader of the index tells the provider which source answered,
+        // with the bars its answer carried; a witness without one tells it itself.
         if let reader {
             attaching = Task { [weak self] in
                 await reader.setOnAnswered { source in
-                    await MainActor.run { _ = self?.indexAnswered(source: source) }
+                    let bars = await reader.bars(answeredBy: source)
+                    await MainActor.run { _ = self?.indexAnswered(source: source, barred: bars) }
                 }
             }
         }
@@ -112,22 +120,64 @@ final class FreeCatalogProvider: AudioProvider {
     private var indexBarred: Set<String> = []
     /// The bars on the device (`indexBarred`), so they outlast a restart.
     nonisolated static let barsDocument = "catalog-index-bars.json"
-    /// The bar document was missing, did not read or had another form: the sources of
-    /// archive.org whose index has not answered in this run. A licence of
-    /// theirs, or of a title naming none of them, does not count yet.
-    private var heldSources: Set<String> = []
+    /// The document of the bars: the barred items and the sources it speaks
+    /// for. The old form, a bare list, speaks for all five; a build that
+    /// wrote it knew no switches.
+    nonisolated struct BarsDocument: Codable, Equatable, Sendable {
+        var bars: [String]
+        var sources: [String]?
+
+        init(bars: [String], sources: [String]?) {
+            self.bars = bars
+            self.sources = sources
+        }
+
+        init(from decoder: Decoder) throws {
+            // The old form first; what is no list is read as the new one,
+            // and what is neither throws: another form, held as unread.
+            if let single = try? decoder.singleValueContainer(), let list = try? single.decode([String].self) {
+                bars = list
+                sources = nil
+                return
+            }
+            let keyed = try decoder.container(keyedBy: CodingKeys.self)
+            bars = try keyed.decode([String].self, forKey: .bars)
+            sources = try keyed.decodeIfPresent([String].self, forKey: .sources)
+        }
+    }
+
+    /// The sources of archive.org whose switch is on (the app's switches;
+    /// all five for a witness that names none).
+    private let enabledSources: @MainActor () -> Set<String>
+    /// The sources whose bars this run knows: the document spoke for them,
+    /// or the index answered for them in this run.
+    private var spokenFor: Set<String> = []
+    /// The switched-on sources of archive.org this run knows no bars of: a
+    /// licence of theirs, or of a title naming none of them, does not count yet.
+    private var heldSources: Set<String> {
+        enabledSources().intersection(CatalogIndexShelf.sources).subtracting(spokenFor)
+    }
     /// For witnesses: how often the bars were handed to the document.
     private(set) var barSaves = 0
     private var pendingBarSave: Task<Void, Never>?
 
-    /// The index answered for `source` in this run. When the last held
-    /// source answered, the bars are written anew; says whether they were.
+    /// The index answered for `source` in this run, with the items its
+    /// answer bars. When the last held source answered, the bars are written
+    /// anew; says whether they were.
     @discardableResult
-    func indexAnswered(source: String) -> Bool {
-        guard heldSources.remove(source) != nil, heldSources.isEmpty else { return false }
-        Logger.library.notice("CATALOG index bars written anew: every source of archive.org answered in this run")
-        saveBars()
-        return true
+    func indexAnswered(source: String, barred: Set<String> = []) -> Bool {
+        guard CatalogIndexShelf.sources.contains(source) else { return false }
+        let wasHeld = heldSources.contains(source)
+        let newBars = !barred.isSubset(of: indexBarred)
+        indexBarred.formUnion(barred)
+        spokenFor.insert(source)
+        if wasHeld, heldSources.isEmpty {
+            Logger.library.notice("CATALOG index bars written anew: every switched-on source of archive.org answered in this run")
+            saveBars()
+            return true
+        }
+        if newBars, heldSources.isEmpty { saveBars() }
+        return false
     }
 
     /// Whether the caution holds this title of archive.org.
@@ -144,7 +194,7 @@ final class FreeCatalogProvider: AudioProvider {
     /// would not read either.
     private func saveBars() {
         barSaves += 1
-        let toSave = Array(indexBarred).sorted()
+        let toSave = BarsDocument(bars: Array(indexBarred).sorted(), sources: Array(spokenFor).sorted())
         let unread = ablage.liesUnreadInPlace(Self.barsDocument)
         let previous = pendingBarSave
         pendingBarSave = Task { [ablage] in

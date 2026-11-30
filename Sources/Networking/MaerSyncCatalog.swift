@@ -300,7 +300,18 @@ nonisolated enum CatalogIndexRun {
                 continue
             }
             guard isDue(state, nowMs: now) else { continue }
-            if await run(source, store: store, ask: ask, nowMs: now) == .noCatalog {
+            let outcome = await run(source, store: store, ask: ask, nowMs: now)
+            switch outcome {
+            case .taken, .unchanged:
+                // A whole run is the answer of its source, with its bars,
+                // whether a shelf of it is shown or not.
+                if CatalogIndexShelf.sources.contains(source.rawValue) {
+                    await index?.answeredByRun(source.rawValue)
+                }
+            case .noCatalog, .later, .nothingTaken:
+                break
+            }
+            if outcome == .noCatalog {
                 // A service without a catalogue is asked again the next day,
                 // not once per source.
                 for other in sources where other != source {

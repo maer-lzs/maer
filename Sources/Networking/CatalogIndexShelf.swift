@@ -210,6 +210,44 @@ actor CatalogIndexShelfReader {
         await onAnswered?(source)
     }
 
+    /// The bars the answer of a source carried: the items its rows bar
+    /// (`laden` false), as the provider names them. Empty for a source that
+    /// answered without an index.
+    private var answeredBars: [String: Set<String>] = [:]
+
+    /// What the answer of `source` barred, for the listener that heard it.
+    func bars(answeredBy source: String) -> Set<String> { answeredBars[source] ?? [] }
+
+    /// The source answered with these rows: its bars first, then the answer.
+    private func noteAnswered(_ source: String, entries: [CatalogIndexShelf.Entry]) async {
+        if !answered.contains(source) {
+            answeredBars[source] = Set(entries.compactMap { entry in
+                let doc = CatalogIndexShelf.doc(entry, source: source)
+                guard doc.mayLoad == false, let identifier = doc.identifier else { return nil }
+                return FreeCatalog.archivePrefix + identifier
+            })
+        }
+        await noteAnswered(source)
+    }
+
+    /// A whole run of the index took `source` (taken or unchanged): that is
+    /// its answer in this run, with the bars of its rows, also when no shelf
+    /// of it is shown. A read that fails, or finds no run, is no answer.
+    func answeredByRun(_ source: String) async {
+        let read: (version: Int, rows: [Data])?
+        do {
+            read = try await self.read(source)
+        } catch {
+            Logger.library.notice("CATALOG index \(source, privacy: .public) read after its run failed, no answer: \(FailureReason.of(error), privacy: .public)")
+            return
+        }
+        guard let fresh = read else {
+            Logger.library.notice("CATALOG index \(source, privacy: .public) holds no run after its run, no answer")
+            return
+        }
+        await noteAnswered(source, entries: fresh.rows.compactMap { CatalogIndexShelf.entry($0, source: source) })
+    }
+
     init(read: @escaping Read, version: Version? = nil) {
         self.read = read
         self.version = version
@@ -267,15 +305,24 @@ actor CatalogIndexShelfReader {
             Logger.library.notice("CATALOG index \(source, privacy: .public) read failed, no answer: \(FailureReason.of(error), privacy: .public)")
             return nil
         }
-        // Rows or no run: the index answered for this source in this run.
-        await noteAnswered(source)
-        guard let fresh = read, fresh.version > 0 else { return nil }
+        // No run yet is no answer: unknown does not become "no bars".
+        guard let fresh = read else {
+            Logger.library.notice("CATALOG index \(source, privacy: .public) holds no run yet, no answer")
+            return nil
+        }
+        guard fresh.version > 0 else {
+            await noteAnswered(source, entries: [])
+            return nil
+        }
         if let held = kept[source], held.version == fresh.version {
+            await noteAnswered(source, entries: held.ordered)
             return held.ordered.isEmpty ? nil : held.ordered
         }
         let ordered = CatalogIndexShelf.ordered(fresh.rows.compactMap { CatalogIndexShelf.entry($0, source: source) })
         parsed += 1
         kept[source] = (fresh.version, ordered)
+        // Rows of a run: the index answered for this source in this run.
+        await noteAnswered(source, entries: ordered)
         return ordered.isEmpty ? nil : ordered
     }
 }

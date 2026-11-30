@@ -66,14 +66,19 @@ struct IndexBarSourceTests {
         #expect(provider.mayKeep(itemId: id("gb-a")), "the source that answered stayed held")
     }
 
-    @Test("a source without a run answers too")
-    func aSourceWithoutARunAnswersToo() async throws {
+    @Test("a source without a run does not answer; a run without rows does")
+    func aSourceWithoutARunDoesNotAnswer() async throws {
         let (provider, directory, document) = try heldProvider()
         defer { release(directory, document) }
         let answers = Answers()
         let reader = CatalogIndexShelfReader(read: { _ in nil })
         await reader.setOnAnswered { await answers.note($0) }
         _ = await reader.answer(query: ArchiveOrgClient.oldTimeRadioQuery, rows: 10, page: 1)
+        let early = await answers.sources
+        #expect(early.isEmpty, "a shelf before any run answered its source: \(early)")
+        let empty = CatalogIndexShelfReader(read: { _ in (version: 1, rows: []) })
+        await empty.setOnAnswered { await answers.note($0) }
+        _ = await empty.answer(query: ArchiveOrgClient.oldTimeRadioQuery, rows: 10, page: 1)
         let told = await answers.sources
         #expect(told == ["otr"], "\(told)")
         provider.indexAnswered(source: "otr")
@@ -120,14 +125,14 @@ struct IndexBarSourceTests {
         provider.indexAnswered(source: Self.sources.last!)
         await provider.awaitPendingSave()
         #expect(provider.barSaves == 1)
-        let written = try JSONDecoder().decode([String].self, from: Data(contentsOf: document))
+        let written = try JSONDecoder().decode(FreeCatalogProvider.BarsDocument.self, from: Data(contentsOf: document)).bars
         #expect(written == [id("barred-s")], "\(written)")
     }
 
     @Test("the app's reader tells the app's provider", .needsTheSources)
     func theSharedReaderTellsTheProvider() throws {
         let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Providers/FreeCatalogProvider.swift"))
-        #expect(source.contains("FreeCatalogProvider(ablage: .documents, reader: CatalogIndexShelfReader.shared)"),
+        #expect(source.contains("FreeCatalogProvider(ablage: .documents, reader: CatalogIndexShelfReader.shared,"),
                 "the app's provider is not told that a source answered")
         #expect(source.contains("reader.setOnAnswered"))
     }

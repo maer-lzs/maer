@@ -104,7 +104,7 @@ struct CatalogKeptItemsTests {
         let provider = try read("Sources/Providers/FreeCatalogProvider.swift")
         #expect(provider.contains("kept = Self.readKept(ablage)"))
         #expect(provider.contains("(ablage.loadNow([LibraryItem].self, name: keptDocument).value ?? []).map(FreeCatalog.gutenbergReadable)"))
-        #expect(provider.contains("static let shared = FreeCatalogProvider(ablage: .documents, reader: CatalogIndexShelfReader.shared)"))
+        #expect(provider.contains("static let shared = FreeCatalogProvider(ablage: .documents, reader: CatalogIndexShelfReader.shared,"))
         #expect(provider.contains("resolved: LibraryItem(id: detail.id, media: detail.media, addedAt: nil))\n        keep(item)\n        itemsById[detail.id] = item"))
         // Each resolve goes through `rememberResolved`: LibriVox, the archive
         // item, its song, Jamendo, Gutenberg and Musopen, beside the declaration.

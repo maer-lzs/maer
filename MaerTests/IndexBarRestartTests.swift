@@ -135,7 +135,7 @@ struct IndexBarRestartTests {
         await provider.awaitPendingSave()
         #expect(provider.mayKeep(itemId: id("free-b")))
         #expect(!provider.mayKeep(itemId: id("held-b")))
-        let written = try JSONDecoder().decode([String].self, from: Data(contentsOf: document))
+        let written = try JSONDecoder().decode(FreeCatalogProvider.BarsDocument.self, from: Data(contentsOf: document)).bars
         #expect(written == [id("held-b")], "the document was not written anew in this build's form: \(written)")
         #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent(FreeCatalogProvider.keptDocument).path),
                 "the kept titles were touched")
@@ -161,7 +161,7 @@ struct IndexBarRestartTests {
         for source in IndexBarSourceTests.sources { provider.indexAnswered(source: source) }
         await provider.awaitPendingSave()
         let document = directory.appendingPathComponent(FreeCatalogProvider.barsDocument)
-        let written = try? JSONDecoder().decode([String].self, from: Data(contentsOf: document))
+        let written = try? JSONDecoder().decode(FreeCatalogProvider.BarsDocument.self, from: Data(contentsOf: document)).bars
         #expect(written == [], "after every source answered no readable bar document stands: \(String(describing: written))")
     }
 
@@ -218,7 +218,10 @@ struct IndexBarRestartTests {
         let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Providers/FreeCatalogProvider.swift"))
         let changes = source.components(separatedBy: "indexBarred.").count - 1
         let reads = source.components(separatedBy: "indexBarred.contains(").count - 1
-        #expect(changes - reads == 2, "the bars change elsewhere than at the row of the index: \(changes - reads)")
+        // Two at the row of the index, one at the answer of a source, which
+        // carries the bars of its rows, also when no shelf of it is shown.
+        #expect(changes - reads == 3, "the bars change elsewhere than where the index is read: \(changes - reads)")
+        #expect(source.contains("indexBarred.formUnion(barred)"), "the answer of a source does not carry its bars")
         let body = source.components(separatedBy: "if let load = doc.mayLoad {").dropFirst().first ?? ""
         let block = body.components(separatedBy: "\n        }\n").first ?? ""
         #expect(block.contains("saveBars()"), "a change of the bars is not written")

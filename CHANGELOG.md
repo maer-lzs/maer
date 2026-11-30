@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Downloads from archive.org are offered again with sources switched off.**
+With a Mär Sync service, a title from archive.org can be downloaded once
+the service has said whether it holds the title back. If you had
+switched some archive.org sources off, the app waited for them forever
+and offered no download for titles that name no source. Now it waits
+only for the sources you have on, and it counts the service's daily
+catalog update as its answer, also for shelves you never opened.
+
 **More links open only as web addresses.** A radio station's website,
 the source page of a title from Jamendo, LibriVox or Musopen, and the
 links on a server's guide page could open an address with a user name
