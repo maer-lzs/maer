@@ -17,4 +17,7 @@ nonisolated enum OpenableLink {
               parts.user == nil, parts.password == nil else { return nil }
         return url
     }
+
+    /// The same rule for an address already made.
+    static func url(_ url: URL?) -> URL? { url }
 }

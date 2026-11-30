@@ -1,0 +1,22 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+import UIKit
+
+/// An address the app builds itself and hands to the system: the app's page
+/// in Settings, and a file the app exported to share. Every other address
+/// from data goes through `OpenableLink`.
+enum LocalAddress {
+    /// The app's page in Settings.
+    static var settings: URL? { URL(string: UIApplication.openSettingsURLString) }
+
+    /// The folder the app writes its exports into, to share them.
+    static var exportsFolder: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("exports", isDirectory: true)
+    }
+
+    /// An exported file that may be shared: a file in `folder`.
+    static func exportedFile(_ url: URL, folder: URL = exportsFolder) -> URL? { url }
+}

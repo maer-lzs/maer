@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import UIKit
 @testable import Maer
 
 /// A link a feed names opens only as http or https with a host and without
@@ -92,6 +93,145 @@ struct OpenableLinkTests {
     @Test("a port stays")
     func aPortStays() {
         #expect(OpenableLink.url("https://show.example:8443/x")?.absoluteString == "https://show.example:8443/x")
+    }
+}
+
+/// Every address from remote data that a button opens or a share hands on
+/// goes through `OpenableLink`; an address the app builds for the system
+/// goes through `LocalAddress`. Each place asks exactly one of the two.
+@MainActor
+struct RemoteLinkTests {
+    private func provider() -> FreeCatalogProvider {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("remote-link-\(UUID().uuidString)")
+        return FreeCatalogProvider(ablage: Ablage(directory: directory))
+    }
+
+    private func jamendo(_ id: String, share: String) -> JamendoTrack {
+        JamendoTrack(id: id, name: "T", artist_name: "A", image: nil, audio: "https://example.org/a.mp3",
+                     shareurl: share, duration: 60)
+    }
+
+    private func librivox(_ id: String, page: String) -> LibriVoxBook {
+        LibriVoxBook(id: id, title: "T", language: nil, totaltimesecs: nil, url_iarchive: nil,
+                     url_librivox: page, url_rss: nil, authors: nil, sections: [], genres: nil)
+    }
+
+    private func musopen(_ pageId: Int, page: String) -> MusopenCatalog.Recording {
+        MusopenCatalog.Recording(pageId: pageId, title: "File:Piece.ogg", artistHTML: nil, duration: nil,
+                                 licence: .publicDomain, audioURL: URL(string: "https://upload.example/a.ogg")!,
+                                 pageURL: URL(string: page))
+    }
+
+    private func station(homepage: String) -> RadioStation {
+        RadioStation(id: "radio:manual:\(UUID().uuidString)", name: "S", streamURL: "https://stream.example/a",
+                     homepage: homepage)
+    }
+
+    @Test("the homepage of a station with a user or a password is no button")
+    func aStationHomepageWithCredentialsIsRefused() {
+        #expect(station(homepage: "https://user:pw@radio.example/").homepageLink == nil)
+        #expect(station(homepage: "javascript:alert(1)").homepageLink == nil)
+    }
+
+    @Test("the source of a Jamendo track with a user or a password is no button")
+    func aJamendoSourceWithCredentialsIsRefused() {
+        let provider = provider()
+        _ = provider.remember(track: jamendo("j-cred", share: "https://u:p@jamendo.example/t/1"))
+        #expect(provider.sourceURL(forItemId: FreeCatalog.jamendoPrefix + "j-cred") == nil)
+    }
+
+    @Test("the source of a LibriVox book or a Musopen recording past the rule is no button")
+    func aLibriVoxOrMusopenSourcePastTheRuleIsRefused() {
+        let provider = provider()
+        _ = provider.remember(book: librivox("lv-ftp", page: "ftp://librivox.example/x"))
+        #expect(provider.sourceURL(forItemId: FreeCatalog.librivoxPrefix + "lv-ftp") == nil, "LibriVox")
+        _ = provider.remember(recording: musopen(9_101, page: "https://u:p@commons.example/wiki/File:Piece.ogg"))
+        #expect(provider.sourceURL(forItemId: MusopenCatalog.prefix + "9101") == nil, "Musopen")
+    }
+
+    /// The places that hand an address to the system: a link, an open, a
+    /// share of an address (a share of text has none).
+    nonisolated static func handsOnAnAddress(_ line: String) -> Bool {
+        if line.contains("Link(destination:") && !line.contains("ShareLink(") { return true }
+        if line.contains("openURL(") || line.contains("UIApplication.shared.open(") { return true }
+        if let share = line.range(of: "ShareLink(item:") {
+            let item = line[share.upperBound...].prefix { $0 != "," && $0 != ")" }
+            return item.lowercased().contains("url")
+        }
+        return false
+    }
+
+    @Test("Fence: every place that hands an address to the system asks exactly one of the two rules", .needsTheSources)
+    func everyAddressAsksOneRule() throws {
+        var places = 0
+        var past: [String] = []
+        for (name, text) in ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]) {
+            let lines = SyncContractFenceTests.stripped(text).components(separatedBy: "\n")
+            for (index, line) in lines.enumerated() where Self.handsOnAnAddress(line) {
+                places += 1
+                let here = line + (index > 0 ? lines[index - 1] : "")
+                let remote = here.contains("OpenableLink.url(")
+                let local = here.contains("LocalAddress.")
+                // The stripped text has fewer lines than the file: the place is named by its line.
+                if remote == local { past.append("\(name): \(line.trimmingCharacters(in: .whitespaces).prefix(60))") }
+            }
+        }
+        #expect(places >= 13, "the precondition: the places were read (\(places))")
+        #expect(past.isEmpty, "places that hand an address on past the rules: \(past.sorted())")
+        #expect(Self.handsOnAnAddress("ShareLink(item: offer.url, subject: s)"))
+        #expect(!Self.handsOnAnAddress("ShareLink(item: MetricRecord.shareText(records))"))
+        #expect(!Self.handsOnAnAddress("@Environment(\\.openURL) private var openURL"))
+    }
+
+    // MARK: - What must keep working
+
+    @Test("an ordinary https source of Jamendo, LibriVox and Musopen stays, and so does a station's homepage")
+    func ordinarySourcesStay() {
+        let provider = provider()
+        _ = provider.remember(track: jamendo("j-ok", share: "https://www.jamendo.com/track/1"))
+        _ = provider.remember(book: librivox("lv-ok", page: "https://librivox.org/a-book/"))
+        _ = provider.remember(recording: musopen(9_102, page: "https://commons.wikimedia.org/wiki/File:Piece.ogg"))
+        #expect(provider.sourceURL(forItemId: FreeCatalog.jamendoPrefix + "j-ok")?.absoluteString == "https://www.jamendo.com/track/1")
+        #expect(provider.sourceURL(forItemId: FreeCatalog.librivoxPrefix + "lv-ok")?.absoluteString == "https://librivox.org/a-book/")
+        #expect(provider.sourceURL(forItemId: MusopenCatalog.prefix + "9102")?.absoluteString
+                == "https://commons.wikimedia.org/wiki/File:Piece.ogg")
+        #expect(station(homepage: "https://radio.example/").homepageLink?.absoluteString == "https://radio.example/")
+    }
+
+    @Test("the addresses the app builds for archive.org and Gutenberg stay")
+    func builtSourcesStay() {
+        let provider = provider()
+        #expect(provider.sourceURL(forItemId: FreeCatalog.archivePrefix + "some-item")?.absoluteString
+                == "https://archive.org/details/some-item")
+        #expect(provider.sourceURL(forItemId: FreeCatalog.gutenbergPrefix + "84")?.absoluteString
+                == "https://www.gutenberg.org/ebooks/84")
+    }
+}
+
+/// The addresses the app builds for the system: its page in Settings and a
+/// file it exported to share, only from its own folder of exports.
+struct LocalAddressTests {
+    @Test("a file outside the folder of exports, or no file at all, is not shared")
+    func aFileOutsideTheFolderIsRefused() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("exports-\(UUID().uuidString)", isDirectory: true)
+        #expect(LocalAddress.exportedFile(URL(fileURLWithPath: "/etc/passwd"), folder: folder) == nil)
+        #expect(LocalAddress.exportedFile(folder.appendingPathComponent("../elsewhere.opml"), folder: folder) == nil)
+        #expect(LocalAddress.exportedFile(URL(string: "https://example.org/a.opml")!, folder: folder) == nil)
+    }
+
+    // MARK: - What must keep working
+
+    @Test("a file in the folder of exports is shared as it is")
+    func aFileInTheFolderStays() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("exports-\(UUID().uuidString)", isDirectory: true)
+        let file = folder.appendingPathComponent("maer-subscriptions.opml")
+        #expect(LocalAddress.exportedFile(file, folder: folder) == file)
+    }
+
+    @Test("the page in Settings is the system's address")
+    @MainActor
+    func theSettingsPageStays() {
+        #expect(LocalAddress.settings?.absoluteString == UIApplication.openSettingsURLString)
     }
 }
 #endif
