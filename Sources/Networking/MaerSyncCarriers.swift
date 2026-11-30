@@ -420,7 +420,8 @@ final class MaerSyncSession {
             loaded = read.rests
             foreignRests = read.foreign
             if !read.foreign.isEmpty {
-                Logger.library.info("MAERSYNC rests carry unknown kinds=\(read.foreign.keys.sorted().joined(separator: ","), privacy: .public): a newer build's, carried as stored")
+                let foreignKinds = read.foreign.keys.sorted().joined(separator: ",")
+                Logger.library.info("MAERSYNC rests carry unknown kinds=\(foreignKinds, privacy: .public): a newer build's, carried as stored")
             }
             if let trouble = read.trouble {
                 unreadRests = read.unread
