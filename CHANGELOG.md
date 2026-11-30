@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Mär Sync keeps working beside a newer version.** When a newer version
+of Mär on another device left a note for a kind of data this version
+does not know, this version stopped saving which kinds wait for an
+update, on every start. Now it skips that note, keeps it as it was, and
+saves its own as before.
+
 **Titles your service holds back stay held after a failed save.** The
 catalog of your Mär Sync service can hold a title of archive.org back
 from downloading. The app keeps that list on the device. If its very

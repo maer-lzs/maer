@@ -274,6 +274,9 @@ final class MaerSyncSession {
     /// The kinds whose stored rest did not read; each waits for its first
     /// fetch, which decides (`decideUnreadRest`).
     private var unreadRests: Set<String> = []
+    /// The entries of kinds this build does not know, a newer build's; they
+    /// never rest here and go back into the record as they came.
+    private var foreignRests: [String: Data] = [:]
     /// The resting kinds with the form the service holds.
     var formatHolds: [String: Int] { rests.mapValues(\.format) }
     /// Whether the refusal the page shows belongs to a kind that rests.
@@ -411,9 +414,14 @@ final class MaerSyncSession {
     private func loadRests() {
         var loaded: [String: MaerSyncRest] = [:]
         unreadRests = []
+        foreignRests = [:]
         if let data = defaults.data(forKey: key(Self.restsKey)) {
             let read = MaerSyncRestRecord.read(data, kinds: Self.allKinds)
             loaded = read.rests
+            foreignRests = read.foreign
+            if !read.foreign.isEmpty {
+                Logger.library.info("MAERSYNC rests carry unknown kinds=\(read.foreign.keys.sorted().joined(separator: ","), privacy: .public): a newer build's, carried as stored")
+            }
             if let trouble = read.trouble {
                 unreadRests = read.unread
                 unreadKinds.formUnion(read.unread)
@@ -438,12 +446,12 @@ final class MaerSyncSession {
             Logger.library.notice("MAERSYNC rests kept as stored: kinds=\(self.unreadRests.sorted().joined(separator: ","), privacy: .public) wait for a fetch")
             return
         }
-        if rests.isEmpty {
+        if rests.isEmpty && foreignRests.isEmpty {
             defaults.removeObject(forKey: key(Self.restsKey))
             return
         }
         do {
-            defaults.set(try JSONEncoder().encode(rests), forKey: key(Self.restsKey))
+            defaults.set(try MaerSyncRestRecord.encode(rests: rests, foreign: foreignRests), forKey: key(Self.restsKey))
         } catch {
             Logger.library.error("MAERSYNC rests not written: \(String(describing: error), privacy: .public); the rest holds in memory, the next launch asks again")
         }

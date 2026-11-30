@@ -236,28 +236,54 @@ nonisolated struct MaerSyncRest: Codable, Equatable, Sendable {
 /// The stored rests, read entry by entry. An entry that does not read is a
 /// kind whose rest is unknown; a record that does not read at all leaves
 /// every kind unknown. Unknown is never "no rest": those kinds wait for a
-/// fetch that reads the form of their document.
+/// fetch that reads the form of their document. An entry under a kind this
+/// build does not know is a newer build's: it is skipped, neither rest nor
+/// unknown, and carried back as stored (`foreign`).
 nonisolated enum MaerSyncRestRecord {
     struct Read: Equatable {
         var rests: [String: MaerSyncRest]
         var unread: Set<String>
+        /// The entries of kinds this build does not know, as stored.
+        var foreign: [String: Data] = [:]
         /// What did not read, for the log; nil when everything read.
         var trouble: String?
     }
 
     static func read(_ data: Data, kinds: Set<String>) -> Read {
         let entries: [String: Entry]
+        let raw: [String: Any]
         do {
             entries = try JSONDecoder().decode([String: Entry].self, from: data)
+            raw = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
         } catch {
             return Read(rests: [:], unread: kinds, trouble: "the record is no set of rests")
         }
         var rests: [String: MaerSyncRest] = [:]
         var unread: Set<String> = []
+        var foreign: [String: Data] = [:]
         for (kind, entry) in entries {
+            guard kinds.contains(kind) else {
+                do {
+                    foreign[kind] = try JSONSerialization.data(withJSONObject: raw[kind] as Any, options: [.fragmentsAllowed])
+                } catch {
+                    // Not carried is lost on the next write: the record waits as stored.
+                    return Read(rests: [:], unread: kinds, trouble: "an entry of a foreign kind does not carry")
+                }
+                continue
+            }
             if let rest = entry.rest { rests[kind] = rest } else { unread.insert(kind) }
         }
-        return Read(rests: rests, unread: unread, trouble: unread.isEmpty ? nil : "an entry is no rest")
+        return Read(rests: rests, unread: unread, foreign: foreign,
+                    trouble: unread.isEmpty ? nil : "an entry is no rest")
+    }
+
+    /// The record to store: the own rests and the foreign entries as they came.
+    static func encode(rests: [String: MaerSyncRest], foreign: [String: Data]) throws -> Data {
+        var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(rests)) as? [String: Any] ?? [:]
+        for (kind, entry) in foreign where record[kind] == nil {
+            record[kind] = try JSONSerialization.jsonObject(with: entry, options: [.fragmentsAllowed])
+        }
+        return try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])
     }
 
     /// One entry; one that does not decode stays an entry, without a rest.
