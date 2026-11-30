@@ -69,6 +69,16 @@ struct OpenGateTests {
         #expect(!gate.playWasAsked(next), "a coalesced call without play asked to play")
     }
 
+    @Test("a withdrawn open is no longer current, and the same title then draws anew")
+    func aWithdrawnOpenLosesItsStanding() {
+        var gate = OpenGate()
+        let open = gate.begin(itemId: "A", restart: false, autoplay: true)!
+        gate.withdraw()
+        #expect(!gate.isCurrent(open), "the withdrawn open still counts as current")
+        #expect(!gate.playWasAsked(open))
+        #expect(gate.begin(itemId: "A", restart: false) != nil, "a new open of the same title coalesced into the withdrawn one")
+    }
+
     /// The coordinator's `open` cannot run in a unit test (its provider
     /// comes from the session), so the wiring is read: `open` hands its
     /// wish to the gate, and `start` plays on its own wish or a coalesced one.
@@ -109,6 +119,100 @@ struct OvertakenOpenTests {
         #expect(coordinator.viewModel === newerPlayer && coordinator.activeItem?.id == newer,
                 "the overtaken open tore down the newer open's player")
         #expect(coordinator.loadError == nil, "the overtaken open said a failure over the newer one")
+    }
+}
+
+/// A source whose detail waits until the witness lets it go.
+@MainActor
+final class HeldDetailProvider: AudioProvider {
+    var providerId: String { "held-detail" }
+    var keepsMarksOnDevice: Bool { false }
+    var capabilities: ProviderCapabilities { [.progressSync] }
+    var streamAuthHeaders: [String: String] { [:] }
+    var isAvailable: Bool { true }
+    var accessUnknown: Bool { false }
+    private var waiting: CheckedContinuation<Void, Never>?
+    let media = LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: nil)
+
+    func fetchLibraries() async throws -> [ABSLibrary] { [] }
+    func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
+    func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
+        await withCheckedContinuation { waiting = $0 }
+        return LibraryItemDetail(id: itemId, media: media, userMediaProgress: nil)
+    }
+    /// Waits until the detail is asked, up to two seconds.
+    func asked() async throws -> Bool {
+        for _ in 0..<200 where waiting == nil { try await Task.sleep(for: .milliseconds(10)) }
+        return waiting != nil
+    }
+    func release() { waiting?.resume(); waiting = nil }
+    func coverURL(forItemId itemId: String) -> URL? { nil }
+    func streamURL(forContentPath contentPath: String) -> URL? { nil }
+    func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
+    func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
+    func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
+    func createBookmark(itemId: String, time: Double, title: String) async throws {}
+    func deleteBookmark(itemId: String, time: Double) async throws {}
+}
+
+/// A server leaves (sign out, removed) while an open of its title waits for
+/// the detail: the open does not stand up afterwards with the player of the
+/// server that left. An open of another source stands.
+@MainActor
+@Suite(.serialized)
+struct LeavingDuringOpenTests {
+    /// Opens `itemId`, lets the server of Audiobookshelf leave while the
+    /// detail waits, then lets the detail go.
+    private func openWhileLeaving(_ itemId: String, autoplay: Bool) async throws -> PlayerCoordinator {
+        let provider = HeldDetailProvider()
+        let coordinator = PlayerCoordinator(provider: provider)
+        coordinator.route = { _ in provider }
+        let item = LibraryItem(id: itemId, media: provider.media, addedAt: nil)
+        let opening = Task { @MainActor in
+            await Reachability.$assumed.withValue(true) {
+                await coordinator.open(item: item, autoplay: autoplay)
+            }
+        }
+        try #require(try await provider.asked(), "the precondition: the open waits for its detail")
+        coordinator.endPlayback(ownedBy: ItemNamespace.isAudiobookshelf)
+        provider.release()
+        await opening.value
+        return coordinator
+    }
+
+    @Test("a server that leaves while its title waits for the detail leaves no player behind")
+    func aLeavingServerWithdrawsTheOpen() async throws {
+        let coordinator = try await openWhileLeaving("leave-\(UUID().uuidString)", autoplay: false)
+        #expect(coordinator.viewModel == nil, "the open stood up after its server left")
+        #expect(coordinator.activeItem == nil)
+        #expect(coordinator.loadError == nil, "the withdrawn open said a failure")
+        #expect(!coordinator.isLoading)
+    }
+
+    @Test("also when the open wished to play")
+    func aLeavingServerWithdrawsAPlayingOpen() async throws {
+        let coordinator = try await openWhileLeaving("leave-play-\(UUID().uuidString)", autoplay: true)
+        #expect(coordinator.viewModel == nil, "the open stood up after its server left")
+        #expect(coordinator.activeItem == nil)
+        coordinator.viewModel?.stop()
+    }
+
+    @Test("a server that leaves while a feed episode loads leaves that open standing")
+    func anotherSourceStands() async throws {
+        let id = "rss:leave-\(UUID().uuidString)"
+        let coordinator = try await openWhileLeaving(id, autoplay: false)
+        #expect(coordinator.viewModel?.item?.id == id, "the episode of a feed was withdrawn with the server")
+        coordinator.viewModel?.stop()
+    }
+
+    @Test("a leaving server withdraws the open on its way and says so", .needsTheSources)
+    func theLeavingSaysItWithdraws() throws {
+        let code = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerCoordinator.swift")
+        let leaving = code.components(separatedBy: "func endPlayback(ownedBy owns: (String) -> Bool) {").dropFirst().first ?? ""
+        let body = leaving.components(separatedBy: "func close()").first ?? ""
+        #expect(!leaving.isEmpty, "the precondition: the leaving reads")
+        #expect(body.contains("openGate.withdraw()"), "the leaving does not withdraw the open on its way")
+        #expect(body.contains("OPEN withdrawn"), "the withdrawal writes no line")
     }
 }
 #endif
