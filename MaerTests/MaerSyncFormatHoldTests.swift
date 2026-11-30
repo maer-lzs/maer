@@ -231,6 +231,79 @@ struct MaerSyncFormatHoldTests {
         #expect(try transport.stands()["rss:a:2"] != nil)
     }
 
+    // MARK: - A kind this build does not know
+
+    /// The stored record with an entry under a kind no build of today knows.
+    private func addForeign(_ entry: Any, under key: String, in defaults: UserDefaults) throws {
+        let data = try #require(defaults.data(forKey: key))
+        var record = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        record["newkind"] = entry
+        defaults.set(try JSONSerialization.data(withJSONObject: record), forKey: key)
+    }
+
+    /// The entry stored under `newkind`, as JSON.
+    private func foreign(under key: String, in defaults: UserDefaults) -> NSDictionary? {
+        guard let data = defaults.data(forKey: key),
+              let record = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return record["newkind"] as? NSDictionary
+    }
+
+    @Test("an entry under a kind this build does not know is skipped, not unknown")
+    func aForeignKindIsSkipped() throws {
+        let rest = try JSONEncoder().encode(MaerSyncRest(format: 3, reason: "r", at: 1))
+        let restJSON = try #require(String(data: rest, encoding: .utf8))
+        let data = Data("{\"\(MaerSyncSession.standsKind)\":\(restJSON),\"newkind\":{\"format\":\"x\"}}".utf8)
+        let read = MaerSyncRestRecord.read(data, kinds: MaerSyncSession.allKinds)
+        #expect(read.unread.isEmpty, "a kind this build does not know counts as unknown: \(read.unread)")
+        #expect(Set(read.rests.keys) == [MaerSyncSession.standsKind], "the foreign kind went among the rests")
+        #expect(read.trouble == nil)
+    }
+
+    @Test("with a foreign entry in the record a rest that ends is written again, and the foreign entry stays")
+    func aForeignKindLetsTheRestsBeWritten() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        let key = try await restingRecord(transport, defaults: defaults)
+        try addForeign(["format": "x"], under: key, in: defaults)
+
+        let s = session(transport, defaults: defaults,
+                        ownFormats: [MaerSyncSession.standsKind: MaerSyncStandsWire.format + 1])
+        #expect(s.formatHolds.isEmpty, "the precondition: the stands' rest ended at the start")
+        let data = try #require(defaults.data(forKey: key), "the record with the foreign entry was removed")
+        let record = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(record[MaerSyncSession.standsKind] == nil, "the ended rest was not written: the record stays as stored")
+        #expect(foreign(under: key, in: defaults) == ["format": "x"], "the foreign entry did not stay without an own rest")
+    }
+
+    @Test("a foreign entry is carried as stored and never rests on this build")
+    func aForeignEntryIsCarriedAsStored() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        let key = try await restingRecord(transport, defaults: defaults)
+        let entry: NSDictionary = ["format": 9, "reason": "r", "at": 1, "since": "a newer build"]
+        try addForeign(entry, under: key, in: defaults)
+
+        let s = session(transport, defaults: defaults)
+        #expect(s.formatHolds["newkind"] == nil, "a kind this build does not know rests on this build")
+        #expect(s.formatHolds[MaerSyncSession.standsKind] != nil, "the precondition: the stands rest")
+        // A build that reads the stands' form ends their rest and writes the record anew.
+        let ended = session(transport, defaults: defaults,
+                            ownFormats: [MaerSyncSession.standsKind: MaerSyncStandsWire.format + 1])
+        #expect(ended.formatHolds[MaerSyncSession.standsKind] == nil, "the precondition: the stands' rest ended")
+        #expect(foreign(under: key, in: defaults) == entry, "the foreign entry was not carried as stored")
+    }
+
+    @Test("Fence: a foreign kind in the record is a line of state", .needsTheSources)
+    func aForeignKindSaysSo() throws {
+        let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"))
+        let start = try #require(source.range(of: "private func loadRests()"), "the reading of the rests")
+        let end = try #require(source.range(of: "private func saveRests()"), "the end of the reading")
+        let body = source[start.lowerBound..<end.lowerBound]
+        #expect(body.contains("Logger.library.info(\"MAERSYNC rests carry unknown kinds"), "a foreign kind is carried without a line of state")
+    }
+
     @Test("Fence: reading and writing the rests do not fail without a line in the log", .needsTheSources)
     func theRestsFailAloud() throws {
         let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"))
