@@ -511,13 +511,15 @@ struct PodcastShowView: View {
 
     @ViewBuilder
     private var showLinks: some View {
-        if let s = liveShow, s.link != nil || s.funding?.isEmpty == false {
+        // A link the rule refuses (`OpenableLink`) is no button.
+        if let s = liveShow,
+           s.link.flatMap(OpenableLink.url) != nil || s.funding?.first.flatMap({ OpenableLink.url($0.url) }) != nil {
             DetailLinkRow {
-                if let l = s.link, let url = URL(string: l) {
+                if let l = s.link, let url = OpenableLink.url(l) {
                     Link(destination: url) { Label("Website", systemImage: "safari") }
                         .accessibilityIdentifier("show-website")
                 }
-                if let f = s.funding?.first, let url = URL(string: f.url) {
+                if let f = s.funding?.first, let url = OpenableLink.url(f.url) {
                     Link(destination: url) {
                         Label(f.label ?? String(localized: "Support"), systemImage: "heart")
                     }

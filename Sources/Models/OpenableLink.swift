@@ -5,9 +5,16 @@
 
 import Foundation
 
-/// A link from a feed that a button may open in the browser.
+/// A link from a feed that a button may open in the browser: http or https,
+/// with a host, without user or password. Any other is no button at all;
+/// cut down it might lead to a page the feed did not name.
 nonisolated enum OpenableLink {
     static func url(_ text: String) -> URL? {
-        URL(string: text)
+        guard let url = URL(string: text),
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil else { return nil }
+        return url
     }
 }

@@ -91,13 +91,15 @@ struct PodcastEpisodeDetailView: View {
 
     @ViewBuilder
     private var episodeLinks: some View {
-        if let ep = podcastEpisode, ep.transcriptURL != nil || ep.link != nil {
+        // A link the rule refuses (`OpenableLink`) is no button.
+        if let ep = podcastEpisode,
+           ep.transcriptURL.flatMap(OpenableLink.url) != nil || ep.link.flatMap(OpenableLink.url) != nil {
             // Among the head's controls, as on the show.
             DetailLinkRow {
-                if let t = ep.transcriptURL, let url = URL(string: t) {
+                if let t = ep.transcriptURL, let url = OpenableLink.url(t) {
                     Link(destination: url) { Label("Transcript", systemImage: "doc.text") }
                 }
-                if let l = ep.link, let url = URL(string: l) {
+                if let l = ep.link, let url = OpenableLink.url(l) {
                     Link(destination: url) { Label("Website", systemImage: "safari") }
                 }
             }

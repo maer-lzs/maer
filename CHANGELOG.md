@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Feed links with a password no longer open.** A podcast feed can name
+its website, transcript or support page with a user name and password
+inside the address. The buttons on the show and episode pages handed
+that address to the browser as it was. Now such a link, and any link
+that is not a web address, shows no button.
+
 **Music plays at normal speed.** Songs from Jamendo, Musopen, archive.org
 and your music server played at the default speed set for books, such as
 1.5, while the player shows no speed for music, so nothing told you or
