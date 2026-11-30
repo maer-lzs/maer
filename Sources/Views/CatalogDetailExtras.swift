@@ -47,14 +47,14 @@ struct CatalogRightsSection: View {
         VStack(alignment: alignment, spacing: 6) {
             line
             if linksSource {
-                if let url = librivoxURL {
+                if let url = OpenableLink.url(librivoxURL) {
                     Link(destination: url) {
                         Label("View on LibriVox", systemImage: "arrow.up.right.square")
                             .font(font)
                     }
                 } else if itemId.hasPrefix(FreeCatalog.archivePrefix),
                           let identifier = FreeCatalog.archiveIdentifier(of: itemId),
-                          let url = URL(string: "https://archive.org/details/\(FreeCatalog.encodedPathSegment(identifier))") {
+                          let url = OpenableLink.url("https://archive.org/details/\(FreeCatalog.encodedPathSegment(identifier))") {
                     Link(destination: url) {
                         Label("View on Internet Archive", systemImage: "arrow.up.right.square")
                             .font(font)

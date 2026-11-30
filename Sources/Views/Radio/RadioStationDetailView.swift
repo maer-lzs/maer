@@ -54,10 +54,12 @@ struct RadioStationDetailView: View {
             VStack(spacing: 20) {
                 streamsSection
 
-                if let homepage = station.homepage.flatMap({ URL(string: $0) }) {
+                if station.homepageLink != nil {
                     DetailLinkRow {
-                        Link(destination: homepage) {
-                            Label("Website", systemImage: "safari")
+                        if let homepage = OpenableLink.url(station.homepageLink) {
+                            Link(destination: homepage) {
+                                Label("Website", systemImage: "safari")
+                            }
                         }
                     }
                 }

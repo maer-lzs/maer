@@ -117,7 +117,7 @@ struct RemoteLinkTests {
     }
 
     private func musopen(_ pageId: Int, page: String) -> MusopenCatalog.Recording {
-        MusopenCatalog.Recording(pageId: pageId, title: "File:Piece.ogg", artistHTML: nil, duration: nil,
+        MusopenCatalog.Recording(pageId: pageId, title: "File:Nocturne.ogg", artistHTML: nil, duration: nil,
                                  licence: .publicDomain, audioURL: URL(string: "https://upload.example/a.ogg")!,
                                  pageURL: URL(string: page))
     }
@@ -145,18 +145,20 @@ struct RemoteLinkTests {
         let provider = provider()
         _ = provider.remember(book: librivox("lv-ftp", page: "ftp://librivox.example/x"))
         #expect(provider.sourceURL(forItemId: FreeCatalog.librivoxPrefix + "lv-ftp") == nil, "LibriVox")
-        _ = provider.remember(recording: musopen(9_101, page: "https://u:p@commons.example/wiki/File:Piece.ogg"))
+        _ = provider.remember(recording: musopen(9_101, page: "https://u:p@commons.example/wiki/File:Nocturne.ogg"))
         #expect(provider.sourceURL(forItemId: MusopenCatalog.prefix + "9101") == nil, "Musopen")
     }
 
-    /// The places that hand an address to the system: a link, an open, a
-    /// share of an address (a share of text has none).
+    /// The places that hand an address to the system: a link, an open, and
+    /// every share but one of text, which the item names (`…Text(`, `text`).
+    /// Read by name; a share whose item is no text by name counts, so a new
+    /// share is counted unless it says it is text.
     nonisolated static func handsOnAnAddress(_ line: String) -> Bool {
         if line.contains("Link(destination:") && !line.contains("ShareLink(") { return true }
         if line.contains("openURL(") || line.contains("UIApplication.shared.open(") { return true }
         if let share = line.range(of: "ShareLink(item:") {
             let item = line[share.upperBound...].prefix { $0 != "," && $0 != ")" }
-            return item.lowercased().contains("url")
+            return !item.lowercased().contains("text")
         }
         return false
     }
@@ -179,6 +181,7 @@ struct RemoteLinkTests {
         #expect(places >= 13, "the precondition: the places were read (\(places))")
         #expect(past.isEmpty, "places that hand an address on past the rules: \(past.sorted())")
         #expect(Self.handsOnAnAddress("ShareLink(item: offer.url, subject: s)"))
+        #expect(Self.handsOnAnAddress("ShareLink(item: file) {"))
         #expect(!Self.handsOnAnAddress("ShareLink(item: MetricRecord.shareText(records))"))
         #expect(!Self.handsOnAnAddress("@Environment(\\.openURL) private var openURL"))
     }
@@ -190,11 +193,11 @@ struct RemoteLinkTests {
         let provider = provider()
         _ = provider.remember(track: jamendo("j-ok", share: "https://www.jamendo.com/track/1"))
         _ = provider.remember(book: librivox("lv-ok", page: "https://librivox.org/a-book/"))
-        _ = provider.remember(recording: musopen(9_102, page: "https://commons.wikimedia.org/wiki/File:Piece.ogg"))
+        _ = provider.remember(recording: musopen(9_102, page: "https://commons.wikimedia.org/wiki/File:Nocturne.ogg"))
         #expect(provider.sourceURL(forItemId: FreeCatalog.jamendoPrefix + "j-ok")?.absoluteString == "https://www.jamendo.com/track/1")
         #expect(provider.sourceURL(forItemId: FreeCatalog.librivoxPrefix + "lv-ok")?.absoluteString == "https://librivox.org/a-book/")
         #expect(provider.sourceURL(forItemId: MusopenCatalog.prefix + "9102")?.absoluteString
-                == "https://commons.wikimedia.org/wiki/File:Piece.ogg")
+                == "https://commons.wikimedia.org/wiki/File:Nocturne.ogg")
         #expect(station(homepage: "https://radio.example/").homepageLink?.absoluteString == "https://radio.example/")
     }
 

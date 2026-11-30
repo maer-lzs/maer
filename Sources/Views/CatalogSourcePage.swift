@@ -1172,7 +1172,7 @@ struct ArchiveSeriesPage: View {
     /// line), and every other catalogue title links its page at the source.
     @ViewBuilder
     private var sourceLines: some View {
-        if let source = catalogFacts.sourceURL(itemId) {
+        if let source = OpenableLink.url(catalogFacts.sourceURL(itemId)) {
             Link(destination: source) {
                 Label("View source", systemImage: "arrow.up.right.square")
                     .font(.caption)

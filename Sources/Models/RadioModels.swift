@@ -19,7 +19,7 @@ nonisolated struct RadioStation: Codable, Identifiable, Hashable, Sendable {
     var faviconURL: String? = nil
     var homepage: String? = nil
     /// The homepage as a link a button may open.
-    var homepageLink: URL? { homepage.flatMap { URL(string: $0) } }
+    var homepageLink: URL? { homepage.flatMap { OpenableLink.url($0) } }
     var countryCode: String? = nil
     var tags: [String] = []
     /// Stream quality. Drives which codec/bitrate variant survives the

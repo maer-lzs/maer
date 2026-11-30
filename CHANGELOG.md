@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**More links open only as web addresses.** A radio station's website,
+the source page of a title from Jamendo, LibriVox or Musopen, and the
+links on a server's guide page could open an address with a user name
+and password inside, or one that is not a web address at all. Now each
+of them shows its button only for a plain web address, like the links
+of a podcast feed.
+
 **Signing out stops a title that is still opening.** If you signed out
 of your Audiobookshelf server while one of its titles was still loading,
 the player could appear afterwards with that title and the old server.

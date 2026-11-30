@@ -133,11 +133,13 @@ struct PodcastSourceView: View {
                     VStack(spacing: 16) {
                         Text("Your subscriptions as OPML")
                             .font(.headline)
-                        ShareLink(item: opmlShareURL) {
-                            Label("Share OPML", systemImage: "square.and.arrow.up")
-                                .font(.body.weight(.semibold))
+                        if let file = LocalAddress.exportedFile(opmlShareURL) {
+                            ShareLink(item: file) {
+                                Label("Share OPML", systemImage: "square.and.arrow.up")
+                                    .font(.body.weight(.semibold))
+                            }
+                            .accessibilityIdentifier("opml-share-link")
                         }
-                        .accessibilityIdentifier("opml-share-link")
                     }
                     .padding()
                     .presentationDetents([.height(180)])
@@ -631,9 +633,10 @@ struct PodcastSourceView: View {
                                       states: OPMLExport.states(PodcastSubscriptions.shared.exportableStates(),
                                                                 for: written),
                                       generatedAt: Date())
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("maer-subscriptions.opml")
+        // Into the folder of exports, the one place a share takes a file from.
+        let url = LocalAddress.exportsFolder.appendingPathComponent("maer-subscriptions.opml")
         do {
+            try FileManager.default.createDirectory(at: LocalAddress.exportsFolder, withIntermediateDirectories: true)
             try doc.write(to: url, atomically: true, encoding: .utf8)
             opmlShareURL = url
         } catch {

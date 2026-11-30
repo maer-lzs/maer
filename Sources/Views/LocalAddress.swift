@@ -17,6 +17,13 @@ enum LocalAddress {
         FileManager.default.temporaryDirectory.appendingPathComponent("exports", isDirectory: true)
     }
 
-    /// An exported file that may be shared: a file in `folder`.
-    static func exportedFile(_ url: URL, folder: URL = exportsFolder) -> URL? { url }
+    /// An exported file that may be shared: a file in `folder`, its path
+    /// read with `..` resolved, so no step leads out of it.
+    static func exportedFile(_ url: URL, folder: URL = exportsFolder) -> URL? {
+        guard url.isFileURL else { return nil }
+        let inside = folder.standardizedFileURL.path
+        let base = inside.hasSuffix("/") ? inside : inside + "/"
+        guard url.standardizedFileURL.path.hasPrefix(base) else { return nil }
+        return url
+    }
 }

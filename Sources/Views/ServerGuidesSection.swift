@@ -89,16 +89,20 @@ struct ServerGuidePage: View {
         .bottomBarClearance()
     }
 
-    private func link(_ title: LocalizedStringKey, to url: URL, id: String) -> some View {
-        Link(destination: url) {
-            HStack {
-                Text(title)
-                Spacer()
-                Image(systemName: "arrow.up.right.square")
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
+    /// A link of the guide; its address asks the link rule like every other.
+    @ViewBuilder
+    private func link(_ title: LocalizedStringKey, to address: URL, id: String) -> some View {
+        if let url = OpenableLink.url(address) {
+            Link(destination: url) {
+                HStack {
+                    Text(title)
+                    Spacer()
+                    Image(systemName: "arrow.up.right.square")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
             }
+            .accessibilityIdentifier("server-guide-\(guide.id)-\(id)")
         }
-        .accessibilityIdentifier("server-guide-\(guide.id)-\(id)")
     }
 }

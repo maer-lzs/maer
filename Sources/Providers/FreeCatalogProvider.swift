@@ -542,8 +542,13 @@ final class FreeCatalogProvider: AudioProvider {
     /// archive/LibriVox items. Needed because the music tiles now PLAY on
     /// tap and thereby skip the detail sheet, where the attribution used to
     /// live; the player carries it instead. nil for anything that is not a
-    /// catalog item.
+    /// catalog item. Every one, read from the source's data or built from
+    /// it, goes through the link rule (`OpenableLink`).
     func sourceURL(forItemId id: String) -> URL? {
+        OpenableLink.url(sourcePage(forItemId: id))
+    }
+
+    private func sourcePage(forItemId id: String) -> URL? {
         if id.hasPrefix(FreeCatalog.jamendoPrefix) {
             return jamendoTracks[id]?.shareurl.flatMap { URL(string: $0) }
         }

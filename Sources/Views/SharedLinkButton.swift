@@ -21,11 +21,13 @@ struct SharedLinkButton: View {
 
     var body: some View {
         let subject = title ?? "Mär"
-        ShareLink(item: offer.url, subject: Text(verbatim: subject),
-                  preview: SharePreview(subject, image: offer.preview)) {
-            Label("Share", systemImage: "square.and.arrow.up")
+        if let url = OpenableLink.url(offer.url) {
+            ShareLink(item: url, subject: Text(verbatim: subject),
+                      preview: SharePreview(subject, image: offer.preview)) {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
+            .accessibilityIdentifier("share-link")
         }
-        .accessibilityIdentifier("share-link")
     }
 }
 

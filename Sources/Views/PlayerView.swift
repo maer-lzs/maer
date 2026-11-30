@@ -1075,7 +1075,7 @@ struct PlayerView: View {
                 CatalogRightsSection(itemId: id, year: viewModel.item?.media.metadata?.publishedYear?.value,
                                      licence: catalogFacts.licence(id), font: .footnote,
                                      alignment: .leading, linksSource: false)
-                if let source {
+                if let source = OpenableLink.url(source) {
                     Link(destination: source) {
                         Label("View source", systemImage: "arrow.up.right.square")
                             .font(.footnote)

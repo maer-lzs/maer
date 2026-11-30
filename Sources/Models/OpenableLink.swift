@@ -5,9 +5,12 @@
 
 import Foundation
 
-/// A link from a feed that a button may open in the browser: http or https,
-/// with a host, without user or password. Any other is no button at all;
-/// cut down it might lead to a page the feed did not name.
+/// A link from remote data (a feed, a catalogue, a station's record, even an
+/// address the app builds from such data) that a button may open in the
+/// browser or a share may hand on: http or https, with a host, without user
+/// or password. Any other is no button at all; cut down it might lead to a
+/// page the data did not name. An address the app builds for the system
+/// itself goes through `LocalAddress` instead.
 nonisolated enum OpenableLink {
     static func url(_ text: String) -> URL? {
         guard let url = URL(string: text),
@@ -19,5 +22,5 @@ nonisolated enum OpenableLink {
     }
 
     /// The same rule for an address already made.
-    static func url(_ url: URL?) -> URL? { url }
+    static func url(_ url: URL?) -> URL? { url.flatMap { Self.url($0.absoluteString) } }
 }

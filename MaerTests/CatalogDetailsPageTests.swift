@@ -72,7 +72,7 @@ struct CatalogDetailsPageTests {
         // The provider stands in the one rights line the page draws.
         #expect(page.contains("CatalogRightsSection(itemId: itemId,"))
         #expect(CatalogRightsLine.of(itemId: FreeCatalog.jamendoPrefix + "1", licence: nil, year: nil) == .jamendo)
-        #expect(page.contains("if let source = catalogFacts.sourceURL(itemId) {"))
+        #expect(page.contains("if let source = OpenableLink.url(catalogFacts.sourceURL(itemId)) {"))
         #expect(page.contains("sourceLines\n        } actions: {"))
     }
 }

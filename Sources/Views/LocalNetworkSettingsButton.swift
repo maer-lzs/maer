@@ -14,7 +14,7 @@ struct LocalNetworkSettingsButton: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        if message == LocalNetworkAccess.sentence, let url = URL(string: UIApplication.openSettingsURLString) {
+        if message == LocalNetworkAccess.sentence, let url = LocalAddress.settings {
             Button("Open Settings") { openURL(url) }
                 .accessibilityIdentifier("local-network-settings")
         }
