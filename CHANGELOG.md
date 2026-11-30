@@ -7,6 +7,12 @@ When the daily catalog update of your Mär Sync service held back a title
 of archive.org that it had allowed before, the app learned it only after
 a restart. Now it holds the title back as soon as the update arrives.
 
+**A title your service allows again is free while the app runs.** When
+the daily catalog update of your Mär Sync service allowed a title of
+archive.org again that it had held back, the app kept holding it back
+until a restart. Now the title may be kept on the device as soon as the
+update arrives, and it stays free after a restart.
+
 **Private feed addresses are hidden everywhere the app shows them.** The
 podcast settings, the list of feeds not followed, the premium feeds
 section and the app's logs hid only some kinds of access codes in a feed

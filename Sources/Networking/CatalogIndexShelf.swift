@@ -210,39 +210,52 @@ actor CatalogIndexShelfReader {
         await onAnswered?(source)
     }
 
-    /// The bars the answer of a source carried: the items its rows bar
-    /// (`laden` false), as the provider names them. Empty for a source that
-    /// answered without an index.
-    private var answeredBars: [String: Set<String>] = [:]
+    /// What the answer of a source said about the library, as the provider
+    /// names the items: the rows it bars (`laden` false) and the rows it
+    /// lets load (`laden` true), which lift a bar. A row the answer does not
+    /// carry says nothing: its bar holds.
+    nonisolated struct Bars: Equatable, Sendable {
+        var bars: Set<String> = []
+        var lifts: Set<String> = []
+    }
 
-    /// What the answer of `source` barred, for the listener that heard it.
-    func bars(answeredBy source: String) -> Set<String> { answeredBars[source] ?? [] }
+    /// The bars of each source's last answer. Empty for a source that
+    /// answered without an index.
+    private var answeredBars: [String: Bars] = [:]
+
+    /// What the answer of `source` barred and lifted, for the listener that heard it.
+    func bars(answeredBy source: String) -> Bars { answeredBars[source] ?? Bars() }
 
     /// Told when a source that answered already in this process answers
-    /// again with bars its earlier answer did not carry (a later run).
-    private var onNewBars: Answered?
+    /// again and bars or lifts otherwise than before (a later run).
+    private var onChangedBars: Answered?
 
-    /// Attaches the listener of new bars of a later answer.
-    func setOnNewBars(_ newBars: Answered?) { onNewBars = newBars }
+    /// Attaches the listener of the changed bars of a later answer.
+    func setOnChangedBars(_ changedBars: Answered?) { onChangedBars = changedBars }
 
     /// The source answered with these rows: its bars first, then the answer.
     /// The bars of every answer are kept, not only the first one's; a later
-    /// answer that bars more tells `onNewBars`, the first tells `onAnswered`.
+    /// answer that bars or lifts otherwise tells `onChangedBars`, the first
+    /// tells `onAnswered`.
     private func noteAnswered(_ source: String, entries: [CatalogIndexShelf.Entry]) async {
-        let bars: Set<String> = Set(entries.compactMap { entry -> String? in
+        var now = Bars()
+        for entry in entries {
             let doc = CatalogIndexShelf.doc(entry, source: source)
-            guard doc.mayLoad == false, let identifier = doc.identifier else { return nil }
-            return FreeCatalog.archivePrefix + identifier
-        })
-        let before = answeredBars[source]
-        answeredBars[source] = bars
+            guard let load = doc.mayLoad, let identifier = doc.identifier else { continue }
+            let id = FreeCatalog.archivePrefix + identifier
+            if load { now.lifts.insert(id) } else { now.bars.insert(id) }
+        }
+        let before = answeredBars[source] ?? Bars()
+        answeredBars[source] = now
         guard answered.contains(source) else {
             await noteAnswered(source)
             return
         }
-        guard !bars.isSubset(of: before ?? []) else { return }
-        Logger.library.notice("CATALOG index \(source, privacy: .public) answered again with new bars=\(bars.subtracting(before ?? []).count)")
-        await onNewBars?(source)
+        guard now != before else { return }
+        let added = now.bars.subtracting(before.bars).count
+        let lifted = before.bars.intersection(now.lifts).count
+        Logger.library.notice("CATALOG index \(source, privacy: .public) answered again with changed bars: new=\(added) lifted=\(lifted)")
+        await onChangedBars?(source)
     }
 
     /// A whole run of the index took `source` (taken or unchanged): that is

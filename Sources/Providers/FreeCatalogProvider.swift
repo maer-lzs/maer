@@ -64,11 +64,14 @@ final class FreeCatalogProvider: AudioProvider {
         if let reader {
             attaching = Task { [weak self] in
                 let told: CatalogIndexShelfReader.Answered = { source in
-                    let bars = await reader.bars(answeredBy: source)
-                    await MainActor.run { _ = self?.indexAnswered(source: source, barred: bars) }
+                    let answer = await reader.bars(answeredBy: source)
+                    await MainActor.run {
+                        _ = self?.indexAnswered(source: source, barred: answer.bars, lifted: answer.lifts)
+                    }
                 }
-                // A later run in the same process tells its new bars too.
-                await reader.setOnNewBars(told)
+                // A later run in the same process tells its changed bars too,
+                // new ones and lifted ones.
+                await reader.setOnChangedBars(told)
                 await reader.setOnAnswered(told)
             }
         }
@@ -168,13 +171,15 @@ final class FreeCatalogProvider: AudioProvider {
     private var pendingBarSave: Task<Void, Never>?
 
     /// The index answered for `source` in this run, with the items its
-    /// answer bars. When the last held source answered, the bars are written
+    /// answer bars and the items it lets load, whose bar it lifts in the same
+    /// process. When the last held source answered, the bars are written
     /// anew; says whether they were.
     @discardableResult
-    func indexAnswered(source: String, barred: Set<String> = []) -> Bool {
+    func indexAnswered(source: String, barred: Set<String> = [], lifted: Set<String> = []) -> Bool {
         guard CatalogIndexShelf.sources.contains(source) else { return false }
         let wasHeld = heldSources.contains(source)
-        let newBars = !barred.isSubset(of: indexBarred)
+        let before = indexBarred
+        indexBarred.subtract(lifted)
         indexBarred.formUnion(barred)
         spokenFor.insert(source)
         if wasHeld, heldSources.isEmpty {
@@ -182,7 +187,7 @@ final class FreeCatalogProvider: AudioProvider {
             saveBars()
             return true
         }
-        if newBars, heldSources.isEmpty { saveBars() }
+        if indexBarred != before, heldSources.isEmpty { saveBars() }
         return false
     }
 

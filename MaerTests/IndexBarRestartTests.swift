@@ -218,10 +218,12 @@ struct IndexBarRestartTests {
         let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Providers/FreeCatalogProvider.swift"))
         let changes = source.components(separatedBy: "indexBarred.").count - 1
         let reads = source.components(separatedBy: "indexBarred.contains(").count - 1
-        // Two at the row of the index, one at the answer of a source, which
-        // carries the bars of its rows, also when no shelf of it is shown.
-        #expect(changes - reads == 3, "the bars change elsewhere than where the index is read: \(changes - reads)")
+        // Two at the row of the index, two at the answer of a source, which
+        // carries the bars of its rows and lifts the bars of rows it lets
+        // load, also when no shelf of it is shown.
+        #expect(changes - reads == 4, "the bars change elsewhere than where the index is read: \(changes - reads)")
         #expect(source.contains("indexBarred.formUnion(barred)"), "the answer of a source does not carry its bars")
+        #expect(source.contains("indexBarred.subtract(lifted)"), "the answer of a source does not lift its bars")
         let body = source.components(separatedBy: "if let load = doc.mayLoad {").dropFirst().first ?? ""
         let block = body.components(separatedBy: "\n        }\n").first ?? ""
         #expect(block.contains("saveBars()"), "a change of the bars is not written")
