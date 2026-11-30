@@ -874,7 +874,7 @@ struct PremiumFeedEditor: View {
             Section {
                 Text(show.title).font(.headline)
                 // Never show the URL unmasked.
-                Text(PodcastIdentity.maskedFeedURL(show.feedURL))
+                Text(PodcastIdentity.shownFeedAddress(show.feedURL))
                     .font(.caption).foregroundStyle(.secondary)
                     .textSelection(.disabled)
             }

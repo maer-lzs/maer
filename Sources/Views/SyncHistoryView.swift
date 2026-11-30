@@ -91,9 +91,9 @@ struct SyncHistoryView: View {
             if let removed = entry.removedFeeds, !removed.isEmpty {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(removed, id: \.self) { feed in
-                        // Defense in depth: entries persisted BEFORE the
-                        // masking-at-source may still carry raw token URLs.
-                        Label(PodcastIdentity.maskedFeedURL(feed), systemImage: "minus.circle")
+                        // Defense in depth: a line reads masked already
+                        // (`SyncHistoryEntry.init(from:)`); the page asks the rule once more.
+                        Label(SyncHistory.redactedFeedLine(feed), systemImage: "minus.circle")
                             .font(.caption2)
                             .foregroundStyle(.red)
                     }

@@ -173,7 +173,7 @@ struct PremiumFeedsSection: View {
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Capsule().fill(Color.primary.opacity(0.08)))
                 }
-                Text(PodcastIdentity.maskedFeedURL(show.feedURL))
+                Text(PodcastIdentity.shownFeedAddress(show.feedURL))
                     .font(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
             }

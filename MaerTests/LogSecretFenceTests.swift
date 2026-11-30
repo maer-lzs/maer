@@ -125,10 +125,12 @@ nonisolated enum LogSecretFence {
                 String(part[label.upperBound...]).trimmingCharacters(in: .whitespaces))
     }
 
-    /// Harmless by its form, whatever its words: a feed address through its
-    /// mask, a count, a question whether something is there.
+    /// Harmless by its form, whatever its words: a feed address in its shown
+    /// form or a history line through its rule, a count, a question whether
+    /// something is there. The mask of the query alone is none: it leaves
+    /// access in the path readable.
     static func harmlessByRule(_ expression: String) -> Bool {
-        expression.contains("PodcastIdentity.maskedFeedURL(")
+        expression.contains("shownFeedAddress(") || expression.contains("SyncHistory.redactedFeedLine(")
             || expression.range(of: "\\.count( \\?\\? 0)?$", options: .regularExpression) != nil
             || expression.hasSuffix("!= nil") || expression.hasSuffix("== nil")
     }
@@ -214,8 +216,6 @@ nonisolated enum LogSecretFence {
         "PlayerViewModel.swift: index <- localTrackFiles.sorted(by: { $0.key < $1.key }) where tracks.indices.contains(index) {": (13, "the index of a track"),
         "PlaylistCarrier.swift: self.blobKey": (1, "the name of a storage key, not a value"),
         "PocketCastsClient.swift: status <- try await sendOrUnreachable(request(url, json: json, token: token))": (1, "an HTTP status"),
-        "PodcastIdentity.swift: loserMasked <- maskedFeedURL(loser.feedURL)": (1, "a feed address, masked"),
-        "PodcastIdentity.swift: survivorMasked <- maskedFeedURL(survivor.feedURL)": (1, "a feed address, masked"),
         "PodcastRefreshService.swift: granted <- await requestAuthorization()": (1, "whether notifications are allowed"),
         "PodcastSubscriptions.swift: entry <- feedsNotFollowed[feedKey] else { return }": (2, "the caller's name, a parameter; the definition followed is another entry of the file"),
         "PodcastSubscriptions.swift: feed": (1, "a count of episodes, or unasked or failed"),

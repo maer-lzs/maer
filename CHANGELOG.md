@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Private feed addresses are hidden everywhere the app shows them.** The
+podcast settings, the list of feeds not followed, the premium feeds
+section and the app's logs hid only some kinds of access codes in a feed
+address; a code inside the address path stayed readable. Now every one
+of them shows only the server of such an address.
+
 **The sync history no longer keeps private feed addresses.** When gpodder
 removed a show, the sync history kept a line for it with its address.
 For a show without a title it kept the whole address, and an access code

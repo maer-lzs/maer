@@ -519,7 +519,7 @@ final class GPodderSync {
         AppStorageKeys.set(Array(merge.pendingRemoveLocally), for: AppStorageKeys.gpodderPendingRemoveLocal)
         AppStorageKeys.set(Array(merge.pendingRemoveFromServer), for: AppStorageKeys.gpodderPendingRemoveServer)
         for norm in merge.pendingRemoveLocally.union(merge.pendingRemoveFromServer) {
-            Logger.gpodder.warning("gpodder removal PENDING (awaiting 2nd sync): url=\(PodcastIdentity.maskedFeedURL(norm), privacy: .public) side=\(merge.pendingRemoveLocally.contains(norm) ? "local" : "server", privacy: .public)")
+            Logger.gpodder.warning("gpodder removal PENDING (awaiting 2nd sync): url=\(PodcastIdentity.shownFeedAddress(norm), privacy: .public) side=\(merge.pendingRemoveLocally.contains(norm) ? "local" : "server", privacy: .public)")
         }
         if let warning = merge.warning {
             report.warning = warning
@@ -531,7 +531,7 @@ final class GPodderSync {
         // membership, so a suspected subscription loss can be reconstructed.
         // The guard threshold is deliberately UNCHANGED here.
         for norm in merge.blockedRemoveLocally.union(merge.blockedRemoveFromServer) {
-            Logger.gpodder.warning("gpodder removal BLOCKED (guard): url=\(PodcastIdentity.maskedFeedURL(norm), privacy: .public) side=\(merge.blockedRemoveLocally.contains(norm) ? "local" : "server", privacy: .public) inPrev=\(prev.contains(norm))")
+            Logger.gpodder.warning("gpodder removal BLOCKED (guard): url=\(PodcastIdentity.shownFeedAddress(norm), privacy: .public) side=\(merge.blockedRemoveLocally.contains(norm) ? "local" : "server", privacy: .public) inPrev=\(prev.contains(norm))")
         }
 
         // Server side: add + remove in one request.
@@ -547,7 +547,7 @@ final class GPodderSync {
                 let raw = visibleServerByNorm[norm] ?? norm
                 report.removedFromServer += 1
                 report.removedFeeds.append(PodcastIdentity.shownFeedAddress(raw))
-                Logger.gpodder.warning("gpodder removal APPLIED (server): url=\(PodcastIdentity.maskedFeedURL(raw), privacy: .public) inPrev=\(prev.contains(norm))")
+                Logger.gpodder.warning("gpodder removal APPLIED (server): url=\(PodcastIdentity.shownFeedAddress(raw), privacy: .public) inPrev=\(prev.contains(norm))")
             }
         }
         // Local side: subscribe to new feeds, remove unsubscribed ones. Both
@@ -572,7 +572,7 @@ final class GPodderSync {
                 report.removedFeeds.append(Self.removedLine(title: show.title, feedURL: show.feedURL))
                 // The show's own title only: `title` falls back to the feed's
                 // address, which may carry the access of a private feed.
-                Logger.gpodder.warning("gpodder removal APPLIED (local): title=\(show.title, privacy: .public) url=\(PodcastIdentity.maskedFeedURL(show.feedURL), privacy: .public) inPrev=\(prev.contains(norm))")
+                Logger.gpodder.warning("gpodder removal APPLIED (local): title=\(show.title, privacy: .public) url=\(PodcastIdentity.shownFeedAddress(show.feedURL), privacy: .public) inPrev=\(prev.contains(norm))")
                 // A server drop travels as the person's unsubscribe made on
                 // another client; the feed's stands stay.
                 subs.unsubscribe(id: show.id, notesCloud: true)

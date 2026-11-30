@@ -31,7 +31,9 @@ struct PublicLogAddressFenceTests {
                 let lower = expr.lowercased()
                 let looksLikeAddress = lower.contains("url") || lower.contains("absolutestring")
                 // A presence question ("none"/"server") prints no address.
-                let madeSafe = lower.contains("masked") || lower.contains(".host") || lower.contains("covertrace.line(")
+                // The shown form of a feed address hides access in the path
+                // too; the mask of the query alone does not, and is no longer safe.
+                let madeSafe = lower.contains("shownfeedaddress(") || lower.contains(".host") || lower.contains("covertrace.line(")
                     || lower.contains("== nil")
                 if looksLikeAddress, !madeSafe { out.append(expr.trimmingCharacters(in: .whitespaces)) }
                 rest = rest[range.upperBound...]
@@ -65,7 +67,9 @@ struct PublicLogAddressFenceTests {
         #expect(Self.addressInterpolations(in: "Logger.x.notice(\"feed=\\(feedURL, privacy: .public)\")") == ["feedURL"])
         // The door's own trace must never print the address it fetched.
         #expect(Self.addressInterpolations(in: "Logger.library.notice(\"COVER net \\(coverURL.absoluteString, privacy: .public)\")") == ["coverURL.absoluteString"])
-        #expect(Self.addressInterpolations(in: "Logger.x.notice(\"feed=\\(maskedFeedURL(feedURL), privacy: .public)\")").isEmpty)
+        #expect(Self.addressInterpolations(in: "Logger.x.notice(\"feed=\\(shownFeedAddress(feedURL), privacy: .public)\")").isEmpty)
+        // The mask of the query alone leaves access in the path readable.
+        #expect(!Self.addressInterpolations(in: "Logger.x.notice(\"feed=\\(maskedFeedURL(feedURL), privacy: .public)\")").isEmpty)
         #expect(Self.addressInterpolations(in: "Logger.x.notice(\"host=\\(url.host ?? \"-\", privacy: .public)\")").isEmpty)
         #expect(Self.addressInterpolations(in: "Logger.x.notice(\"\\(CoverTrace.line(pot: p, outcome: o, attempt: 1, url: url), privacy: .public)\")").isEmpty)
         #expect(Self.addressInterpolations(in: "Logger.x.notice(\"feed=\\(feedURL, privacy: .private)\")").isEmpty)

@@ -256,9 +256,9 @@ nonisolated enum PodcastIdentity {
         // current token. The store facts survive from either side (see
         // merge), so the loser only loses its outdated address.
         survivor = merge(rekeyed, survivor)
-        let loserMasked = maskedFeedURL(loser.feedURL)
-        let survivorMasked = maskedFeedURL(survivor.feedURL)
-        Logger.rss.notice("PREMIUM identity merge: \(loserMasked, privacy: .public) folded into \(survivorMasked, privacy: .public)")
+        let loserShown = shownFeedAddress(loser.feedURL)
+        let survivorShown = shownFeedAddress(survivor.feedURL)
+        Logger.rss.notice("PREMIUM identity merge: \(loserShown, privacy: .public) folded into \(survivorShown, privacy: .public)")
     }
 
     /// A feed address as written, for telling two feeds apart that share

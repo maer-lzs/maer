@@ -645,7 +645,7 @@ final class PodcastSubscriptions: ObservableObject {
         var keys = blockedFeedKeys(defaults: defaults)
         guard keys.insert(PodcastIdentity.feedKey(feedURL)).inserted else { return }
         defaults.set(Array(keys).sorted(), forKey: AppStorageKeys.blockedFeedKeys)
-        Logger.rss.notice("PREMIUM feed-blocked signal: \(PodcastIdentity.maskedFeedURL(feedURL), privacy: .public)")
+        Logger.rss.notice("PREMIUM feed-blocked signal: \(PodcastIdentity.shownFeedAddress(feedURL), privacy: .public)")
         // A block signal is a statement about the FEED, not about
         // this device. It travels with the choice family.
         let key = PodcastIdentity.feedKey(feedURL)
@@ -790,7 +790,7 @@ final class PodcastSubscriptions: ObservableObject {
                 for twin in retiredTwins {
                     Self.stateSubscription(twin.loser, subscribed: false)
                     Self.stateSubscription(twin.survivor, subscribed: true)
-                    Logger.rss.notice("PREMIUM token twin retired to the account: \(PodcastIdentity.maskedFeedURL(twin.loser), privacy: .public) -> \(PodcastIdentity.maskedFeedURL(twin.survivor), privacy: .public)")
+                    Logger.rss.notice("PREMIUM token twin retired to the account: \(PodcastIdentity.shownFeedAddress(twin.loser), privacy: .public) -> \(PodcastIdentity.shownFeedAddress(twin.survivor), privacy: .public)")
                 }
             }
         }
