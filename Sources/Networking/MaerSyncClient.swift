@@ -233,6 +233,42 @@ nonisolated struct MaerSyncRest: Codable, Equatable, Sendable {
     var at: Double
 }
 
+/// The stored rests, read entry by entry. An entry that does not read is a
+/// kind whose rest is unknown; a record that does not read at all leaves
+/// every kind unknown. Unknown is never "no rest": those kinds wait for a
+/// fetch that reads the form of their document.
+nonisolated enum MaerSyncRestRecord {
+    struct Read: Equatable {
+        var rests: [String: MaerSyncRest]
+        var unread: Set<String>
+        /// What did not read, for the log; nil when everything read.
+        var trouble: String?
+    }
+
+    static func read(_ data: Data, kinds: Set<String>) -> Read {
+        let entries: [String: Entry]
+        do {
+            entries = try JSONDecoder().decode([String: Entry].self, from: data)
+        } catch {
+            return Read(rests: [:], unread: kinds, trouble: "the record is no set of rests")
+        }
+        var rests: [String: MaerSyncRest] = [:]
+        var unread: Set<String> = []
+        for (kind, entry) in entries {
+            if let rest = entry.rest { rests[kind] = rest } else { unread.insert(kind) }
+        }
+        return Read(rests: rests, unread: unread, trouble: unread.isEmpty ? nil : "an entry is no rest")
+    }
+
+    /// One entry; one that does not decode stays an entry, without a rest.
+    private struct Entry: Decodable {
+        let rest: MaerSyncRest?
+        init(from decoder: Decoder) throws {
+            do { rest = try MaerSyncRest(from: decoder) } catch { rest = nil }
+        }
+    }
+}
+
 /// The questions the carriers ask the service. Small on purpose: a
 /// witness answers them from a dictionary.
 protocol MaerSyncTransport: AnyObject, Sendable {

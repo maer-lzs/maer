@@ -271,6 +271,9 @@ final class MaerSyncSession {
     private var rests: [String: MaerSyncRest] = [:] {
         didSet { if oldValue.mapValues(\.format) != rests.mapValues(\.format) { onRefusalChange?() } }
     }
+    /// The kinds whose stored rest did not read; each waits for its first
+    /// fetch, which decides (`decideUnreadRest`).
+    private var unreadRests: Set<String> = []
     /// The resting kinds with the form the service holds.
     var formatHolds: [String: Int] { rests.mapValues(\.format) }
     /// Whether the refusal the page shows belongs to a kind that rests.
@@ -402,11 +405,20 @@ final class MaerSyncSession {
     /// The rests of the current identity. A build that reads the form a
     /// kind rests at ends that rest here; a rest that stays shows its
     /// refusal sentence on the page again, as after the refusal itself.
+    /// A stored rest that does not read is unknown, never "no rest": its kind
+    /// waits for a fetch (`unreadKinds`), which reads the form of its
+    /// document and decides (`decideUnreadRest`).
     private func loadRests() {
         var loaded: [String: MaerSyncRest] = [:]
+        unreadRests = []
         if let data = defaults.data(forKey: key(Self.restsKey)) {
-            // bearable, because a record that does not decode is no rest: the next refusal starts one again
-            loaded = (try? JSONDecoder().decode([String: MaerSyncRest].self, from: data)) ?? [:]
+            let read = MaerSyncRestRecord.read(data, kinds: Self.allKinds)
+            loaded = read.rests
+            if let trouble = read.trouble {
+                unreadRests = read.unread
+                unreadKinds.formUnion(read.unread)
+                Logger.library.error("MAERSYNC rests unreadable: \(trouble, privacy: .public); kinds=\(read.unread.sorted().joined(separator: ","), privacy: .public) write nothing until a fetch reads the form of their document")
+            }
         }
         let ended = loaded.filter { !MaerSyncFormatHold.rests(own: ownFormats[$0.key] ?? 0, stored: $0.value.format) }
         for kind in ended.keys {
@@ -420,18 +432,43 @@ final class MaerSyncSession {
 
     private func saveRests() {
         guard !accessUnknown else { return }
+        // A record that did not read stays as stored until a fetch decided
+        // every kind it left unknown; the next launch reads it unknown again.
+        guard unreadRests.isEmpty else {
+            Logger.library.notice("MAERSYNC rests kept as stored: kinds=\(self.unreadRests.sorted().joined(separator: ","), privacy: .public) wait for a fetch")
+            return
+        }
         if rests.isEmpty {
             defaults.removeObject(forKey: key(Self.restsKey))
             return
         }
-        // bearable, because a record that does not encode leaves the rest in memory only; the next launch asks again
-        guard let data = try? JSONEncoder().encode(rests) else { return }
-        defaults.set(data, forKey: key(Self.restsKey))
+        do {
+            defaults.set(try JSONEncoder().encode(rests), forKey: key(Self.restsKey))
+        } catch {
+            Logger.library.error("MAERSYNC rests not written: \(String(describing: error), privacy: .public); the rest holds in memory, the next launch asks again")
+        }
     }
 
-    /// The newest rest as the refusal on the page, when no other stands.
+    /// A kind whose stored rest did not read: the first fetch reads the form
+    /// of its document and decides. A newer form rests without a sentence,
+    /// because the refusal's sentence was in what did not read.
+    private func decideUnreadRest(_ kind: String, stored: Int?, by caller: String) {
+        guard unreadRests.remove(kind) != nil else { return }
+        let own = ownFormats[kind] ?? 0
+        if let stored, MaerSyncFormatHold.rests(own: own, stored: stored) {
+            rests[kind] = MaerSyncRest(format: stored, reason: "", at: Date().timeIntervalSince1970)
+            Logger.library.error("MAERSYNC \(kind, privacy: .public) rests after an unreadable record: the service holds form \(stored), this build reads \(own) by=\(caller, privacy: .public)")
+        } else {
+            Logger.library.notice("MAERSYNC \(kind, privacy: .public) no rest after an unreadable record: the document is gone or in a form this build reads by=\(caller, privacy: .public)")
+        }
+        saveRests()
+    }
+
+    /// The newest rest as the refusal on the page, when no other stands. A
+    /// rest decided after an unreadable record has no sentence and shows none.
     private func showRest() {
-        guard lastRefusal == nil, let newest = rests.max(by: { $0.value.at < $1.value.at }) else { return }
+        guard lastRefusal == nil,
+              let newest = rests.filter({ !$0.value.reason.isEmpty }).max(by: { $0.value.at < $1.value.at }) else { return }
         lastRefusal = MaerSyncRefusal(kind: newest.key, reason: newest.value.reason,
                                       at: Date(timeIntervalSince1970: newest.value.at))
     }
@@ -462,6 +499,7 @@ final class MaerSyncSession {
     /// A fetch that finds this kind's document gone or in a form this
     /// build reads ends its rest. Returns whether the body may be taken.
     private func takesForm(_ kind: String, _ fetched: MaerSyncDocument?, by caller: String) -> Bool {
+        decideUnreadRest(kind, stored: fetched?.format, by: caller)
         let own = ownFormats[kind] ?? 0
         if let fetched, MaerSyncFormatHold.rests(own: own, stored: fetched.format) {
             Logger.library.notice("MAERSYNC \(kind, privacy: .public) not taken: form \(fetched.format), this build reads \(own) by=\(caller, privacy: .public)")
@@ -539,8 +577,9 @@ final class MaerSyncSession {
         // The old line is closed below; its failures were A's, not B's.
         lineHistory = LineHistory()
         loadIdentityState()
-        unreadKinds = next == nil ? [] : [Self.standsKind, Self.playlistsKind, Self.choicesKind,
-                                          Self.claimKind, Self.statsKind, Self.feedAuthKind]
+        let named: Set<String> = next == nil ? [] : [Self.standsKind, Self.playlistsKind, Self.choicesKind,
+                                                     Self.claimKind, Self.statsKind, Self.feedAuthKind]
+        unreadKinds = named.union(unreadRests)
         awaited = [:]
         announced = [:]
         announcer.close()
@@ -1525,6 +1564,7 @@ final class MaerSyncSession {
         }
         guard stillAsked(generation, "\(family.kind) listing", by: caller) else { return }
         unreadKinds.remove(family.kind)
+        decideUnreadRest(family.kind, stored: listed.first { $0.scope == own }?.format, by: caller)
         var changed = false
         var seen: Set<String> = [own]
         for entry in listed where entry.scope != own {
