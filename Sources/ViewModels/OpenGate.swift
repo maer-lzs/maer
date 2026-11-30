@@ -52,7 +52,11 @@ struct OpenGate {
 
     /// The open on its way loses its standing: its server left. The next
     /// open of any title draws anew.
-    mutating func withdraw() {}
+    mutating func withdraw() {
+        current &+= 1
+        openingItemId = nil
+        playAsked = false
+    }
 
     /// Release the "in flight" marker. But only if no NEWER call has taken
     /// over in the meantime (otherwise the newer one would lose its

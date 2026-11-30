@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Signing out stops a title that is still opening.** If you signed out
+of your Audiobookshelf server while one of its titles was still loading,
+the player could appear afterwards with that title and the old server.
+Now the title stops loading when its server goes. A podcast episode
+from a feed keeps loading.
+
 **Mär Sync keeps working beside a newer version.** When a newer version
 of Mär on another device left a note for a kind of data this version
 does not know, this version stopped saving which kinds wait for an

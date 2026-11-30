@@ -1593,7 +1593,14 @@ final class PlayerCoordinator: ObservableObject {
     /// of its titles ends with the mini bar, as when the library view goes,
     /// so it writes no snapshot of that title again. The standby pointer
     /// stays: a sign out chooses nothing to hear, so nothing travels.
+    /// An open of one of its titles still on its way is withdrawn: after
+    /// its next await it finds itself overtaken and builds nothing.
     func endPlayback(ownedBy owns: (String) -> Bool) {
+        if let opening = openGate.openingItemId, owns(opening) {
+            openGate.withdraw()
+            isLoading = false
+            Logger.player.notice("OPEN withdrawn: its server left, item=\(opening, privacy: .private(mask: .hash))")
+        }
         guard let id = activeItem?.id ?? viewModel?.item?.id, owns(id) else { return }
         endSession(caller: "its server signed out")
     }
