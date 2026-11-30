@@ -1,0 +1,148 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import Foundation
+import Testing
+@testable import Maer
+
+/// Only the sources of archive.org whose switch is on are held until the
+/// index answered; the document of the bars comes as soon as they answered
+/// and names the sources it speaks for. A whole run of the index is the
+/// answer of its source and carries its bars; a shelf asked before any run
+/// is no answer. A document of the old form speaks for all five.
+@MainActor
+@Suite(.serialized)
+struct IndexBarEnabledSourcesTests {
+    let licence = "http://creativecommons.org/licenses/by/3.0/"
+
+    private func home() throws -> (Ablage, URL) {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("index-bars-enabled-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return (Ablage(directory: directory), directory)
+    }
+
+    private func fromArchive(_ provider: FreeCatalogProvider, _ identifier: String, collection: String?) {
+        _ = provider.remember(popular: ArchivePopularDoc(identifier: identifier, title: nil, creator: nil, downloads: nil,
+                                                         runtime: nil, licenseurl: licence, year: nil, subject: nil,
+                                                         collection: collection.map { ArchiveStringList([$0]) }))
+    }
+
+    private func id(_ identifier: String) -> String { FreeCatalog.archivePrefix + identifier }
+
+    /// The reader of the index over `store`, as the app's reads its own.
+    private func reader(_ store: CatalogRowStore) -> CatalogIndexShelfReader {
+        CatalogIndexShelfReader(read: { source in
+            guard let state = try await store.indexState(source) else { return nil }
+            return (state.version, Array(try await store.indexRows(source).values))
+        })
+    }
+
+    /// A row of archive-buch as the service sends it, barred or not.
+    private func row(_ identifier: String, load: Bool) -> MaerSyncCatalogRow {
+        let object: [String: Any] = [
+            "quelle": "archive-buch", "id": "lva:\(identifier)", "art": "hoerbuch", "titel": "T", "urheber": NSNull(),
+            "sprache": NSNull(), "jahr": NSNull(), "rechte": ["kennung": "pd", "url": NSNull()], "laden": load,
+            "reihen": [String](), "auch": [String](), "tief": NSNull(), "geloescht": false]
+        return MaerSyncCatalogRow(id: "lva:\(identifier)", deleted: false,
+                                  json: try! JSONSerialization.data(withJSONObject: object))
+    }
+
+    @Test("a source whose switch is off is not held, and the bars are written once the switched-on ones answered")
+    func aSwitchedOffSourceHoldsNothing() async throws {
+        let (ablage, directory) = try home()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let provider = FreeCatalogProvider(ablage: ablage, enabledSources: { ["librivox"] })
+        fromArchive(provider, "otr-off", collection: "oldtimeradio")
+        #expect(provider.mayKeep(itemId: id("otr-off")), "a switched-off source was held")
+        fromArchive(provider, "lv-on", collection: "librivoxaudio")
+        #expect(!provider.mayKeep(itemId: id("lv-on")), "the precondition: a switched-on source is held")
+        provider.indexAnswered(source: "librivox")
+        await provider.awaitPendingSave()
+        #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent(FreeCatalogProvider.barsDocument).path),
+                "the bars were not written once the switched-on source answered")
+        let next = FreeCatalogProvider(ablage: ablage, enabledSources: { ["librivox"] })
+        fromArchive(next, "lv-next", collection: "librivoxaudio")
+        #expect(next.mayKeep(itemId: id("lv-next")), "the next start held a source the document speaks for")
+    }
+
+    @Test("a title without a collection waits only for the switched-on sources")
+    func aTitleWithoutCollectionWaitsOnlyForTheSwitchedOn() throws {
+        let (ablage, directory) = try home()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let provider = FreeCatalogProvider(ablage: ablage, enabledSources: { ["librivox"] })
+        fromArchive(provider, "loose", collection: nil)
+        #expect(!provider.mayKeep(itemId: id("loose")), "the precondition: held before the switched-on source answered")
+        provider.indexAnswered(source: "librivox")
+        fromArchive(provider, "loose", collection: nil)
+        #expect(provider.mayKeep(itemId: id("loose")), "a title without a collection waited for switched-off sources")
+    }
+
+    @Test("a whole run of the index answers its source and carries its bars, without a shelf shown")
+    func aWholeRunAnswersAndCarriesItsBars() async throws {
+        let (ablage, directory) = try home()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try await CatalogIndexTests.store()
+        let reader = reader(store)
+        let provider = FreeCatalogProvider(ablage: ablage, reader: reader, enabledSources: { ["archive-buch"] })
+        await provider.awaitAttached()
+        let service = CatalogIndexTests.Service { _ in
+            .page(MaerSyncCatalogPage(format: 1, source: "archive-buch", version: 3,
+                                      rows: [row("run-free", load: true), row("run-barred", load: false)],
+                                      next: nil, etag: "\"1-archive-buch-3\""))
+        }
+        await CatalogIndexRun.runIfDue(store: store, ask: service.ask, sources: [.archiveBuch], index: reader)
+        await provider.awaitPendingSave()
+        fromArchive(provider, "run-free", collection: "audio_bookspoetry")
+        fromArchive(provider, "run-barred", collection: "audio_bookspoetry")
+        #expect(provider.mayKeep(itemId: id("run-free")), "a whole run of the source did not end the holding")
+        #expect(!provider.mayKeep(itemId: id("run-barred")), "the bar of the run was not carried")
+    }
+
+    @Test("a shelf asked before any run of the index is no answer")
+    func aShelfBeforeTheFirstRunIsNoAnswer() async throws {
+        let (ablage, directory) = try home()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try await CatalogIndexTests.store()
+        let reader = reader(store)
+        let provider = FreeCatalogProvider(ablage: ablage, reader: reader, enabledSources: { ["archive-buch"] })
+        await provider.awaitAttached()
+        let query = try #require(ArchiveOrgClient.archiveBaseQuery(for: .archiveBooks))
+        #expect(await reader.answer(query: query, rows: 12, page: 1) == nil, "the precondition: no run, no rows")
+        await provider.awaitPendingSave()
+        fromArchive(provider, "early", collection: "audio_bookspoetry")
+        #expect(!provider.mayKeep(itemId: id("early")), "a shelf before any run counted as the answer of its source")
+    }
+
+    @Test("a source switched on later is held until it answered, the others stay free")
+    func aLaterSwitchedOnSourceIsHeld() async throws {
+        let (ablage, directory) = try home()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let before = FreeCatalogProvider(ablage: ablage, enabledSources: { ["librivox"] })
+        before.indexAnswered(source: "librivox")
+        await before.awaitPendingSave()
+        let after = FreeCatalogProvider(ablage: ablage, enabledSources: { ["librivox", "archive-buch"] })
+        fromArchive(after, "lv-later", collection: "librivoxaudio")
+        fromArchive(after, "ab-later", collection: "audio_bookspoetry")
+        #expect(after.mayKeep(itemId: id("lv-later")), "a source the document speaks for was held")
+        #expect(!after.mayKeep(itemId: id("ab-later")), "a source switched on later counted the document as its answer")
+    }
+
+    // MARK: - What must keep working
+
+    @Test("a document of the old form speaks for all five")
+    func anOldFormSpeaksForAll() throws {
+        let (ablage, directory) = try home()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try Data("[]".utf8).write(to: directory.appendingPathComponent(FreeCatalogProvider.barsDocument))
+        let provider = FreeCatalogProvider(ablage: ablage)
+        fromArchive(provider, "otr-old", collection: "oldtimeradio")
+        fromArchive(provider, "loose-old", collection: nil)
+        #expect(provider.mayKeep(itemId: id("otr-old")), "a document of the old form held a source")
+        #expect(provider.mayKeep(itemId: id("loose-old")))
+    }
+}
+#endif

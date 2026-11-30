@@ -29,7 +29,10 @@ final class FreeCatalogProvider: AudioProvider {
     /// The provider over a given home of its documents; one for the app,
     /// others for witnesses. `reader` is the index that says which source
     /// answered (the app's own; a witness tells the provider itself).
-    init(ablage: Ablage, reader: CatalogIndexShelfReader? = nil) {
+    /// `enabledSources` names the sources of archive.org whose switch is on;
+    /// without it all five count.
+    init(ablage: Ablage, reader: CatalogIndexShelfReader? = nil,
+         enabledSources: (@MainActor () -> Set<String>)? = nil) {
         self.ablage = ablage
         // A document there that does not read (before the first unlock) is
         // not an empty one: the memory starts empty, nothing is saved over it.
