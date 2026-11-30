@@ -63,10 +63,13 @@ final class FreeCatalogProvider: AudioProvider {
         // with the bars its answer carried; a witness without one tells it itself.
         if let reader {
             attaching = Task { [weak self] in
-                await reader.setOnAnswered { source in
+                let told: CatalogIndexShelfReader.Answered = { source in
                     let bars = await reader.bars(answeredBy: source)
                     await MainActor.run { _ = self?.indexAnswered(source: source, barred: bars) }
                 }
+                // A later run in the same process tells its new bars too.
+                await reader.setOnNewBars(told)
+                await reader.setOnAnswered(told)
             }
         }
     }

@@ -218,16 +218,31 @@ actor CatalogIndexShelfReader {
     /// What the answer of `source` barred, for the listener that heard it.
     func bars(answeredBy source: String) -> Set<String> { answeredBars[source] ?? [] }
 
+    /// Told when a source that answered already in this process answers
+    /// again with bars its earlier answer did not carry (a later run).
+    private var onNewBars: Answered?
+
+    /// Attaches the listener of new bars of a later answer.
+    func setOnNewBars(_ newBars: Answered?) { onNewBars = newBars }
+
     /// The source answered with these rows: its bars first, then the answer.
+    /// The bars of every answer are kept, not only the first one's; a later
+    /// answer that bars more tells `onNewBars`, the first tells `onAnswered`.
     private func noteAnswered(_ source: String, entries: [CatalogIndexShelf.Entry]) async {
-        if !answered.contains(source) {
-            answeredBars[source] = Set(entries.compactMap { entry in
-                let doc = CatalogIndexShelf.doc(entry, source: source)
-                guard doc.mayLoad == false, let identifier = doc.identifier else { return nil }
-                return FreeCatalog.archivePrefix + identifier
-            })
+        let bars: Set<String> = Set(entries.compactMap { entry -> String? in
+            let doc = CatalogIndexShelf.doc(entry, source: source)
+            guard doc.mayLoad == false, let identifier = doc.identifier else { return nil }
+            return FreeCatalog.archivePrefix + identifier
+        })
+        let before = answeredBars[source]
+        answeredBars[source] = bars
+        guard answered.contains(source) else {
+            await noteAnswered(source)
+            return
         }
-        await noteAnswered(source)
+        guard !bars.isSubset(of: before ?? []) else { return }
+        Logger.library.notice("CATALOG index \(source, privacy: .public) answered again with new bars=\(bars.subtracting(before ?? []).count)")
+        await onNewBars?(source)
     }
 
     /// A whole run of the index took `source` (taken or unchanged): that is

@@ -14,13 +14,13 @@ enum LocalAddress {
     static var settings: URL? { URL(string: UIApplication.openSettingsURLString) }
 
     /// The folder the app writes its exports into, to share them.
-    static var exportsFolder: URL {
+    nonisolated static var exportsFolder: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("exports", isDirectory: true)
     }
 
     /// An exported file that may be shared: a file in `folder`, its path
     /// read with `..` resolved, so no step leads out of it.
-    static func exportedFile(_ url: URL, folder: URL = exportsFolder) -> URL? {
+    nonisolated static func exportedFile(_ url: URL, folder: URL = exportsFolder) -> URL? {
         guard url.isFileURL else { return nil }
         let inside = folder.standardizedFileURL.path
         let base = inside.hasSuffix("/") ? inside : inside + "/"
@@ -30,7 +30,7 @@ enum LocalAddress {
 
     /// An export that was shared goes: it may carry the access of a private
     /// feed. Only a file in the folder of exports; anything else stays.
-    static func discardExport(_ url: URL, folder: URL = exportsFolder) {
+    nonisolated static func discardExport(_ url: URL, folder: URL = exportsFolder) {
         guard let file = exportedFile(url, folder: folder) else {
             Logger.library.error("EXPORT not discarded: the file lies outside the folder of exports")
             return
@@ -45,8 +45,14 @@ enum LocalAddress {
         }
     }
 
+    /// The start's clearing, off the main actor: `@concurrent` on purpose,
+    /// a plain `nonisolated async` function would run on its caller's
+    /// executor, and the caller is the start on the main actor.
+    @concurrent nonisolated static func clearExportsAtStart() async { clearExports() }
+
     /// Every export left from a run that ended before its share closed goes.
-    static func clearExports(folder: URL = exportsFolder) {
+    /// It reads and deletes files: the start runs it off the main thread.
+    nonisolated static func clearExports(folder: URL = exportsFolder) {
         let left: [URL]
         do {
             left = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)

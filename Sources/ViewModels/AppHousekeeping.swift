@@ -119,8 +119,8 @@ enum AppHousekeeping {
         // after the downloads' scan, inside the sweep's own task.
         Artwork.sweep()
         // An export whose share did not close in its run may carry the
-        // access of a private feed: it goes at the start.
-        LocalAddress.clearExports()
+        // access of a private feed: it goes at the start, off the main thread.
+        Task { await LocalAddress.clearExportsAtStart() }
         // Once per server address: this device's stores take Navidrome's
         // new ids, after the server reported 0.64 or later.
         Task { await NavidromeRekeyRun.runIfDue(by: "maintenance") }

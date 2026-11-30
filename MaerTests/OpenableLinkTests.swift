@@ -274,11 +274,13 @@ struct LocalAddressTests {
         #expect(sheet.prefix(400).contains("LocalAddress.discardExport("), "the share of the OPML keeps its file after it closes")
         let housekeeping = try FetchAnswerTests.squeezedSource("Sources/ViewModels/AppHousekeeping.swift")
         let maintenance = housekeeping.components(separatedBy: "static func maintenance() {").dropFirst().first ?? ""
-        #expect(maintenance.prefix(600).contains("LocalAddress.clearExports()"), "the start leaves the exports of an earlier run")
-        // Reading and deleting files stays off the main thread.
-        #expect(maintenance.prefix(600).contains("Task.detached(priority: .utility) { LocalAddress.clearExports() }"),
-                "the start clears the exports on the main thread")
+        // Reading and deleting files stays off the main thread: the start
+        // awaits the clearing that leaves the main actor (`@concurrent`).
+        #expect(maintenance.prefix(600).contains("Task { await LocalAddress.clearExportsAtStart() }"),
+                "the start leaves the exports of an earlier run, or clears them on the main thread")
         let address = try FetchAnswerTests.squeezedSource("Sources/Views/LocalAddress.swift")
+        #expect(address.contains("@concurrent nonisolated static func clearExportsAtStart() async { clearExports() }"),
+                "the clearing at the start does not leave the main actor")
         #expect(address.contains("nonisolated static func clearExports("), "clearing the exports is tied to the main actor")
     }
 

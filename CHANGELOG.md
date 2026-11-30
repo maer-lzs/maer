@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A title your service holds back later stays held while the app runs.**
+When the daily catalog update of your Mär Sync service held back a title
+of archive.org that it had allowed before, the app learned it only after
+a restart. Now it holds the title back as soon as the update arrives.
+
 **Private feed addresses are hidden everywhere the app shows them.** The
 podcast settings, the list of feeds not followed, the premium feeds
 section and the app's logs hid only some kinds of access codes in a feed
