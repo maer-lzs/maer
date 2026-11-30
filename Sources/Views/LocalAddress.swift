@@ -26,4 +26,10 @@ enum LocalAddress {
         guard url.standardizedFileURL.path.hasPrefix(base) else { return nil }
         return url
     }
+
+    /// An export that was shared goes: it may carry the access of a private feed.
+    static func discardExport(_ url: URL, folder: URL = exportsFolder) {}
+
+    /// Every export left from a run that ended before its share closed goes.
+    static func clearExports(folder: URL = exportsFolder) {}
 }

@@ -236,5 +236,60 @@ struct LocalAddressTests {
     func theSettingsPageStays() {
         #expect(LocalAddress.settings?.absoluteString == UIApplication.openSettingsURLString)
     }
+
+    // MARK: - An export does not stay
+
+    private func exportIn(_ folder: URL, named name: String = "maer-subscriptions.opml") throws -> URL {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent(name)
+        try Data("<opml/>".utf8).write(to: file)
+        return file
+    }
+
+    @Test("a shared export goes once its share closes")
+    func aSharedExportGoes() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("exports-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = try exportIn(folder)
+        LocalAddress.discardExport(file, folder: folder)
+        #expect(!FileManager.default.fileExists(atPath: file.path), "the shared export stayed in the folder")
+    }
+
+    @Test("the exports left from an earlier run go at the start")
+    func leftExportsGoAtTheStart() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("exports-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = try exportIn(folder)
+        let second = try exportIn(folder, named: "older.opml")
+        LocalAddress.clearExports(folder: folder)
+        #expect(!FileManager.default.fileExists(atPath: first.path) && !FileManager.default.fileExists(atPath: second.path),
+                "an export of an earlier run stayed")
+    }
+
+    @Test("Fence: the share of the OPML discards its file when it closes, and the start clears the folder", .needsTheSources)
+    func theShareAndTheStartDiscard() throws {
+        let view = try FetchAnswerTests.squeezedSource("Sources/Views/PodcastSourceView.swift")
+        let sheet = view.components(separatedBy: ".sheet(isPresented: Binding(get: { opmlShareURL != nil }").dropFirst().first ?? ""
+        #expect(!sheet.isEmpty, "the precondition: the share of the OPML reads")
+        #expect(sheet.prefix(400).contains("LocalAddress.discardExport("), "the share of the OPML keeps its file after it closes")
+        let housekeeping = try FetchAnswerTests.squeezedSource("Sources/ViewModels/AppHousekeeping.swift")
+        let maintenance = housekeeping.components(separatedBy: "static func maintenance() {").dropFirst().first ?? ""
+        #expect(maintenance.prefix(600).contains("LocalAddress.clearExports()"), "the start leaves the exports of an earlier run")
+    }
+
+    // MARK: - What must keep working
+
+    @Test("discarding touches nothing outside the folder of exports")
+    func discardingStaysInTheFolder() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("exports-\(UUID().uuidString)", isDirectory: true)
+        let elsewhere = FileManager.default.temporaryDirectory.appendingPathComponent("elsewhere-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+            try? FileManager.default.removeItem(at: elsewhere)
+        }
+        let outside = try exportIn(elsewhere)
+        LocalAddress.discardExport(outside, folder: folder)
+        #expect(FileManager.default.fileExists(atPath: outside.path), "a file outside the folder of exports was removed")
+    }
 }
 #endif
