@@ -281,11 +281,44 @@ struct LogSecretFenceTests {
         #expect(LogSecretFence.forbiddenCalls(in: "let blueprint(x)\nsprint(y)\nfootprint(z)") == 0)
     }
 
-    @Test("a feed address through its mask and a count are no hit")
+    @Test("a feed address through the shown form, a history line, a count and a nil question are no hit; the mask of the query alone is")
     func theRulesOfHarmless() {
-        #expect(LogSecretFence.hits(in: "Logger.rss.notice(\"f=\\(PodcastIdentity.maskedFeedURL(feedURL), privacy: .public)\")").isEmpty)
+        #expect(LogSecretFence.hits(in: "Logger.rss.notice(\"f=\\(PodcastIdentity.shownFeedAddress(feedURL), privacy: .public)\")").isEmpty)
+        #expect(LogSecretFence.hits(in: "Logger.rss.notice(\"f=\\(SyncHistory.redactedFeedLine(line), privacy: .public)\")").isEmpty)
         #expect(LogSecretFence.hits(in: "Logger.rss.notice(\"n=\\(feeds.count)\")").isEmpty)
         #expect(LogSecretFence.hits(in: "Logger.rss.notice(\"a=\\(self.access != nil, privacy: .public)\")").isEmpty)
+        // The mask of the query leaves access in the path readable.
+        #expect(!LogSecretFence.hits(in: "Logger.rss.notice(\"f=\\(PodcastIdentity.maskedFeedURL(feedURL), privacy: .public)\")").isEmpty)
+    }
+
+    /// `maskedFeedURL` is the form the identity of a show is hashed from;
+    /// nothing outside `PodcastIdentity` shows or logs it.
+    nonisolated static let maskStock: [String: (count: Int, reason: String)] = [
+        "PodcastIdentity.swift": (2, "the identity is hashed from it, and the shown form masks through it"),
+    ]
+
+    @Test("Fence: the mask of the query is called only where the identity is made and the shown form built", .needsTheSources)
+    @MainActor
+    func theMaskStaysInTheIdentity() throws {
+        var counts: [String: Int] = [:]
+        for (name, text) in LogSecretFence.sources() {
+            let found = SyncContractFenceTests.stripped(text).components(separatedBy: "maskedFeedURL(").count - 1
+                - (text.contains("static func maskedFeedURL(") ? 1 : 0)
+            if found > 0 { counts[name] = found }
+        }
+        let drift = StockDrift.findings(counts: counts, stock: Self.maskStock.mapValues(\.count))
+        #expect(drift.isEmpty, "the mask of the query outside the identity: \(drift)")
+    }
+
+    @Test("Fence: the pages that show a feed address show it through the shown form", .needsTheSources)
+    func thePagesShowTheShownForm() throws {
+        for file in ["Sources/Views/PodcastSourceView.swift", "Sources/Views/Podcasts/NotFollowedRow.swift",
+                     "Sources/Views/Podcasts/PremiumFeedsSection.swift"] {
+            let text = try SourceTree.text(SourceTree.root.appendingPathComponent(file))
+            #expect(text.contains("PodcastIdentity.shownFeedAddress("), "\(file) does not show the shown form")
+        }
+        let history = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/SyncHistoryView.swift"))
+        #expect(history.contains("SyncHistory.redactedFeedLine("), "the history page does not read its lines through the rule")
     }
 
     @Test("Fence: no log line in Sources shows a secret; the harmless hits are the stock, each with its reason", .needsTheSources)
