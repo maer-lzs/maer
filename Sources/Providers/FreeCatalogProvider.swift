@@ -198,9 +198,11 @@ final class FreeCatalogProvider: AudioProvider {
     /// answer bars and the items it lets load, whose bar of this source it
     /// lifts in the same process; a bar of another source stays. When the
     /// last held source answered, the bars are written anew; says whether
-    /// they were.
+    /// they were. `whole` false is a single row shown: it speaks for its
+    /// source as before, but is no whole answer of it, so it does not count
+    /// toward the fall of a bar of no known source.
     @discardableResult
-    func indexAnswered(source: String, barred: Set<String> = [], lifted: Set<String> = []) -> Bool {
+    func indexAnswered(source: String, barred: Set<String> = [], lifted: Set<String> = [], whole: Bool = true) -> Bool {
         guard CatalogIndexShelf.sources.contains(source) else { return false }
         let wasHeld = heldSources.contains(source)
         // What the document holds of this answer: the source's own bars and
@@ -211,9 +213,9 @@ final class FreeCatalogProvider: AudioProvider {
         barsBySource[source, default: []].formUnion(barred)
         liftsBySource[source, default: []].subtract(barred)
         liftsBySource[source, default: []].formUnion(lifted)
-        answeredHere.insert(source)
+        if whole { answeredHere.insert(source) }
         // A bar of no known source falls once every switched-on source
-        // answered in this process and one of them lets the item load:
+        // answered wholly in this process and one of them lets the item load:
         // none of them bars it, or its own set holds it.
         if enabledSources().intersection(CatalogIndexShelf.sources).isSubset(of: answeredHere) {
             barsOfNoSource.subtract(liftsBySource.values.joined())
@@ -532,7 +534,7 @@ final class FreeCatalogProvider: AudioProvider {
         // about whose bar it would be.
         if let load = doc.mayLoad {
             if let source = CatalogIndexShelf.source(ofCollections: doc.collection?.values ?? []) {
-                indexAnswered(source: source, barred: load ? [] : [id], lifted: load ? [id] : [])
+                indexAnswered(source: source, barred: load ? [] : [id], lifted: load ? [id] : [], whole: false)
             } else if !load, barsOfNoSource.insert(id).inserted {
                 settleBars()
                 if heldSources.isEmpty { saveBars() }
