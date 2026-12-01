@@ -11,7 +11,8 @@ a restart. Now it holds the title back as soon as the update arrives.
 the daily catalog update of your Mär Sync service allowed a title of
 archive.org again that it had held back, the app kept holding it back
 until a restart. Now the title may be kept on the device as soon as the
-update arrives, and it stays free after a restart.
+update arrives, and it stays free after a restart. A title that another
+catalog of the service still holds back stays held.
 
 **Private feed addresses are hidden everywhere the app shows them.** The
 podcast settings, the list of feeds not followed, the premium feeds

@@ -218,12 +218,17 @@ struct IndexBarRestartTests {
         let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Providers/FreeCatalogProvider.swift"))
         let changes = source.components(separatedBy: "indexBarred.").count - 1
         let reads = source.components(separatedBy: "indexBarred.contains(").count - 1
-        // Two at the row of the index, two at the answer of a source, which
-        // carries the bars of its rows and lifts the bars of rows it lets
-        // load, also when no shelf of it is shown.
-        #expect(changes - reads == 4, "the bars change elsewhere than where the index is read: \(changes - reads)")
-        #expect(source.contains("indexBarred.formUnion(barred)"), "the answer of a source does not carry its bars")
-        #expect(source.contains("indexBarred.subtract(lifted)"), "the answer of a source does not lift its bars")
+        // The whole set is only read; it is set in one place, from the bars
+        // of each source.
+        #expect(changes - reads == 0, "the bars change elsewhere than where the index is read: \(changes - reads)")
+        #expect(source.components(separatedBy: "indexBarred = ").count - 1 == 1, "the bars are set in more than one place")
+        // The bars of a source change only at its answer, which carries the
+        // bars of its rows and lifts the bars of rows it lets load, also when
+        // no shelf of it is shown; the row of the index answers through it.
+        let bySource = source.components(separatedBy: "barsBySource[").count - 1
+        #expect(bySource == 2, "the bars of a source change elsewhere than at its answer: \(bySource)")
+        #expect(source.contains("barsBySource[source, default: []].formUnion(barred)"), "the answer of a source does not carry its bars")
+        #expect(source.contains("barsBySource[source, default: []].subtract(lifted)"), "the answer of a source does not lift its bars")
         let body = source.components(separatedBy: "if let load = doc.mayLoad {").dropFirst().first ?? ""
         let block = body.components(separatedBy: "\n        }\n").first ?? ""
         #expect(block.contains("saveBars()"), "a change of the bars is not written")

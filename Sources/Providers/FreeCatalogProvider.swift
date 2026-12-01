@@ -51,8 +51,13 @@ final class FreeCatalogProvider: AudioProvider {
         // the old form for all five.
         switch ablage.loadNow(BarsDocument.self, name: Self.barsDocument) {
         case .loaded(let document):
-            indexBarred = Set(document.bars)
+            // A bar the document names no source for (an earlier form) is
+            // held for every source until all switched-on ones answered.
+            let bySource = (document.bySource ?? [:]).mapValues { Set($0) }
+            barsBySource = bySource
+            barsOfNoSource = Set(document.bars).subtracting(bySource.values.joined())
             spokenFor = Set(document.sources ?? CatalogIndexShelf.sources)
+            settleBars()
         case .fresh:
             Logger.library.notice("CATALOG index bars held: no document, every switched-on source of archive.org until the index answered")
             // Every source switched off: nothing to wait for, the document comes now.
@@ -123,19 +128,36 @@ final class FreeCatalogProvider: AudioProvider {
     private var statedLicence: Set<String> = []
     /// The items the index of the service bars from the library (`laden`
     /// false), until it lifts the bar; kept on the device across restarts.
+    /// It follows from the bars of each source and changes only in
+    /// `settleBars()`.
     private var indexBarred: Set<String> = []
+    /// The bars by the source that bars them. Sources share archive.org
+    /// identifiers: an item one source lets load stays barred while another
+    /// source bars it.
+    private var barsBySource: [String: Set<String>] = [:]
+    /// Bars whose source is not known: from a document of an earlier form,
+    /// or a row of the index whose collection names no source.
+    private var barsOfNoSource: Set<String> = []
+    /// The sources that answered in this process, and the items each one's
+    /// answers let load.
+    private var answeredHere: Set<String> = []
+    private var liftsBySource: [String: Set<String>] = [:]
     /// The bars on the device (`indexBarred`), so they outlast a restart.
     nonisolated static let barsDocument = "catalog-index-bars.json"
-    /// The document of the bars: the barred items and the sources it speaks
-    /// for. The old form, a bare list, speaks for all five; a build that
-    /// wrote it knew no switches.
+    /// The document of the bars: the barred items, the sources it speaks
+    /// for and which source bars which item (`bySource`). The old form, a
+    /// bare list, speaks for all five; a build that wrote it knew no
+    /// switches. A document without `bySource` names no source per bar; a
+    /// build before it reads `bars` and leaves the rest.
     nonisolated struct BarsDocument: Codable, Equatable, Sendable {
         var bars: [String]
         var sources: [String]?
+        var bySource: [String: [String]]?
 
-        init(bars: [String], sources: [String]?) {
+        init(bars: [String], sources: [String]?, bySource: [String: [String]]? = nil) {
             self.bars = bars
             self.sources = sources
+            self.bySource = bySource
         }
 
         init(from decoder: Decoder) throws {
@@ -145,6 +167,7 @@ final class FreeCatalogProvider: AudioProvider {
             do {
                 bars = try decoder.singleValueContainer().decode([String].self)
                 sources = nil
+                bySource = nil
                 return
             } catch DecodingError.typeMismatch {
                 // No list: the new form, read below.
@@ -152,6 +175,7 @@ final class FreeCatalogProvider: AudioProvider {
             let keyed = try decoder.container(keyedBy: CodingKeys.self)
             bars = try keyed.decode([String].self, forKey: .bars)
             sources = try keyed.decodeIfPresent([String].self, forKey: .sources)
+            bySource = try keyed.decodeIfPresent([String: [String]].self, forKey: .bySource)
         }
     }
 
@@ -171,16 +195,27 @@ final class FreeCatalogProvider: AudioProvider {
     private var pendingBarSave: Task<Void, Never>?
 
     /// The index answered for `source` in this run, with the items its
-    /// answer bars and the items it lets load, whose bar it lifts in the same
-    /// process. When the last held source answered, the bars are written
-    /// anew; says whether they were.
+    /// answer bars and the items it lets load, whose bar of this source it
+    /// lifts in the same process; a bar of another source stays. When the
+    /// last held source answered, the bars are written anew; says whether
+    /// they were.
     @discardableResult
     func indexAnswered(source: String, barred: Set<String> = [], lifted: Set<String> = []) -> Bool {
         guard CatalogIndexShelf.sources.contains(source) else { return false }
         let wasHeld = heldSources.contains(source)
         let before = indexBarred
-        indexBarred.subtract(lifted)
-        indexBarred.formUnion(barred)
+        barsBySource[source, default: []].subtract(lifted)
+        barsBySource[source, default: []].formUnion(barred)
+        liftsBySource[source, default: []].subtract(barred)
+        liftsBySource[source, default: []].formUnion(lifted)
+        answeredHere.insert(source)
+        // A bar of no known source falls once every switched-on source
+        // answered in this process and one of them lets the item load:
+        // none of them bars it, or its own set holds it.
+        if enabledSources().intersection(CatalogIndexShelf.sources).isSubset(of: answeredHere) {
+            barsOfNoSource.subtract(liftsBySource.values.joined())
+        }
+        settleBars()
         spokenFor.insert(source)
         if wasHeld, heldSources.isEmpty {
             Logger.library.notice("CATALOG index bars written anew: every switched-on source of archive.org answered in this run")
@@ -189,6 +224,12 @@ final class FreeCatalogProvider: AudioProvider {
         }
         if indexBarred != before, heldSources.isEmpty { saveBars() }
         return false
+    }
+
+    /// The one place the bars change: every source's bars and those of no
+    /// known source together.
+    private func settleBars() {
+        indexBarred = barsBySource.values.reduce(into: barsOfNoSource) { $0.formUnion($1) }
     }
 
     /// Whether the caution holds this title of archive.org.
@@ -205,7 +246,8 @@ final class FreeCatalogProvider: AudioProvider {
     /// would not read either.
     private func saveBars() {
         barSaves += 1
-        let toSave = BarsDocument(bars: Array(indexBarred).sorted(), sources: Array(spokenFor).sorted())
+        let bySource = barsBySource.filter { !$0.value.isEmpty }.mapValues { Array($0).sorted() }
+        let toSave = BarsDocument(bars: Array(indexBarred).sorted(), sources: Array(spokenFor).sorted(), bySource: bySource)
         let unread = ablage.liesUnreadInPlace(Self.barsDocument)
         let previous = pendingBarSave
         pendingBarSave = Task { [ablage] in
@@ -481,12 +523,15 @@ final class FreeCatalogProvider: AudioProvider {
         // Each change is written once. A row of the index is an answer of
         // its source; while a held document waits for other sources it is
         // not written, it is written anew once the last one answered.
+        // The row bars or lifts for its own source; a row whose collection
+        // names no source bars for none known, and its lift says nothing
+        // about whose bar it would be.
         if let load = doc.mayLoad {
-            let changed = load ? indexBarred.remove(id) != nil : indexBarred.insert(id).inserted
-            let source = CatalogIndexShelf.source(ofCollections: doc.collection?.values ?? [])
-            let writtenAnew = source.map { indexAnswered(source: $0) } ?? false
-            if changed, !writtenAnew, heldSources.isEmpty {
-                saveBars()
+            if let source = CatalogIndexShelf.source(ofCollections: doc.collection?.values ?? []) {
+                indexAnswered(source: source, barred: load ? [] : [id], lifted: load ? [id] : [])
+            } else if !load, barsOfNoSource.insert(id).inserted {
+                settleBars()
+                if heldSources.isEmpty { saveBars() }
             }
         }
         if indexBarred.contains(id) || heldByCaution(doc) {
