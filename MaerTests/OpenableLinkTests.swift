@@ -266,6 +266,20 @@ struct LocalAddressTests {
                 "an export of an earlier run stayed")
     }
 
+    @Test("the export of a build before the folder of exports goes at the start too; nothing else beside it")
+    func theOldExportGoesAtTheStart() throws {
+        let above = FileManager.default.temporaryDirectory.appendingPathComponent("above-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: above) }
+        let folder = above.appendingPathComponent("exports", isDirectory: true)
+        _ = try exportIn(folder)
+        // The earlier build wrote its export straight into the folder above.
+        let old = try exportIn(above)
+        let other = try exportIn(above, named: "other.opml")
+        LocalAddress.clearExports(folder: folder)
+        #expect(!FileManager.default.fileExists(atPath: old.path), "the export of the earlier build stayed")
+        #expect(FileManager.default.fileExists(atPath: other.path), "a file beside it that is no export went")
+    }
+
     @Test("Fence: the share of the OPML discards its file when it closes, and the start clears the folder", .needsTheSources)
     func theShareAndTheStartDiscard() throws {
         let view = try FetchAnswerTests.squeezedSource("Sources/Views/PodcastSourceView.swift")

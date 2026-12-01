@@ -108,11 +108,15 @@ struct GPodderConflictResolutionView: View {
 
     /// Prefer a subscribed show's title (local feeds); else a compact URL.
     private func displayName(feed: String, raw: String?) -> String {
-        if let show = PodcastSubscriptions.shared.shows.first(where: {
+        let title = PodcastSubscriptions.shared.shows.first(where: {
             PodcastIdentity.normalizeFeedURL($0.feedURL) == feed
-        }), !show.title.isEmpty {
-            return show.title
-        }
+        })?.title
+        return Self.shownName(feed: feed, raw: raw, title: title)
+    }
+
+    /// The name a feed of the conflict shows: the show's title, else the address.
+    nonisolated static func shownName(feed: String, raw: String?, title: String?) -> String {
+        if let title, !title.isEmpty { return title }
         guard let raw, let url = URL(string: raw) else { return raw ?? feed }
         return (url.host ?? "") + url.path
     }

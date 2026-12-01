@@ -1830,6 +1830,8 @@ extension ProjectFileIntegrityTests {
         "ueber", "über", "sich", "der", "den", "des", "das", "nie", "ein", "zu", "von", "im",
         "wie", "dass", "sind", "kann", "muss", "bei", "nach", "aus", "ohne", "immer", "schon",
         "hier", "dort", "wir", "ich", "zum", "zur", "vom",
+        // A comment of a few words can carry none of the above.
+        "zurueck", "zurück", "spaet", "spät", "jetzt", "nur", "aber", "dann",
     ]
 
     static func germanWords(in comment: String) -> [String] {

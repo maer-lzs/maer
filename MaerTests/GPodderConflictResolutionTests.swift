@@ -157,5 +157,26 @@ struct GPodderConflictResolutionTests {
         // No conflict feeds beyond a/c → shared b always stays.
         #expect(a.converged.contains("b"))
     }
+
+    // MARK: - The name a feed of the conflict shows
+
+    @Test("a feed with access in its path shows only scheme and host, with or without its raw address")
+    func aPrivatePathIsNotShown() {
+        let raw = "https://feeds.example.com/podcast/1/private/abc123.rss"
+        let feed = PodcastIdentity.normalizeFeedURL(raw)
+        for shown in [GPodderConflictResolutionView.shownName(feed: feed, raw: raw, title: nil),
+                      GPodderConflictResolutionView.shownName(feed: feed, raw: nil, title: "")] {
+            #expect(!shown.contains("private") && !shown.contains("abc123"), "the conflict page shows the access: \(shown)")
+        }
+        #expect(GPodderConflictResolutionView.shownName(feed: feed, raw: raw, title: nil) == "https://feeds.example.com/…")
+    }
+
+    @Test("a title is shown, and an open address stays readable")
+    func aTitleAndAnOpenAddress() {
+        let raw = "https://feeds.example.com/show.rss"
+        let feed = PodcastIdentity.normalizeFeedURL(raw)
+        #expect(GPodderConflictResolutionView.shownName(feed: feed, raw: raw, title: "A Show") == "A Show")
+        #expect(GPodderConflictResolutionView.shownName(feed: feed, raw: raw, title: nil) == raw)
+    }
 }
 #endif

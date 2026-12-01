@@ -64,6 +64,16 @@ struct ExportStaysHomeTests {
                 "the directory and the export are asked past the path")
     }
 
+    @Test("a secret after the hash counts by the same names as in the query; an ordinary fragment does not")
+    func aFragmentCarriesAccessByTheSameNames() {
+        for raw in ["https://feeds.example/show.xml#token=abc", "https://feeds.example/show.xml?x=1#api_key=abc"] {
+            #expect(PodcastFeedAddress.carriesAccess(raw), "\(raw) left the device")
+        }
+        for raw in ["https://feeds.example/show.xml#t=30", "https://feeds.example/show.xml#token="] {
+            #expect(!PodcastFeedAddress.carriesAccess(raw), "\(raw) was held back")
+        }
+    }
+
     @Test("secret in the address: other names, user and password without a scheme; an ordinary address does not")
     func anAddressCarriesAccessByAnyName() {
         for raw in ["https://feeds.example/show.xml?api_key=abc", "https://feeds.example/show.xml?access_token=abc",
