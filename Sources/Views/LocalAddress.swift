@@ -50,9 +50,24 @@ enum LocalAddress {
     /// executor, and the caller is the start on the main actor.
     @concurrent nonisolated static func clearExportsAtStart() async { clearExports() }
 
-    /// Every export left from a run that ended before its share closed goes.
+    /// The one export a build before the folder of exports wrote, straight
+    /// into the folder above it; it may carry the access of a private feed.
+    nonisolated static let oldExportName = "maer-subscriptions.opml"
+
+    /// Every export left from a run that ended before its share closed goes,
+    /// and at every start the export of a build before the folder of exports
+    /// (`oldExportName`, beside the folder), nothing else there.
     /// It reads and deletes files: the start runs it off the main thread.
     nonisolated static func clearExports(folder: URL = exportsFolder) {
+        let old = folder.deletingLastPathComponent().appendingPathComponent(oldExportName)
+        do {
+            try FileManager.default.removeItem(at: old)
+            Logger.library.notice("EXPORT of an earlier build cleared at the start")
+        } catch CocoaError.fileNoSuchFile {
+            // None left: the usual case.
+        } catch {
+            Logger.library.error("EXPORT of an earlier build not cleared: \(FailureReason.of(error), privacy: .public)")
+        }
         let left: [URL]
         do {
             left = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)

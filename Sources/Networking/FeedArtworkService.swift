@@ -128,7 +128,8 @@ actor FeedArtworkService {
 
     /// One line per network fetch of a feed head, in the shape of the
     /// catalogue's metadata line, so a device log counts both the same way:
-    /// runs, and why each one ended. The feed address is masked.
+    /// runs, and why each one ended. The feed address comes in its shown
+    /// form (`shownFeedAddress`), which hides access in the query and the path.
     nonisolated static func fetchLine(feed: String, status: Int?, bytes: Int, ms: Int, reason: String) -> String {
         "FEEDART fetch feed=\(feed) status=\(status.map(String.init) ?? "-") bytes=\(bytes) ms=\(ms) reason=\(reason)"
     }

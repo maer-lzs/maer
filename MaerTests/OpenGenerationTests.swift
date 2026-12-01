@@ -46,7 +46,7 @@ struct OpenGateTests {
         var gate = OpenGate()
         let a = gate.begin(itemId: "A", restart: false)!
         _ = gate.begin(itemId: "B", restart: false)
-        gate.finish(a)                       // A kehrt spaet zurueck
+        gate.finish(a)                       // A returns late
         // B still keeps its coalescing protection.
         #expect(gate.begin(itemId: "B", restart: false) == nil)
     }

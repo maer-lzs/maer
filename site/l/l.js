@@ -159,13 +159,15 @@
     if (!raw) { return false; }
     var text = raw.trim();
     if (pathCarriesAccess(text)) { return true; }
-    var q = text.indexOf("?");
-    if (q >= 0) {
-      var pairs = text.slice(q + 1).split("&");
-      for (var i = 0; i < pairs.length; i++) {
-        var at = pairs[i].indexOf("=");
-        if (at > 0 && at < pairs[i].length - 1 && namesAccess(pairs[i].slice(0, at))) { return true; }
-      }
+    // The pairs of the query and those after a "#" count by the same names.
+    var hash = text.indexOf("#");
+    var beforeHash = hash >= 0 ? text.slice(0, hash) : text;
+    var q = beforeHash.indexOf("?");
+    var pairs = q >= 0 ? beforeHash.slice(q + 1).split("&") : [];
+    if (hash >= 0) { pairs = pairs.concat(text.slice(hash + 1).split("&")); }
+    for (var i = 0; i < pairs.length; i++) {
+      var at = pairs[i].indexOf("=");
+      if (at > 0 && at < pairs[i].length - 1 && namesAccess(pairs[i].slice(0, at))) { return true; }
     }
     var scheme = text.indexOf("://");
     var rest = scheme >= 0 ? text.slice(scheme + 3) : text;

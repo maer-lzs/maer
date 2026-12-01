@@ -92,7 +92,9 @@ struct SharedLinkPageAccessTests {
                      "monkey", "sigma", "bypass", "compass", "page", "id", "format"]
         var addresses = names.map { "https://img.example/a.png?\($0)=v" }
         addresses += ["https://img.example/a.png?token=", "https://img.example/a.png?=x",
-                      "https://u@img.example/a.png", "https://img.example/a@b.png", "https://img.example/a.png#x@y"]
+                      "https://u@img.example/a.png", "https://img.example/a@b.png", "https://img.example/a.png#x@y",
+                      "https://img.example/a.png#token=v", "https://img.example/a.png?x=1#api_key=v",
+                      "https://img.example/a.png#t=30"]
         addresses += ExportStaysHomeTests.openPaths + ExportStaysHomeTests.secretPaths
         for address in addresses {
             let shown = try Self.station(cover: address, audio: "https://s.example/a.mp3").cover == address

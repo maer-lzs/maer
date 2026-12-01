@@ -144,18 +144,25 @@ nonisolated enum PodcastFeedAddress {
     /// the premium names or a name with an access part, a segment of its
     /// path that says access (`pathCarriesAccess`), or a user or password
     /// before its host (also written without a scheme). Such an address
-    /// stays home. The page on maer.fm (`site/l/l.js`) asks the same
+    /// stays home. The pairs after a `#` count by the same names as those
+    /// of the query. The page on maer.fm (`site/l/l.js`) asks the same
     /// question with the same four lists.
     static func carriesAccess(_ raw: String) -> Bool {
         if isTokenFeedURL(raw) { return true }
         if pathCarriesAccess(raw) { return true }
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let q = text.firstIndex(of: "?"),
-           text[text.index(after: q)...].split(separator: "&").contains(where: { pair in
-               let parts = pair.split(separator: "=", maxSplits: 1)
-               let name = parts.first.map(String.init) ?? ""
-               return parts.count == 2 && !parts[1].isEmpty && namesAccess(name)
-           }) {
+        let hash = text.firstIndex(of: "#")
+        let beforeHash = text[..<(hash ?? text.endIndex)]
+        var pairs: [Substring] = []
+        if let q = beforeHash.firstIndex(of: "?") {
+            pairs += beforeHash[beforeHash.index(after: q)...].split(separator: "&")
+        }
+        if let hash { pairs += text[text.index(after: hash)...].split(separator: "&") }
+        if pairs.contains(where: { pair in
+            let parts = pair.split(separator: "=", maxSplits: 1)
+            let name = parts.first.map(String.init) ?? ""
+            return parts.count == 2 && !parts[1].isEmpty && namesAccess(name)
+        }) {
             return true
         }
         guard let url = URL(string: text.contains("://") ? text : "https://" + text) else { return false }

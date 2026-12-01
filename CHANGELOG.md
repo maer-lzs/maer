@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+**The gpodder conflict page no longer shows a private feed's access.**
+When a feed on the page had no show title, the page showed its host and
+path, and a private feed's access code in the path stood on the screen.
+Now it shows the address the way the other pages do, with the private
+part hidden.
+
+**An old subscription export no longer stays on the device.** An OPML
+export made by an older version could stay in the app's temporary
+folder when its share never closed, and it may carry private feed
+addresses. The app now removes it at every start.
+
+**An access code after the hash sign keeps a feed private.** A feed
+address that carried its access code after a `#` was treated as open.
+It now stays out of exports and directory requests like any other
+private feed, and the shared link page treats it the same way.
+
 **A title your service holds back later stays held while the app runs.**
 When the daily catalog update of your Mär Sync service held back a title
 of archive.org that it had allowed before, the app learned it only after
