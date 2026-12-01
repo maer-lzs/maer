@@ -47,7 +47,7 @@ struct MaerSyncAddressTravelTests {
         let b = device(cloud, now: 2000)
         defer { cleanup(a.suite); cleanup(b.suite) }
         let token = "tok-GEHEIM-4711"
-        let access = MaerSyncAccess(baseURL: URL(string: "https://sync.example.net")!, token: token)
+        let access = MaerSyncAccess(baseURL: URL(string: "https://sync.example.net")!, token: Secret(token))
 
         MaerSyncSignIn.rememberAddress(access, defaults: a.defaults)
         a.sync.noteKnownServers()

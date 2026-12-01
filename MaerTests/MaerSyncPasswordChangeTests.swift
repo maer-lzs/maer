@@ -48,7 +48,7 @@ struct MaerSyncPasswordChangeTests {
             let sent = transport.passwordChanges[0]
             #expect(sent.current == .secret("das alte passwort"), "the move is the one time the old password travels")
             let fresh = try SignInDerivation.derive(password: "ein ganz neues passwort", salt: pickedSalt, rounds: 600_000)
-            #expect(sent.new == MaerSyncNewPassword(proof: fresh.proofBase64, salt: pickedSalt, rounds: 600_000))
+            #expect(sent.new == MaerSyncNewPassword(proof: Secret(fresh.proofBase64), salt: pickedSalt, rounds: 600_000))
             #expect(transport.tokenRequests == 0, "no sign-in way at all")
             // Invariant 3: feed comes from the NEW password only.
             #expect(FeedKeyStore.held(for: base) == fresh.feed)
@@ -64,7 +64,7 @@ struct MaerSyncPasswordChangeTests {
             let outcome = await change(transport)
             #expect(outcome == .signedIn(MaerSyncAccess(baseURL: base, token: "a-token"), account: "owner-a"))
             let current = try SignInDerivation.derive(password: "das alte passwort", salt: serviceSalt, rounds: 600_000)
-            #expect(transport.passwordChanges.first?.current == .proof(current.proofBase64))
+            #expect(transport.passwordChanges.first?.current == .proof(Secret(current.proofBase64)))
         }
     }
 

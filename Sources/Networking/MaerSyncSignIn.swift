@@ -201,7 +201,7 @@ enum MaerSyncSignIn {
         do {
             // Only the proof travels. The feed value stays on this device:
             // this password only ever travelled as its proof.
-            let token = try await transport.token(owner: account, proof: keys.proofBase64, device: device, at: base)
+            let token = try await transport.token(owner: account, proof: Secret(keys.proofBase64), device: device, at: base)
             FeedKeyStore.keep(keys.feed, for: base)
             Logger.library.notice("MAERSYNC signed in host=\(base.host ?? "-", privacy: .public)")
             return .signedIn(MaerSyncAccess(baseURL: base, token: token), account: account)
@@ -252,10 +252,10 @@ enum MaerSyncSignIn {
         let fresh: SignInDerivation.Keys
         do {
             switch salt.form {
-            case .secret: current = .secret(currentPassword)
+            case .secret: current = .secret(Secret(currentPassword))
             case .proof:
-                current = .proof(try await SignInDerivation.derived(password: currentPassword, salt: salt.salt,
-                                                                     rounds: salt.rounds, purpose: .current).proofBase64)
+                current = .proof(Secret(try await SignInDerivation.derived(password: currentPassword, salt: salt.salt,
+                                                                            rounds: salt.rounds, purpose: .current).proofBase64))
             }
             fresh = try await SignInDerivation.derived(password: newPassword, salt: newSalt,
                                                        rounds: SignInDerivation.minimumRounds, purpose: .new)
@@ -266,7 +266,7 @@ enum MaerSyncSignIn {
         do {
             let token = try await transport.changePassword(
                 owner: account, device: device, current: current,
-                new: MaerSyncNewPassword(proof: fresh.proofBase64, salt: newSalt, rounds: SignInDerivation.minimumRounds),
+                new: MaerSyncNewPassword(proof: Secret(fresh.proofBase64), salt: newSalt, rounds: SignInDerivation.minimumRounds),
                 at: base)
             FeedKeyStore.keep(fresh.feed, for: base)
             Logger.library.notice("MAERSYNC password changed host=\(base.host ?? "-", privacy: .public) form=\(salt.form.rawValue, privacy: .public)")
@@ -393,7 +393,7 @@ enum MaerSyncSignIn {
     static func store(_ access: MaerSyncAccess, owner: String) {
         AppStorageKeys.maerSyncURLValue = access.baseURL.absoluteString
         AppStorageKeys.maerSyncOwnerValue = owner
-        AppStorageKeys.setMaerSyncToken(access.token)
+        AppStorageKeys.setMaerSyncToken(access.token.reveal())
         // Only a sign-in lifts a sign-out at its address.
         MaerSyncSignedOutMark.lift(access.baseURL)
         MaerSyncCarriers.session.reloadAccess()

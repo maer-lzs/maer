@@ -123,7 +123,7 @@ struct MaerSyncCarrierTests {
                 .sorted { $0.scope < $1.scope }
         }
 
-        func token(owner: String, proof: String, device: String, at baseURL: URL) async throws -> String {
+        func token(owner: String, proof: Secret, device: String, at baseURL: URL) async throws -> Secret {
             try gate()
             tokenRequests += 1
             lastTokenDevice = device
@@ -139,7 +139,7 @@ struct MaerSyncCarrierTests {
         var saltForm = MaerSyncSalt.Form.proof
         var saltRounds = 600_000
         var saltRequests = 0
-        var lastProof: String?
+        var lastProof: Secret?
         var tooManyAttempts: Int??
         func salt(owner: String, at baseURL: URL) async throws -> MaerSyncSalt {
             try gate()
@@ -149,7 +149,7 @@ struct MaerSyncCarrierTests {
 
         var passwordChanges: [(current: MaerSyncCurrent, new: MaerSyncNewPassword)] = []
         func changePassword(owner: String, device: String, current: MaerSyncCurrent,
-                            new: MaerSyncNewPassword, at baseURL: URL) async throws -> String {
+                            new: MaerSyncNewPassword, at baseURL: URL) async throws -> Secret {
             try gate()
             passwordChanges.append((current, new))
             return "a-token"

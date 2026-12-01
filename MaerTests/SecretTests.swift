@@ -40,11 +40,11 @@ struct SecretTests {
         #expect(Secret("").isEmpty && !Secret(plain).isEmpty)
     }
 
-    @Test("a secret stores as the plain string it was, and reads back from it")
-    func aSecretStoresAsItsString() throws {
-        let written = try JSONEncoder().encode([Secret(plain)])
-        #expect(String(decoding: written, as: UTF8.self) == "[\"\(plain)\"]")
-        #expect(try JSONDecoder().decode([Secret].self, from: written) == [Secret(plain)])
+    @Test("a secret is no Encodable and no Decodable: an encoder is no door beside the counted ones")
+    func aSecretDoesNotEncodeItself() {
+        let secret: Any = Secret(plain)
+        #expect(!(secret is any Encodable))
+        #expect(!(secret is any Decodable))
     }
 
     @Test("a read of the keychain carries a secret that does not show itself")

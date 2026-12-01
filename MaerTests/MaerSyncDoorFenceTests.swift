@@ -103,7 +103,7 @@ struct MaerSyncDoorFenceTests {
             try #require(MaerSyncPaths.changes(access.baseURL)),
         ]
         for address in addresses {
-            #expect(!address.absoluteString.contains(access.token), "the token rides in this address: \(address.absoluteString)")
+            #expect(!address.absoluteString.contains(access.token.reveal()), "the token rides in this address: \(address.absoluteString)")
             #expect(address.query?.contains("token") != true, "a token in the query: \(address.absoluteString)")
         }
         #expect(MaerSyncHeaders.authorization(access) == ["Authorization": "Bearer the-secret-token"])

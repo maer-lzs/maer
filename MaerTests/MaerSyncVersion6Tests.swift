@@ -82,7 +82,7 @@ struct MaerSyncVersion6Tests {
             #expect(outcome == .signedIn(MaerSyncAccess(baseURL: URL(string: "https://v6.example.test")!, token: "a-token"), account: "owner-a"))
             let expected = try SignInDerivation.derive(password: "ein langes passwort", salt: Data(repeating: 1, count: 16),
                                                        rounds: 600_000).proofBase64
-            #expect(transport.lastProof == expected, "the token way carried the proof of this password and this salt")
+            #expect(transport.lastProof == Secret(expected), "the token way carried the proof of this password and this salt")
             #expect(transport.saltRequests == 1 && transport.tokenRequests == 1)
             #expect(transport.passwordChanges.isEmpty)
         }
@@ -338,7 +338,7 @@ struct MaerSyncVersion6Tests {
                 _ = try? await door.salt(owner: owner, at: base)
                 replayed.salt += 1
             case ("POST", "/v1/token") where body.map { Set($0.keys) } == ["owner", "proof", "device"]:
-                _ = try? await door.token(owner: body!["owner"] as! String, proof: body!["proof"] as! String,
+                _ = try? await door.token(owner: body!["owner"] as! String, proof: Secret(body!["proof"] as! String),
                                           device: body!["device"] as! String, at: base)
                 replayed.token += 1
             case ("POST", "/v1/token"):
@@ -347,10 +347,10 @@ struct MaerSyncVersion6Tests {
             case ("POST", "/v1/password"):
                 let current = try #require(body?["current"] as? [String: String])
                 let new = try #require(body?["new"] as? [String: Any])
-                let credential: MaerSyncCurrent = current["secret"].map { .secret($0) } ?? .proof(current["proof"]!)
+                let credential: MaerSyncCurrent = current["secret"].map { .secret(Secret($0)) } ?? .proof(Secret(current["proof"]!))
                 _ = try? await door.changePassword(
                     owner: body!["owner"] as! String, device: body!["device"] as! String, current: credential,
-                    new: MaerSyncNewPassword(proof: new["proof"] as! String,
+                    new: MaerSyncNewPassword(proof: Secret(new["proof"] as! String),
                                              salt: try #require(Data(base64Encoded: new["salt"] as! String)),
                                              rounds: new["rounds"] as! Int),
                     at: base)

@@ -12,7 +12,7 @@ import OSLog
 /// every access log and proxy record between the device and the service.
 nonisolated struct MaerSyncAccess: Equatable, Sendable {
     var baseURL: URL
-    var token: String
+    var token: Secret
 
     /// What the person set up, or nil while no service is configured. An
     /// address without a token is not an access: the sign-in issues the
@@ -51,7 +51,7 @@ nonisolated enum MaerSyncAccessRead: Equatable, Sendable {
         switch token {
         case .unreadable: return .unknown
         case .missing, .undecodable: return .absent
-        case .value(let text): return text.isEmpty ? .absent : .access(MaerSyncAccess(baseURL: base, token: text.reveal()))
+        case .value(let text): return text.isEmpty ? .absent : .access(MaerSyncAccess(baseURL: base, token: text))
         }
     }
 
@@ -307,14 +307,14 @@ protocol MaerSyncTransport: AnyObject, Sendable {
     func list(kind: String, access: MaerSyncAccess) async throws -> [MaerSyncListed]
     /// A token for this device, for an owner and the PROOF of the password
     /// (contract version 6). The password itself never goes this way.
-    func token(owner: String, proof: String, device: String, at baseURL: URL) async throws -> String
+    func token(owner: String, proof: Secret, device: String, at baseURL: URL) async throws -> Secret
     /// The salt, the stretching and the form of an owner's password.
     func salt(owner: String, at baseURL: URL) async throws -> MaerSyncSalt
     /// A new password, sent only as its proof; answers a token for this
     /// device. `current` is a password itself only for an account the
     /// service reported in form `secret`.
     func changePassword(owner: String, device: String, current: MaerSyncCurrent,
-                        new: MaerSyncNewPassword, at baseURL: URL) async throws -> String
+                        new: MaerSyncNewPassword, at baseURL: URL) async throws -> Secret
     /// The status the health route answered with, or nil when a response
     /// carried none. A code, not a verdict: the caller turns it into a
     /// sentence, because an answer that refuses is not silence and must
@@ -436,7 +436,24 @@ nonisolated enum MaerSyncHeaders {
     /// sealed request, never onto a request in the clear: since version 5
     /// nothing this door sends carries it outside a session.
     static func authorization(_ access: MaerSyncAccess) -> [String: String] {
-        ["Authorization": "Bearer \(access.token)"]
+        ["Authorization": "Bearer \(access.token.reveal())"]
+    }
+}
+
+/// The one door of the sign-in bodies: a `Secret` among the fields, nested
+/// or not, comes out here as its plain string, and nowhere else. The
+/// service reads the proof there, and in the move the password in force.
+nonisolated enum MaerSyncBody {
+    static func json(_ fields: [String: Any]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: plain(fields))
+    }
+
+    private static func plain(_ value: Any) -> Any {
+        switch value {
+        case let secret as Secret: return secret.reveal()
+        case let fields as [String: Any]: return fields.mapValues(plain)
+        default: return value
+        }
     }
 }
 
@@ -601,13 +618,13 @@ nonisolated struct MaerSyncSalt: Equatable, Sendable {
 /// Who asks for a password change: the proof of the password in force, or
 /// for an account in form `secret`, that password itself (the move).
 nonisolated enum MaerSyncCurrent: Equatable, Sendable {
-    case proof(String)
-    case secret(String)
+    case proof(Secret)
+    case secret(Secret)
 }
 
 /// The new password as it travels: only its proof, and how it was made.
 nonisolated struct MaerSyncNewPassword: Equatable, Sendable {
-    let proof: String
+    let proof: Secret
     let salt: Data
     let rounds: Int
 }
@@ -848,9 +865,9 @@ nonisolated final class MaerSyncHTTP: MaerSyncTransport, MaerSyncCatalogReading,
                       headers: body.isEmpty ? [:] : ["Content-Type": "application/json"], body: body)
     }
 
-    func token(owner: String, proof: String, device: String, at baseURL: URL) async throws -> String {
-        let body = try JSONSerialization.data(withJSONObject: ["owner": owner, "proof": proof, "device": device])
-        return try MaerSyncAnswer.token(try await signInWay("POST", MaerSyncPaths.token(baseURL), at: baseURL, body: body))
+    func token(owner: String, proof: Secret, device: String, at baseURL: URL) async throws -> Secret {
+        let body = try MaerSyncBody.json(["owner": owner, "proof": proof, "device": device])
+        return Secret(try MaerSyncAnswer.token(try await signInWay("POST", MaerSyncPaths.token(baseURL), at: baseURL, body: body)))
     }
 
     func salt(owner: String, at baseURL: URL) async throws -> MaerSyncSalt {
@@ -858,18 +875,18 @@ nonisolated final class MaerSyncHTTP: MaerSyncTransport, MaerSyncCatalogReading,
     }
 
     func changePassword(owner: String, device: String, current: MaerSyncCurrent,
-                        new: MaerSyncNewPassword, at baseURL: URL) async throws -> String {
-        let currentField: [String: String]
+                        new: MaerSyncNewPassword, at baseURL: URL) async throws -> Secret {
+        let currentField: [String: Any]
         switch current {
         case .proof(let proof): currentField = ["proof": proof]
         case .secret(let password): currentField = ["secret": password]
         }
-        let body = try JSONSerialization.data(withJSONObject: [
+        let body = try MaerSyncBody.json([
             "owner": owner, "device": device, "current": currentField,
             "new": ["proof": new.proof, "salt": new.salt.base64EncodedString(),
                     "kdf": "pbkdf2-hmac-sha256", "rounds": new.rounds] as [String: Any],
         ] as [String: Any])
-        return try MaerSyncAnswer.password(try await signInWay("POST", MaerSyncPaths.password(baseURL), at: baseURL, body: body))
+        return Secret(try MaerSyncAnswer.password(try await signInWay("POST", MaerSyncPaths.password(baseURL), at: baseURL, body: body)))
     }
 
     /// The service's static public key and its written fingerprint, in the
