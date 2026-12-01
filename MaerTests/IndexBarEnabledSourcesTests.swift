@@ -233,6 +233,48 @@ struct IndexBarEnabledSourcesTests {
         #expect(!after.mayKeep(itemId: id("ab-later")), "a source switched on later counted the document as its answer")
     }
 
+    // MARK: - A bar of no known source
+
+    /// A bar document of an earlier form, naming no source per bar.
+    private func oldDocument(_ directory: URL, _ json: String) throws {
+        try Data(json.utf8).write(to: directory.appendingPathComponent(FreeCatalogProvider.barsDocument))
+    }
+
+    /// A row of the index of `source` as the page shows it, barred or not.
+    private func shownRow(_ provider: FreeCatalogProvider, _ identifier: String, source: String, load: Bool) throws {
+        let entry = try #require(CatalogIndexShelf.entry(CatalogIndexShelfTests.json(
+            id(identifier), step: 1, licence: licence, extra: ["laden": load])))
+        _ = provider.remember(popular: CatalogIndexShelf.doc(entry, source: source))
+    }
+
+    @Test("a bar of no known source holds until every switched-on source answered, then falls; a switched-off one does not count",
+          arguments: ["[\"ARCHIVE:old-x\"]", "{\"bars\":[\"ARCHIVE:old-x\"],\"sources\":[\"librivox\",\"archive-buch\"]}"])
+    func aBarOfNoSourceFallsOnceAllAnswered(form: String) throws {
+        let (ablage, directory) = try home()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try oldDocument(directory, form.replacingOccurrences(of: "ARCHIVE:", with: FreeCatalog.archivePrefix))
+        let provider = FreeCatalogProvider(ablage: ablage, enabledSources: { ["librivox", "archive-buch"] })
+        provider.indexAnswered(source: "librivox", lifted: [id("old-x")])
+        fromArchive(provider, "old-x", collection: "audio_bookspoetry")
+        #expect(!provider.mayKeep(itemId: id("old-x")), "a bar of no known source fell before every switched-on source answered")
+        // The second switched-on source answers without the item; otr, netlabel and schellack are switched off.
+        provider.indexAnswered(source: "archive-buch")
+        fromArchive(provider, "old-x", collection: "audio_bookspoetry")
+        #expect(provider.mayKeep(itemId: id("old-x")), "a bar of no known source held after every switched-on source answered and one lifted it")
+    }
+
+    @Test("a single row shown is no whole answer of its source: a bar of no known source holds")
+    func aShownRowIsNoWholeAnswer() throws {
+        let (ablage, directory) = try home()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try oldDocument(directory, "[\"\(id("row-x"))\"]")
+        let provider = FreeCatalogProvider(ablage: ablage, enabledSources: { ["librivox", "archive-buch"] })
+        try shownRow(provider, "row-x", source: "librivox", load: true)
+        try shownRow(provider, "row-other", source: "archive-buch", load: true)
+        fromArchive(provider, "row-x", collection: "audio_bookspoetry")
+        #expect(!provider.mayKeep(itemId: id("row-x")), "single rows counted as the whole answers of their sources")
+    }
+
     // MARK: - What must keep working
 
     @Test("a document of the old form speaks for all five")
