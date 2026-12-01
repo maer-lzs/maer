@@ -40,11 +40,10 @@ struct SecretHolderFenceTests {
     /// and the reason. Each slice per service lowers it.
     nonisolated static let stock: [String: (count: Int, reason: String)] = [
         "APIClient.swift": (1, "the Audiobookshelf token the client sends"),
-        "AppStorageKeys.swift": (6, "the getters of the passwords and tokens of gpodder, Subsonic, Jellyfin and PodcastIndex"),
+        "AppStorageKeys.swift": (5, "the getters of the passwords and tokens of Subsonic, Jellyfin and PodcastIndex"),
         "AudiobookshelfModels.swift": (2, "the tokens of the sign-in answer of Audiobookshelf, decoded"),
         "AuthViewModel.swift": (4, "the password and token fields of the sign-in, and the token of two sign-in ways"),
         "FeedAuthBlock.swift": (1, "the password of a private feed in the block Mär Sync carries"),
-        "GPodderClient.swift": (1, "the gpodder password of the client"),
         "JellyfinClient.swift": (2, "the Jellyfin password and access token of the client"),
         "JellyfinModels.swift": (2, "the access token and the Quick Connect secret of Jellyfin's answers, decoded"),
         "PodcastDirectory.swift": (1, "the PodcastIndex secret that signs a request"),

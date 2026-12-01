@@ -188,6 +188,25 @@ struct ServerAddressSwitchTests {
         #expect(AppStorageKeys.gpodderPasswordValue.isEmpty, "another user kept the stored password")
     }
 
+    @Test("gpodder: the stored password reads back as written, and the configured state follows it")
+    func gpodderPasswordReadsBack() {
+        let url = AppStorageKeys.gpodderServerURLValue, user = AppStorageKeys.gpodderUsernameValue
+        let password = KeychainStore.load(forKey: KeychainKey.gpodderPassword)?.reveal() ?? ""
+        defer {
+            AppStorageKeys.gpodderServerURLValue = url
+            AppStorageKeys.gpodderUsernameValue = user
+            AppStorageKeys.setGpodderPassword(password)
+        }
+        AppStorageKeys.gpodderServerURLValue = "https://gp-c-\(UUID().uuidString.prefix(6)).example"
+        AppStorageKeys.gpodderUsernameValue = "anna"
+        AppStorageKeys.setGpodderPassword("pw-anna")
+        #expect(KeychainStore.load(forKey: KeychainKey.gpodderPassword) == Secret("pw-anna"))
+        #expect(AppStorageKeys.gpodderConfigured)
+        AppStorageKeys.setGpodderPassword("")
+        #expect(KeychainStore.load(forKey: KeychainKey.gpodderPassword) == nil)
+        #expect(!AppStorageKeys.gpodderConfigured, "configured without a password")
+    }
+
     @Test("the password field after a new address: empty on a switch if it shows the stored one, a typed one stays")
     func thePasswordFieldAfterANewAddress() {
         let a = "https://jf.a.example", b = "https://jf.b.example"

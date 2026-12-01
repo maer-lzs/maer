@@ -26,6 +26,15 @@ import Foundation
 /// Gone: the reveal in `MaerSyncAccessRead.of`, the keychain's `Secret`
 /// goes into the access as it is.
 ///
+/// Doors of the gpodder slice (holders in GPodderClient.swift 1 to 0 and
+/// in AppStorageKeys.swift 6 to 5):
+/// - the `Basic` header in `GPodderClient.basicAuthorization`, for every
+///   request: the server reads name and password there;
+/// - the password field of `GPodderSettingsView`, prefilled with the stored
+///   password as today: a secure field edits a string.
+/// Gone: the reveal in the getter of the gpodder password; the account
+/// switch compares two secrets and reveals nothing.
+///
 /// The limit: the fence counts the call by its text, outside comments. A
 /// value taken out another way (reflection, an unsafe cast) passes it.
 struct SecretRevealFenceTests {
@@ -40,10 +49,12 @@ struct SecretRevealFenceTests {
 
     /// The files that take a secret out, with the count and the reason.
     nonisolated static let stock: [String: (count: Int, reason: String)] = [
-        "AppStorageKeys.swift": (5, "the getters hand the passwords and tokens to the clients as strings"),
+        "AppStorageKeys.swift": (4, "the getters hand the passwords and tokens to the clients as strings"),
         "AuthViewModel.swift": (5, "the start reads the server address and the token for the client"),
         "DeviceLinkCodeStore.swift": (1, "the code of the device link, checked and handed on"),
         "FeedKeyStore.swift": (1, "the key of the feed block, decoded from base64"),
+        "GPodderClient.swift": (1, "the gpodder password in the Basic header of every request"),
+        "GPodderSettingsView.swift": (1, "the stored gpodder password into the field the person edits"),
         "MaerSyncClient.swift": (2, "the Mär Sync token in its Bearer header, and the body of the sign-in and of a password change"),
         "MaerSyncSignIn.swift": (1, "the Mär Sync token into the keychain after a sign-in"),
         "OutwardServerTag.swift": (1, "the salt of the outward ids, decoded from base64"),
