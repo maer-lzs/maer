@@ -35,7 +35,7 @@ nonisolated enum FeedKeyStore {
     static func held(for baseURL: URL) -> Data? {
         guard let account = account(for: baseURL),
               let stored = KeychainStore.load(forKey: account), !stored.isEmpty else { return nil }
-        return Data(base64Encoded: stored)
+        return Data(base64Encoded: stored.reveal())
     }
 
     static func forget(for baseURL: URL) {

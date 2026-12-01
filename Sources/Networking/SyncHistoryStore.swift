@@ -288,7 +288,7 @@ nonisolated enum DeviceIdOrigin: Equatable {
 
     static func of(_ keychain: KeychainRead, fresh: () -> String) -> DeviceIdOrigin {
         switch keychain {
-        case .value(let id) where !id.isEmpty: return .kept(id)
+        case .value(let id) where !id.isEmpty: return .kept(id.reveal())
         case .value, .missing, .undecodable: return .minted(fresh())
         case .unreadable: return .forThisProcess(fresh())
         }

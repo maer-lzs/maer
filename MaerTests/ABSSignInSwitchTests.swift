@@ -44,8 +44,8 @@ struct ABSSignInSwitchTests {
         }
         func restore() {
             putBackSearch()
-            if let url { KeychainStore.save(url, forKey: KeychainKey.serverURL) } else { KeychainStore.delete(forKey: KeychainKey.serverURL) }
-            if let token { KeychainStore.save(token, forKey: KeychainKey.apiToken) } else { KeychainStore.delete(forKey: KeychainKey.apiToken) }
+            if let url { KeychainStore.save(url.reveal(), forKey: KeychainKey.serverURL) } else { KeychainStore.delete(forKey: KeychainKey.serverURL) }
+            if let token { KeychainStore.save(token.reveal(), forKey: KeychainKey.apiToken) } else { KeychainStore.delete(forKey: KeychainKey.apiToken) }
             AppStorageKeys.set(signedIn, for: AppStorageKeys.absSignedInServer)
             AppStorageKeys.set(signedInUser, for: AppStorageKeys.absSignedInUser)
             UserDefaults.standard.set(switchedAt, forKey: AppStorageKeys.absServerSwitchedAt)
@@ -108,7 +108,7 @@ struct ABSSignInSwitchTests {
     private func signedInToA(_ address: String = "https://abs.a.example") -> AuthViewModel {
         AuthViewModel(read: { key in
             switch key {
-            case KeychainKey.serverURL: return .value(address)
+            case KeychainKey.serverURL: return .value(Secret(address))
             case KeychainKey.apiToken: return .value("token-of-a")
             default: return .missing
             }

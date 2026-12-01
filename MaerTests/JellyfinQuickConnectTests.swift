@@ -181,7 +181,7 @@ struct JellyfinQuickConnectTests {
         #expect(failure == nil, "\(failure ?? "")")
         #expect(AppStorageKeys.jellyfinServerURLValue == server.address)
         #expect(AppStorageKeys.jellyfinUsernameValue == "hoerer")
-        #expect(KeychainStore.load(forKey: KeychainKey.jellyfinToken) == JellyfinLoopback.token)
+        #expect(KeychainStore.load(forKey: KeychainKey.jellyfinToken) == Secret(JellyfinLoopback.token))
         #expect(AppStorageKeys.jellyfinUserIdValue == "user-qc")
         #expect(AppStorageKeys.jellyfinPasswordValue.isEmpty, "the password of another account stays")
         let defaults = UserDefaults.standard.dictionaryRepresentation().values.compactMap { $0 as? String }

@@ -49,7 +49,7 @@ nonisolated enum OutwardServerTag {
     static func salt(read: () -> KeychainRead, write: (String) -> Bool, random: () -> Data) -> Data? {
         switch read() {
         case .value(let text):
-            guard let salt = Data(base64Encoded: text), salt.count == saltLength else {
+            guard let salt = Data(base64Encoded: text.reveal()), salt.count == saltLength else {
                 Logger.library.error("OUTWARD salt unusable, no outward ids")
                 return nil
             }

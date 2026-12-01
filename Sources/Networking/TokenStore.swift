@@ -18,7 +18,7 @@ nonisolated enum TokenStore {
     static func store(_ token: String, save: (String) -> Bool, read: () -> KeychainRead) -> Outcome {
         _ = save(token)
         switch read() {
-        case .value(let value) where value == token: return .new
+        case .value(let value) where value == Secret(token): return .new
         case .value(let value) where !value.isEmpty: return .old
         // There but not readable now: unknown is never empty, it stops.
         case .unreadable, .undecodable: return .unreadable

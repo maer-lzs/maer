@@ -74,13 +74,13 @@ enum PinchflatClient {
     }
 
     static func credentials(host: String) -> (user: String, password: String)? {
-        guard let raw = KeychainStore.load(forKey: loginKey(host)),
+        guard let raw = KeychainStore.load(forKey: loginKey(host))?.reveal(),
               let sep = raw.firstIndex(of: "\n") else { return nil }
         return (String(raw[..<sep]), String(raw[raw.index(after: sep)...]))
     }
 
     static func routeToken(host: String) -> String? {
-        KeychainStore.load(forKey: tokenKey(host))
+        KeychainStore.load(forKey: tokenKey(host))?.reveal()
     }
 
     // MARK: - OPML

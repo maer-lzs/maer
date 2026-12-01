@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Passwords and tokens stay hidden in diagnostics.** A password or
+token the app reads from the keychain no longer shows its value when a
+diagnostic, a debugger or a crash report describes it; it shows dots
+instead. Nothing changes in how you sign in.
+
 **The gpodder conflict page no longer shows a private feed's access.**
 When a feed on the page had no show title, the page showed its host and
 path, and a private feed's access code in the path stood on the screen.

@@ -85,7 +85,7 @@ struct ABSPasswordCookieTests {
         // The precondition: the store holds all four.
         #expect(Set((HTTPCookieStorage.shared.cookies(for: server) ?? []).map(\.name))
                 == ["refresh_token", "auth_method", "authelia_session"])
-        _ = AuthViewModel(read: { key in key == KeychainKey.serverURL ? .value(server.absoluteString) : .missing })
+        _ = AuthViewModel(read: { key in key == KeychainKey.serverURL ? .value(Secret(server.absoluteString)) : .missing })
         #expect((HTTPCookieStorage.shared.cookies(for: server) ?? []).map(\.name) == ["authelia_session"])
         #expect((HTTPCookieStorage.shared.cookies(for: elsewhere) ?? []).map(\.name) == ["refresh_token"])
     }
@@ -121,7 +121,7 @@ struct ABSPasswordCookieTests {
         // The precondition: the server's cookie landed in the shared store.
         #expect((HTTPCookieStorage.shared.cookies(for: url) ?? []).map(\.name).contains("refresh_token"),
                 "\(server.diagnosis)")
-        _ = AuthViewModel(read: { key in key == KeychainKey.serverURL ? .value(server.address) : .missing })
+        _ = AuthViewModel(read: { key in key == KeychainKey.serverURL ? .value(Secret(server.address)) : .missing })
         #expect(!(HTTPCookieStorage.shared.cookies(for: url) ?? []).map(\.name).contains("refresh_token"),
                 "the start kept \((HTTPCookieStorage.shared.cookies(for: url) ?? []).map(\.name))")
     }
@@ -145,7 +145,7 @@ struct ABSPasswordCookieTests {
         let auth = AuthViewModel(read: { key in
             guard lock.open else { return .unreadable }
             switch key {
-            case KeychainKey.serverURL: return .value(server.absoluteString)
+            case KeychainKey.serverURL: return .value(Secret(server.absoluteString))
             case KeychainKey.apiToken: return .value("token")
             default: return .missing
             }

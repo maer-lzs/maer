@@ -27,7 +27,7 @@ struct MaerSyncSignOutReadBackTests {
     final class Stand {
         let url = AppStorageKeys.maerSyncURLValue
         let owner = AppStorageKeys.maerSyncOwnerValue
-        let token = AppStorageKeys.maerSyncTokenRead.value ?? ""
+        let token = AppStorageKeys.maerSyncTokenRead.secret?.reveal() ?? ""
         func restore(_ base: URL) {
             if let account = FeedKeyStore.account(for: base) { KeychainStore.delete(forKey: account) }
             MaerSyncSignedOutMark.lift(base)

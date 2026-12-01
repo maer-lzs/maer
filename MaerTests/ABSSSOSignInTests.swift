@@ -30,7 +30,7 @@ struct ABSSSOSignInTests {
     private func signedIn(to address: String) -> AuthViewModel {
         AuthViewModel(read: { key in
             switch key {
-            case KeychainKey.serverURL: return .value(address)
+            case KeychainKey.serverURL: return .value(Secret(address))
             case KeychainKey.apiToken: return .value("token-of-a")
             default: return .missing
             }

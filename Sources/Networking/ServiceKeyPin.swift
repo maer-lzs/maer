@@ -53,7 +53,7 @@ nonisolated enum ServiceKeyPin {
 
     static func reading(_ read: KeychainRead) -> PinRead {
         switch read {
-        case .value(let value): value.isEmpty ? .none : .held(value)
+        case .value(let value): value.isEmpty ? .none : .held(value.reveal())
         case .missing: .none
         case .unreadable: .unreadable
         // There but not decodable: reading again does not heal it.

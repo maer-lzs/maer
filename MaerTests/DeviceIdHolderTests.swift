@@ -26,7 +26,7 @@ struct DeviceIdHolderTests {
             state.withLock { held in
                 guard held.saves else { return false }
                 held.saved.append(id)
-                held.answer = .value(id)
+                held.answer = .value(Secret(id))
                 return true
             }
         }
@@ -86,7 +86,7 @@ struct DeviceIdHolderTests {
         try #require(KeychainStore.read(forKey: account) == .undecodable, "the precondition: nothing reads them")
         let held = DeviceIdHolder(account: account)
         let lasting = try #require(held.lasting, "the save over the bytes landed")
-        #expect(KeychainStore.read(forKey: account) == .value(lasting), "the keychain gives the new id back")
+        #expect(KeychainStore.read(forKey: account) == .value(Secret(lasting)), "the keychain gives the new id back")
     }
 
     /// A statistics carrier that records under which id it was written.

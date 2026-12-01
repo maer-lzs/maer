@@ -136,8 +136,9 @@ nonisolated enum KeychainStore {
         return out
     }
 
-    static func load(forKey key: String) -> String? {
-        read(forKey: key).value
+    /// The value of an item as a secret; its reader reveals it where it is used.
+    static func load(forKey key: String) -> Secret? {
+        read(forKey: key).secret
     }
 
     /// The keys whose read failed in this run, said once each.
@@ -193,7 +194,8 @@ nonisolated enum KeychainStore {
 /// device not yet unlocked since it started, -25308) is not a missing one:
 /// a reader that holds the answer for the process asks again later.
 nonisolated enum KeychainRead: Equatable, Sendable {
-    case value(String)
+    /// The value, as a secret: a read shows itself without it.
+    case value(Secret)
     case missing
     case unreadable
     /// The item is there, but its bytes do not decode. No access to a
@@ -205,11 +207,11 @@ nonisolated enum KeychainRead: Equatable, Sendable {
         if status == errSecItemNotFound { return .missing }
         guard status == errSecSuccess else { return .unreadable }
         guard let data, let text = String(data: data, encoding: .utf8) else { return .undecodable }
-        return .value(text)
+        return .value(Secret(text))
     }
 
-    var value: String? {
-        if case .value(let text) = self { return text }
+    var secret: Secret? {
+        if case .value(let secret) = self { return secret }
         return nil
     }
 }

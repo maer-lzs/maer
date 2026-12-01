@@ -69,7 +69,7 @@ nonisolated enum AppStorageKeys {
     /// A leftover UserDefaults value is migrated on first access.
     static var podcastIndexSecretValue: String {
         if let s = KeychainStore.load(forKey: KeychainKey.podcastIndexSecret), !s.isEmpty {
-            return s
+            return s.reveal()
         }
         let old = UserDefaults.standard.string(forKey: podcastIndexSecret) ?? ""
         if !old.isEmpty {
@@ -171,7 +171,7 @@ nonisolated enum AppStorageKeys {
     }
     /// Password → keychain (credential, never plaintext UserDefaults).
     static var gpodderPasswordValue: String {
-        KeychainStore.load(forKey: KeychainKey.gpodderPassword) ?? ""
+        KeychainStore.load(forKey: KeychainKey.gpodderPassword)?.reveal() ?? ""
     }
     static func setGpodderPassword(_ value: String) {
         if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.gpodderPassword) }
@@ -239,7 +239,7 @@ nonisolated enum AppStorageKeys {
     }
     /// Password → keychain (credential, never plaintext UserDefaults).
     static var subsonicPasswordValue: String {
-        KeychainStore.load(forKey: KeychainKey.subsonicPassword) ?? ""
+        KeychainStore.load(forKey: KeychainKey.subsonicPassword)?.reveal() ?? ""
     }
     static func setSubsonicPassword(_ value: String) {
         if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.subsonicPassword) }
@@ -286,14 +286,14 @@ nonisolated enum AppStorageKeys {
     }
     /// Password + access token → keychain (credentials, never UserDefaults).
     static var jellyfinPasswordValue: String {
-        KeychainStore.load(forKey: KeychainKey.jellyfinPassword) ?? ""
+        KeychainStore.load(forKey: KeychainKey.jellyfinPassword)?.reveal() ?? ""
     }
     static func setJellyfinPassword(_ value: String) {
         if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.jellyfinPassword) }
         else { KeychainStore.save(value, forKey: KeychainKey.jellyfinPassword) }
     }
     static var jellyfinTokenValue: String {
-        KeychainStore.load(forKey: KeychainKey.jellyfinToken) ?? ""
+        KeychainStore.load(forKey: KeychainKey.jellyfinToken)?.reveal() ?? ""
     }
     static func setJellyfinToken(_ value: String) {
         if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.jellyfinToken) }

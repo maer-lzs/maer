@@ -74,7 +74,8 @@ nonisolated enum PodcastFeedAuth {
             return .unknown
         case .missing, .undecodable:
             return .absent
-        case .value(let raw):
+        case .value(let secret):
+            let raw = secret.reveal()
             guard let sep = raw.firstIndex(of: "\n") else { return .absent }
             return .present(user: String(raw[..<sep]), password: String(raw[raw.index(after: sep)...]))
         }
@@ -217,7 +218,7 @@ nonisolated enum PodcastFeedAuth {
     /// land as written: then nothing may be replaced.
     static func rest(_ entries: [String: FeedAuthBlock.Entry], for scope: String,
                      saving: (String, String, Bool) -> Bool = save,
-                     loading: (String) -> String? = KeychainStore.load(forKey:)) -> Bool {
+                     loading: (String) -> String? = { KeychainStore.load(forKey: $0)?.reveal() }) -> Bool {
         for (feedKey, entry) in entries {
             let value = "\(entry.credentials.user)\n\(entry.credentials.password)"
             let account = restKey(scope, feedKey)
@@ -248,7 +249,8 @@ nonisolated enum PodcastFeedAuth {
                 // Bytes that do not decode are no credentials, and holding
                 // for them would hold for ever, as for one not there.
                 out.missing.append(feedKey)
-            case .value(let raw):
+            case .value(let secret):
+                let raw = secret.reveal()
                 guard let sep = raw.firstIndex(of: "\n") else { out.missing.append(feedKey); continue }
                 out.credentials[feedKey] = FeedAuthBlock.Credentials(user: String(raw[..<sep]),
                                                                      password: String(raw[raw.index(after: sep)...]))
@@ -279,7 +281,7 @@ nonisolated enum PodcastFeedAuth {
                                    deleting: (String) -> Void = { KeychainStore.delete(forKey: $0) }) -> Bool {
         for (feedKey, entry) in incoming {
             let value = "\(entry.credentials.user)\n\(entry.credentials.password)"
-            guard saving(key(feedKey), value, travelsOverApple()), reading(key(feedKey)) == .value(value) else { return false }
+            guard saving(key(feedKey), value, travelsOverApple()), reading(key(feedKey)) == .value(Secret(value)) else { return false }
             stamp(feedKey: feedKey, atMs: entry.at, defaults: defaults)
         }
         for feedKey in leaving where incoming[feedKey] == nil {

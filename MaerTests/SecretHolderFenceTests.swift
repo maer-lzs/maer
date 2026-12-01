@@ -29,10 +29,28 @@ struct SecretHolderFenceTests {
     }
 
     /// Names that say a secret word and hold none, per file, with the reason.
-    nonisolated static let notSecret: [String: (names: Set<String>, reason: String)] = [:]
+    nonisolated static let notSecret: [String: (names: Set<String>, reason: String)] = [
+        "HomeView.swift": (["discoverToken", "recomputeToken"], "a key that says when the page computes again"),
+        "PodcastsView.swift": (["token"], "the key of the recompute scope of the tab"),
+        "MusopenCatalog.swift": (["token", "continueToken"], "the cursor of the next page of a category"),
+        "CarrierRows.swift": (["legacyToken"], "the name of an old defaults key, not its value"),
+    ]
 
-    /// The files that still hold a secret as a plain string, with the count and the reason.
-    nonisolated static let stock: [String: (count: Int, reason: String)] = [:]
+    /// The files that still hold a secret as a plain string, with the count
+    /// and the reason. Each slice per service lowers it.
+    nonisolated static let stock: [String: (count: Int, reason: String)] = [
+        "APIClient.swift": (1, "the Audiobookshelf token the client sends"),
+        "AppStorageKeys.swift": (6, "the getters of the passwords and tokens of gpodder, Subsonic, Jellyfin and PodcastIndex"),
+        "AudiobookshelfModels.swift": (2, "the tokens of the sign-in answer of Audiobookshelf, decoded"),
+        "AuthViewModel.swift": (4, "the password and token fields of the sign-in, and the token of two sign-in ways"),
+        "FeedAuthBlock.swift": (1, "the password of a private feed in the block Mär Sync carries"),
+        "GPodderClient.swift": (1, "the gpodder password of the client"),
+        "JellyfinClient.swift": (2, "the Jellyfin password and access token of the client"),
+        "JellyfinModels.swift": (2, "the access token and the Quick Connect secret of Jellyfin's answers, decoded"),
+        "MaerSyncClient.swift": (2, "the Mär Sync token of an access and the proof of a new password"),
+        "PodcastDirectory.swift": (1, "the PodcastIndex secret that signs a request"),
+        "SubsonicClient.swift": (1, "the Subsonic password the client salts"),
+    ]
 
     @Test("Ratchet: a secret is held as a plain string only where the stock names it", .needsTheSources)
     func plainHoldersStayInTheStock() throws {

@@ -51,7 +51,7 @@ nonisolated enum MaerSyncAccessRead: Equatable, Sendable {
         switch token {
         case .unreadable: return .unknown
         case .missing, .undecodable: return .absent
-        case .value(let text): return text.isEmpty ? .absent : .access(MaerSyncAccess(baseURL: base, token: text))
+        case .value(let text): return text.isEmpty ? .absent : .access(MaerSyncAccess(baseURL: base, token: text.reveal()))
         }
     }
 

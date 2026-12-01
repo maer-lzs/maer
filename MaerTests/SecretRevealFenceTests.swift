@@ -26,7 +26,18 @@ struct SecretRevealFenceTests {
     }
 
     /// The files that take a secret out, with the count and the reason.
-    nonisolated static let stock: [String: (count: Int, reason: String)] = [:]
+    nonisolated static let stock: [String: (count: Int, reason: String)] = [
+        "AppStorageKeys.swift": (5, "the getters hand the passwords and tokens to the clients as strings"),
+        "AuthViewModel.swift": (5, "the start reads the server address and the token for the client"),
+        "DeviceLinkCodeStore.swift": (1, "the code of the device link, checked and handed on"),
+        "FeedKeyStore.swift": (1, "the key of the feed block, decoded from base64"),
+        "MaerSyncClient.swift": (1, "the Mär Sync token into its access"),
+        "OutwardServerTag.swift": (1, "the salt of the outward ids, decoded from base64"),
+        "PinchflatClient.swift": (2, "the Pinchflat login and route token"),
+        "PodcastFeedAuth.swift": (3, "user and password of a private feed, and the read back after a write"),
+        "ServiceKeyPin.swift": (1, "the pinned key of the service"),
+        "SyncHistoryStore.swift": (1, "the id of the device in the sync history"),
+    ]
 
     @Test("Ratchet: a secret comes out only where the stock names it", .needsTheSources)
     func revealsStayInTheStock() throws {

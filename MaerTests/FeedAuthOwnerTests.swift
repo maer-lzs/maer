@@ -50,7 +50,7 @@ struct FeedAuthOwnerTests {
 
         func read(_ account: String) -> KeychainRead {
             if unreadable.contains(account) { return .unreadable }
-            return load(account).map(KeychainRead.value) ?? .missing
+            return load(account).map { KeychainRead.value(Secret($0)) } ?? .missing
         }
 
         /// The person's own sign-in for a feed, as `PodcastFeedAuth.set` writes it.
@@ -293,14 +293,14 @@ struct FeedAuthOwnerTests {
         let replaced = PodcastFeedAuth.replaceForNewOwner(
             with: [:], leaving: ["a-key"], defaults: defaults,
             saving: { account, value, _ in items[account] = value; return true },
-            reading: { items[$0].map(KeychainRead.value) ?? .missing },
+            reading: { items[$0].map { KeychainRead.value(Secret($0)) } ?? .missing },
             deleting: { _ in })
         #expect(!replaced, "a credential that did not leave counted as left")
         items = ["feedAuth.a-key": "anna\ngeheim"]
         #expect(PodcastFeedAuth.replaceForNewOwner(
             with: [:], leaving: ["a-key"], defaults: defaults,
             saving: { account, value, _ in items[account] = value; return true },
-            reading: { items[$0].map(KeychainRead.value) ?? .missing },
+            reading: { items[$0].map { KeychainRead.value(Secret($0)) } ?? .missing },
             deleting: { items[$0] = nil }))
     }
 
@@ -333,7 +333,7 @@ struct FeedAuthOwnerTests {
             with: incoming, leaving: ["a-key"], defaults: defaults,
             saving: { account, value, _ in items[account] = value; return true },
             reading: { account in
-                guard account == "feedAuth.b-key" else { return items[account].map(KeychainRead.value) ?? .missing }
+                guard account == "feedAuth.b-key" else { return items[account].map { KeychainRead.value(Secret($0)) } ?? .missing }
                 switch readBack {
                 case .missing: return .missing
                 case .different: return .value("bert\nanderes")

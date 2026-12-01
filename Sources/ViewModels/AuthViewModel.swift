@@ -82,7 +82,7 @@ final class AuthViewModel: ObservableObject {
         let storedURL = read(KeychainKey.serverURL)
         let storedToken = read(KeychainKey.apiToken)
         let state = SignInState.of(url: storedURL, token: storedToken)
-        let storedURLString = storedURL.value ?? ""
+        let storedURLString = storedURL.secret?.reveal() ?? ""
 
         self.serverURLString = storedURLString
         let storedAddress = Self.normalizedURL(from: storedURLString)
@@ -90,8 +90,8 @@ final class AuthViewModel: ObservableObject {
         // A token goes only to its own host: one left without an address
         // (a sign-out whose delete did not hold) is never handed to the
         // client, so no request carries it.
-        self.apiClient = Self.makeClient(baseURL: url, token: storedAddress == nil ? nil : storedToken.value)
-        if storedAddress == nil, storedToken.value != nil {
+        self.apiClient = Self.makeClient(baseURL: url, token: storedAddress == nil ? nil : storedToken.secret?.reveal())
+        if storedAddress == nil, storedToken.secret != nil {
             Logger.library.notice("AUTH token without address at start: not handed to the client")
         }
         self.isLoggedIn = state.signedIn
@@ -135,13 +135,13 @@ final class AuthViewModel: ObservableObject {
         let storedToken = readKeychain(KeychainKey.apiToken)
         let state = SignInState.of(url: storedURL, token: storedToken)
         guard !state.unknown else { return false }
-        let storedURLString = storedURL.value ?? ""
+        let storedURLString = storedURL.secret?.reveal() ?? ""
         serverURLString = storedURLString
         Self.sweepCookies(ofStored: storedURLString)
         // As at the start: a token only beside its address.
         if let url = Self.normalizedURL(from: storedURLString) {
             apiClient.updateBaseURL(url)
-            if let token = storedToken.value { apiClient.updateToken(token) }
+            if let token = storedToken.secret?.reveal() { apiClient.updateToken(token) }
         }
         apiClient.accessUnknown = false
         accessUnknown = false
@@ -399,7 +399,7 @@ final class AuthViewModel: ObservableObject {
             let heldAddress: String?
             var damagedAddress = false
             switch readKeychain(KeychainKey.serverURL) {
-            case .value(let value): heldAddress = value
+            case .value(let value): heldAddress = value.reveal()
             case .missing: heldAddress = nil
             case .undecodable:
                 heldAddress = nil
@@ -605,7 +605,7 @@ final class AuthViewModel: ObservableObject {
 nonisolated enum SignInState {
     static func of(url: KeychainRead, token: KeychainRead) -> (signedIn: Bool, unknown: Bool) {
         if url == .unreadable || token == .unreadable { return (true, true) }
-        let signedIn = !(url.value ?? "").isEmpty && !(token.value ?? "").isEmpty
+        let signedIn = !(url.secret?.isEmpty ?? true) && !(token.secret?.isEmpty ?? true)
         return (signedIn, false)
     }
 }

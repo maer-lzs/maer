@@ -109,12 +109,12 @@ struct OutwardItemRefTests {
         #expect(fresh == made)
         #expect(written == [made.base64EncodedString()])
 
-        let again = OutwardServerTag.salt(read: { .value(made.base64EncodedString()) },
+        let again = OutwardServerTag.salt(read: { .value(Secret(made.base64EncodedString())) },
                                           write: { written.append($0); return true }, random: { Self.saltB })
         #expect(again == made, "a stored salt is read, not replaced")
         #expect(written.count == 1)
 
-        for read in [KeychainRead.unreadable, .undecodable, .value("not base64"), .value(Data([1, 2]).base64EncodedString())] {
+        for read in [KeychainRead.unreadable, .undecodable, .value("not base64"), .value(Secret(Data([1, 2]).base64EncodedString()))] {
             let none = OutwardServerTag.salt(read: { read }, write: { written.append($0); return true }, random: { Self.saltB })
             #expect(none == nil, "\(read) gives no salt")
         }

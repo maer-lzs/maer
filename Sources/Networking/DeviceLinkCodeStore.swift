@@ -20,7 +20,7 @@ nonisolated enum DeviceLinkCodeStore {
 
     /// The code this device holds, in its written form, or nil.
     static func current() -> String? {
-        guard let stored = KeychainStore.load(forKey: keychainKey),
+        guard let stored = KeychainStore.load(forKey: keychainKey)?.reveal(),
               DeviceLinkCode.isCode(stored) else { return nil }
         return stored
     }

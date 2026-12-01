@@ -27,7 +27,7 @@ struct SignInAccessTests {
         #expect(KeychainRead.of(status: errSecSuccess, data: Data([0xFF, 0xFE])) == .undecodable,
                 "bytes that do not decode are there, so no read back takes them for gone")
         // To a reader of values they stay no access, as before.
-        #expect(KeychainRead.undecodable.value == nil)
+        #expect(KeychainRead.undecodable.secret == nil)
         #expect(MaerSyncAccessRead.of(url: "https://sync.example.lan", token: .undecodable) == .absent)
         #expect(PodcastFeedAuth.rested(["k"], of: "s", reading: { _ in .undecodable })?.missing == ["k"])
     }
