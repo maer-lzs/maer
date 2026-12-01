@@ -166,6 +166,25 @@ struct IndexBarEnabledSourcesTests {
         #expect(restarted.mayKeep(itemId: id("lifted-b")), "the lifted bar came back from the document after a restart")
     }
 
+    @Test("a source that lets an item load does not lift the bar another source holds, also after a restart")
+    func anotherSourceDoesNotLiftABar() async throws {
+        let (ablage, directory) = try home()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let both: @MainActor () -> Set<String> = { ["librivox", "archive-buch"] }
+        let provider = FreeCatalogProvider(ablage: ablage, enabledSources: both)
+        provider.indexAnswered(source: "archive-buch", barred: [id("shared-x")])
+        provider.indexAnswered(source: "librivox", lifted: [id("shared-x")])
+        await provider.awaitPendingSave()
+        fromArchive(provider, "shared-x", collection: "audio_bookspoetry")
+        #expect(!provider.mayKeep(itemId: id("shared-x")), "one source lifted the bar another source holds")
+        // After a restart: librivox answers first, archive-buch not yet in this process.
+        let restarted = FreeCatalogProvider(ablage: ablage, enabledSources: both)
+        restarted.indexAnswered(source: "librivox", lifted: [id("shared-x")])
+        await restarted.awaitPendingSave()
+        fromArchive(restarted, "shared-x", collection: "audio_bookspoetry")
+        #expect(!restarted.mayKeep(itemId: id("shared-x")), "after a restart one source lifted the bar the document holds for another")
+    }
+
     @Test("a shelf asked before any run of the index is no answer")
     func aShelfBeforeTheFirstRunIsNoAnswer() async throws {
         let (ablage, directory) = try home()
