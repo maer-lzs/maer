@@ -10,8 +10,21 @@ import Foundation
 
 /// A ratchet on the places where a secret comes out: `.reveal()` stands
 /// only in the files of the stock, each with its count and reason. The
-/// stock only falls: a slice per service moves the value closer to its
-/// door (a header, a query, a derivation) and lowers it.
+/// stock of the plain holders (`SecretHolderFenceTests`) only falls; this
+/// one may rise, but only in a slice that lowers the holders, and each new
+/// door is named below with its reason. One door per kind: a body is built
+/// in one place, not field by field.
+///
+/// Doors of the Mär Sync slice (holders in MaerSyncClient.swift 2 to 0):
+/// - the `Bearer` header in `MaerSyncHeaders.authorization`, for every
+///   request and the socket's first frame: the service reads the token there;
+/// - the JSON body of the sign-in and of a password change, built in one
+///   function: the service reads the proof there, and in the move the
+///   password in force;
+/// - the keychain write after a sign-in in `MaerSyncSignIn.store`: writes
+///   stay `String`.
+/// Gone: the reveal in `MaerSyncAccessRead.of`, the keychain's `Secret`
+/// goes into the access as it is.
 ///
 /// The limit: the fence counts the call by its text, outside comments. A
 /// value taken out another way (reflection, an unsafe cast) passes it.
@@ -31,7 +44,8 @@ struct SecretRevealFenceTests {
         "AuthViewModel.swift": (5, "the start reads the server address and the token for the client"),
         "DeviceLinkCodeStore.swift": (1, "the code of the device link, checked and handed on"),
         "FeedKeyStore.swift": (1, "the key of the feed block, decoded from base64"),
-        "MaerSyncClient.swift": (1, "the Mär Sync token into its access"),
+        "MaerSyncClient.swift": (2, "the Mär Sync token in its Bearer header, and the body of the sign-in and of a password change"),
+        "MaerSyncSignIn.swift": (1, "the Mär Sync token into the keychain after a sign-in"),
         "OutwardServerTag.swift": (1, "the salt of the outward ids, decoded from base64"),
         "PinchflatClient.swift": (2, "the Pinchflat login and route token"),
         "PodcastFeedAuth.swift": (3, "user and password of a private feed, and the read back after a write"),

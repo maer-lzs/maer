@@ -47,7 +47,6 @@ struct SecretHolderFenceTests {
         "GPodderClient.swift": (1, "the gpodder password of the client"),
         "JellyfinClient.swift": (2, "the Jellyfin password and access token of the client"),
         "JellyfinModels.swift": (2, "the access token and the Quick Connect secret of Jellyfin's answers, decoded"),
-        "MaerSyncClient.swift": (2, "the Mär Sync token of an access and the proof of a new password"),
         "PodcastDirectory.swift": (1, "the PodcastIndex secret that signs a request"),
         "SubsonicClient.swift": (1, "the Subsonic password the client salts"),
     ]

@@ -66,6 +66,14 @@ struct MaerSyncSignOutReadBackTests {
             .map(\.composedMessage).filter { $0.hasPrefix("MAERSYNC sign-out read back") }
     }
 
+    @Test("a sign-in stores the token plainly: the keychain and the stored access read back the same value")
+    func aSignInStoresTheToken() throws {
+        let stand = try signedIn()
+        defer { stand.restore(base) }
+        #expect(AppStorageKeys.maerSyncTokenRead.secret?.reveal() == "token-of-a")
+        #expect(MaerSyncAccess.stored() == MaerSyncAccess(baseURL: base, token: "token-of-a"))
+    }
+
     @Test("a token the seam leaves standing is read back as standing, in the result and in the log")
     func aTokenThatStaysIsReadBack() throws {
         let stand = try signedIn()
