@@ -185,6 +185,25 @@ struct IndexBarEnabledSourcesTests {
         #expect(!restarted.mayKeep(itemId: id("shared-x")), "after a restart one source lifted the bar the document holds for another")
     }
 
+    @Test("a second source barring an item already barred is written, so its bar outlasts a restart")
+    func aSecondSourcesBarIsWritten() async throws {
+        let (ablage, directory) = try home()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let both: @MainActor () -> Set<String> = { ["librivox", "archive-buch"] }
+        let provider = FreeCatalogProvider(ablage: ablage, enabledSources: both)
+        provider.indexAnswered(source: "archive-buch", barred: [id("twice-x")])
+        provider.indexAnswered(source: "librivox")
+        await provider.awaitPendingSave()
+        // The whole set does not change: the item is barred already.
+        provider.indexAnswered(source: "librivox", barred: [id("twice-x")])
+        await provider.awaitPendingSave()
+        let restarted = FreeCatalogProvider(ablage: ablage, enabledSources: both)
+        restarted.indexAnswered(source: "archive-buch", lifted: [id("twice-x")])
+        await restarted.awaitPendingSave()
+        fromArchive(restarted, "twice-x", collection: "audio_bookspoetry")
+        #expect(!restarted.mayKeep(itemId: id("twice-x")), "the bar of the second source was not written and fell after a restart")
+    }
+
     @Test("a shelf asked before any run of the index is no answer")
     func aShelfBeforeTheFirstRunIsNoAnswer() async throws {
         let (ablage, directory) = try home()
