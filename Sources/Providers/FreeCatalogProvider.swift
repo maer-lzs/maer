@@ -203,7 +203,10 @@ final class FreeCatalogProvider: AudioProvider {
     func indexAnswered(source: String, barred: Set<String> = [], lifted: Set<String> = []) -> Bool {
         guard CatalogIndexShelf.sources.contains(source) else { return false }
         let wasHeld = heldSources.contains(source)
-        let before = indexBarred
+        // What the document holds of this answer: the source's own bars and
+        // those of no known source. A source barring an item barred already
+        // leaves the whole set as it was, and is still written.
+        let before = (own: barsBySource[source] ?? [], noSource: barsOfNoSource)
         barsBySource[source, default: []].subtract(lifted)
         barsBySource[source, default: []].formUnion(barred)
         liftsBySource[source, default: []].subtract(barred)
@@ -222,7 +225,8 @@ final class FreeCatalogProvider: AudioProvider {
             saveBars()
             return true
         }
-        if indexBarred != before, heldSources.isEmpty { saveBars() }
+        let changed = barsBySource[source] ?? [] != before.own || barsOfNoSource != before.noSource
+        if changed, heldSources.isEmpty { saveBars() }
         return false
     }
 

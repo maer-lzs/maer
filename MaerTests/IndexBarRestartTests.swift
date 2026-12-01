@@ -225,7 +225,9 @@ struct IndexBarRestartTests {
         // The bars of a source change only at its answer, which carries the
         // bars of its rows and lifts the bars of rows it lets load, also when
         // no shelf of it is shown; the row of the index answers through it.
+        // Reads of one source's bars (`barsBySource[source] ?? []`) do not count.
         let bySource = source.components(separatedBy: "barsBySource[").count - 1
+            - source.components(separatedBy: "barsBySource[source] ?? []").count + 1
         #expect(bySource == 2, "the bars of a source change elsewhere than at its answer: \(bySource)")
         #expect(source.contains("barsBySource[source, default: []].formUnion(barred)"), "the answer of a source does not carry its bars")
         #expect(source.contains("barsBySource[source, default: []].subtract(lifted)"), "the answer of a source does not lift its bars")
