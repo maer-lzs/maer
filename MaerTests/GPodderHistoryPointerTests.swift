@@ -47,7 +47,7 @@ struct GPodderHistoryPointerTests {
         let kept = GPodderSync.historyPointerKeys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
         let keptAccount = [AppStorageKeys.gpodderServerURL, AppStorageKeys.gpodderUsername]
             .map { ($0, UserDefaults.standard.object(forKey: $0)) }
-        let password = AppStorageKeys.gpodderPasswordValue
+        let password = AppStorageKeys.gpodderStoredPassword?.reveal() ?? ""
         defer {
             for (key, value) in kept + keptAccount { UserDefaults.standard.set(value, forKey: key) }
             AppStorageKeys.setGpodderPassword(password)

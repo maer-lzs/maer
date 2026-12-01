@@ -6,7 +6,8 @@
 token the app reads from the keychain no longer shows its value when a
 diagnostic, a debugger or a crash report describes it; it shows dots
 instead. The same now holds for the Mär Sync sign-in: its token and the
-proofs of a password stay hidden until they are sent. Nothing changes
+proofs of a password stay hidden until they are sent. The gpodder
+password, too, stays hidden until it signs a request. Nothing changes
 in how you sign in.
 
 **The gpodder conflict page no longer shows a private feed's access.**

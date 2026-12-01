@@ -120,7 +120,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     /// only when the person typed another one for the new server.
     static func passwordAfterAddress(_ newURL: String, user newUser: String? = nil, typed: String) -> String {
         let storedUser = AppStorageKeys.jellyfinUsernameValue
-        let after = ServerAddressSwitch.password(typed: typed, stored: AppStorageKeys.jellyfinPasswordValue,
+        let after = ServerAddressSwitch.password(typed: typed, stored: Secret(AppStorageKeys.jellyfinPasswordValue),
                                                  from: AppStorageKeys.jellyfinServerURLValue, to: newURL,
                                                  fromUser: storedUser, toUser: newUser ?? storedUser)
         if after.forgetsStored {

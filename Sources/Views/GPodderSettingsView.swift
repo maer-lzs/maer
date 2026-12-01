@@ -12,7 +12,7 @@ import SwiftUI
 struct GPodderSettingsView: View {
     @State private var serverURL = AppStorageKeys.gpodderServerURLValue
     @State private var username = AppStorageKeys.gpodderUsernameValue
-    @State private var password = AppStorageKeys.gpodderPasswordValue
+    @State private var password = Self.storedPassword()
     @State private var enabled = AppStorageKeys.gpodderEnabledValue
     /// Exclusivity note (gpodder turned ABS-podcasts off, or vice versa).
     @State private var podcastServerNote: String?
@@ -192,8 +192,14 @@ struct GPodderSettingsView: View {
         .onAppear {
             if serverURL.isEmpty { serverURL = AppStorageKeys.gpodderServerURLValue }
             if username.isEmpty { username = AppStorageKeys.gpodderUsernameValue }
-            if password.isEmpty { password = AppStorageKeys.gpodderPasswordValue }
+            if password.isEmpty { password = Self.storedPassword() }
         }
+    }
+
+    /// The stored password into the field the person edits: a secure field
+    /// edits a string. The one place the view takes the secret out.
+    private static func storedPassword() -> String {
+        AppStorageKeys.gpodderStoredPassword?.reveal() ?? ""
     }
 
     private func save() {

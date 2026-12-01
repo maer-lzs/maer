@@ -83,11 +83,12 @@ final class GPodderSync {
     private var config: GPodderConfig? {
         guard AppStorageKeys.gpodderConfigured,
               let url = URL(string: AppStorageKeys.gpodderServerURLValue.trimmingCharacters(in: .whitespaces)),
-              url.scheme != nil else { return nil }
+              url.scheme != nil,
+              let password = AppStorageKeys.gpodderStoredPassword else { return nil }
         return GPodderConfig(
             baseURL: url,
             username: AppStorageKeys.gpodderUsernameValue,
-            password: AppStorageKeys.gpodderPasswordValue,
+            password: password,
             deviceId: AppStorageKeys.gpodderDeviceIdValue
         )
     }
@@ -352,7 +353,7 @@ final class GPodderSync {
     /// stay on the device. Answers the password field: emptied when it
     /// still shows the stored password, kept when one was typed.
     static func forgetAccessOnSwitch(to newURL: String, user newUser: String, typed: String) -> String {
-        let after = ServerAddressSwitch.password(typed: typed, stored: AppStorageKeys.gpodderPasswordValue,
+        let after = ServerAddressSwitch.password(typed: typed, stored: AppStorageKeys.gpodderStoredPassword,
                                                  from: AppStorageKeys.gpodderServerURLValue, to: newURL,
                                                  fromUser: AppStorageKeys.gpodderUsernameValue, toUser: newUser)
         guard after.forgetsStored else { return after.field }

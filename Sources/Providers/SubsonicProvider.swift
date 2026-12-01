@@ -129,7 +129,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// for the new server.
     static func passwordAfterAddress(_ newURL: String, user newUser: String? = nil, typed: String) -> String {
         let storedUser = AppStorageKeys.subsonicUsernameValue
-        let after = ServerAddressSwitch.password(typed: typed, stored: AppStorageKeys.subsonicPasswordValue,
+        let after = ServerAddressSwitch.password(typed: typed, stored: Secret(AppStorageKeys.subsonicPasswordValue),
                                                  from: AppStorageKeys.subsonicServerURLValue, to: newURL,
                                                  fromUser: storedUser, toUser: newUser ?? storedUser)
         if after.forgetsStored {

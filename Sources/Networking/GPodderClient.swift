@@ -55,7 +55,7 @@ struct GPodderEpisodeAction: Codable, Equatable {
 struct GPodderConfig {
     let baseURL: URL
     let username: String
-    let password: String
+    let password: Secret
     let deviceId: String
 }
 
@@ -232,10 +232,11 @@ final class GPodderClient {
     }
 
     /// The Basic auth header, or nil when the user name holds a colon
-    /// (RFC 7617: the server reads the name up to the first colon).
-    nonisolated static func basicAuthorization(user: String, password: String) -> String? {
+    /// (RFC 7617: the server reads the name up to the first colon). The
+    /// one door of the gpodder password: it comes out only here.
+    nonisolated static func basicAuthorization(user: String, password: Secret) -> String? {
         guard !user.contains(":") else { return nil }
-        return "Basic \(Data("\(user):\(password)".utf8).base64EncodedString())"
+        return "Basic \(Data("\(user):\(password.reveal())".utf8).base64EncodedString())"
     }
 
     nonisolated private static let segmentAllowed: CharacterSet = {

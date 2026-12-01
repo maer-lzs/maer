@@ -217,7 +217,7 @@ struct GPodderAfterSwitchTests {
         let stateKeys = [AppStorageKeys.gpodderServerURL, AppStorageKeys.gpodderUsername,
                          AppStorageKeys.gpodderDeviceRegisteredFor] + Self.keys
         let kept = stateKeys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
-        let password = AppStorageKeys.gpodderPasswordValue
+        let password = AppStorageKeys.gpodderStoredPassword?.reveal() ?? ""
         let (shelf, folder) = shelf()
         defer {
             for (key, value) in kept { UserDefaults.standard.set(value, forKey: key) }
@@ -233,7 +233,7 @@ struct GPodderAfterSwitchTests {
         #expect(GPodderSync.rest(on: shelf, quietly: true) == .restsAfterSwitch, "the precondition: gpodder rests")
         GPodderSync.shared.disconnect(shelf: shelf)
         #expect(AppStorageKeys.gpodderServerURLValue.isEmpty && AppStorageKeys.gpodderUsernameValue.isEmpty)
-        #expect(AppStorageKeys.gpodderPasswordValue.isEmpty)
+        #expect(AppStorageKeys.gpodderStoredPassword == nil)
         #expect(AppStorageKeys.stringArray(AppStorageKeys.gpodderLastSyncedFeeds) == nil)
         #expect(AppStorageKeys.stringArray(AppStorageKeys.gpodderLeftOnServer) == nil)
         #expect(GPodderSync.rest(on: shelf, quietly: true) == .runs)

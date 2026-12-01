@@ -169,9 +169,11 @@ nonisolated enum AppStorageKeys {
         get { UserDefaults.standard.bool(forKey: gpodderEnabled) }
         set { UserDefaults.standard.set(newValue, forKey: gpodderEnabled) }
     }
-    /// Password → keychain (credential, never plaintext UserDefaults).
-    static var gpodderPasswordValue: String {
-        KeychainStore.load(forKey: KeychainKey.gpodderPassword)?.reveal() ?? ""
+    /// Password → keychain (credential, never plaintext UserDefaults). Read
+    /// as a `Secret`, nil when none is stored; it comes out only in the
+    /// `Basic` header and in the field of the settings.
+    static var gpodderStoredPassword: Secret? {
+        KeychainStore.load(forKey: KeychainKey.gpodderPassword)
     }
     static func setGpodderPassword(_ value: String) {
         if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.gpodderPassword) }
@@ -187,7 +189,7 @@ nonisolated enum AppStorageKeys {
     }
 
     static var gpodderConfigured: Bool {
-        !gpodderServerURLValue.isEmpty && !gpodderUsernameValue.isEmpty && !gpodderPasswordValue.isEmpty
+        !gpodderServerURLValue.isEmpty && !gpodderUsernameValue.isEmpty && !(gpodderStoredPassword?.isEmpty ?? true)
     }
 
     // MARK: - Subsonic / Navidrome (music source)

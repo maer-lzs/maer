@@ -164,7 +164,7 @@ struct ServerAddressSwitchTests {
     @Test("gpodder: a new address forgets the password and round state of the stored account, a typed password stays")
     func gpodderForgetsOnAnAddressSwitch() {
         let url = AppStorageKeys.gpodderServerURLValue, user = AppStorageKeys.gpodderUsernameValue
-        let password = AppStorageKeys.gpodderPasswordValue
+        let password = AppStorageKeys.gpodderStoredPassword?.reveal() ?? ""
         let synced = AppStorageKeys.stringArray(AppStorageKeys.gpodderLastSyncedFeeds)
         defer {
             AppStorageKeys.gpodderServerURLValue = url
@@ -178,14 +178,14 @@ struct ServerAddressSwitchTests {
         AppStorageKeys.setGpodderPassword("pw-anna")
         AppStorageKeys.set(["https://feed.example/a"], for: AppStorageKeys.gpodderLastSyncedFeeds)
         #expect(GPodderSync.forgetAccessOnSwitch(to: a + "/", user: "anna", typed: "pw-anna") == "pw-anna", "the same server is no switch")
-        #expect(AppStorageKeys.gpodderPasswordValue == "pw-anna")
+        #expect(AppStorageKeys.gpodderStoredPassword == "pw-anna")
         #expect(GPodderSync.forgetAccessOnSwitch(to: "https://gp-b.example", user: "anna", typed: "pw-anna").isEmpty,
                 "the field kept the password of the stored server")
-        #expect(AppStorageKeys.gpodderPasswordValue.isEmpty, "the stored password would go to the new host")
+        #expect(AppStorageKeys.gpodderStoredPassword == nil, "the stored password would go to the new host")
         #expect(AppStorageKeys.stringArray(AppStorageKeys.gpodderLastSyncedFeeds) == nil, "the round state of the stored account stayed")
         AppStorageKeys.setGpodderPassword("pw-anna")
         #expect(GPodderSync.forgetAccessOnSwitch(to: a, user: "ben", typed: "pw-ben") == "pw-ben", "a password typed for the new account stays")
-        #expect(AppStorageKeys.gpodderPasswordValue.isEmpty, "another user kept the stored password")
+        #expect(AppStorageKeys.gpodderStoredPassword == nil, "another user kept the stored password")
     }
 
     @Test("gpodder: the stored password reads back as written, and the configured state follows it")

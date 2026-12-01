@@ -69,13 +69,14 @@ nonisolated enum ServerAddressSwitch {
     /// the stored password goes with it: a field that still shows it is
     /// emptied, so the form does not write it back for the new one; a
     /// password typed for the new account stays. Without names given only
-    /// the address decides.
-    static func password(typed: String, stored: String,
+    /// the address decides. The stored password is a `Secret`: the field is
+    /// compared with it, nothing is revealed.
+    static func password(typed: String, stored: Secret?,
                          from storedAddress: String, to new: String,
                          fromUser: String = "", toUser: String = "") -> (field: String, forgetsStored: Bool) {
         guard isAccountSwitch(fromAddress: storedAddress, fromUser: fromUser, toAddress: new, toUser: toUser)
         else { return (typed, false) }
-        return (typed == stored ? "" : typed, true)
+        return (Secret(typed) == stored ? "" : typed, true)
     }
 
     /// The one name of the server an address names by this rule: host,
