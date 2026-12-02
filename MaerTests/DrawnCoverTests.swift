@@ -69,5 +69,46 @@ struct DrawnCoverTests {
         let image = try #require(UIImage(data: data))
         #expect(image.size.width == DrawnCoverRenderer.side && image.size.height == DrawnCoverRenderer.side)
     }
+
+    /// The image cache keeps a cover smaller than its full size with the
+    /// bytes as they came: a drawn PNG lay there at about 500 KB, ten times
+    /// a fetched cover, under a disk budget of 150 to 500 MB. As JPEG 0.9,
+    /// the form the cache writes for every reduced cover, it is about
+    /// 50 KB (measured on ten covers, PSNR 43 dB against the PNG).
+    @Test("a drawn cover is a JPEG well under 100 KB")
+    func theDrawnCoverIsAJPEG() async throws {
+        let url = DrawnCover.url(title: "Nocturne Op. 9", composer: "Ludwig van Beethoven")
+        let (data, _) = try await Artwork.bytes(from: url)
+        #expect(Array(data.prefix(3)) == [0xFF, 0xD8, 0xFF], "not a JPEG")
+        #expect(data.count < 100_000, "\(data.count) bytes")
+    }
+
+    @Test("the new drawing takes a new address: version 4")
+    func theVersionMoves() {
+        let url = DrawnCover.url(title: "Nocturne Op. 9", composer: "Ludwig van Beethoven")
+        #expect(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "v" }?.value == "4")
+    }
+
+    /// The same cover under a former address of the drawing.
+    private func former(_ url: URL, version: String) throws -> URL {
+        var parts = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        parts.queryItems = parts.queryItems?.map { $0.name == "v" ? URLQueryItem(name: "v", value: version) : $0 }
+        return try #require(parts.url)
+    }
+
+    /// A cover drawn anew does not leave its former picture beside it: the
+    /// cache drops the same cover under the former addresses of the drawing
+    /// once the new one is drawn.
+    @Test("drawing a cover anew drops its former picture from the cache")
+    func theFormerPictureGoes() async throws {
+        let url = DrawnCover.url(title: "Ballade No. 1", composer: "Frédéric Chopin")
+        let old = try former(url, version: "3")
+        let cache = ImageCache.shared
+        let oldName = cache.testKey(for: old)
+        #expect(cache.testPlaceInCache(Data(repeating: 1, count: 1_000), for: old), "the precondition: a former picture lies there")
+        #expect(cache.testIsInCache(named: oldName))
+        _ = try await Artwork.bytes(from: url)
+        #expect(!cache.testIsInCache(named: oldName), "the former picture lies beside the new one")
+    }
 }
 #endif
