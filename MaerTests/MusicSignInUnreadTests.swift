@@ -1,0 +1,92 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import Testing
+import Foundation
+@testable import Maer
+
+/// Unknown never becomes empty: before the first unlock after a restart the
+/// keychain cannot be read, and a stored password read as none asked the
+/// server with an empty one (Subsonic), or a client without its token
+/// signed in again with what it could read (Jellyfin). An unreadable part
+/// holds the client, as the audiobook server's access does; a part never
+/// stored stays as today. The map shows the music area as it shows the
+/// audiobooks then, and every return of the scene reads again.
+struct MusicSignInUnreadTests {
+    private func reads(_ table: [String: KeychainRead]) -> (String) -> KeychainRead {
+        { table[$0] ?? .missing }
+    }
+
+    @Test("Subsonic: an unreadable password holds the client, one never stored does not")
+    func subsonicHoldsOnlyTheUnknown() {
+        #expect(SubsonicProvider.holdsSignIn(read: reads([KeychainKey.subsonicPassword: .unreadable])))
+        #expect(!SubsonicProvider.holdsSignIn(read: reads([:])), "a password never stored asks as today")
+        #expect(!SubsonicProvider.holdsSignIn(read: reads([KeychainKey.subsonicPassword: .value(Secret("p"))])))
+    }
+
+    @Test("Jellyfin: an unreadable token holds the client, also with a readable password")
+    func jellyfinHoldsAnUnreadableToken() {
+        #expect(JellyfinProvider.holdsSignIn(read: reads([KeychainKey.jellyfinToken: .unreadable,
+                                                          KeychainKey.jellyfinPassword: .value(Secret("p"))])),
+                "no silent sign-in with what is readable")
+        #expect(JellyfinProvider.holdsSignIn(read: reads([KeychainKey.jellyfinToken: .unreadable,
+                                                          KeychainKey.jellyfinPassword: .unreadable])))
+    }
+
+    @Test("Jellyfin: an unreadable password holds the client too; parts never stored do not")
+    func jellyfinHoldsAnUnreadablePassword() {
+        #expect(JellyfinProvider.holdsSignIn(read: reads([KeychainKey.jellyfinToken: .value(Secret("t")),
+                                                          KeychainKey.jellyfinPassword: .unreadable])))
+        #expect(!JellyfinProvider.holdsSignIn(read: reads([:])))
+        #expect(!JellyfinProvider.holdsSignIn(read: reads([KeychainKey.jellyfinToken: .value(Secret("t")),
+                                                           KeychainKey.jellyfinPassword: .value(Secret("p"))])))
+    }
+
+    @Test("the map shows the music area as unread while a music sign-in cannot be read")
+    func theMapShowsTheMusicUnread() {
+        var facts = SourceMapFacts()
+        facts.subsonicConfigured = true
+        facts.subsonicServer = "https://music.example.com"
+        facts.musicAccessUnread = true
+        #expect(facts.state(of: .music) == .accessUnread)
+        facts.musicAccessUnread = false
+        #expect(facts.state(of: .music) == .connected(host: "music.example.com"))
+    }
+
+    private func text(_ path: String) throws -> String {
+        try SourceTree.text(SourceTree.root.appendingPathComponent(path))
+    }
+
+    private func body(_ start: String, in text: String, length: Int = 1_500) throws -> Substring {
+        let at = try #require(text.range(of: start), "no \(start)")
+        return text[at.lowerBound...].prefix(length)
+    }
+
+    @Test("each music provider asks the rule before it builds its client, and the rule reads the keychain", .needsTheSources)
+    func theProvidersAskTheRule() throws {
+        for (path, keys) in [("Sources/Providers/SubsonicProvider.swift", ["KeychainKey.subsonicPassword"]),
+                             ("Sources/Providers/JellyfinProvider.swift", ["KeychainKey.jellyfinToken", "KeychainKey.jellyfinPassword"])] {
+            let source = try text(path)
+            let rule = try body("    static func holdsSignIn(", in: source, length: 600)
+            for key in keys { #expect(rule.contains("read(\(key))"), "\(path): the rule does not read \(key)") }
+            let reload = try body("    func reloadConfig() {", in: source)
+            let asks = try #require(reload.range(of: "Self.holdsSignIn()"), "\(path): reloadConfig does not ask the rule")
+            let builds = try #require(reload.range(of: "Self.storedClient()"))
+            #expect(asks.lowerBound < builds.lowerBound, "\(path): the client is built before the rule is asked")
+            #expect(source.contains("var accessUnknown: Bool"), "\(path): the provider does not tell the unknown")
+        }
+    }
+
+    @Test("the map reads the music sign-in, and every return of the scene reads it again", .needsTheSources)
+    func theMapAndTheReturnRead() throws {
+        let card = try text("Sources/Views/SourceMapCard.swift")
+        #expect(card.contains("facts.musicAccessUnread = SubsonicProvider.shared.accessUnknown || JellyfinProvider.shared.accessUnknown"))
+        let housekeeping = try text("Sources/ViewModels/AppHousekeeping.swift")
+        #expect(housekeeping.contains("SubsonicProvider.shared.rereadIfUnknown()"))
+        #expect(housekeeping.contains("JellyfinProvider.shared.rereadIfUnknown()"))
+    }
+}
+#endif

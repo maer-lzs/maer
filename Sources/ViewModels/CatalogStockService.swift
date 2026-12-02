@@ -39,6 +39,13 @@ final class CatalogStockService: ObservableObject {
         case failed
     }
 
+    /// What a surface shows after a failed run, and while it waits after
+    /// one: a kept stock goes on being told what it holds, without one the
+    /// sentence of failure.
+    nonisolated static func shownAfterFailure(keptCount: Int?) -> State? {
+        nil
+    }
+
     @Published private(set) var states: [String: State] = [:]
 
     private var running: Set<String> = []

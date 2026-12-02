@@ -164,6 +164,14 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         AppStorageKeys.setJellyfinToken(token.reveal())
     }
 
+    /// Whether a stored part of the sign-in cannot be read yet (the device
+    /// not unlocked since it started), the access token or the password:
+    /// then no client is built, and no silent sign-in starts with what is
+    /// readable. Parts never stored are no such case.
+    static func holdsSignIn(read: (String) -> KeychainRead = { KeychainStore.read(forKey: $0) }) -> Bool {
+        false
+    }
+
     /// The client the stored settings describe: address, user, password and
     /// the access the server handed out, if any is kept. A fresh sign-in is
     /// kept only while its server is still the stored one: a client of the

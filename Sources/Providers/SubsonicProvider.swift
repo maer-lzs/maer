@@ -147,6 +147,13 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
                        password: AppStorageKeys.subsonicStoredPassword)
     }
 
+    /// Whether the stored sign-in cannot be read yet (the device not
+    /// unlocked since it started): then no client is built and no request
+    /// asks with an empty password. A password never stored is no such case.
+    static func holdsSignIn(read: (String) -> KeychainRead = { KeychainStore.read(forKey: $0) }) -> Bool {
+        false
+    }
+
     /// Rebuild the client from the stored settings (call after a settings change).
     func reloadConfig() {
         let withoutPassword = AppStorageKeys.subsonicStoredPassword?.isEmpty ?? true

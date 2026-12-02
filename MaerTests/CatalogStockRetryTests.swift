@@ -36,6 +36,43 @@ struct CatalogStockRetryTests {
         #expect(CatalogStockRetry.none.mayAsk(now: start), "a success leaves no gap")
     }
 
+    /// The clock set back: the last failure lies after now. The kept entry
+    /// outlasts the restart, so a wait without a ceiling would hold the
+    /// surface for as long as the clock was set back.
+    @Test("a failure after now counts as now: the wait never exceeds its step")
+    func aFailureInTheFutureCountsAsNow() {
+        let anHourAhead = CatalogStockRetry.none.failed(at: start.addingTimeInterval(3_600))
+        #expect(anHourAhead.wait(now: start) == 900)
+        let aYearAhead = CatalogStockRetry(failures: 3, lastFailure: start.addingTimeInterval(365 * 86_400))
+        #expect(aYearAhead.wait(now: start) == 21_600)
+        let once = CatalogStockRetry.none.failed(at: start)
+        #expect(once.wait(now: start.addingTimeInterval(100)) == 800)
+        #expect(once.wait(now: start.addingTimeInterval(1_000)) == 0)
+        #expect(CatalogStockRetry.none.wait(now: start) == 0)
+    }
+
+    /// Before the gap outlasted a restart, a restart ran, and its failure
+    /// showed: a kept stock its count, none the sentence. The gap shows the
+    /// same.
+    @Test("a surface shows after a failure and in the gap what it holds, or the sentence")
+    func theGapShowsWhatAFailureShows() {
+        #expect(CatalogStockService.shownAfterFailure(keptCount: nil) == .failed)
+        #expect(CatalogStockService.shownAfterFailure(keptCount: 3) == .ready(3))
+    }
+
+    @Test("the gap sets the state a failure sets, and fetches nothing", .needsTheSources)
+    func theGapSetsTheState() throws {
+        let text = try service()
+        let ensure = try body(of: "    func ensureStock(surface: String, archiveQuery: String?) async {", in: text)
+        let gate = try #require(ensure.range(of: "if wait > 0 {"), "no gap in ensureStock")
+        let rest = ensure[gate.upperBound...]
+        let leave = try #require(rest.range(of: "return"), "the gap does not return")
+        let branch = rest[..<leave.lowerBound]
+        #expect(branch.contains("states[surface] = Self.shownAfterFailure(keptCount: store.load(surface: surface)?.entries.count)"),
+                "the gap leaves the surface without a state")
+        #expect(!branch.contains("refresh(") && !branch.contains("firstFetch("), "the gap fetches")
+    }
+
     @Test("the gap outlasts a restart: written, read again, the same; an unreadable entry is no failure")
     func theGapOutlastsARestart() throws {
         let suite = "CatalogStockRetryTests-\(UUID().uuidString)"

@@ -56,6 +56,9 @@ nonisolated struct SourceMapFacts: Equatable, Sendable {
     /// (the device not unlocked since it started): the stored address is
     /// not known, and the line must not name the placeholder.
     var absAccessUnread = false
+    /// The same for the music servers: the sign-in of Subsonic or Jellyfin
+    /// is stored but cannot be read yet.
+    var musicAccessUnread = false
 
     init() {}
 }
