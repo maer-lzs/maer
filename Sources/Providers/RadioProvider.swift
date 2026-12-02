@@ -61,7 +61,7 @@ final class RadioProvider: AudioProvider {
         // so it runs where its log is read: behind the measuring gate (Xcode,
         // TestFlight), never in the App Store.
         let isVariantChoice = streamURL != station.streamURL
-        Logger.library.notice("RADIO play id=\(itemId, privacy: .public) name=\(station.name, privacy: .public) stream=\(streamURL, privacy: .public) variant=\(isVariantChoice ? "chosen" : "default", privacy: .public)")
+        Logger.library.notice("RADIO play id=\(itemId, privacy: .public) name=\(station.name, privacy: .public) stream=\(PodcastIdentity.shownFeedAddress(streamURL), privacy: .public) variant=\(isVariantChoice ? "chosen" : "default", privacy: .public)")
         if MetricReceiver.isOn {
             RadioDiagnostics.compareICYName(streamURL: streamURL, expectedName: station.name,
                                             stationID: station.id)

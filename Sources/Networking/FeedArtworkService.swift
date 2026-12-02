@@ -117,7 +117,7 @@ actor FeedArtworkService {
             Logger.rss.notice("\(Self.fetchLine(feed: PodcastIdentity.shownFeedAddress(feedURL), status: nil, bytes: 0, ms: Int(Date().timeIntervalSince(started) * 1000), reason: ArchiveOrgClient.fetchReason(error)), privacy: .public)")
             // A failed fetch is NOT a negative result. No caching, the next
             // appearance may well succeed (offline, transient 5xx).
-            Logger.rss.error("HOERSPIEL artwork feed=\(PodcastIdentity.shownFeedAddress(feedURL), privacy: .public) → FAILED: \(String(describing: error), privacy: .public)")
+            Logger.rss.error("HOERSPIEL artwork feed=\(PodcastIdentity.shownFeedAddress(feedURL), privacy: .public) → FAILED: \(FailureReason.of(error), privacy: .public)")
             return nil
         }
         cache[Self.memoKey(feedURL)] = resolved

@@ -145,7 +145,7 @@ final class PodcastTranscriptService {
                 Logger.rss.notice("transcript at \(remote.host ?? "?", privacy: .public) gave none status=\(status ?? -1) (no document, or SRT/VTT/JSON sniff failed)")
             }
         } catch {
-            Logger.rss.notice("transcript fetch failed: \(String(describing: error), privacy: .public)")
+            Logger.rss.notice("transcript fetch failed: \(FailureReason.of(error), privacy: .public)")
             parsed = nil
             status = nil
         }

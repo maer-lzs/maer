@@ -34,7 +34,7 @@ enum LibriVoxCoverLoader {
             resolved[itemId] = found
             return found
         } catch {
-            Logger.library.notice("FREECAT hires-cover failed (thumb stays): \(String(describing: error), privacy: .public)")
+            Logger.library.notice("FREECAT hires-cover failed (thumb stays): \(FailureReason.of(error), privacy: .public)")
             resolved[itemId] = URL?.none
             return nil
         }

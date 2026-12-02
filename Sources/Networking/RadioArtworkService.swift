@@ -50,7 +50,7 @@ actor RadioArtworkService {
             data = body
         } catch {
             // Transport says nothing about the cover: nothing is booked.
-            Logger.library.notice("RADIO cover lookup failed reason=\(String(describing: error), privacy: .public)")
+            Logger.library.notice("RADIO cover lookup failed reason=\(FailureReason.of(error), privacy: .public)")
             return nil
         }
         guard let decoded = try? JSONDecoder().decode(MBRecordingResponse.self, from: data),

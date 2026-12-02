@@ -435,7 +435,7 @@ enum PodcastAutoDownload {
                     // out of the run silently. It says so now, and says why.
                     let title = item.media?.metadata?.title ?? item.id
                     failure = String(localized: "\(title) could not be downloaded: \(ErrorSentence.of(error))")
-                    Logger.library.error("AUTODOWNLOAD failed for \(item.id, privacy: .public): \(String(describing: error), privacy: .public)")
+                    Logger.library.error("AUTODOWNLOAD failed for \(item.id, privacy: .public): \(FailureReason.of(error), privacy: .public)")
                 }
             }
             AppStorageKeys.set(failure, for: errorKey(show.id))

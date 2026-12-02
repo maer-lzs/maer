@@ -1208,7 +1208,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if isRadio {
             // Persistent breadcrumb. A station that never plays leaves
             // the resolved stream URL and, below, its load error in the log.
-            Logger.player.notice("radio play: building stream \(url.absoluteString, privacy: .public)")
+            Logger.player.notice("radio play: building stream \(PodcastIdentity.shownFeedAddress(url.absoluteString), privacy: .public)")
         }
         // Decide per track: a partially downloaded book can mix local
         // files and streaming (auth header only makes sense remotely).

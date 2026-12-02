@@ -266,7 +266,7 @@ final class MusicViewModel: ObservableObject {
             // The deadline of the first page ends here as a timeout.
             MusicPageLoad.logStep("albums first page", since: start, failure: error)
             errorText = ErrorSentence.of(error)
-            Logger.music.error("album page load failed: \(String(describing: error), privacy: .public)")
+            Logger.music.error("album page load failed: \(FailureReason.of(error), privacy: .public)")
             return
         }
 

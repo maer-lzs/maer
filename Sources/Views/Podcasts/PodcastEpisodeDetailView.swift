@@ -229,7 +229,7 @@ struct PodcastEpisodeDetailView: View {
                 if Task.isCancelled { return }
                 chapters = []
                 notes = nil
-                Logger.rss.notice("EPISODE detail failed reason=\(String(describing: error), privacy: .public)")
+                Logger.rss.notice("EPISODE detail failed reason=\(FailureReason.of(error), privacy: .public)")
             }
         }
     }

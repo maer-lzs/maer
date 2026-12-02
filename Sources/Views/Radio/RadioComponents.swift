@@ -255,7 +255,7 @@ enum RadioPlay {
     static func play(_ station: RadioStation, playerCoordinator: PlayerCoordinator) {
         // The tap line. Together with the play line in
         // fetchItemDetail one glance shows a tile↔stream swap.
-        Logger.library.notice("RADIO tap uuid=\(station.id, privacy: .public) name=\(station.name, privacy: .public) stream=\(station.streamURL, privacy: .public)")
+        Logger.library.notice("RADIO tap uuid=\(station.id, privacy: .public) name=\(station.name, privacy: .public) stream=\(PodcastIdentity.shownFeedAddress(station.streamURL), privacy: .public)")
         RadioProvider.shared.remember([station])   // keep catalog hits resolvable
         Task { await playerCoordinator.open(item: RadioProvider.libraryItem(for: station)) }
     }

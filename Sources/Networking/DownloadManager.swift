@@ -1005,7 +1005,7 @@ final class DownloadManager {
             await download(item: detail, provider: provider, kind: kind)
         } catch {
             phase[itemId] = .failed(String(localized: "Download failed: \(ErrorSentence.of(error))"))
-            Logger.library.error("DOWNLOAD detail fetch failed for \(itemId, privacy: .public): \(String(describing: error), privacy: .public)")
+            Logger.library.error("DOWNLOAD detail fetch failed for \(itemId, privacy: .public): \(FailureReason.of(error), privacy: .public)")
         }
     }
 

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Failures no longer write private addresses into the system log.** When
+loading an album page, a transcript, an episode, a cover or a download
+failed, the app described the failure in the device's log with the
+address it tried, and the address of a music server or a private feed
+can carry its access code. Now such a line names only the kind of
+failure. Radio streams you added yourself appear there with their
+private part hidden.
+
 **Music server passwords stay hidden in diagnostics.** Like the other
 passwords before them, the password or key of your Subsonic server, and
 the password, access token and Quick Connect code behind your Jellyfin

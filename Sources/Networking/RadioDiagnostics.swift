@@ -48,7 +48,7 @@ nonisolated enum RadioDiagnostics {
             if roughlyMatches(expectedName: expectedName, icyName: icyName) {
                 Logger.library.notice("RADIO icy-check ok station=\(expectedName, privacy: .public) icy=\(icyName ?? "-", privacy: .public)")
             } else {
-                Logger.library.error("RADIO icy-check MISMATCH station=\(expectedName, privacy: .public) icy=\(icyName ?? "-", privacy: .public) id=\(stationID, privacy: .public) url=\(streamURL, privacy: .public)")
+                Logger.library.error("RADIO icy-check MISMATCH station=\(expectedName, privacy: .public) icy=\(icyName ?? "-", privacy: .public) id=\(stationID, privacy: .public) url=\(PodcastIdentity.shownFeedAddress(streamURL), privacy: .public)")
             }
         }
     }

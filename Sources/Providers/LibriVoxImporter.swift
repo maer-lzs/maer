@@ -219,7 +219,7 @@ final class LibriVoxImporter: ObservableObject {
                 // path already reset the state; never overwrite it.
                 if Task.isCancelled || error is CancellationError
                     || (error as? URLError)?.code == .cancelled { return }
-                Logger.library.error("LIBRIVOX import download failed: \(String(describing: error), privacy: .public)")
+                Logger.library.error("LIBRIVOX import download failed: \(FailureReason.of(error), privacy: .public)")
                 phase = .failed(String(localized: "Download failed. Check your connection and try again."))
                 return
             }
@@ -241,7 +241,7 @@ final class LibriVoxImporter: ObservableObject {
                 try FileManager.default.moveItem(at: downloaded, to: local)
                 files.append((filename: "cover.jpg", url: local))
             } catch {
-                Logger.library.notice("LIBRIVOX import cover skipped: \(String(describing: error), privacy: .public)")
+                Logger.library.notice("LIBRIVOX import cover skipped: \(FailureReason.of(error), privacy: .public)")
             }
         }
 
