@@ -1369,5 +1369,24 @@ else
     fail "87 the second build: the kept diagnostic of an app file stops the run, of a gone file or a test it does not" "second rc=$rc_second note=$note_second $out_second / left rc=$rc_left / rel rc=$rc_rel2 note=$note_rel2 $out_rel2"
 fi
 
+# 88. The final run asks the witness of the release keys before its Release
+# build: a script that prints a key's value stops the run with the
+# witness's output, without a note and without a Release build. The
+# witness runs the script as Xcode does (scripts/test-release-keys.sh).
+clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1
+cp scripts/release-keys.sh "$TEMP/release-keys.kept"
+printf '#!/bin/sh\necho "error: $MAER_PODCASTINDEX_KEY"\nexit 1\n' > scripts/release-keys.sh
+git add -A && git commit -q --no-verify -m "A release keys script that prints a value"
+out_keys="$(bash scripts/lauf.sh abschluss 2>&1)"; rc_keys=$?
+note_keys="$(git notes --ref=lauf show HEAD 2>/dev/null)"
+built_keys=0; grep -q "^release-build" "$STUB/xcodebuild.log" 2>/dev/null && built_keys=1
+git reset -q --hard HEAD~1; git notes --ref=lauf remove HEAD >/dev/null 2>&1; clear_stub
+if [ $rc_keys -ne 0 ] && [ -z "$note_keys" ] && [ $built_keys = 0 ] \
+    && echo "$out_keys" | grep -q "Zeuge der Release-Schluessel ist rot" && echo "$out_keys" | grep -q "^FAIL "; then
+    ok "88 the final run stops when the witness of the release keys is red, before the Release build"
+else
+    fail "88 the final run stops when the witness of the release keys is red, before the Release build" "rc=$rc_keys note=$note_keys built=$built_keys $out_keys"
+fi
+
 echo "failures: $failures"
 [ "$failures" -eq 0 ]

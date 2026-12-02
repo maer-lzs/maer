@@ -35,5 +35,19 @@ struct ReleaseKeysFenceTests {
         #expect(!echoes.contains { $0.contains("$value") || $0.contains("${value}") || $0.contains("$MAER_") || $0.contains("${MAER_") },
                 "a line prints a value: \(echoes)")
     }
+
+    /// The witness that runs the check (`scripts/test-release-keys.sh`)
+    /// cannot run here, in the simulator; the final run of `lauf.sh` asks
+    /// it before its Release build, so no note stands over a check that
+    /// prints a value.
+    @Test("the final run asks the witness of the keys before its Release build", .needsTheSources)
+    func theFinalRunAsksTheWitness() throws {
+        let script = try SourceTree.text(SourceTree.root.appendingPathComponent("scripts/lauf.sh"))
+        let final = try #require(script.components(separatedBy: "\nabschluss)\n").dropFirst().first?
+            .components(separatedBy: "\n    ;;\n").first, "no final run")
+        let asks = try #require(final.range(of: "release_keys_witness"), "the final run does not ask the witness")
+        let builds = try #require(final.range(of: "    release_symbols"))
+        #expect(asks.lowerBound < builds.lowerBound, "the witness is asked after the Release build")
+    }
 }
 #endif
