@@ -166,7 +166,9 @@ final class CatalogStockService: ObservableObject {
             Logger.library.notice("STOCK \(surface, privacy: .public) waits: failed, failures=\(retry.failures) next=\(Int(wait)) s")
             // The gap outlasts a restart; the surface shows what the failure
             // showed before it: a kept stock its count, none the sentence.
-            states[surface] = Self.shownAfterFailure(keptCount: store.load(surface: surface)?.entries.count)
+            // The held stock, decoded once per session: every occasion in
+            // the gap reaches here, and a stock can be 13 MB.
+            states[surface] = Self.shownAfterFailure(keptCount: kept(surface)?.stock.entries.count)
             return
         }
         let loaded = store.loadDiagnosed(surface: surface)

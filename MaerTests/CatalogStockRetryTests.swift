@@ -68,7 +68,7 @@ struct CatalogStockRetryTests {
         let rest = ensure[gate.upperBound...]
         let leave = try #require(rest.range(of: "return"), "the gap does not return")
         let branch = rest[..<leave.lowerBound]
-        #expect(branch.contains("states[surface] = Self.shownAfterFailure(keptCount: store.load(surface: surface)?.entries.count)"),
+        #expect(branch.contains("states[surface] = Self.shownAfterFailure(keptCount: kept(surface)?.stock.entries.count)"),
                 "the gap leaves the surface without a state")
         #expect(!branch.contains("refresh(") && !branch.contains("firstFetch("), "the gap fetches")
     }
