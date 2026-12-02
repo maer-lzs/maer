@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**Music servers wait for the unlock instead of signing in blind.**
+Right after your iPhone restarts, before you unlock it the first time,
+the app cannot read the stored password of Subsonic or Jellyfin yet. It
+used to ask the server with an empty password then, or sign in again
+with whatever it could read. Now the music source waits, the source
+overview says the sign-in can be read once the device is unlocked, as
+it already did for Audiobookshelf, and the music comes back by itself
+when you return to the app after unlocking.
+
 **A password can no longer slip into the app as dots.** If the code
 of the app ever puts a password or token into a piece of text by
 mistake, the text would carry only dots, and a sign in or a request

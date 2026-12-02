@@ -163,10 +163,12 @@ extension SourceMapFacts {
     @MainActor
     static var current: SourceMapFacts {
         var facts = SourceMapFacts()
-        let auth = AppSession.shared.authViewModel
+        let session = AppSession.shared
+        let auth = session.authViewModel
         facts.absConnected = auth.isLoggedIn
         facts.absServer = auth.serverAddress
         facts.absAccessUnread = auth.isLoggedIn && auth.accessUnknown
+        facts.musicAccessUnread = session.musicAccessUnknown
         facts.subsonicConfigured = AppStorageKeys.subsonicConfigured
         facts.subsonicServer = AppStorageKeys.subsonicServerURLValue
         facts.jellyfinConfigured = !AppStorageKeys.jellyfinServerURLValue.isEmpty

@@ -89,6 +89,17 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         AppStorageKeys.subsonicActive && client != nil
     }
 
+    /// The stored password could not be read (`holdsSignIn`): no client, not
+    /// available, and not known to be signed out either.
+    private(set) var accessUnknown: Bool = false
+
+    /// Every return of the scene: while the password could not be read,
+    /// read it again; once it reads, the client is built as after a change.
+    func rereadIfUnknown() {
+        guard accessUnknown else { return }
+        reloadConfig()
+    }
+
     /// Before a new address is stored: on a switch (`ServerAddressSwitch`)
     /// the stored server leaves the device (`ServerLeaving`: its player, its
     /// rows), as with Jellyfin; its password goes in `passwordAfterAddress`.
@@ -151,7 +162,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// unlocked since it started): then no client is built and no request
     /// asks with an empty password. A password never stored is no such case.
     static func holdsSignIn(read: (String) -> KeychainRead = { KeychainStore.read(forKey: $0) }) -> Bool {
-        false
+        read(KeychainKey.subsonicPassword) == .unreadable
     }
 
     /// Rebuild the client from the stored settings (call after a settings change).
@@ -162,7 +173,13 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         // `guard let client` in every method becomes THE one gate and ALL calls
         // (including cross-tab callers like Home's albumShelf) stop. Fixes the
         // "client is never nil when disabled" bug.
-        if AppStorageKeys.subsonicActive {
+        // Unknown never becomes empty: a password that cannot be read yet
+        // holds the client instead of asking with an empty one.
+        accessUnknown = AppStorageKeys.subsonicActive && Self.holdsSignIn()
+        if accessUnknown {
+            client = nil
+            Logger.music.notice("SUBSONIC sign-in unreadable until the device is unlocked: no client, nothing asked")
+        } else if AppStorageKeys.subsonicActive {
             client = Self.storedClient()
         } else {
             client = nil
@@ -177,10 +194,10 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         AppSession.shared.notifySourcesChanged()
         // This is the spot that effectively deactivates the
         // source. Never let it happen silently.
-        if AppStorageKeys.subsonicActive, client == nil {
+        if AppStorageKeys.subsonicActive, client == nil, !accessUnknown {
             Logger.music.error("subsonic source enabled but client rebuild failed (URL/user missing)")
-        } else if AppStorageKeys.subsonicActive, withoutPassword {
-            Logger.music.error("subsonic client built WITHOUT a password (keychain empty or unreadable)")
+        } else if AppStorageKeys.subsonicActive, withoutPassword, !accessUnknown {
+            Logger.music.error("subsonic client built WITHOUT a password (none stored)")
         }
     }
 

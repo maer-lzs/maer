@@ -103,13 +103,18 @@ struct MusicSignInUnreadTests {
         }
     }
 
+    /// Through the door of the session: a general surface names no concrete
+    /// music server (`MusicProviderDoorFenceTests`).
     @Test("the map reads the music sign-in, and every return of the scene reads it again", .needsTheSources)
     func theMapAndTheReturnRead() throws {
+        let session = try text("Sources/AppSession.swift")
+        #expect(session.contains("var musicAccessUnknown: Bool { subsonicProvider.accessUnknown || jellyfinProvider.accessUnknown }"))
+        let reread = try body("    func rereadUnknownMusicAccess() {", in: session, length: 200)
+        #expect(reread.contains("subsonicProvider.rereadIfUnknown()") && reread.contains("jellyfinProvider.rereadIfUnknown()"))
         let card = try text("Sources/Views/SourceMapCard.swift")
-        #expect(card.contains("facts.musicAccessUnread = SubsonicProvider.shared.accessUnknown || JellyfinProvider.shared.accessUnknown"))
+        #expect(card.contains("facts.musicAccessUnread = session.musicAccessUnknown"))
         let housekeeping = try text("Sources/ViewModels/AppHousekeeping.swift")
-        #expect(housekeeping.contains("SubsonicProvider.shared.rereadIfUnknown()"))
-        #expect(housekeeping.contains("JellyfinProvider.shared.rereadIfUnknown()"))
+        #expect(housekeeping.contains("session.rereadUnknownMusicAccess()"))
     }
 }
 #endif

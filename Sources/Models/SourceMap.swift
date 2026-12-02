@@ -102,7 +102,9 @@ extension SourceMapFacts {
         case .music:
             // The line names one host: the Subsonic server when it is set
             // up, else Jellyfin. With both on, the tab asks both servers;
-            // the line still names only the first.
+            // the line still names only the first. A music sign-in that
+            // cannot be read yet says so, as the audiobooks do.
+            if musicAccessUnread { return .accessUnread }
             if subsonicConfigured, case let host = SourceMap.host(from: subsonicServer), !host.isEmpty {
                 return .connected(host: host)
             }

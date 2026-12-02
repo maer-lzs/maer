@@ -78,6 +78,17 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         AppStorageKeys.jellyfinActive && client != nil
     }
 
+    /// The stored sign-in could not be read (`holdsSignIn`): no client, not
+    /// available, and not known to be signed out either.
+    private(set) var accessUnknown: Bool = false
+
+    /// Every return of the scene: while the sign-in could not be read, read
+    /// it again; once it reads, the client is built as after a change.
+    func rereadIfUnknown() {
+        guard accessUnknown else { return }
+        reloadConfig()
+    }
+
     /// Before a new address is stored: the access token and the user id
     /// were handed out by the stored server, and they go to no other one
     /// (`ServerAddressSwitch`). The next request signs in anew. The stored
@@ -164,12 +175,20 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         AppStorageKeys.setJellyfinToken(token.reveal())
     }
 
-    /// Whether a stored part of the sign-in cannot be read yet (the device
-    /// not unlocked since it started), the access token or the password:
-    /// then no client is built, and no silent sign-in starts with what is
-    /// readable. Parts never stored are no such case.
+    /// Whether the stored sign-in cannot be used yet (the device not
+    /// unlocked since it started): an unreadable access token holds, also
+    /// with a readable password, so no silent sign-in starts; without a
+    /// token, an unreadable password holds. A readable token is used, and
+    /// an unknown password beside it only holds once the server refuses the
+    /// token (`JellyfinError.accessUnknown`). Parts never stored hold nothing.
     static func holdsSignIn(read: (String) -> KeychainRead = { KeychainStore.read(forKey: $0) }) -> Bool {
-        false
+        switch read(KeychainKey.jellyfinToken) {
+        case .unreadable: return true
+        case .value: return false
+        // A token that does not decode is no token, as today: reading again
+        // would not change it.
+        case .missing, .undecodable: return read(KeychainKey.jellyfinPassword) == .unreadable
+        }
     }
 
     /// The client the stored settings describe: address, user, password and
@@ -186,7 +205,8 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             password: AppStorageKeys.jellyfinStoredPassword,
             deviceId: AppStorageKeys.jellyfinDeviceIdValue,
             accessToken: AppStorageKeys.jellyfinStoredToken.flatMap { $0.isEmpty ? nil : $0 },
-            userId: AppStorageKeys.jellyfinUserIdValue.isEmpty ? nil : AppStorageKeys.jellyfinUserIdValue)
+            userId: AppStorageKeys.jellyfinUserIdValue.isEmpty ? nil : AppStorageKeys.jellyfinUserIdValue,
+            passwordUnknown: KeychainStore.read(forKey: KeychainKey.jellyfinPassword) == .unreadable)
         client.onTokenRefresh = { token, userId in
             guard !ServerAddressSwitch.isAccountSwitch(fromAddress: builtFor, fromUser: builtUser,
                                                        toAddress: AppStorageKeys.jellyfinServerURLValue,
@@ -203,7 +223,14 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     /// Rebuild the client from the stored settings (TF bib-toggles: nil when
     /// the source is not effectively active, so ALL calls stop).
     func reloadConfig() {
-        if AppStorageKeys.jellyfinActive, !AppStorageKeys.jellyfinServerURLValue.isEmpty {
+        let configured = AppStorageKeys.jellyfinActive && !AppStorageKeys.jellyfinServerURLValue.isEmpty
+        // Unknown never becomes empty: a sign-in that cannot be read yet
+        // holds the client instead of signing in with what is readable.
+        accessUnknown = configured && Self.holdsSignIn()
+        if accessUnknown {
+            client = nil
+            Logger.music.notice("JELLYFIN sign-in unreadable until the device is unlocked: no client, nothing asked")
+        } else if configured {
             let client = Self.storedClient()
             self.client = client
         } else {

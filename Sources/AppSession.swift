@@ -75,6 +75,18 @@ final class AppSession: ObservableObject {
     /// Jellyfin music as a second source of type `.music` (Etappe 2).
     var jellyfinProvider: JellyfinProvider { JellyfinProvider.shared }
 
+    /// A music sign-in that cannot be read yet (the device not unlocked
+    /// since it started), Subsonic or Jellyfin: the map of the sources says
+    /// so, as for the audiobooks.
+    var musicAccessUnknown: Bool { subsonicProvider.accessUnknown || jellyfinProvider.accessUnknown }
+
+    /// Every return of the scene reads the music sign-ins again while they
+    /// are unknown.
+    func rereadUnknownMusicAccess() {
+        subsonicProvider.rereadIfUnknown()
+        jellyfinProvider.rereadIfUnknown()
+    }
+
     /// THE music access point for the UI: views and view models talk to this
     /// protocol, never to a concrete server type. With one active music
     /// source it is that source's provider; with BOTH it is `MusicUnion`,

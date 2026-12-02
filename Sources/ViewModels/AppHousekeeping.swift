@@ -173,6 +173,8 @@ enum AppHousekeeping {
             // Estimated durations whose read failed are read again.
             Task { await session.playerCoordinator.viewModel?.readRealDurationsAgain(by: "scene active") }
             rereadUnknownAccess(auth: session.authViewModel) { await session.libraryViewModel.loadLibrary() }
+            // The music sign-ins the same way: read again while unknown.
+            session.rereadUnknownMusicAccess()
             // The cover cap on returning is NOT here: it hangs on the calm
             // gate, and „when is the scrolling calm" is the view's question.
             // A type that is no view and schedules UI work is exactly the
