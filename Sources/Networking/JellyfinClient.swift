@@ -270,12 +270,21 @@ final class JellyfinClient {
 
     /// A sign-in is needed. A password that was unknown is read again: read
     /// now, it signs in; still unknown, the client holds and sends nothing.
+    /// The hold is told once (`onAccessUnknown`), not at every request.
     private func resolveUnknownPassword() throws {
         guard password == nil, passwordUnknown else { return }
-        guard case .value(let read)? = rereadPassword?() else { throw JellyfinError.accessUnknown }
+        guard case .value(let read)? = rereadPassword?() else {
+            if !holdTold {
+                holdTold = true
+                onAccessUnknown?()
+            }
+            throw JellyfinError.accessUnknown
+        }
         password = read
         passwordUnknown = false
+        holdTold = false
     }
+    private var holdTold = false
 
     /// Ensures a token exists (silent sign-in with the stored credentials).
     /// Without a password there is nothing to sign in with again: the token

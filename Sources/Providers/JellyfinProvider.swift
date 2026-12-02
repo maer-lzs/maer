@@ -89,6 +89,24 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         reloadConfig()
     }
 
+    /// What the client tells: it holds because a sign-in is needed and the
+    /// stored password cannot be read yet, or a sign-in ended that hold.
+    /// The map shows the music as unread meanwhile (the sentence of the
+    /// audiobooks), and every return of the scene reads again.
+    func noteAccess(unknown: Bool) {
+        guard accessUnknown != unknown else { return }
+        accessUnknown = unknown
+        if unknown {
+            Logger.music.notice("JELLYFIN sign-in held until the device is unlocked")
+        } else {
+            Logger.music.notice("JELLYFIN sign-in read again after a hold")
+        }
+        sourcesChanged()
+    }
+
+    /// The one way this provider tells the session that its sources changed.
+    private func sourcesChanged() { AppSession.shared.notifySourcesChanged() }
+
     /// Before a new address is stored: the access token and the user id
     /// were handed out by the stored server, and they go to no other one
     /// (`ServerAddressSwitch`). The next request signs in anew. The stored
@@ -217,7 +235,9 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             }
             storeToken(token)
             AppStorageKeys.jellyfinUserIdValue = userId
+            shared.noteAccess(unknown: false)
         }
+        client.onAccessUnknown = { shared.noteAccess(unknown: true) }
         return client
     }
 
@@ -238,7 +258,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             client = nil
         }
         Logger.music.notice("jellyfin config reloaded (active=\(AppStorageKeys.jellyfinActive), client=\(self.client != nil))")
-        AppSession.shared.notifySourcesChanged()
+        sourcesChanged()
         Task { await refreshKnownLibraries() }
     }
 
