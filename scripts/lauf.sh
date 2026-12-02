@@ -308,6 +308,18 @@ run_tests() {
     return $rc
 }
 
+# The witness of the release keys (scripts/test-release-keys.sh) runs the
+# check of the archive as Xcode does; the suite cannot, no process starts in
+# the simulator. The final run asks it before its Release build: a check
+# that prints a value or lets an empty key through leaves no note.
+release_keys_witness() {
+    local out
+    if ! out="$(${LAUF_RELEASE_KEYS_ZEUGE:-sh "$ROOT/scripts/test-release-keys.sh"} 2>&1)"; then
+        echo "$out" | grep -E '^FAIL ' | head -5
+        stop "der Zeuge der Release-Schluessel ist rot: kein Vermerk" 1
+    fi
+}
+
 RED_NAMES=""
 RED_COUNT=0
 
@@ -589,6 +601,7 @@ abschluss)
         $SIMCTL shutdown "$udid" >/dev/null 2>&1
         BOOTED_SIM=""
     done
+    release_keys_witness
     release_symbols
     write_note abschluss 27,18.6
     ;;
