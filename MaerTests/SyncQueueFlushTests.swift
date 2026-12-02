@@ -292,7 +292,7 @@ struct SyncQueueFlushTests {
         let removals = code.components(separatedBy: ".remove(itemId:").count - 1
         let guarded = code.components(separatedBy: "queue.remove(itemId: item.id, ifStill: queuedBefore)").count - 1
         #expect(removals == 2 && guarded == 2, "removals \(removals), guarded by the snapshot \(guarded)")
-        let snapshots = code.components(separatedBy: "let queuedBefore = await queue.pendingUpdate(itemId: item.id)").count - 1
+        let snapshots = code.components(separatedBy: "let queuedBefore = queue.pendingUpdate(itemId: item.id)").count - 1
         #expect(snapshots == 2, "each write notes what waited before it")
     }
 

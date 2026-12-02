@@ -100,7 +100,7 @@ enum CatalogSourceLoader {
             : nil
         if let gutenbergFromStock {
             rows.gutenberg = gutenbergFromStock
-            await onRow?({ $0.gutenberg = gutenbergFromStock })
+            onRow?({ $0.gutenberg = gutenbergFromStock })
         }
         let lvPage = CatalogRotation.page(total: 21_711, rowSize: 12, on: today)
         let iaPage = CatalogRotation.page(total: 4_257, rowSize: 12, on: today)
@@ -175,31 +175,31 @@ enum CatalogSourceLoader {
                     // Only readings with a cover, then the preview's cut (`CatalogCoverRule`).
                     rows.librivoxNew = Array(CatalogCoverRule.browsable(filtered.map { provider.remember(book: $0) }, register: provider).prefix(RowPreview.limit))
                     let fresh = rows.librivoxNew
-                    await onRow?({ $0.librivoxNew = fresh })
+                    onRow?({ $0.librivoxNew = fresh })
                 case .librivoxPopular(let docs, let reason):
                     book(reason, .librivox, into: &rows.failures)
                     guard let docs else { continue }
                     rows.librivoxPopular = await FreeCatalogLoader.picks(docs, cap: RowPreview.limit, provider: provider)
                     let fresh = rows.librivoxPopular
-                    await onRow?({ $0.librivoxPopular = fresh })
+                    onRow?({ $0.librivoxPopular = fresh })
                 case .archiveBooks(let docs, let reason):
                     book(reason, .archiveBooks, into: &rows.failures)
                     guard let docs else { continue }
                     rows.archiveBooks = await FreeCatalogLoader.picks(docs, cap: RowPreview.limit, provider: provider)
                     let fresh = rows.archiveBooks
-                    await onRow?({ $0.archiveBooks = fresh })
+                    onRow?({ $0.archiveBooks = fresh })
                 case .oldTimeRadio(let docs, let reason):
                     book(reason, .oldTimeRadio, into: &rows.failures)
                     guard let docs else { continue }
                     rows.oldTimeRadio = await FreeCatalogLoader.picks(docs, cap: RowPreview.limit, provider: provider)
                     let fresh = rows.oldTimeRadio
-                    await onRow?({ $0.oldTimeRadio = fresh })
+                    onRow?({ $0.oldTimeRadio = fresh })
                 case .gutenberg(let books, let reason):
                     book(reason, .gutenberg, into: &rows.failures)
                     guard let books else { continue }
                     rows.gutenberg = CatalogCoverRule.browsable(books.compactMap { provider.remember(gutenberg: $0) }, register: provider)
                     let fresh = rows.gutenberg
-                    await onRow?({ $0.gutenberg = fresh })
+                    onRow?({ $0.gutenberg = fresh })
                 }
             }
         }

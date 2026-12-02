@@ -176,7 +176,7 @@ extension PlayerViewModel {
         // What waited in the queue before this write is what the write
         // supersedes; anything queued while it is on the way stays.
         let queue = SyncQueue.shared
-        let queuedBefore = await queue.pendingUpdate(itemId: item.id)
+        let queuedBefore = queue.pendingUpdate(itemId: item.id)
         do {
             try await provider.updateProgress(
                 itemId: item.id,
@@ -469,7 +469,7 @@ extension PlayerViewModel {
         // global Up-Next queue, whether the server write succeeds now or queues.
         if target { PlayQueue.shared.markedPlayed(item.id) }
         let queue = SyncQueue.shared
-        let queuedBefore = await queue.pendingUpdate(itemId: item.id)
+        let queuedBefore = queue.pendingUpdate(itemId: item.id)
         do {
             try await provider.updateProgress(
                 itemId: item.id,
