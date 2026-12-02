@@ -109,14 +109,13 @@ final class CatalogStockService: ObservableObject {
 
     /// Called by a surface when it appears. Does nothing when the stock is
     /// there and belongs to today.
-    /// When a surface last failed, so a fresh visit does not hammer a
-    /// host that just refused connections (the measured -1004 class: the
-    /// same source retried within seconds and failed identically).
-    private var failedAt: [String: Date] = [:]
-    /// The floor after a surface failed. The HOST's rest after it turned a
-    /// connection away is not kept here: the courtesy gate keeps it for
-    /// every way to the host, and a run that meets it waits there.
-    static let retryFloorSeconds: TimeInterval = 30
+    /// The gap after failed runs lives in `CatalogStockRetry`, per surface
+    /// and across a restart, with and without a kept stock, so a fresh
+    /// visit does not hammer a host that keeps failing (the measured -1004
+    /// class: the same source retried within seconds and failed
+    /// identically). The HOST's rest after it turned a connection away is
+    /// not kept here: the courtesy gate keeps it for every way to the host,
+    /// and a run that meets it waits there.
 
     /// The runs start when the app opens, not when a page appears: every
     /// collection whose source is switched on
@@ -155,9 +154,10 @@ final class CatalogStockService: ObservableObject {
             Logger.library.notice("STOCK \(surface, privacy: .public) is running already; this occasion leaves it to that run")
             return
         }
-        if let last = failedAt[surface],
-           Date().timeIntervalSince(last) < Self.retryFloorSeconds {
-            Logger.library.notice("STOCK \(surface, privacy: .public) waits: failed \(Int(Date().timeIntervalSince(last))) s ago")
+        let retry = CatalogStockRetry.load(surface: surface)
+        let wait = retry.wait(now: Date())
+        if wait > 0 {
+            Logger.library.notice("STOCK \(surface, privacy: .public) waits: failed, failures=\(retry.failures) next=\(Int(wait)) s")
             return
         }
         let loaded = store.loadDiagnosed(surface: surface)
@@ -211,6 +211,8 @@ final class CatalogStockService: ObservableObject {
                 } else {
                     try await self.firstFetch(surface: surface, archiveQuery: archiveQuery)
                 }
+                // A run that ends without a failure ends the gap.
+                CatalogStockRetry.none.store(surface: surface)
             } catch {
                 self.report(error, surface: surface)
             }
@@ -246,7 +248,12 @@ final class CatalogStockService: ObservableObject {
         // The technical reason goes to the LOG. The surface gets a sentence
         // in the user's language, and never a URL, a code or a task id.
         let technical = FreeCatalog.logReason(error) ?? FailureReason.of(error)
-        Logger.library.error("STOCK \(surface, privacy: .public) failed: \(technical, privacy: .public)")
+        // Noted before the branch for a kept stock: that is the case that
+        // used to ask again at every occasion without a gap.
+        let now = Date()
+        let retry = CatalogStockRetry.load(surface: surface).failed(at: now)
+        retry.store(surface: surface)
+        Logger.library.error("STOCK \(surface, privacy: .public) failed: \(technical, privacy: .public) failures=\(retry.failures) next=\(Int(retry.wait(now: now))) s")
         // And a surface that HAS content is not in total failure. Whoever
         // already holds a stock keeps being told what it holds.
         if let kept = store.load(surface: surface) {
@@ -254,7 +261,6 @@ final class CatalogStockService: ObservableObject {
             return
         }
         states[surface] = .failed
-        failedAt[surface] = Date()
     }
 
     private func firstFetch(surface: String, archiveQuery: String?) async throws {

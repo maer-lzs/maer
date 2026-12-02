@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+**A catalogue that fails to update waits before it tries again.** When
+the daily update of a free catalogue failed while the app already held
+it, the app asked the source again at every start and every opened page.
+Now it waits 15 minutes, then an hour, then six hours, also across a
+restart, and asks again as soon as an update succeeds.
+
 ## v3.10 (Build 70)
 
 **Passwords and tokens stay hidden in diagnostics.** A password or
