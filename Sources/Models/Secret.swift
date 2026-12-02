@@ -28,3 +28,15 @@ nonisolated struct Secret: Sendable, Equatable, CustomStringConvertible,
     var debugDescription: String { "••••" }
     var customMirror: Mirror { Mirror(self, children: [:]) }
 }
+
+/// A secret set into a string writes dots, and a read back of the same dots
+/// does not notice. This overload writes the same dots and warns with a
+/// message of its own; the run stops on that message at a place in the app
+/// (`secret_in_string` in `scripts/lauf.sh`, `SecretInterpolationFenceTests`).
+/// Other deprecations stay warnings.
+extension DefaultStringInterpolation {
+    @available(*, deprecated, message: "a secret comes out only through reveal() at a door")
+    nonisolated mutating func appendInterpolation(_ secret: Secret) {
+        appendLiteral(secret.description)
+    }
+}

@@ -284,6 +284,9 @@ run_tests() {
     kill "$LOWER" 2>/dev/null; wait "$LOWER" 2>/dev/null
     CHILD=""; LOWER=""
     grep -E 'Test run with|\*\* TEST' "$STORE/lauf.log" | tail -2
+    if ! secret_in_string "$STORE/lauf.log"; then
+        say "ein Geheimnis in einer Zeichenkette der App: rot"; rc=1
+    fi
     if [ $rc -ne 0 ]; then
         # The red cases by their markers, not every line with the word
         # error; the log stays in the store as the evidence of the red run.
@@ -307,6 +310,21 @@ run_tests() {
 
 RED_NAMES=""
 RED_COUNT=0
+
+# A secret set into a string in the app: the deprecated overload of Secret
+# warns with this message. Only a place under Sources/ counts; a test sets a
+# secret into a string on purpose, and a foreign deprecation stays a warning
+# (a deprecation made an error breaks the build on an update of Xcode). Prints
+# the places and fails when there is one. The limit: a file the build does not
+# compile again prints its warning not again.
+SECRET_MESSAGE='a secret comes out only through reveal() at a door'
+secret_in_string() {
+    local hits
+    hits="$(grep -F "$SECRET_MESSAGE" "$1" | grep -E '/Sources/[^:]*\.swift:[0-9]+:[0-9]+: warning: ' | sort -u)"
+    [ -z "$hits" ] && return 0
+    echo "$hits" | head -5
+    return 1
+}
 
 # R8: whether the commit changes tests.
 touches_tests() {
@@ -355,6 +373,9 @@ release_symbols() {
     if [ "$isolated" -gt 0 ]; then
         grep 'actor-isolated' "$log" | grep 'warning:' | head -3; rm -f "$log"
         stop "actor-isolated im Release-Bau: $isolated Zeilen, kein Vermerk" 1
+    fi
+    if ! secret_in_string "$log"; then
+        rm -f "$log"; stop "ein Geheimnis in einer Zeichenkette der App im Release-Bau: kein Vermerk" 1
     fi
     rm -f "$log"
     program="$dd/Build/Products/Release-iphoneos/Maer.app/Maer"
