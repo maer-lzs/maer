@@ -66,17 +66,18 @@ nonisolated enum AppStorageKeys {
     }
 
     /// The secret is a credential → keychain instead of plaintext UserDefaults.
-    /// A leftover UserDefaults value is migrated on first access.
-    static var podcastIndexSecretValue: String {
+    /// A leftover UserDefaults value is migrated on first access. Read as a
+    /// `Secret`, nil when none is stored; it comes out only in the signature
+    /// of a request and in the field of the settings.
+    static var podcastIndexStoredSecret: Secret? {
         if let s = KeychainStore.load(forKey: KeychainKey.podcastIndexSecret), !s.isEmpty {
-            return s.reveal()
+            return s
         }
         let old = UserDefaults.standard.string(forKey: podcastIndexSecret) ?? ""
-        if !old.isEmpty {
-            KeychainStore.save(old, forKey: KeychainKey.podcastIndexSecret)
-            UserDefaults.standard.removeObject(forKey: podcastIndexSecret)
-        }
-        return old
+        guard !old.isEmpty else { return nil }
+        KeychainStore.save(old, forKey: KeychainKey.podcastIndexSecret)
+        UserDefaults.standard.removeObject(forKey: podcastIndexSecret)
+        return Secret(old)
     }
 
     static func setPodcastIndexSecret(_ value: String) {
@@ -104,13 +105,18 @@ nonisolated enum AppStorageKeys {
                        injected: Bundle.main.object(forInfoDictionaryKey: "PodcastIndexKey") as? String)
     }
 
-    static var podcastIndexEffectiveSecret: String {
-        resolvedAppKey(user: podcastIndexSecretValue,
-                       injected: Bundle.main.object(forInfoDictionaryKey: "PodcastIndexSecret") as? String)
+    /// The same rule as `resolvedAppKey`, for a secret: the person's own
+    /// entry first, else the value built into the app, which goes into a
+    /// secret as well; nil when neither is there.
+    static var podcastIndexEffectiveSecret: Secret? {
+        if let own = podcastIndexStoredSecret, !own.isEmpty { return own }
+        guard let injected = Bundle.main.object(forInfoDictionaryKey: "PodcastIndexSecret") as? String,
+              !injected.isEmpty else { return nil }
+        return Secret(injected)
     }
 
     static var podcastIndexConfigured: Bool {
-        !podcastIndexEffectiveKey.isEmpty && !podcastIndexEffectiveSecret.isEmpty
+        !podcastIndexEffectiveKey.isEmpty && !(podcastIndexEffectiveSecret?.isEmpty ?? true)
     }
 
     /// May PodcastIndex actually be asked? Credentials alone answered this

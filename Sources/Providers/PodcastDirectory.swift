@@ -254,13 +254,16 @@ struct ITunesDirectory: PodcastDirectory {
 /// (key+secret+timestamp).
 struct PodcastIndexDirectory: PodcastDirectory {
     let key: String
-    let secret: String
+    /// nil without a secret: the signature then hashes an empty one, as it
+    /// always did.
+    let secret: Secret?
 
     /// SHA1 hex of key+secret+date. The Authorization header. Extracted and
     /// unit-tested (signature errors would otherwise only surface at the server).
     /// `nonisolated`: pure hashing, callable from background/test contexts.
-    nonisolated static func authHeader(key: String, secret: String, date: String) -> String {
-        let hash = Insecure.SHA1.hash(data: Data((key + secret + date).utf8))
+    /// The one door of the secret: only its hash travels.
+    nonisolated static func authHeader(key: String, secret: Secret?, date: String) -> String {
+        let hash = Insecure.SHA1.hash(data: Data((key + (secret?.reveal() ?? "") + date).utf8))
         return hash.map { String(format: "%02x", $0) }.joined()
     }
 

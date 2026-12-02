@@ -834,7 +834,13 @@ struct PodcastSourceView: View {
 /// (credential, in the keychain).
 private struct PodcastIndexKeyView: View {
     @AppStorage(AppStorageKeys.podcastIndexKey) private var key = ""
-    @State private var secret = AppStorageKeys.podcastIndexSecretValue
+    @State private var secret = Self.storedSecret()
+
+    /// The stored secret into the field the person edits: a secure field
+    /// edits a string. The one place the view takes the secret out.
+    private static func storedSecret() -> String {
+        AppStorageKeys.podcastIndexStoredSecret?.reveal() ?? ""
+    }
 
     var body: some View {
         Form {

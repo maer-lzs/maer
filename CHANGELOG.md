@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**The PodcastIndex secret stays hidden in diagnostics.** The secret of
+your PodcastIndex access, and the one built into the app, no longer
+shows its value when a diagnostic, a debugger or a crash report
+describes it. It only ever leaves the app as part of a signature.
+Nothing changes in how you search.
+
 **The Audiobookshelf token stays hidden in diagnostics.** The token of
 your Audiobookshelf sign-in, by password, by API key or by single
 sign-on, no longer shows its value when a diagnostic, a debugger or a
