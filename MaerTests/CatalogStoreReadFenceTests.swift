@@ -688,7 +688,7 @@ struct CatalogStoreReadFenceTests {
     /// That fixed the start wording while playback was running.
     /// Without chapters, the subtitle falls back to the running clock.
     @Test("a piece without chapters gets no invented mark")
-    func aPieceWithoutChaptersGetsNoInventedMark() {
+    func aWorkWithoutChaptersGetsNoInventedMark() {
         // A catalog title: no chapters, three minutes.
         #expect(ChapterModel.withTimeMarks([], duration: 222).isEmpty,
                 "die Startformulierung ist zurueck — eine Marke ueber das ganze Stueck")

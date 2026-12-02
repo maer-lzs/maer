@@ -44,7 +44,16 @@ struct PublicReadmeFenceTests {
     /// making is renamed instead of listed here.
     /// Every entry must still stand in the scope, or it is a ghost.
     /// Two given names of musicians in the Gutenberg music vectors.
-    static let ordinaryWords = ["piece", "pieces", "Takte", "Taktung", "Pietro", "Pierpont"]
+    static let ordinaryWords = ["piece", "pieces", "Piece", "Takte", "Taktung", "Pietro", "Pierpont"]
+
+    /// Words the open count finds in ONE file that are no name and no word,
+    /// bound to that file and counted there, never let through elsewhere:
+    /// an exception for a random identifier in `ordinaryWords` would pass it
+    /// in every text. Each entry must be found exactly as often as it says.
+    static let fileExceptions: [(file: String, word: String, count: Int, reason: String)] = [
+        ("MaerTests/Fixtures/Shared/navidrome/kennungen.json", "PIeBG4shkcM", 2,
+         "a random identifier measured at a Navidrome server; data, not a name"),
+    ]
 
     /// Every inflection that really occurs in the tree, not every one that is
     /// imaginable: the plain form, the German genitive `s`, the apostrophe a
@@ -262,10 +271,12 @@ struct PublicReadmeFenceTests {
         var found: [String.Index] = []
         var search = text[text.startIndex...]
         while let range = search.range(of: form) {
-            let beforeOK = range.lowerBound == text.startIndex
-                || !text[text.index(before: range.lowerBound)].isLetter
-            let afterOK = range.upperBound == text.endIndex
-                || !text[range.upperBound].isLetter
+            // A boundary is no letter, or a change from lower to upper case
+            // (an identifier in camel case on either side of the name).
+            let before = range.lowerBound == text.startIndex ? nil : text[text.index(before: range.lowerBound)]
+            let after = range.upperBound == text.endIndex ? nil : text[range.upperBound]
+            let beforeOK = before.map { !$0.isLetter || ($0.isLowercase && (form.first?.isUppercase ?? false)) } ?? true
+            let afterOK = after.map { !$0.isLetter || ((form.last?.isLowercase ?? false) && $0.isUppercase) } ?? true
             if beforeOK && afterOK { found.append(range.lowerBound) }
             search = text[range.upperBound...]
         }
@@ -518,9 +529,8 @@ struct PublicReadmeFenceTests {
     /// identifier in camel case on either side, the same in capitals, and
     /// beside an underscore on either side.
     static func sevenForms(of name: String) -> [String] {
-        let head = name.prefix(1).lowercased() + name.dropFirst()
         let cap = name.prefix(1).uppercased() + name.dropFirst()
-        return ["app" + cap, head + "Tests", name.uppercased() + "_FIXTURES", "APP_" + name.uppercased(),
+        return ["app" + cap, name + "Tests", name.uppercased() + "_FIXTURES", "APP_" + name.uppercased(),
                 "app" + name.uppercased(), name + "_x", "x_" + name]
     }
 
@@ -553,7 +563,10 @@ struct PublicReadmeFenceTests {
     /// Every word an open count finds, `name\w*` in any case: the name
     /// followed by whatever letters, digits or underscores it runs into.
     static func openCountWords(in text: String) throws -> [String] {
-        let pattern = "\\b(?:" + roleNames.joined(separator: "|") + ")\\w*"
+        // In front: no letter, or a change from lower to upper case, the
+        // second one read with case (`(?-i:…)`), as the option would let
+        // `[A-Z]` match a small letter too.
+        let pattern = "(?:(?<![A-Za-z0-9])|(?-i:(?<=[a-z])(?=[A-Z])))(?:" + roleNames.joined(separator: "|") + ")\\w*"
         let regex = try NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
         let whole = NSRange(text.startIndex..., in: text)
         return regex.matches(in: text, range: whole).compactMap { match in
@@ -583,16 +596,23 @@ struct PublicReadmeFenceTests {
         // fence only as long as nobody changed the fence.
         var unknown: [String] = []
         var ordinarySeen = Set<String>()
+        var exceptionsSeen: [String: Int] = [:]
         for (name, text) in files {
             for word in try Self.openCountWords(in: text) where Self.roleNameHits(in: word).isEmpty {
                 if Self.ordinaryWords.contains(word) {
                     ordinarySeen.insert(word)
+                } else if Self.fileExceptions.contains(where: { $0.file == name && $0.word == word }) {
+                    exceptionsSeen["\(name) \(word)", default: 0] += 1
                 } else {
                     unknown.append("\(name) \(word)")
                 }
             }
         }
         #expect(unknown.isEmpty, "diese Schreibweise kennt der Zaun nicht: \(unknown)")
+        for exception in Self.fileExceptions {
+            #expect(exceptionsSeen["\(exception.file) \(exception.word)"] == exception.count,
+                    "die Ausnahme steht nicht so oft in ihrer Datei: \(exception.file) \(exception.word)")
+        }
         #expect(ordinarySeen == Set(Self.ordinaryWords),
                 "ein gewoehnliches Wort steht nicht mehr im Baum: \(Set(Self.ordinaryWords).subtracting(ordinarySeen))")
     }
