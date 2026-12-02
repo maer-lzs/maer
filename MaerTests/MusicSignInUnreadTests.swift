@@ -36,13 +36,36 @@ struct MusicSignInUnreadTests {
                                                           KeychainKey.jellyfinPassword: .unreadable])))
     }
 
-    @Test("Jellyfin: an unreadable password holds the client too; parts never stored do not")
-    func jellyfinHoldsAnUnreadablePassword() {
-        #expect(JellyfinProvider.holdsSignIn(read: reads([KeychainKey.jellyfinToken: .value(Secret("t")),
-                                                          KeychainKey.jellyfinPassword: .unreadable])))
+    /// With a readable token the requests go with the token, and the
+    /// unknown password is not used at all; parts never stored hold nothing.
+    @Test("Jellyfin: a readable token with an unreadable password builds the client; parts never stored do not hold")
+    func jellyfinUsesAReadableToken() {
+        #expect(!JellyfinProvider.holdsSignIn(read: reads([KeychainKey.jellyfinToken: .value(Secret("t")),
+                                                           KeychainKey.jellyfinPassword: .unreadable])))
         #expect(!JellyfinProvider.holdsSignIn(read: reads([:])))
         #expect(!JellyfinProvider.holdsSignIn(read: reads([KeychainKey.jellyfinToken: .value(Secret("t")),
                                                            KeychainKey.jellyfinPassword: .value(Secret("p"))])))
+    }
+
+    /// The hold comes where a sign-in would be needed: the server refuses
+    /// the token, and the password cannot be read. Before, the client took
+    /// the unknown password for none and said the sign-in was no longer
+    /// valid; it is valid, only not readable yet.
+    @Test("Jellyfin: a refused token with an unknown password holds with the sentence of the unlock and signs in with nothing")
+    func aRefusedTokenWithAnUnknownPasswordHolds() async throws {
+        let server = try await JellyfinLoopback.start()
+        defer { server.stop() }
+        let client = JellyfinClient(serverURL: server.address, username: "hoerer", password: nil, deviceId: "device-unread",
+                                    accessToken: "token-revoked", userId: "user-unread", passwordUnknown: true)
+        #expect(await client.testConnection() == APIError.accessUnknown.errorDescription)
+        #expect(!server.requests.contains { $0.path.contains("AuthenticateByName") }, "a sign-in was sent")
+    }
+
+    @Test("Jellyfin: the stored client knows whether its password could not be read", .needsTheSources)
+    func theStoredClientKnowsTheUnknownPassword() throws {
+        let source = try text("Sources/Providers/JellyfinProvider.swift")
+        let built = try body("    static func storedClient(", in: source, length: 1_200)
+        #expect(built.contains("passwordUnknown: KeychainStore.read(forKey: KeychainKey.jellyfinPassword) == .unreadable"))
     }
 
     @Test("the map shows the music area as unread while a music sign-in cannot be read")

@@ -78,7 +78,7 @@ final class JellyfinClient {
     }
 
     init(serverURL: String, username: String, password: Secret?, deviceId: String,
-         accessToken: Secret?, userId: String?) {
+         accessToken: Secret?, userId: String?, passwordUnknown: Bool = false) {
         self.serverURL = serverURL
         self.username = username
         self.password = password
