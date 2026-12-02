@@ -61,17 +61,24 @@ struct CatalogStockRetryTests {
         return text[at.lowerBound...].prefix(length)
     }
 
-    @Test("every run asks the gap before it fetches, and a failure is noted with and without a kept stock", .needsTheSources)
-    func theServiceAsksAndNotes() throws {
+    @Test("every run asks the gap before it fetches", .needsTheSources)
+    func theServiceAsksBeforeItFetches() throws {
         let text = try service()
         let ensure = try body(of: "    func ensureStock(surface: String, archiveQuery: String?) async {", in: text)
         let asks = try #require(ensure.range(of: "CatalogStockRetry.load(surface: surface)"), "ensureStock does not read the gap")
         let fetch = try #require(ensure.range(of: "try await self.refresh(kept"))
         #expect(asks.lowerBound < fetch.lowerBound, "the gap is read after the fetch")
+    }
+
+    /// The case that asked without a gap: a kept stock. The branch for it
+    /// returns early, so the failure must be noted before it.
+    @Test("a failed update with a kept stock is noted, and the line names the count and the next try", .needsTheSources)
+    func aFailureWithAKeptStockIsNoted() throws {
+        let text = try service()
         let report = try body(of: "    private func report(_ error: Error, surface: String) {", in: text, length: 2_400)
-        let notes = try #require(report.range(of: ".failed(at:"), "report notes no failure")
         let keptBranch = try #require(report.range(of: "if let kept = store.load(surface: surface)"))
-        #expect(notes.lowerBound < keptBranch.lowerBound, "a failure with a kept stock is not noted")
+        let beforeKept = report[..<keptBranch.lowerBound]
+        #expect(beforeKept.contains(".failed(at:"), "a failure with a kept stock is not noted")
         #expect(report.contains("failures=") && report.contains("next="), "the line names neither the count nor the next try")
     }
 
