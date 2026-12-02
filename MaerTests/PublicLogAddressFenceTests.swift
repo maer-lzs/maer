@@ -42,14 +42,11 @@ struct PublicLogAddressFenceTests {
         return out
     }
 
-    /// Public catalogue streams (Radio Browser, no account, no token), and the
-    /// name of a downloaded file on the device.
+    /// The name of a downloaded file on the device. Radio streams go through
+    /// the shown form like feeds: a stream a person entered can carry a user
+    /// and a password.
     nonisolated static let stock: [String: (count: Int, reason: String)] = [
         "DownloadManager.swift": (1, "the name of a downloaded file on the device, no host and no query"),
-        "RadioProvider.swift": (1, "radio stream from the public catalogue, no credentials"),
-        "PlayerViewModel.swift": (1, "radio stream from the public catalogue, no credentials"),
-        "RadioComponents.swift": (1, "radio stream from the public catalogue, no credentials"),
-        "RadioDiagnostics.swift": (1, "radio stream from the public catalogue, no credentials (the ICY check)"),
     ]
 
     @Test("No public log line carries an address with credentials", .needsTheSources)
