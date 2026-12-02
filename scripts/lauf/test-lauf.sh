@@ -46,8 +46,12 @@ if [ "${1:-}" = build ]; then
         fi
         prev="$arg"
     done
+    # The file warnings-release holds compiler lines the release build prints.
+    cat "$LAUF_STUB_DIR/warnings-release" 2>/dev/null
     exit 0
 fi
+# The file warnings holds compiler lines the test build prints.
+cat "$LAUF_STUB_DIR/warnings" 2>/dev/null
 now() { python3 -c 'import time; print(int(time.time()*1000))'; }
 echo "start $(now) $*" >> "$log"
 echo "xcodebuild start $*" >> "$LAUF_STUB_DIR/order.log"
@@ -195,7 +199,7 @@ export MAER_ROLE_FENCE="$REAL/MaerTests/PublicReadmeFenceTests.swift"
 unset LAUF_PUSH
 clear_stub() { rm -f "$STUB/xcodebuild.log" "$STUB/simctl.log" "$STUB/sysctl.log" "$STUB/red" "$STUB/booted-foreign" "$STUB/load" \
     "$STUB/order.log" "$STUB/booted-once" "$STUB/booted" "$STUB/load-after-boot" "$STUB/release-symbols" "$STUB/keep-program" "$STUB/stale-stamp" "$STUB/moved" "$STUB/privacy-fails" "$STUB/keychain-fails" "$STUB/sticky" "$STUB/stuck" "$STUB/listapps-fails" "$STUB"/uninstalled.* \
-    "$STUB/idle" "$STUB/mem" "$STUB/top.log"; }
+    "$STUB/idle" "$STUB/mem" "$STUB/top.log" "$STUB/warnings" "$STUB/warnings-release"; }
 # A simulator the script has not seen: its mark is gone, the next final run erases it.
 forget_marks() { rm -f "$DEV"/bau/*/stand; }
 
@@ -1294,6 +1298,32 @@ if [ $rc_busy = 0 ] && echo "$note_busy" | grep -qF "last_beginn=30.00" \
     ok "85 the gate reads free CPU and memory, the load only goes into the note"
 else
     fail "85 the gate reads free CPU and memory, the load only goes into the note" "busy rc=$rc_busy note=$note_busy window=$window / mem rc=$rc_mem ran=$mem_ran $out_mem"
+fi
+
+# 86. A secret interpolated into a string in the app is red: the deprecated
+# overload of Secret warns with its own message, and the run stops on that
+# message at a place under Sources/, in the test build and in the release
+# build. The same message in a test file stays a warning (tests set a secret
+# into a string on purpose), and so does a foreign deprecation.
+msg="'appendInterpolation' is deprecated: a secret comes out only through reveal() at a door [#DeprecatedDeclaration]"
+app_line="/w/Sources/Networking/Probe.swift:12:20: warning: $msg"
+test_line="/w/MaerTests/ProbeTests.swift:8:15: warning: $msg"
+foreign_line="/w/Sources/Views/Probe.swift:3:9: warning: 'foregroundColor' is deprecated: renamed to 'foregroundStyle(_:)' [#DeprecatedDeclaration]"
+clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1; echo "$app_line" > "$STUB/warnings"
+out_app="$(bash scripts/lauf.sh voll 2>&1)"; rc_app=$?
+note_app="$(git notes --ref=lauf show HEAD 2>/dev/null)"
+clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1; printf '%s\n%s\n' "$test_line" "$foreign_line" > "$STUB/warnings"
+bash scripts/lauf.sh voll >/dev/null 2>&1; rc_quiet=$?
+clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1; echo "$app_line" > "$STUB/warnings-release"
+out_rel="$(bash scripts/lauf.sh abschluss 2>&1)"; rc_rel=$?
+note_rel="$(git notes --ref=lauf show HEAD 2>/dev/null)"
+clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1
+if [ $rc_app -ne 0 ] && [ -z "$note_app" ] && echo "$out_app" | grep -qF "Probe.swift:12:20" && echo "$out_app" | grep -q "Geheimnis" \
+    && [ $rc_quiet = 0 ] \
+    && [ $rc_rel -ne 0 ] && [ -z "$note_rel" ] && echo "$out_rel" | grep -qF "Probe.swift:12:20"; then
+    ok "86 a secret interpolated in the app stops the run, in a test or a foreign deprecation it does not"
+else
+    fail "86 a secret interpolated in the app stops the run, in a test or a foreign deprecation it does not" "app rc=$rc_app note=$note_app $out_app / quiet rc=$rc_quiet / rel rc=$rc_rel note=$note_rel $out_rel"
 fi
 
 echo "failures: $failures"
