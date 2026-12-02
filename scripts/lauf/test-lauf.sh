@@ -154,6 +154,27 @@ case "$*" in
     *hw.ncpu*) echo 10 ;;
 esac
 EOF
+# top answers two samples as the real one prints them: the first since the
+# boot (always loud, so a gate that reads it stays shut), the second with the
+# free CPU from the file idle (default 80, quiet); with the file
+# load-after-boot it is 10 once a simulator booted. Every call is logged.
+cat > "$STUB/top" <<'EOF'
+#!/bin/bash
+echo "$*" >> "$LAUF_STUB_DIR/top.log"
+echo "top $*" >> "$LAUF_STUB_DIR/order.log"
+idle="$(cat "$LAUF_STUB_DIR/idle" 2>/dev/null || echo 80)"
+[ -f "$LAUF_STUB_DIR/load-after-boot" ] && [ -f "$LAUF_STUB_DIR/booted-once" ] && idle=10
+echo "Load Avg: 30.00, 20.00, 10.00"
+echo "CPU usage: 80.00% user, 15.00% sys, 5.00% idle"
+echo "Load Avg: 30.00, 20.00, 10.00"
+echo "CPU usage: 10.00% user, 10.00% sys, $idle.00% idle"
+EOF
+# memory_pressure answers the free share from the file mem (default 65).
+cat > "$STUB/memory_pressure" <<'EOF'
+#!/bin/bash
+echo "The system has 17179869184 (1048576 pages with a page size of 16384)."
+echo "System-wide memory free percentage: $(cat "$LAUF_STUB_DIR/mem" 2>/dev/null || echo 65)%"
+EOF
 # nm and the demangler read the program as text: a stub program is its own
 # list of symbols.
 printf '#!/bin/bash\nfor a in "$@"; do [ -f "$a" ] && grep -E "^[0-9a-f]+ [A-Za-z-] " "$a"; done; exit 0\n' > "$STUB/nm"
@@ -161,8 +182,9 @@ printf '#!/bin/bash\nfor a in "$@"; do [ -f "$a" ] && grep -E "^[0-9a-f]+ [A-Za-
 # names of its fields as text, not as symbols.
 printf '#!/bin/bash\nfor a in "$@"; do [ -f "$a" ] && cat "$a"; done; exit 0\n' > "$STUB/strings"
 printf '#!/bin/bash\ncat\n' > "$STUB/demangle"
-chmod +x "$STUB/xcodebuild" "$STUB/simctl" "$STUB/sysctl" "$STUB/nm" "$STUB/demangle" "$STUB/strings"
+chmod +x "$STUB/xcodebuild" "$STUB/simctl" "$STUB/sysctl" "$STUB/nm" "$STUB/demangle" "$STUB/strings" "$STUB/top" "$STUB/memory_pressure"
 export LAUF_NM="$STUB/nm" LAUF_DEMANGLE="$STUB/demangle" LAUF_STRINGS="$STUB/strings"
+export LAUF_TOP="$STUB/top" LAUF_MEMORY_PRESSURE="$STUB/memory_pressure"
 export LAUF_XCODEBUILD="$STUB/xcodebuild" LAUF_SIMCTL="$STUB/simctl" LAUF_SYSCTL="$STUB/sysctl" LAUF_STUB_DIR="$STUB"
 export LAUF_ABLAGE="$DEV/ablage" LAUF_BAU="$DEV/bau" LAUF_TEMP_ROOTS="$TEMP/" LAUF_MIN_GB=0
 export LAUF_WARTE_S=4 LAUF_TICK_S=1
@@ -172,7 +194,8 @@ export LAUF_ARCHIVE="$DEV/archives"
 export MAER_ROLE_FENCE="$REAL/MaerTests/PublicReadmeFenceTests.swift"
 unset LAUF_PUSH
 clear_stub() { rm -f "$STUB/xcodebuild.log" "$STUB/simctl.log" "$STUB/sysctl.log" "$STUB/red" "$STUB/booted-foreign" "$STUB/load" \
-    "$STUB/order.log" "$STUB/booted-once" "$STUB/booted" "$STUB/load-after-boot" "$STUB/release-symbols" "$STUB/keep-program" "$STUB/stale-stamp" "$STUB/moved" "$STUB/privacy-fails" "$STUB/keychain-fails" "$STUB/sticky" "$STUB/stuck" "$STUB/listapps-fails" "$STUB"/uninstalled.*; }
+    "$STUB/order.log" "$STUB/booted-once" "$STUB/booted" "$STUB/load-after-boot" "$STUB/release-symbols" "$STUB/keep-program" "$STUB/stale-stamp" "$STUB/moved" "$STUB/privacy-fails" "$STUB/keychain-fails" "$STUB/sticky" "$STUB/stuck" "$STUB/listapps-fails" "$STUB"/uninstalled.* \
+    "$STUB/idle" "$STUB/mem" "$STUB/top.log"; }
 # A simulator the script has not seen: its mark is gone, the next final run erases it.
 forget_marks() { rm -f "$DEV"/bau/*/stand; }
 
@@ -651,27 +674,27 @@ if [ "$(nice_of "$kid")" = 20 ] && [ "$(nice_of "$sim")" = 10 ] && [ "$(nice_of 
     ok "39 never raises, nothing outside the tree"; else fail "39 never raises, nothing outside the tree" "kid=$(nice_of "$kid") sim=$(nice_of "$sim") window=$(nice_of "$window")/$window_before $(grep '^nice' "$STUB/xcodebuild.log")"; fi
 end_fakes
 
-# 40. The full run and the final run start only while the load over one minute
-# stands below the number of cores; they wait, with a limit, and stop with the
-# load measured. The load at the start and at the end stands in the note. The
-# selection does not wait for the load.
-clear_stub; echo 30,00 > "$STUB/load"
+# 40. The full run and the final run start only while the CPU stands free
+# enough over the window; they wait, with a limit, and stop with the free CPU
+# measured. The load at the start and at the end stands in the note as a
+# number. The selection does not wait.
+clear_stub; echo 10 > "$STUB/idle"
 out_full="$(LAUF_WARTE_S=2 bash scripts/lauf.sh voll 2>&1)"; rc_full=$?
 full_ran=0; [ -s "$STUB/xcodebuild.log" ] && full_ran=1
-clear_stub; echo 30,00 > "$STUB/load"
+clear_stub; echo 10 > "$STUB/idle"
 git notes --ref=lauf remove HEAD >/dev/null 2>&1
 out_final="$(LAUF_WARTE_S=2 bash scripts/lauf.sh abschluss 2>&1)"; rc_final=$?
 final_touched=0; { [ -s "$STUB/xcodebuild.log" ] || grep -q erase "$STUB/simctl.log" 2>/dev/null; } && final_touched=1
 final_note="$(git notes --ref=lauf show HEAD 2>/dev/null)"
-clear_stub; echo 30,00 > "$STUB/load"
-( sleep 2; echo 1,50 > "$STUB/load" ) &
+clear_stub; echo 10 > "$STUB/idle"; echo 1,50 > "$STUB/load"
+( sleep 2; echo 80 > "$STUB/idle" ) &
 bash scripts/lauf.sh abschluss >/dev/null 2>&1; rc_wait=$?
 wait
 note="$(git notes --ref=lauf show HEAD 2>/dev/null | tail -1)"
-clear_stub; echo 30,00 > "$STUB/load"
+clear_stub; echo 10 > "$STUB/idle"
 LAUF_WARTE_S=2 bash scripts/lauf.sh auswahl --basis "$BASE" >/dev/null 2>&1; rc_sel=$?
-if [ $rc_full -ne 0 ] && [ $full_ran = 0 ] && echo "$out_full" | grep -q "Last 30" \
-    && [ $rc_final -ne 0 ] && [ $final_touched = 0 ] && [ -z "$final_note" ] && echo "$out_final" | grep -q "Last 30" \
+if [ $rc_full -ne 0 ] && [ $full_ran = 0 ] && echo "$out_full" | grep -q "CPU frei 10 %" \
+    && [ $rc_final -ne 0 ] && [ $final_touched = 0 ] && [ -z "$final_note" ] && echo "$out_final" | grep -q "CPU frei 10 %" \
     && [ $rc_wait = 0 ] && echo "$note" | grep -qF "last_beginn=1.50" && echo "$note" | grep -qF "last_ende=1.50" \
     && [ $rc_sel = 0 ]; then
     ok "40 full and final run wait for a quiet machine, the load in the note"
@@ -1124,7 +1147,7 @@ ok = True
 for udid in ('AAAA2700', 'BBBB1860'):
     boot = next((i for i, l in enumerate(lines) if l.startswith('simctl bootstatus ' + udid)), None)
     run = next((i for i, l in enumerate(lines) if l.startswith('xcodebuild start') and 'id=' + udid in l), None)
-    load = [i for i, l in enumerate(lines) if l.startswith('sysctl') and 'vm.loadavg' in l]
+    load = [i for i, l in enumerate(lines) if l.startswith('top ')]
     ok = ok and boot is not None and run is not None and any(boot < i < run for i in load)
 print('ja' if ok else 'nein')" "$STUB/order.log" 2>/dev/null)"
 clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1; touch "$STUB/load-after-boot"
@@ -1250,6 +1273,28 @@ if [ $r1 -ne 0 ] && [ $r2 -ne 0 ] && [ $r3 -ne 0 ] && [ $r4 -ne 0 ] \
     && echo "$o3" | grep -q "kein Loeschen: refs/heads/main" && echo "$o4" | grep -q "nirgends steht nicht am Server" \
     && [ -n "$tag_on" ] && [ -n "$notes_on" ] && on main; then
     ok "84 the switch of aufraeumen deletes no tag, no notes, no main"; else fail "84 the switch of aufraeumen deletes no tag, no notes, no main" "r=$r1$r2$r3$r4 / $o1 / $o2 / $o3 / $o4"; fi
+
+# 85. The gate reads the free CPU over the window and the free memory, not
+# the load: a load far over the cores with the CPU free (a backup waiting for
+# the disk, measured 02.12.2026) lets the full run start, with the load in the
+# note; too little free memory holds it with the CPU free; top is asked for
+# two samples 120 s apart, and the second one counts (the stub's first is
+# loud).
+clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1; echo 30,00 > "$STUB/load"
+out_busy="$(LAUF_WARTE_S=2 bash scripts/lauf.sh voll 2>&1)"; rc_busy=$?
+note_busy="$(git notes --ref=lauf show HEAD 2>/dev/null | tail -1)"
+window="$(head -1 "$STUB/top.log" 2>/dev/null)"
+clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1; echo 10 > "$STUB/mem"
+out_mem="$(LAUF_WARTE_S=2 bash scripts/lauf.sh voll 2>&1)"; rc_mem=$?
+mem_ran=0; [ -s "$STUB/xcodebuild.log" ] && mem_ran=1
+clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1
+if [ $rc_busy = 0 ] && echo "$note_busy" | grep -qF "last_beginn=30.00" \
+    && echo " $window " | grep -qF " -l 2 " && echo " $window " | grep -qF " -s 120 " \
+    && [ $rc_mem -ne 0 ] && [ $mem_ran = 0 ] && echo "$out_mem" | grep -q "Speicher frei 10 %"; then
+    ok "85 the gate reads free CPU and memory, the load only goes into the note"
+else
+    fail "85 the gate reads free CPU and memory, the load only goes into the note" "busy rc=$rc_busy note=$note_busy window=$window / mem rc=$rc_mem ran=$mem_ran $out_mem"
+fi
 
 echo "failures: $failures"
 [ "$failures" -eq 0 ]

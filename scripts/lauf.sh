@@ -25,12 +25,12 @@
 #   aufraeumen [Zweig ...]                deletes branches on the server that
 #                                         dev holds whole and no worktree
 #                                         holds; without a name shows them
-# Every run: at least LAUF_MIN_GB free (15), waits while a foreign simulator
+# Every run: at least LAUF_MIN_GB GiB free (25), waits while a foreign simulator
 # is booted, no parallel testing, nice 10 for xcodebuild and the processes of
 # its simulator, no access file, the store of the run
 # removed afterwards (green, red or aborted), the build state kept. The full
-# and the final run wait for a quiet machine: the load over one minute below
-# the number of cores.
+# and the final run wait for a quiet machine: at least 50 % CPU free over
+# 120 s and at least 20 % memory free; the load stands in the note only.
 #
 # Limits, named: the pre-push hook knows this script by LAUF_PUSH=1, and a
 # note under refs/notes/lauf can be written by hand with git notes add. Both
@@ -42,7 +42,12 @@ cd "$ROOT" || exit 2
 XB="${LAUF_XCODEBUILD:-xcodebuild}"
 SIMCTL="${LAUF_SIMCTL:-xcrun simctl}"
 SYSCTL="${LAUF_SYSCTL:-sysctl}"
-MIN_GB="${LAUF_MIN_GB:-15}"
+TOP="${LAUF_TOP:-top}"
+MEMORY_PRESSURE="${LAUF_MEMORY_PRESSURE:-memory_pressure}"
+MIN_GB="${LAUF_MIN_GB:-25}"
+FENSTER_S="${LAUF_FENSTER_S:-120}"
+CPU_FREI_MIN="${LAUF_CPU_FREI:-50}"
+SPEICHER_FREI_MIN="${LAUF_SPEICHER_FREI:-20}"
 ABLAGE_ROOT="${LAUF_ABLAGE:-$HOME/Developer/maer-lauf/ablage}"
 BAU_ROOT="${LAUF_BAU:-$HOME/Developer/maer-lauf/bau}"
 TEMP_ROOTS="${LAUF_TEMP_ROOTS:-/private/tmp/ /tmp/ /private/var/folders/ /var/folders/}"
@@ -65,8 +70,8 @@ stop() { echo "lauf: $*" >&2; exit "${2:-1}"; }
 
 space() {
     local free
-    free="$(python3 -c "import shutil,sys; print(shutil.disk_usage(sys.argv[1]).free // 10**9)" "$ROOT")"
-    [ "$free" -ge "$MIN_GB" ] || stop "zu wenig Platz: frei $free GB, verlangt $MIN_GB GB" 3
+    free="$(python3 -c "import shutil,sys; print(shutil.disk_usage(sys.argv[1]).free // 2**30)" "$ROOT")"
+    [ "$free" -ge "$MIN_GB" ] || stop "zu wenig Platz: frei $free GiB, verlangt $MIN_GB GiB" 3
 }
 
 sim_json() { $SIMCTL list devices -j 2>/dev/null; }
@@ -102,21 +107,44 @@ for devices in json.load(sys.stdin)['devices'].values():
     done
 }
 
-# The load over one minute, and whether it stands below the number of cores.
-# sysctl prints the decimal mark of the locale (16,83); the note keeps a dot.
+# The load over one minute, only a number for the note: on macOS it counts
+# the threads waiting for the disk as well, and a backup drives it far over
+# the number of cores while the CPU stays mostly free (measured 02.12.2026:
+# load 16, CPU 60 to 80 % free). sysctl prints the decimal mark of the locale
+# (16,83); the note keeps a dot.
 load_now() { $SYSCTL -n vm.loadavg | LC_ALL=C awk '{print $2}' | tr , .; }
-quiet() { LC_ALL=C awk -v l="$1" -v c="$($SYSCTL -n hw.ncpu)" 'BEGIN { exit !(l + 0 < c + 0) }'; }
 
-# Waits while the machine is loud; stops with the load measured once the wait
-# is over. A run under heavy load measures nothing, red or green.
+# The free CPU in whole percent over the window: top takes two samples
+# FENSTER_S apart, the second averages the window; the first counts since
+# the boot and is not read. -1 when top answers nothing.
+cpu_free() {
+    $TOP -l 2 -n 0 -s "$FENSTER_S" 2>/dev/null | LC_ALL=C awk '/CPU usage/ { v = $7 }
+        END { sub(/%/, "", v); sub(/,/, ".", v); if (v == "") print -1; else print int(v) }'
+}
+# The free memory in whole percent, as memory_pressure prints it; -1 when it
+# answers nothing.
+memory_free() {
+    $MEMORY_PRESSURE 2>/dev/null | LC_ALL=C awk -F': ' '/free percentage/ { v = $2 }
+        END { sub(/%/, "", v); if (v == "") print -1; else print int(v) }'
+}
+
+# Waits while the machine is loud: less than CPU_FREI_MIN percent CPU free
+# over the window, or less than SPEICHER_FREI_MIN percent memory free. Stops
+# with both measured once the wait is over. A run under heavy load measures
+# nothing, red or green. The space is held before, by space().
 wait_for_quiet() {
-    local waited=0 load when="${1:-}"
+    local start=$SECONDS waited said="" cpu mem load state when="${1:-}"
     while :; do
-        load="$(load_now)"
-        quiet "$load" && { [ -z "$when" ] && LOAD_START="$load"; return 0; }
-        [ "$waited" -ge "$WARTE_S" ] && stop "die Maschine ist laut${when:+ $when}: Last $load ueber eine Minute, $($SYSCTL -n hw.ncpu) Kerne, Abbruch nach $waited s" 5
-        [ "$waited" = 0 ] && say "die Maschine ist laut: Last $load, ich warte"
-        sleep "$TICK_S"; waited=$((waited + TICK_S))
+        cpu="$(cpu_free)"; mem="$(memory_free)"; load="$(load_now)"
+        if [ "$cpu" -ge "$CPU_FREI_MIN" ] && [ "$mem" -ge "$SPEICHER_FREI_MIN" ]; then
+            [ -z "$when" ] && LOAD_START="$load"
+            return 0
+        fi
+        waited=$((SECONDS - start))
+        state="CPU frei $cpu % ueber $FENSTER_S s (verlangt $CPU_FREI_MIN), Speicher frei $mem % (verlangt $SPEICHER_FREI_MIN), Last $load"
+        [ "$waited" -ge "$WARTE_S" ] && stop "die Maschine ist laut${when:+ $when}: $state, Abbruch nach $waited s" 5
+        [ -z "$said" ] && { say "die Maschine ist laut: $state, ich warte"; said=1; }
+        sleep "$TICK_S"
     done
 }
 LOAD_START=""
