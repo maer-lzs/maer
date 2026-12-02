@@ -284,7 +284,7 @@ run_tests() {
     kill "$LOWER" 2>/dev/null; wait "$LOWER" 2>/dev/null
     CHILD=""; LOWER=""
     grep -E 'Test run with|\*\* TEST' "$STORE/lauf.log" | tail -2
-    if ! secret_in_string "$STORE/lauf.log"; then
+    if ! secret_in_string "$STORE/lauf.log" "$BAU_ROOT/${udid:0:8}"; then
         say "ein Geheimnis in einer Zeichenkette der App: rot"; rc=1
     fi
     if [ $rc -ne 0 ]; then
@@ -315,14 +315,25 @@ RED_COUNT=0
 # warns with this message. Only a place under Sources/ counts; a test sets a
 # secret into a string on purpose, and a foreign deprecation stays a warning
 # (a deprecation made an error breaks the build on an update of Xcode). Prints
-# the places and fails when there is one. The limit: a file the build does not
-# compile again prints its warning not again.
+# the places and fails when there is one. A file the build does not compile
+# again prints its warning not again (measured on a second build without a
+# change), but Xcode keeps its diagnostic file: the second argument, the
+# build folder, is read for those of the app target (Maer.build), and one
+# counts when a file of its name still stands under Sources/ (a deleted or
+# renamed file leaves its old one behind).
 SECRET_MESSAGE='a secret comes out only through reveal() at a door'
 secret_in_string() {
-    local hits
-    hits="$(grep -F "$SECRET_MESSAGE" "$1" | grep -E '/Sources/[^:]*\.swift:[0-9]+:[0-9]+: warning: ' | sort -u)"
+    local log="$1" dd="${2:-}" hits dia name file
+    hits="$(grep -F "$SECRET_MESSAGE" "$log" | grep -E '/Sources/[^:]*\.swift:[0-9]+:[0-9]+: warning: ')"
+    if [ -n "$dd" ] && [ -d "$dd" ]; then
+        while IFS= read -r dia; do
+            name="$(basename "$dia" .dia)"
+            file="$(cd "$ROOT" && find Sources -name "$name.swift" -print 2>/dev/null | head -1)"
+            [ -n "$file" ] && hits="$hits${hits:+$'\n'}$file: die Diagnose des Baus traegt die Meldung"
+        done < <(find "$dd" -path '*/Maer.build/*' -name '*.dia' -exec grep -l -a -F "$SECRET_MESSAGE" {} + 2>/dev/null)
+    fi
     [ -z "$hits" ] && return 0
-    echo "$hits" | head -5
+    echo "$hits" | sort -u | head -5
     return 1
 }
 
@@ -374,7 +385,7 @@ release_symbols() {
         grep 'actor-isolated' "$log" | grep 'warning:' | head -3; rm -f "$log"
         stop "actor-isolated im Release-Bau: $isolated Zeilen, kein Vermerk" 1
     fi
-    if ! secret_in_string "$log"; then
+    if ! secret_in_string "$log" "$dd"; then
         rm -f "$log"; stop "ein Geheimnis in einer Zeichenkette der App im Release-Bau: kein Vermerk" 1
     fi
     rm -f "$log"
