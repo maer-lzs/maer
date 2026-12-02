@@ -317,6 +317,20 @@ struct ServerAddressSwitchTests {
         }
     }
 
+    @Test("Jellyfin: the stored password and token read back as written, and go when emptied")
+    func jellyfinSecretsReadBack() {
+        let stand = JellyfinStand()
+        defer { stand.restore() }
+        AppStorageKeys.setJellyfinPassword("pw-hoerer")
+        AppStorageKeys.setJellyfinToken("tok-hoerer")
+        #expect(KeychainStore.load(forKey: KeychainKey.jellyfinPassword) == Secret("pw-hoerer"))
+        #expect(KeychainStore.load(forKey: KeychainKey.jellyfinToken) == Secret("tok-hoerer"))
+        AppStorageKeys.setJellyfinPassword("")
+        AppStorageKeys.setJellyfinToken("")
+        #expect(KeychainStore.load(forKey: KeychainKey.jellyfinPassword) == nil)
+        #expect(KeychainStore.load(forKey: KeychainKey.jellyfinToken) == nil)
+    }
+
     @Test("Subsonic: the stored password reads back as written, and the configured state follows it")
     func subsonicPasswordReadsBack() {
         let stand = SubsonicStand(servers: [])

@@ -46,6 +46,23 @@ import Foundation
 /// stored password the client holds none and asks as today with an empty
 /// one.
 ///
+/// Doors of the Jellyfin slice (holders in JellyfinClient.swift 2 to 0, in
+/// JellyfinModels.swift 2 to 0, in AppStorageKeys.swift 4 to 2), four kinds
+/// in the client, one counted door each:
+/// - the `Authorization: MediaBrowser …, Token=` header of every request
+///   with a token: the server reads the token there;
+/// - the media addresses (`ApiKey`): they go to the player, the downloads
+///   and the image loader; the image cache keeps the token out of its file
+///   names (`ImageCacheKeyTests`); no fence holds them out of a log line or
+///   a page yet (G-39-84);
+/// - the body of the sign-in by name: the server reads the password there;
+/// - the Quick Connect secret, in the query of the look and the body of the
+///   trade, through one helper;
+/// - in the provider, the token into the keychain after a sign-in;
+/// - the password field of `JellyfinSourceView`, prefilled as today.
+/// The decoders of the two answers read a string into a secret: an entry,
+/// not a door.
+///
 /// The limit: the fence counts the call by its text, outside comments. A
 /// value taken out another way (reflection, an unsafe cast) passes it.
 struct SecretRevealFenceTests {
@@ -60,12 +77,15 @@ struct SecretRevealFenceTests {
 
     /// The files that take a secret out, with the count and the reason.
     nonisolated static let stock: [String: (count: Int, reason: String)] = [
-        "AppStorageKeys.swift": (3, "the getters hand the passwords and tokens to the clients as strings"),
+        "AppStorageKeys.swift": (1, "the getter hands the PodcastIndex secret to the directory as a string"),
         "AuthViewModel.swift": (5, "the start reads the server address and the token for the client"),
         "DeviceLinkCodeStore.swift": (1, "the code of the device link, checked and handed on"),
         "FeedKeyStore.swift": (1, "the key of the feed block, decoded from base64"),
         "GPodderClient.swift": (1, "the gpodder password in the Basic header of every request"),
         "GPodderSettingsView.swift": (1, "the stored gpodder password into the field the person edits"),
+        "JellyfinClient.swift": (4, "the Jellyfin token in the header and in the media addresses, the password in the sign-in body, the Quick Connect secret in its request"),
+        "JellyfinProvider.swift": (1, "the Jellyfin token into the keychain after a sign-in"),
+        "JellyfinSourceView.swift": (1, "the stored Jellyfin password into the field the person edits"),
         "MaerSyncClient.swift": (2, "the Mär Sync token in its Bearer header, and the body of the sign-in and of a password change"),
         "MaerSyncSignIn.swift": (1, "the Mär Sync token into the keychain after a sign-in"),
         "OutwardServerTag.swift": (1, "the salt of the outward ids, decoded from base64"),
