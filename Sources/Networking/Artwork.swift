@@ -275,8 +275,13 @@ enum Artwork {
     /// comes through the HTTP door. So a drawn cover is a cover on every
     /// surface that loads covers by their address.
     static func bytes(from url: URL) async throws -> (Data, HTTPURLResponse?) {
-        if DrawnCover.parts(of: url) != nil {
-            guard let data = DrawnCoverRenderer.png(for: url) else { throw URLError(.cannotDecodeContentData) }
+        if let parts = DrawnCover.parts(of: url) {
+            guard let data = DrawnCoverRenderer.png(for: url) else {
+                // The callers swallow the throw; without this line a drawn
+                // cover that does not render leaves no trace.
+                Logger.library.error("COVER drawn not rendered: title=\(parts.title, privacy: .public)")
+                throw URLError(.cannotDecodeContentData)
+            }
             return (data, nil)
         }
         return try await HTTP.data(from: url, lane: .cover)

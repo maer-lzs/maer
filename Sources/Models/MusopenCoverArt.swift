@@ -198,10 +198,6 @@ nonisolated enum MusopenCoverArt {
     static let letterShade: Double = 0
     static let letterOpacity: Double = 0.22
 
-    static func underLetter(_ rgb: [Double]) -> [Double] {
-        rgb.map { $0 * (1 - letterOpacity) + letterShade * letterOpacity }
-    }
-
     /// The first letter of the family name, else of the work.
     static func initial(composer: String?, title: String) -> String {
         let name = familyName(composer)
