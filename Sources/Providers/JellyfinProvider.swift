@@ -206,7 +206,8 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             deviceId: AppStorageKeys.jellyfinDeviceIdValue,
             accessToken: AppStorageKeys.jellyfinStoredToken.flatMap { $0.isEmpty ? nil : $0 },
             userId: AppStorageKeys.jellyfinUserIdValue.isEmpty ? nil : AppStorageKeys.jellyfinUserIdValue,
-            passwordUnknown: KeychainStore.read(forKey: KeychainKey.jellyfinPassword) == .unreadable)
+            passwordUnknown: KeychainStore.read(forKey: KeychainKey.jellyfinPassword) == .unreadable,
+            rereadPassword: { KeychainStore.read(forKey: KeychainKey.jellyfinPassword) })
         client.onTokenRefresh = { token, userId in
             guard !ServerAddressSwitch.isAccountSwitch(fromAddress: builtFor, fromUser: builtUser,
                                                        toAddress: AppStorageKeys.jellyfinServerURLValue,

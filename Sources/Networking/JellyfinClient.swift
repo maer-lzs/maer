@@ -20,9 +20,12 @@ final class JellyfinClient {
     nonisolated let serverURL: String
     private let username: String
     /// nil without a stored password (a sign-in by Quick Connect).
-    private let password: Secret?
+    private var password: Secret?
     /// The stored password could not be read: nil above is unknown, not none.
-    private let passwordUnknown: Bool
+    private var passwordUnknown: Bool
+    /// Reads the stored password again when a sign-in is needed and it was
+    /// unknown: once the device is unlocked, the hold heals by itself.
+    private let rereadPassword: (@Sendable () -> KeychainRead)?
     private let deviceId: String
     /// Persisted access token + user id (keychain-backed via the caller).
     private var accessToken: Secret?
@@ -92,6 +95,7 @@ final class JellyfinClient {
         self.username = username
         self.password = password
         self.passwordUnknown = passwordUnknown
+        self.rereadPassword = rereadPassword
         self.deviceId = deviceId
         self.accessToken = accessToken
         self.userId = userId
@@ -260,13 +264,21 @@ final class JellyfinClient {
         return (token, user.id, user.name ?? "")
     }
 
+    /// A sign-in is needed. A password that was unknown is read again: read
+    /// now, it signs in; still unknown, the client holds and sends nothing.
+    private func resolveUnknownPassword() throws {
+        guard password == nil, passwordUnknown else { return }
+        guard case .value(let read)? = rereadPassword?() else { throw JellyfinError.accessUnknown }
+        password = read
+        passwordUnknown = false
+    }
+
     /// Ensures a token exists (silent sign-in with the stored credentials).
     /// Without a password there is nothing to sign in with again: the token
     /// came from Quick Connect, and the person signs in anew.
     private func ensureAuth() async throws -> (token: Secret, userId: String) {
         if let accessToken, let userId { return (accessToken, userId) }
-        // A sign-in would be needed, and the password is unknown: hold.
-        guard !(password == nil && passwordUnknown) else { throw JellyfinError.accessUnknown }
+        try resolveUnknownPassword()
         guard !(password?.isEmpty ?? true) else { throw username.isEmpty ? JellyfinError.auth : JellyfinError.signInAgain }
         guard !username.isEmpty else { throw JellyfinError.auth }
         _ = try await authenticate()
@@ -281,6 +293,7 @@ final class JellyfinClient {
             if password?.isEmpty ?? true, accessToken != nil {
                 _ = try await get("Users/Me", as: JFUser.self)
             } else {
+                try resolveUnknownPassword()
                 _ = try await authenticate()
             }
             return nil
