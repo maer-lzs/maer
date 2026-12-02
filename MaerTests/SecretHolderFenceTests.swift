@@ -40,7 +40,6 @@ struct SecretHolderFenceTests {
     /// and the reason. Each slice per service lowers it.
     nonisolated static let stock: [String: (count: Int, reason: String)] = [
         "AuthViewModel.swift": (2, "the password and API key fields of the sign-in form, bound to text fields that edit strings"),
-        "FeedAuthBlock.swift": (1, "the password of a private feed in the block Mär Sync carries"),
     ]
 
     @Test("Ratchet: a secret is held as a plain string only where the stock names it", .needsTheSources)

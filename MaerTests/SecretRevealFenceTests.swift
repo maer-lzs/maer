@@ -85,6 +85,16 @@ import Foundation
 /// Gone: the reveal in the getter of the stored secret; the value built
 /// into the app goes into a secret as well.
 ///
+/// Doors of the last slice, the password of a private feed in the block
+/// Mär Sync carries (holders in FeedAuthBlock.swift 1 to 0):
+/// - the field `p` of the block in `FeedAuthBlock.encode`, sealed before it
+///   travels;
+/// - the keychain line „user\npassword“ in `Credentials.keychainLine`: the
+///   live write, the resting write and the write for a new owner take it,
+///   none sets the password into a string itself (an interpolated secret
+///   writes dots, and a read back of the same dots does not notice;
+///   `FeedAuthBlockSecretTests` holds each write to the plain line).
+///
 /// The limit: the fence counts the call by its text, outside comments. A
 /// value taken out another way (reflection, an unsafe cast) passes it.
 struct SecretRevealFenceTests {
@@ -102,6 +112,7 @@ struct SecretRevealFenceTests {
         "APIClient.swift": (2, "the Audiobookshelf token in the Bearer header and in the media addresses"),
         "AuthViewModel.swift": (4, "the stored server address read three times, and the token into the keychain after a sign-in"),
         "DeviceLinkCodeStore.swift": (1, "the code of the device link, checked and handed on"),
+        "FeedAuthBlock.swift": (2, "the password of a private feed into the sealed block and into its keychain line"),
         "FeedKeyStore.swift": (1, "the key of the feed block, decoded from base64"),
         "GPodderClient.swift": (1, "the gpodder password in the Basic header of every request"),
         "GPodderSettingsView.swift": (1, "the stored gpodder password into the field the person edits"),
