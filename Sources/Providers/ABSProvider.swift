@@ -18,8 +18,8 @@ extension APIClient: AudioProvider {
     }
 
     var streamAuthHeaders: [String: String] {
-        guard let token, !token.isEmpty else { return [:] }
-        return ["Authorization": "Bearer \(token)"]
+        guard let authorization else { return [:] }
+        return ["Authorization": authorization]
     }
 
     /// The token travels only to this server: an absolute address the

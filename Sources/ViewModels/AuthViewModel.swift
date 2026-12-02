@@ -65,15 +65,17 @@ final class AuthViewModel: ObservableObject {
     /// Stores the server address in the keychain and says whether it held;
     /// a seam for the witness.
     private let saveAddress: (String) -> Bool
-    /// Stores the token and reads it back; a seam for the witness.
-    private let storeToken: (String) -> TokenStore.Outcome
+    /// Stores the token and reads it back; a seam for the witness. Its
+    /// default is the door of the token into the keychain: writes stay
+    /// strings.
+    private let storeToken: (Secret) -> TokenStore.Outcome
     /// Deletes a keychain entry; a seam for the witness of a delete that
     /// does not hold.
     private let deleteKey: (String) -> Void
 
     init(read: @escaping (String) -> KeychainRead = { KeychainStore.read(forKey: $0) },
          saveAddress: @escaping (String) -> Bool = { KeychainStore.save($0, forKey: KeychainKey.serverURL) },
-         storeToken: @escaping (String) -> TokenStore.Outcome = { TokenStore.store($0) },
+         storeToken: @escaping (Secret) -> TokenStore.Outcome = { TokenStore.store($0.reveal()) },
          deleteKey: @escaping (String) -> Void = { KeychainStore.delete(forKey: $0) }) {
         self.readKeychain = read
         self.saveAddress = saveAddress
@@ -90,7 +92,7 @@ final class AuthViewModel: ObservableObject {
         // A token goes only to its own host: one left without an address
         // (a sign-out whose delete did not hold) is never handed to the
         // client, so no request carries it.
-        self.apiClient = Self.makeClient(baseURL: url, token: storedAddress == nil ? nil : storedToken.secret?.reveal())
+        self.apiClient = Self.makeClient(baseURL: url, token: storedAddress == nil ? nil : storedToken.secret)
         if storedAddress == nil, storedToken.secret != nil {
             Logger.library.notice("AUTH token without address at start: not handed to the client")
         }
@@ -141,7 +143,7 @@ final class AuthViewModel: ObservableObject {
         // As at the start: a token only beside its address.
         if let url = Self.normalizedURL(from: storedURLString) {
             apiClient.updateBaseURL(url)
-            if let token = storedToken.secret?.reveal() { apiClient.updateToken(token) }
+            if let token = storedToken.secret { apiClient.updateToken(token) }
         }
         apiClient.accessUnknown = false
         accessUnknown = false
@@ -191,7 +193,7 @@ final class AuthViewModel: ObservableObject {
 
     /// The one way a client of the server comes into being: the shared one
     /// at the start, a fresh one for every sign-in.
-    static func makeClient(baseURL: URL, token: String?) -> APIClient {
+    static func makeClient(baseURL: URL, token: Secret?) -> APIClient {
         APIClient(baseURL: baseURL, token: token)
     }
 
@@ -260,7 +262,7 @@ final class AuthViewModel: ObservableObject {
         defer { running = nil }
         let trial = Self.makeClient(baseURL: url, token: nil)
 
-        let token: String
+        let token: Secret
         switch loginMode {
         case .password:
             let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -284,7 +286,7 @@ final class AuthViewModel: ObservableObject {
                 errorMessage = String(localized: "Please enter an API token.")
                 return
             }
-            token = trimmedToken
+            token = Secret(trimmedToken)
         }
         await adopt(token, at: url, trial: trial)
     }
@@ -304,7 +306,7 @@ final class AuthViewModel: ObservableObject {
         defer { running = nil }
         let flow = HTTP.SignInFlow()
         defer { flow.close() }
-        let token: String
+        let token: Secret
         do {
             token = try await ABSSSOFlow(fetch: { try await flow.data(for: $0) },
                                          window: window).run(server: url)
@@ -349,7 +351,7 @@ final class AuthViewModel: ObservableObject {
     /// Hands a token a sign-in obtained to the shared client once the server
     /// answered with it. Every way of signing in ends here, so the rule of
     /// an account switch holds for each of them.
-    private func adopt(_ token: String, at url: URL, trial: APIClient) async {
+    private func adopt(_ token: Secret, at url: URL, trial: APIClient) async {
         trial.updateToken(token)
         do {
             _ = try await trial.fetchLibraries()

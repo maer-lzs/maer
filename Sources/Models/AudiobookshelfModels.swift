@@ -15,8 +15,16 @@ nonisolated struct LoginResponse: Decodable {
 }
 
 nonisolated struct LoginUser: Decodable {
-    let token: String?
-    let accessToken: String?
+    let token: Secret?
+    let accessToken: Secret?
+    enum CodingKeys: String, CodingKey { case token, accessToken }
+
+    /// Both tokens are read as strings into secrets: an entry, not a door.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        token = try container.decodeIfPresent(String.self, forKey: .token).map(Secret.init)
+        accessToken = try container.decodeIfPresent(String.self, forKey: .accessToken).map(Secret.init)
+    }
 }
 
 /// Response of /api/me. Holds all of the user's progress entries.

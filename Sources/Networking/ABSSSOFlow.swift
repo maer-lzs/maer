@@ -23,8 +23,9 @@ struct ABSSSOFlow {
     let window: any SignInWindow
     var randomValue: () -> String = { PKCE.randomValue() }
 
-    /// The long-lived token of the person who signed in.
-    func run(server: URL) async throws -> String {
+    /// The long-lived token of the person who signed in, as a secret from the
+    /// answer on.
+    func run(server: URL) async throws -> Secret {
         let verifier = randomValue()
         let state = randomValue()
         guard let start = ABSSSO.startURL(server: server, challenge: PKCE.challenge(for: verifier), state: state) else {

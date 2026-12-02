@@ -325,7 +325,7 @@ struct ABSSignInSwitchTests {
             return true
         }, storeToken: { token in
             tokens += 1
-            KeychainStore.save(token, forKey: KeychainKey.apiToken)
+            KeychainStore.save(token.reveal(), forKey: KeychainKey.apiToken)
             return .new
         })
         auth.serverURLString = server.address

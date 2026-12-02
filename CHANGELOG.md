@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**The Audiobookshelf token stays hidden in diagnostics.** The token of
+your Audiobookshelf sign-in, by password, by API key or by single
+sign-on, no longer shows its value when a diagnostic, a debugger or a
+crash report describes it, until it signs a request or is stored on the
+device. Nothing changes in how you sign in.
+
 **Failures no longer write private addresses into the system log.** When
 loading an album page, a transcript, an episode, a cover or a download
 failed, the app described the failure in the device's log with the

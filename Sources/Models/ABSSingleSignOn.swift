@@ -135,7 +135,7 @@ nonisolated enum ABSSSO {
     }
 
     /// The token from the server's answer to the exchange.
-    static func token(_ response: HTTPURLResponse, body: Data) throws(Failure) -> String {
+    static func token(_ response: HTTPURLResponse, body: Data) throws(Failure) -> Secret {
         try token(status: response.statusCode, location: response.value(forHTTPHeaderField: "Location"), body: body)
     }
 
@@ -145,7 +145,7 @@ nonisolated enum ABSSSO {
     /// in. The server answers a flow it does not know with 400 `No session`;
     /// a failure further on comes back as a redirect to its own sign-in page
     /// with the reason in `error`.
-    static func token(status: Int, location: String?, body: Data) throws(Failure) -> String {
+    static func token(status: Int, location: String?, body: Data) throws(Failure) -> Secret {
         if (200...299).contains(status) {
             let answer: LoginResponse
             do {

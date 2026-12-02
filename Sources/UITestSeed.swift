@@ -174,7 +174,7 @@ enum UITestSeed {
         session.authViewModel.isLoggedIn = true
         // `isAvailable` is token-driven now. The harness needs one so
         // the audiobooks tab (and the ABS search path) stay seeded-visible.
-        session.apiClient.updateToken("uitest-token")
+        session.apiClient.updateToken(Secret("uitest-token"))
         // The book server is the seed's own, a host that never resolves:
         // whatever address the simulator holds from a real sign-in, the
         // harness token never goes there (it went to a production server).

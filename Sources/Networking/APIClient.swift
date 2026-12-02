@@ -64,7 +64,22 @@ enum APIError: LocalizedError, ReportedCode {
 @MainActor
 final class APIClient {
     private(set) var baseURL: URL
-    private(set) var token: String?
+    private(set) var token: Secret?
+
+    /// The door of the token in the `Authorization: Bearer` header, for
+    /// every request of the client and the stream (`streamAuthHeaders`);
+    /// nil without a token.
+    var authorization: String? {
+        guard let token, !token.isEmpty else { return nil }
+        return "Bearer \(token.reveal())"
+    }
+
+    /// The door of the token in the media addresses (covers, author
+    /// images): the image loader takes a plain address. nil without a token.
+    private var mediaTokenItem: URLQueryItem? {
+        guard let token, !token.isEmpty else { return nil }
+        return URLQueryItem(name: Self.mediaTokenName, value: token.reveal())
+    }
 
     /// Called as soon as a request fails with 401 (token rejected). The app uses
     /// it to switch back to the setup screen automatically, instead of just
@@ -83,7 +98,7 @@ final class APIClient {
     /// (`AuthViewModel.accessUnknown`); the client then has no token.
     var accessUnknown = false
 
-    init(baseURL: URL, token: String? = nil) {
+    init(baseURL: URL, token: Secret? = nil) {
         self.baseURL = baseURL
         self.token = token
     }
@@ -92,7 +107,7 @@ final class APIClient {
         self.baseURL = url
     }
 
-    func updateToken(_ token: String) {
+    func updateToken(_ token: Secret) {
         self.token = token
     }
 
@@ -117,7 +132,7 @@ final class APIClient {
     /// (`HTTP.SignInFlow.retryingData`, `RequestRetryPolicy`): a server that
     /// restarts answers 502 or 503 for a moment, and the sign-in creates
     /// nothing on the server that a second try would double.
-    func login(username: String, password: String) async throws -> String {
+    func login(username: String, password: String) async throws -> Secret {
         guard !accessUnknown else { throw APIError.accessUnknown }
         var request = URLRequest(url: baseURL.appendingPathComponent("login"))
         request.httpMethod = "POST"
@@ -457,9 +472,7 @@ final class APIClient {
         ) else { return nil }
         var items = components.queryItems ?? []
         items.append(form)
-        if let token, !token.isEmpty {
-            items.append(URLQueryItem(name: Self.mediaTokenName, value: token))
-        }
+        if let mediaTokenItem { items.append(mediaTokenItem) }
         components.setQuery(items)
         return components.url
     }
@@ -473,9 +486,7 @@ final class APIClient {
             resolvingAgainstBaseURL: false
         ) else { return nil }
         var items = components.queryItems ?? []
-        if let token, !token.isEmpty {
-            items.append(URLQueryItem(name: Self.mediaTokenName, value: token))
-        }
+        if let mediaTokenItem { items.append(mediaTokenItem) }
         components.setQuery(items)
         return components.url
     }
@@ -540,8 +551,8 @@ final class APIClient {
         request.httpMethod = "POST"
         request.timeoutInterval = 3600
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        if let token, !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let authorization {
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
         }
         let (_, http) = try await HTTP.upload(for: request, fromFile: bodyURL)
         guard let http, (200...299).contains(http.statusCode) else {
@@ -560,8 +571,8 @@ final class APIClient {
         guard let url = components.url else { throw APIError.invalidURL }
 
         var request = URLRequest(url: url)
-        if let token, !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let authorization {
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
         }
         return try await perform(request)
     }
@@ -574,9 +585,9 @@ final class APIClient {
     enum AuthorizationProbe { case authorized, rejected, unreachable }
 
     func probeAuthorization() async -> AuthorizationProbe {
-        guard let token, !token.isEmpty else { return .rejected }
+        guard let authorization else { return .rejected }
         var request = URLRequest(url: baseURL.appendingPathComponent("api/me"))
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(authorization, forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 15
         // bearable, because the outcome itself is the state: unreachable is an answer of this probe.
         guard let (_, http) = try? await HTTP.data(for: request, lane: .stream),
@@ -617,8 +628,8 @@ final class APIClient {
         let url = baseURL.appendingPathComponent(path)
         var request = URLRequest(url: url)
         request.httpMethod = method
-        if let token, !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let authorization {
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
         }
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -633,8 +644,8 @@ final class APIClient {
         let url = baseURL.appendingPathComponent(path)
         var request = URLRequest(url: url)
         request.httpMethod = method
-        if let token, !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let authorization {
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
         }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: json)
