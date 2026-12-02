@@ -639,7 +639,7 @@ struct PodcastSourceView: View {
                                                                 for: written),
                                       generatedAt: Date())
         // Into the folder of exports, the one place a share takes a file from.
-        let url = LocalAddress.exportsFolder.appendingPathComponent("maer-subscriptions.opml")
+        let url = LocalAddress.exportsFolder.appendingPathComponent(LocalAddress.exportName)
         do {
             try FileManager.default.createDirectory(at: LocalAddress.exportsFolder, withIntermediateDirectories: true)
             try doc.write(to: url, atomically: true, encoding: .utf8)

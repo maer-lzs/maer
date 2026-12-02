@@ -440,9 +440,12 @@ nonisolated enum MaerSyncHeaders {
     }
 }
 
-/// The one door of the sign-in bodies: a `Secret` among the fields, nested
-/// or not, comes out here as its plain string, and nowhere else. The
-/// service reads the proof there, and in the move the password in force.
+/// The one door of the sign-in bodies: a `Secret` among the fields comes
+/// out here as its plain string, and nowhere else, at every depth, in
+/// fields and in lists. The service reads the proof there, and in the move
+/// the password in force. A secret left standing would reach
+/// `JSONSerialization` as it is, and that does not throw: it raises an
+/// Objective-C exception and the app ends (`MaerSyncBodyTests`).
 nonisolated enum MaerSyncBody {
     static func json(_ fields: [String: Any]) throws -> Data {
         try JSONSerialization.data(withJSONObject: plain(fields))
@@ -452,6 +455,7 @@ nonisolated enum MaerSyncBody {
         switch value {
         case let secret as Secret: return secret.reveal()
         case let fields as [String: Any]: return fields.mapValues(plain)
+        case let list as [Any]: return list.map(plain)
         default: return value
         }
     }

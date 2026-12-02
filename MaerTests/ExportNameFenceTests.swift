@@ -33,6 +33,12 @@ struct ExportNameFenceTests {
         #expect(found == ["LocalAddress.swift": 2], "der Name steht ausserhalb: \(found)")
     }
 
+    @Test("today's name and the old one are each the file the app writes and clears")
+    func theNames() {
+        #expect(LocalAddress.exportName == "maer-subscriptions.opml")
+        #expect(LocalAddress.oldExportName == "maer-subscriptions.opml")
+    }
+
     @Test("the old name stays a literal of its own", .needsTheSources)
     func theOldNameIsFixed() throws {
         let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/LocalAddress.swift"))

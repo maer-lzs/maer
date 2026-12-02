@@ -18,6 +18,11 @@ enum LocalAddress {
         FileManager.default.temporaryDirectory.appendingPathComponent("exports", isDirectory: true)
     }
 
+    /// The name of today's export in that folder. The name a build before
+    /// the folder wrote is `oldExportName`, a literal of its own: it must not
+    /// move when this one changes (`ExportNameFenceTests`).
+    nonisolated static let exportName = "maer-subscriptions.opml"
+
     /// An exported file that may be shared: a file in `folder`, its path
     /// read with `..` resolved, so no step leads out of it.
     nonisolated static func exportedFile(_ url: URL, folder: URL = exportsFolder) -> URL? {
