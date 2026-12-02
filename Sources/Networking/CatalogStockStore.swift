@@ -5,6 +5,7 @@
 
 import Foundation
 import OSLog
+import Synchronization
 
 /// Where a kept catalogue stock lives: one file per collection, in
 /// Application Support.
@@ -36,6 +37,12 @@ nonisolated struct CatalogStockStore: Sendable {
         return directory.appendingPathComponent("\(safe).json")
     }
 
+    /// How often the file of a surface was read and decoded in this
+    /// process. A stock can be 13 MB; a hot path that reads it per
+    /// occasion shows here. Read by witnesses.
+    private static let loadCounts = Mutex<[String: Int]>([:])
+    static func loads(of surface: String) -> Int { loadCounts.withLock { $0[surface] ?? 0 } }
+
     func load(surface: String) -> CatalogStock? {
         loadDiagnosed(surface: surface).stock
     }
@@ -44,6 +51,7 @@ nonisolated struct CatalogStockStore: Sendable {
     /// An unreadable stock used to look exactly like "never fetched" and
     /// sent the whole collection through the network again, silently.
     func loadDiagnosed(surface: String) -> (stock: CatalogStock?, file: String) {
+        Self.loadCounts.withLock { $0[surface, default: 0] += 1 }
         let url = Self.fileURL(surface: surface)
         // Through the seam: an unreadable stock is kept aside as .corrupt
         // and logged there; the verdict names it, so the surface does not

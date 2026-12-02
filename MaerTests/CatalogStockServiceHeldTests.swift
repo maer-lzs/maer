@@ -52,5 +52,47 @@ struct CatalogStockServiceHeldTests {
         #expect(CatalogStockService.shared.stock(surface)?.takenAt == 2)
         try? FileManager.default.removeItem(at: CatalogStockStore.fileURL(surface: surface))
     }
+
+    /// In the gap after a failure, every occasion (a page visit, a start)
+    /// sets the state a failure sets. It reads the count of the stock the
+    /// service holds, decoded once per session, not the file each time:
+    /// the archive audiobooks are 13 MB.
+    @Test("an occasion in the gap reads the held stock, not the file each time")
+    func theGapReadsTheHeldStock() async {
+        let stock = CatalogStock(surface: surface, takenAt: Date().timeIntervalSince1970, entries: [entry("a"), entry("b"), entry("c")])
+        #expect(CatalogStockService.shared.persist(stock))
+        CatalogStockRetry.none.failed(at: Date()).store(surface: surface)
+        defer {
+            CatalogStockRetry.none.store(surface: surface)
+            try? FileManager.default.removeItem(at: CatalogStockStore.fileURL(surface: surface))
+        }
+        let before = CatalogStockStore.loads(of: surface)
+        for _ in 0..<10 { await CatalogStockService.shared.ensureStock(surface: surface, archiveQuery: "witness") }
+        #expect(CatalogStockStore.loads(of: surface) - before <= 1, "ten occasions read the file \(CatalogStockStore.loads(of: surface) - before) times")
+        #expect(CatalogStockService.shared.state(surface) == .ready(3))
+    }
+
+    @Test("in the gap without a stock, and after the lever removed the file, the surface shows the failure")
+    func theGapWithoutAStockFails() async {
+        let stock = CatalogStock(surface: surface, takenAt: Date().timeIntervalSince1970, entries: [entry("a")])
+        #expect(CatalogStockService.shared.persist(stock))
+        #expect(CatalogStockService.shared.stock(surface) != nil, "the precondition: the stock is held")
+        CatalogStockRetry.none.failed(at: Date()).store(surface: surface)
+        defer { CatalogStockRetry.none.store(surface: surface) }
+        try? FileManager.default.removeItem(at: CatalogStockStore.fileURL(surface: surface))
+        await CatalogStockService.shared.ensureStock(surface: surface, archiveQuery: "witness")
+        #expect(CatalogStockService.shared.state(surface) == .failed, "the held copy outlived its file")
+    }
+
+    @Test("the gap asks the held stock", .needsTheSources)
+    func theGapAsksTheHeldStock() throws {
+        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/CatalogStockService.swift"))
+        let start = try #require(text.range(of: "        if wait > 0 {"))
+        let branch = text[start.upperBound...].prefix(700)
+        let end = try #require(branch.range(of: "return"))
+        let gap = branch[..<end.lowerBound]
+        #expect(gap.contains("kept(surface)"), "the gap does not ask the held stock")
+        #expect(!gap.contains("store.load("), "the gap decodes the file")
+    }
 }
 #endif
