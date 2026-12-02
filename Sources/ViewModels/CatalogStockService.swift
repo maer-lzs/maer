@@ -43,7 +43,7 @@ final class CatalogStockService: ObservableObject {
     /// one: a kept stock goes on being told what it holds, without one the
     /// sentence of failure.
     nonisolated static func shownAfterFailure(keptCount: Int?) -> State? {
-        nil
+        keptCount.map { .ready($0) } ?? .failed
     }
 
     @Published private(set) var states: [String: State] = [:]
@@ -164,6 +164,9 @@ final class CatalogStockService: ObservableObject {
         let wait = retry.wait(now: Date())
         if wait > 0 {
             Logger.library.notice("STOCK \(surface, privacy: .public) waits: failed, failures=\(retry.failures) next=\(Int(wait)) s")
+            // The gap outlasts a restart; the surface shows what the failure
+            // showed before it: a kept stock its count, none the sentence.
+            states[surface] = Self.shownAfterFailure(keptCount: store.load(surface: surface)?.entries.count)
             return
         }
         let loaded = store.loadDiagnosed(surface: surface)
