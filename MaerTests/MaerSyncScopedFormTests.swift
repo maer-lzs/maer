@@ -110,5 +110,60 @@ struct MaerSyncScopedFormTests {
         let keeps = try #require(body.range(of: "family.bodies[scope] = document.body"))
         #expect(asks.lowerBound < keeps.lowerBound)
     }
+
+    // MARK: - The own scope
+
+    /// The statistics read their own scope too: once on the first read, and
+    /// before a write over a moved version. There a document in a newer form
+    /// is no foreign one to skip: a newer build of this device wrote it, and
+    /// a write in the older form would replace it. The kind rests, as after
+    /// a refusal at a newer form, and writes nothing.
+    private let pot = ListeningStatsData(secondsPerDay: ["2026-09-09": 60], secondsPerItem: ["rss:s:e": 7])
+
+    @Test("the own statistics in a newer form at the first read: the kind rests and writes nothing")
+    func theOwnPotInANewerFormRests() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        let session = session(transport, defaults: defaults)
+        let carrier = MaerSyncStatsCarrier(session: session)
+        carrier.start {}
+        transport.foreignWrite(kind: MaerSyncSession.statsKind, scope: "dev-a", body: try MaerSyncStatsWire.encode(pot), format: 2)
+        await session.refresh(by: "witness")
+        #expect(session.formatHolds[MaerSyncSession.statsKind] == 2, "the kind does not rest")
+        carrier.publish(pot, deviceId: "dev-a", by: "witness")
+        await session.refresh(by: "tick")
+        #expect(transport.writes.filter { $0.kind == MaerSyncSession.statsKind }.isEmpty, "a write in the older form replaced the newer one")
+    }
+
+    @Test("the own statistics turn newer under a write: the kind rests and the write is not repeated")
+    func theOwnPotTurnsNewerUnderAWrite() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        let session = session(transport, defaults: defaults)
+        let carrier = MaerSyncStatsCarrier(session: session)
+        carrier.start {}
+        carrier.publish(pot, deviceId: "dev-a", by: "witness")
+        await session.refresh(by: "witness")
+        let first = transport.writes.filter { $0.kind == MaerSyncSession.statsKind }.count
+        #expect(first == 1, "the precondition: the own pot was written once")
+        transport.foreignWrite(kind: MaerSyncSession.statsKind, scope: "dev-a", body: try MaerSyncStatsWire.encode(pot), format: 2)
+        let grown = ListeningStatsData(secondsPerDay: ["2026-09-09": 120], secondsPerItem: ["rss:s:e": 14])
+        carrier.publish(grown, deviceId: "dev-a", by: "tick")
+        await session.refresh(by: "tick")
+        #expect(session.formatHolds[MaerSyncSession.statsKind] == 2, "the kind does not rest")
+        let stored = transport.documents[FakeTransport.key(MaerSyncSession.statsKind, "dev-a")]
+        #expect(stored?.format == 2, "the newer pot was replaced in the older form")
+    }
+
+    @Test("the scoped take tells the own scope from a foreign one", .needsTheSources)
+    func theTakeTellsTheOwnScope() throws {
+        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"))
+        let start = try #require(text.range(of: "    private func take(_ family: ScopedFamily, scope: String, by caller: String) async -> Bool {"))
+        let body = text[start.upperBound...].prefix(2_400)
+        #expect(body.contains("scope == deviceId()"), "the take does not tell the own scope")
+        #expect(body.contains("rests[family.kind] = MaerSyncRest("), "the own scope in a newer form does not rest")
+    }
 }
 #endif
