@@ -104,6 +104,10 @@ final class JellyfinClient {
     /// Called after a fresh sign-in so the caller can persist the pair.
     var onTokenRefresh: ((_ token: Secret, _ userId: String) -> Void)?
 
+    /// Called when a sign-in is needed and the stored password cannot be
+    /// read yet: the client holds, and the caller can say so.
+    var onAccessUnknown: (() -> Void)?
+
     // MARK: - Auth
 
     /// The `Authorization: MediaBrowser …` header for every request. Without a

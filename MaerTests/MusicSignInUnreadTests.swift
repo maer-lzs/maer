@@ -89,6 +89,46 @@ struct MusicSignInUnreadTests {
         #expect(server.requests.filter { $0.path.contains("AuthenticateByName") }.count == 1)
     }
 
+    /// What the client told its caller. Unchecked because all access goes
+    /// through the NSLock below.
+    nonisolated final class Told: @unchecked Sendable {
+        private let lock = NSLock()
+        private var held = 0, signedIn = 0
+        func hold() { lock.withLock { held += 1 } }
+        func signIn() { lock.withLock { signedIn += 1 } }
+        var counts: (held: Int, signedIn: Int) { lock.withLock { (held, signedIn) } }
+    }
+
+    /// The hold must reach the map: the provider learns it from the client,
+    /// as it learns a fresh sign-in, and the sign-in after the unlock takes
+    /// it back.
+    @Test("Jellyfin: the client tells its hold once, and the sign-in after the unlock")
+    func theClientTellsItsHold() async throws {
+        let server = try await JellyfinLoopback.start()
+        defer { server.stop() }
+        let keychain = Keychain()
+        let told = Told()
+        let client = JellyfinClient(serverURL: server.address, username: "hoerer", password: nil, deviceId: "device-told",
+                                    accessToken: "token-revoked", userId: "user-told", passwordUnknown: true,
+                                    rereadPassword: { keychain.read() })
+        client.onAccessUnknown = { told.hold() }
+        client.onTokenRefresh = { _, _ in told.signIn() }
+        _ = await client.testConnection()
+        #expect(told.counts.held == 1, "the hold was not told")
+        keychain.unlock(with: JellyfinLoopback.password)
+        #expect(await client.testConnection() == nil)
+        #expect(told.counts.held == 1 && told.counts.signedIn == 1, "after the unlock: \(told.counts)")
+    }
+
+    @Test("Jellyfin: the stored client tells its provider the hold and its end", .needsTheSources)
+    func theStoredClientTellsTheProvider() throws {
+        let source = try text("Sources/Providers/JellyfinProvider.swift")
+        let built = try body("    static func storedClient(", in: source, length: 2_400)
+        #expect(built.contains("client.onAccessUnknown = "), "the client's hold reaches nobody")
+        #expect(built.contains("noteAccess(unknown: true)"), "the provider does not learn the hold")
+        #expect(built.contains("noteAccess(unknown: false)"), "a sign-in does not end the hold")
+    }
+
     @Test("Jellyfin: the stored client knows whether its password could not be read, and reads it again", .needsTheSources)
     func theStoredClientKnowsTheUnknownPassword() throws {
         let source = try text("Sources/Providers/JellyfinProvider.swift")
