@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
+import CryptoKit
 import Foundation
 import Testing
 @testable import Maer
@@ -314,6 +315,55 @@ struct ServerAddressSwitchTests {
             AppStorageKeys.setSubsonicPassword(password)
             for (server, mode) in zip(servers, modes) { AppStorageKeys.set(mode, for: "subsonicSignIn.\(server)") }
         }
+    }
+
+    @Test("Subsonic: the stored password reads back as written, and the configured state follows it")
+    func subsonicPasswordReadsBack() {
+        let stand = SubsonicStand(servers: [])
+        defer { stand.restore() }
+        AppStorageKeys.subsonicServerURLValue = "https://sub-c-\(UUID().uuidString.prefix(6).lowercased()).example/sub"
+        AppStorageKeys.subsonicUsernameValue = "hoerer"
+        AppStorageKeys.setSubsonicPassword("pw-hoerer")
+        #expect(KeychainStore.load(forKey: KeychainKey.subsonicPassword) == Secret("pw-hoerer"))
+        #expect(AppStorageKeys.subsonicConfigured)
+        AppStorageKeys.setSubsonicPassword("")
+        #expect(KeychainStore.load(forKey: KeychainKey.subsonicPassword) == nil)
+        #expect(!AppStorageKeys.subsonicConfigured, "configured without a password")
+    }
+
+    /// The stored client without a password builds the request it builds
+    /// today with an empty one: in token mode every value but the salt is
+    /// the same and the token is md5 of the salt alone; in key mode, where
+    /// there is no salt, the whole address is the same.
+    @Test("Subsonic without a stored password: the request is today's with an empty password, token and key mode")
+    func subsonicWithoutAPasswordAsksAsToday() throws {
+        let run = UUID().uuidString.prefix(6).lowercased()
+        let server = "nopw-\(run).example/sub"
+        let stand = SubsonicStand(servers: [server])
+        defer { stand.restore() }
+        AppStorageKeys.subsonicServerURLValue = "https://\(server)"
+        AppStorageKeys.subsonicUsernameValue = "hoerer"
+        AppStorageKeys.setSubsonicPassword("")
+        let reference = try #require(SubsonicClient(serverURL: "https://\(server)", username: "hoerer", password: ""))
+        let stored = try #require(SubsonicProvider.storedClient())
+
+        AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)")
+        let today = try #require(reference.mediaURL("stream", ["id": "x"]))
+        let now = try #require(stored.mediaURL("stream", ["id": "x"]))
+        let names = SubsonicSignInTests.names(now)
+        #expect(names == SubsonicSignInTests.names(today) && names == ["u", "t", "s", "v", "c", "f", "id"])
+        for name in names where name != "s" && name != "t" {
+            #expect(SubsonicSignInTests.value(name, in: now) == SubsonicSignInTests.value(name, in: today), "\(name)")
+        }
+        let salt = try #require(SubsonicSignInTests.value("s", in: now))
+        let token = Insecure.MD5.hash(data: Data(salt.utf8)).map { String(format: "%02x", $0) }.joined()
+        #expect(SubsonicSignInTests.value("t", in: now) == token, "the token is md5 of the empty password and the salt")
+
+        AppStorageKeys.set("apiKey", for: "subsonicSignIn.\(server)")
+        let keyedToday = try #require(reference.mediaURL("stream", ["id": "x"]))
+        let keyedNow = try #require(stored.mediaURL("stream", ["id": "x"]))
+        #expect(keyedNow.absoluteString == keyedToday.absoluteString, "the key mode asks as today, sign for sign")
+        #expect(SubsonicSignInTests.value("apiKey", in: keyedNow) == "")
     }
 
     @Test("Subsonic with key: a new address, no request carries the key of A")

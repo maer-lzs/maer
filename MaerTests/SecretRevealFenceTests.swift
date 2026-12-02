@@ -35,6 +35,17 @@ import Foundation
 /// Gone: the reveal in the getter of the gpodder password; the account
 /// switch compares two secrets and reveals nothing.
 ///
+/// Doors of the Subsonic slice (holders in SubsonicClient.swift 1 to 0 and
+/// in AppStorageKeys.swift 5 to 4):
+/// - the sign-in items of every request in `SubsonicClient.requestURL`: the
+///   server reads the token `md5(password + salt)` or, in key mode, the key
+///   itself there; one reveal for both;
+/// - the password field of `SubsonicSourceView`, prefilled with the stored
+///   password as today.
+/// Gone: the reveal in the getter of the Subsonic password. Without a
+/// stored password the client holds none and asks as today with an empty
+/// one.
+///
 /// The limit: the fence counts the call by its text, outside comments. A
 /// value taken out another way (reflection, an unsafe cast) passes it.
 struct SecretRevealFenceTests {
@@ -49,7 +60,7 @@ struct SecretRevealFenceTests {
 
     /// The files that take a secret out, with the count and the reason.
     nonisolated static let stock: [String: (count: Int, reason: String)] = [
-        "AppStorageKeys.swift": (4, "the getters hand the passwords and tokens to the clients as strings"),
+        "AppStorageKeys.swift": (3, "the getters hand the passwords and tokens to the clients as strings"),
         "AuthViewModel.swift": (5, "the start reads the server address and the token for the client"),
         "DeviceLinkCodeStore.swift": (1, "the code of the device link, checked and handed on"),
         "FeedKeyStore.swift": (1, "the key of the feed block, decoded from base64"),
@@ -61,6 +72,8 @@ struct SecretRevealFenceTests {
         "PinchflatClient.swift": (2, "the Pinchflat login and route token"),
         "PodcastFeedAuth.swift": (3, "user and password of a private feed, and the read back after a write"),
         "ServiceKeyPin.swift": (1, "the pinned key of the service"),
+        "SubsonicClient.swift": (1, "the Subsonic password into the token or the key of every request"),
+        "SubsonicSourceView.swift": (1, "the stored Subsonic password into the field the person edits"),
         "SyncHistoryStore.swift": (1, "the id of the device in the sync history"),
     ]
 
