@@ -331,6 +331,30 @@ struct ServerAddressSwitchTests {
         #expect(KeychainStore.load(forKey: KeychainKey.jellyfinToken) == nil)
     }
 
+    /// Through the keychain and the defaults directly, so the case reads the
+    /// same before and after the getter became a secret. The value built
+    /// into the app is not asked: a test host may carry one.
+    @Test("PodcastIndex: the secret reads back as written, and an old value in the defaults moves into the keychain once")
+    func podcastIndexSecretReadsBackAndMoves() {
+        let keptSecret = KeychainStore.load(forKey: KeychainKey.podcastIndexSecret)?.reveal() ?? ""
+        let keptOld = UserDefaults.standard.string(forKey: AppStorageKeys.podcastIndexSecret)
+        defer {
+            AppStorageKeys.setPodcastIndexSecret(keptSecret)
+            UserDefaults.standard.set(keptOld, forKey: AppStorageKeys.podcastIndexSecret)
+        }
+        AppStorageKeys.setPodcastIndexSecret("pi-written")
+        #expect(KeychainStore.load(forKey: KeychainKey.podcastIndexSecret) == Secret("pi-written"))
+        #expect(UserDefaults.standard.string(forKey: AppStorageKeys.podcastIndexSecret) == nil)
+
+        AppStorageKeys.setPodcastIndexSecret("")
+        UserDefaults.standard.set("pi-old", forKey: AppStorageKeys.podcastIndexSecret)
+        // Read through the effective secret: `podcastIndexConfigured` asks the
+        // key first and, without one on the test host, never reads the secret.
+        _ = AppStorageKeys.podcastIndexEffectiveSecret
+        #expect(KeychainStore.load(forKey: KeychainKey.podcastIndexSecret) == Secret("pi-old"), "the old value did not move")
+        #expect(UserDefaults.standard.string(forKey: AppStorageKeys.podcastIndexSecret) == nil, "the old value stayed in the defaults")
+    }
+
     @Test("Subsonic: the stored password reads back as written, and the configured state follows it")
     func subsonicPasswordReadsBack() {
         let stand = SubsonicStand(servers: [])

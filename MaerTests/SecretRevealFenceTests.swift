@@ -77,6 +77,14 @@ import Foundation
 /// Gone: the two reveals of the stored token on its way into the client;
 /// the client takes the secret.
 ///
+/// Doors of the PodcastIndex slice (holders in AppStorageKeys.swift 2 to 0
+/// and in PodcastDirectory.swift 1 to 0):
+/// - the signature in `PodcastIndexDirectory.authHeader`: `SHA1(key +
+///   secret + date)`, only the hash travels;
+/// - the field of `PodcastSourceView` for the secret, prefilled as today.
+/// Gone: the reveal in the getter of the stored secret; the value built
+/// into the app goes into a secret as well.
+///
 /// The limit: the fence counts the call by its text, outside comments. A
 /// value taken out another way (reflection, an unsafe cast) passes it.
 struct SecretRevealFenceTests {
@@ -92,7 +100,6 @@ struct SecretRevealFenceTests {
     /// The files that take a secret out, with the count and the reason.
     nonisolated static let stock: [String: (count: Int, reason: String)] = [
         "APIClient.swift": (2, "the Audiobookshelf token in the Bearer header and in the media addresses"),
-        "AppStorageKeys.swift": (1, "the getter hands the PodcastIndex secret to the directory as a string"),
         "AuthViewModel.swift": (4, "the stored server address read three times, and the token into the keychain after a sign-in"),
         "DeviceLinkCodeStore.swift": (1, "the code of the device link, checked and handed on"),
         "FeedKeyStore.swift": (1, "the key of the feed block, decoded from base64"),
@@ -100,6 +107,8 @@ struct SecretRevealFenceTests {
         "GPodderSettingsView.swift": (1, "the stored gpodder password into the field the person edits"),
         "JellyfinClient.swift": (4, "the Jellyfin token in the header and in the media addresses, the password in the sign-in body, the Quick Connect secret in its request"),
         "JellyfinProvider.swift": (1, "the Jellyfin token into the keychain after a sign-in"),
+        "PodcastDirectory.swift": (1, "the PodcastIndex secret into the SHA1 signature of a request; only the hash travels"),
+        "PodcastSourceView.swift": (1, "the stored PodcastIndex secret into the field the person edits"),
         "JellyfinSourceView.swift": (1, "the stored Jellyfin password into the field the person edits"),
         "MaerSyncClient.swift": (2, "the Mär Sync token in its Bearer header, and the body of the sign-in and of a password change"),
         "MaerSyncSignIn.swift": (1, "the Mär Sync token into the keychain after a sign-in"),
