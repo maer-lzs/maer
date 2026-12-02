@@ -448,7 +448,7 @@ nonisolated enum MaerSyncBody {
         try JSONSerialization.data(withJSONObject: plain(fields))
     }
 
-    private static func plain(_ value: Any) -> Any {
+    static func plain(_ value: Any) -> Any {
         switch value {
         case let secret as Secret: return secret.reveal()
         case let fields as [String: Any]: return fields.mapValues(plain)
