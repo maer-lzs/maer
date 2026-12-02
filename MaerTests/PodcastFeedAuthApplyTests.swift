@@ -31,7 +31,7 @@ struct PodcastFeedAuthApplyTests {
         defer { defaults.removePersistentDomain(forName: name) }
         var writes = 0
         PodcastFeedAuth.apply(["feed-a": entry], mine: nil, defaults: defaults,
-                              writing: { _, _, _ in writes += 1; return true })
+                              writing: { _, _ in writes += 1; return true })
         #expect(writes == 0, "nothing may be written when the keychain could not be listed")
         #expect(stamps(defaults).isEmpty, "nothing may be stamped either")
     }
@@ -42,15 +42,15 @@ struct PodcastFeedAuthApplyTests {
         defer { defaults.removePersistentDomain(forName: name) }
         defaults.set(["feed-a": 1_600_000_000_000.0], forKey: PodcastFeedAuth.stampsKey)
         PodcastFeedAuth.apply(["feed-a": entry], mine: [:], defaults: defaults,
-                              writing: { _, _, _ in false })
+                              writing: { _, _ in false })
         #expect(stamps(defaults)["feed-a"] == 1_600_000_000_000, "a failed write keeps the old moment")
         PodcastFeedAuth.apply(["feed-a": entry], mine: [:], defaults: defaults,
-                              writing: { _, _, _ in true })
+                              writing: { _, _ in true })
         #expect(stamps(defaults)["feed-a"] == 1_700_000_000_000, "a landed write books the entry's moment")
         // What already matches is left alone, and not re-stamped.
         var writes = 0
         PodcastFeedAuth.apply(["feed-a": entry], mine: ["feed-a": entry], defaults: defaults,
-                              writing: { _, _, _ in writes += 1; return true })
+                              writing: { _, _ in writes += 1; return true })
         #expect(writes == 0)
     }
 

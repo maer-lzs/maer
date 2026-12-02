@@ -67,7 +67,7 @@ struct FeedAuthOwnerTests {
                 let feedKey = String(account.dropFirst("feedAuth.".count))
                 let sep = item.value.firstIndex(of: "\n")!
                 out[feedKey] = FeedAuthBlock.Entry(
-                    credentials: .init(user: String(item.value[..<sep]), password: String(item.value[item.value.index(after: sep)...])),
+                    credentials: .init(user: String(item.value[..<sep]), password: Secret(String(item.value[item.value.index(after: sep)...]))),
                     at: PodcastFeedAuth.moment(feedKey: feedKey, defaults: defaults) ?? 0)
             }
             return out
@@ -78,7 +78,7 @@ struct FeedAuthOwnerTests {
                 code: { self.code }, forgetCode: {}, feed: { _ in self.feed }, mine: { self.live },
                 apply: { merged, mine in
                     PodcastFeedAuth.apply(merged, mine: mine, defaults: self.defaults,
-                                          writing: { self.save("feedAuth.\($0)", "\($1)\n\($2)", PodcastFeedAuth.travelsOverApple()) })
+                                          writing: { self.save("feedAuth.\($0)", $1.keychainLine, PodcastFeedAuth.travelsOverApple()) })
                 },
                 rest: { PodcastFeedAuth.rest($1, for: $0, saving: self.save, loading: self.load) },
                 rested: { PodcastFeedAuth.rested($1, of: $0, reading: self.read) },

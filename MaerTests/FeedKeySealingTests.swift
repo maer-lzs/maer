@@ -20,7 +20,7 @@ struct FeedKeySealingTests {
     static let feedOther = Data((0..<32).map { UInt8(255 - $0) })
 
     static func entry(_ user: String, at: Double) -> FeedAuthBlock.Entry {
-        FeedAuthBlock.Entry(credentials: .init(user: user, password: "geheim-\(user)"), at: at)
+        FeedAuthBlock.Entry(credentials: .init(user: user, password: Secret("geheim-\(user)")), at: at)
     }
 
     // MARK: - The envelope

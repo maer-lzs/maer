@@ -20,7 +20,13 @@ nonisolated enum FeedAuthBlock {
     /// What one feed needs. The pair travels together or not at all.
     struct Credentials: Equatable, Sendable {
         let user: String
-        let password: String
+        let password: Secret
+
+        /// The keychain line „user\npassword“: the door of the password into
+        /// the keychain. Every write of the line takes it from here; a
+        /// password set into a string by `\(…)` would write dots, and a read
+        /// back of the same dots would not notice.
+        var keychainLine: String { user + "\n" + password.reveal() }
     }
 
     /// A credential with the moment this side last wrote it. The moment is
@@ -76,8 +82,9 @@ nonisolated enum FeedAuthBlock {
     static func encode(_ entries: [String: Entry]) -> Data? {
         var out: [String: Any] = [:]
         for (key, value) in entries {
+            // The door of the password into the block, sealed before it travels.
             out[key] = ["u": value.credentials.user,
-                        "p": value.credentials.password,
+                        "p": value.credentials.password.reveal(),
                         "t": value.at]
         }
         let document: [String: Any] = ["v": format, "e": out]
@@ -107,7 +114,7 @@ nonisolated enum FeedAuthBlock {
                   let user = pair["u"] as? String,
                   let password = pair["p"] as? String else { continue }
             let at = (pair["t"] as? Double) ?? 0
-            out[key] = Entry(credentials: Credentials(user: user, password: password), at: at)
+            out[key] = Entry(credentials: Credentials(user: user, password: Secret(password)), at: at)
         }
         return .entries(out)
     }

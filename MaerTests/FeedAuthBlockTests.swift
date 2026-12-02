@@ -12,7 +12,7 @@ import Foundation
 /// merge and the one rule that protects a paid feed.
 struct FeedAuthBlockTests {
     private func entry(_ user: String, _ password: String, at: Double) -> FeedAuthBlock.Entry {
-        FeedAuthBlock.Entry(credentials: .init(user: user, password: password), at: at)
+        FeedAuthBlock.Entry(credentials: .init(user: user, password: Secret(password)), at: at)
     }
 
     // MARK: - The writing
@@ -341,7 +341,7 @@ struct FeedAuthBlockTests {
             let key = String(format: "%016x", UInt64(index) &* 0x9E37_79B9_7F4A_7C15)
             entries[key] = FeedAuthBlock.Entry(
                 credentials: .init(user: "leser\(index)@example.invalid",
-                                   password: "ein-ziemlich-langes-passwort-\(index)"),
+                                   password: Secret("ein-ziemlich-langes-passwort-\(index)")),
                 at: 1_700_000_000_000 + Double(index))
         }
         let plain = try #require(FeedAuthBlock.encode(entries))

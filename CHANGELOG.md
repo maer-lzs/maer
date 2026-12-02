@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**The access to a private feed stays hidden in diagnostics.** The
+password of a private podcast feed, as Mär Sync carries it between your
+devices, no longer shows its value when a diagnostic, a debugger or a
+crash report describes it. It leaves only sealed for your devices and
+into the keychain. Nothing changes in how you add a private feed.
+
 **The PodcastIndex secret stays hidden in diagnostics.** The secret of
 your PodcastIndex access, and the one built into the app, no longer
 shows its value when a diagnostic, a debugger or a crash report

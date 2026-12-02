@@ -142,7 +142,7 @@ nonisolated enum PodcastFeedAuth {
             let feedKey = String(account.dropFirst(prefix.count))
             guard let sep = raw.firstIndex(of: "\n") else { continue }
             let pair = FeedAuthBlock.Credentials(user: String(raw[..<sep]),
-                                                 password: String(raw[raw.index(after: sep)...]))
+                                                 password: Secret(String(raw[raw.index(after: sep)...])))
             out[feedKey] = FeedAuthBlock.Entry(credentials: pair, at: stamps[feedKey] ?? 0)
         }
         return out
@@ -165,10 +165,10 @@ nonisolated enum PodcastFeedAuth {
     static func apply(_ entries: [String: FeedAuthBlock.Entry],
                       mine: [String: FeedAuthBlock.Entry]?,
                       defaults: UserDefaults = .standard,
-                      writing: (String, String, String) -> Bool = write) {
+                      writing: (String, FeedAuthBlock.Credentials) -> Bool = { write(feedKey: $0, credentials: $1) }) {
         guard let mine else { return }
         for (feedKey, entry) in entries where mine[feedKey]?.credentials != entry.credentials {
-            guard writing(feedKey, entry.credentials.user, entry.credentials.password) else { continue }
+            guard writing(feedKey, entry.credentials) else { continue }
             stamp(feedKey: feedKey, atMs: entry.at, defaults: defaults)
         }
     }
@@ -192,7 +192,13 @@ nonisolated enum PodcastFeedAuth {
     /// "which way does this class travel" has one answer and not two that
     /// can drift. Says whether the write landed.
     private static func write(feedKey: String, user: String, password: String) -> Bool {
-        save(key(feedKey), "\(user)\n\(password)", travelsOverApple())
+        write(feedKey: feedKey, credentials: FeedAuthBlock.Credentials(user: user, password: Secret(password)))
+    }
+
+    /// The same write for credentials that are already a pair: the line
+    /// comes from `keychainLine`, the one door of the password.
+    private static func write(feedKey: String, credentials: FeedAuthBlock.Credentials) -> Bool {
+        save(key(feedKey), credentials.keychainLine, travelsOverApple())
     }
 
     /// The one keychain write of this class: name, value and place. The
@@ -220,7 +226,7 @@ nonisolated enum PodcastFeedAuth {
                      saving: (String, String, Bool) -> Bool = save,
                      loading: (String) -> String? = { KeychainStore.load(forKey: $0)?.reveal() }) -> Bool {
         for (feedKey, entry) in entries {
-            let value = "\(entry.credentials.user)\n\(entry.credentials.password)"
+            let value = entry.credentials.keychainLine
             let account = restKey(scope, feedKey)
             guard saving(account, value, false), loading(account) == value else { return false }
         }
@@ -253,7 +259,7 @@ nonisolated enum PodcastFeedAuth {
                 let raw = secret.reveal()
                 guard let sep = raw.firstIndex(of: "\n") else { out.missing.append(feedKey); continue }
                 out.credentials[feedKey] = FeedAuthBlock.Credentials(user: String(raw[..<sep]),
-                                                                     password: String(raw[raw.index(after: sep)...]))
+                                                                     password: Secret(String(raw[raw.index(after: sep)...])))
             }
         }
         return out
@@ -280,7 +286,7 @@ nonisolated enum PodcastFeedAuth {
                                    reading: (String) -> KeychainRead = KeychainStore.read(forKey:),
                                    deleting: (String) -> Void = { KeychainStore.delete(forKey: $0) }) -> Bool {
         for (feedKey, entry) in incoming {
-            let value = "\(entry.credentials.user)\n\(entry.credentials.password)"
+            let value = entry.credentials.keychainLine
             guard saving(key(feedKey), value, travelsOverApple()), reading(key(feedKey)) == .value(Secret(value)) else { return false }
             stamp(feedKey: feedKey, atMs: entry.at, defaults: defaults)
         }
