@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.10 (Build 71)
 
 **Music servers wait for the unlock instead of signing in blind.**
 Right after your iPhone restarts, before you unlock it the first time,

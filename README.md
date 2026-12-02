@@ -110,7 +110,7 @@ The privacy policy: [maer.fm/privacy](https://maer.fm/privacy). What leaves the 
 - A source of audio, but **no server is required to start**:
   - you can **begin without any server** and use radio, podcasts (RSS), the open catalogs and imported local files right away
   - **Audiobookshelf** for audiobooks and podcasts, with your account credentials or an API token
-  - and/or a **Subsonic/OpenSubsonic**-compatible music server (Navidrome, gonic, Airsonic) for the Music tab
+  - and/or a **Subsonic/OpenSubsonic**-compatible music server (Navidrome, gonic, Airsonic) or **Jellyfin** for the Music tab (Jellyfin also for audiobooks)
   - **internet radio** needs no server: the public Radio Browser catalog, plus any of your own stream URLs
   - podcast subscriptions can additionally sync through a self-hosted **gpodder/oPodSync** server (optional; iCloud, a Mär sync service and Audiobookshelf are the other backends)
   - optionally a **Mär sync service** you host yourself ([maer-sync](https://github.com/maer-lzs/maer-sync), one SQLite file, only behind TLS on your own host; the deployed build is a single statically linked Rust binary, the Python implementation of the same contract stays in the tree beside it) so positions, statistics, playlists and choices travel between your devices without iCloud

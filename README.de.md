@@ -110,7 +110,7 @@ Die Datenschutzerklärung: [maer.fm/datenschutz](https://maer.fm/datenschutz). W
 - Eine Audioquelle, aber **zum Start ist kein Server nötig**:
   - du kannst **ohne jeden Server beginnen** und Radio, Podcasts (RSS), die offenen Kataloge und importierte lokale Dateien sofort nutzen
   - **Audiobookshelf** für Hörbücher und Podcasts, mit deinen Kontodaten oder einem API-Token
-  - und/oder ein **Subsonic/OpenSubsonic**-kompatibler Musikserver (Navidrome, gonic, Airsonic) für den Musik-Tab
+  - und/oder ein **Subsonic/OpenSubsonic**-kompatibler Musikserver (Navidrome, gonic, Airsonic) oder **Jellyfin** für den Musik-Tab (Jellyfin auch für Hörbücher)
   - **Internetradio** braucht keinen Server: der öffentliche Radio-Browser-Katalog, plus beliebige eigene Stream-URLs
   - Podcast-Abos können zusätzlich über einen selbst gehosteten **gpodder/oPodSync**-Server abgeglichen werden (optional; iCloud, ein Mär-Sync-Dienst und Audiobookshelf sind die anderen Backends)
   - optional ein **Mär-Sync-Dienst**, den du selbst betreibst ([maer-sync](https://github.com/maer-lzs/maer-sync), eine SQLite-Datei, nur hinter TLS auf deinem eigenen Host; der ausgerollte Build ist eine einzelne statisch gelinkte Rust-Datei, die Python-Umsetzung desselben Vertrags bleibt daneben im Baum), damit Stände, Statistik, Playlisten und Wahlen ohne iCloud zwischen deinen Geräten reisen
