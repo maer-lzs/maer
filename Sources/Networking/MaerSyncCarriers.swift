@@ -1617,6 +1617,18 @@ final class MaerSyncSession {
                 family.versions[scope] = nil
                 return true
             }
+            // Another device's document in a form this build does not read
+            // counts as none: its fields may still decode and mean something
+            // else. The version is noted, so it is not fetched again each
+            // round; that device's next write in a readable form is taken.
+            // This device writes only its own scope, so nothing rests here.
+            let own = ownFormats[family.kind] ?? 0
+            if MaerSyncFormatHold.rests(own: own, stored: document.format) {
+                family.bodies[scope] = nil
+                family.versions[scope] = document.etag
+                Logger.library.notice("MAERSYNC \(family.kind, privacy: .public) foreign document not taken: form \(document.format), this build reads \(own) by=\(caller, privacy: .public)")
+                return true
+            }
             family.bodies[scope] = document.body
             family.versions[scope] = document.etag
             return true
