@@ -16,10 +16,14 @@ import Foundation
 /// warnings: a deprecation made an error breaks the build on an update of
 /// Xcode for reasons of its own (the warning gate of the inventory).
 ///
+/// A file the build does not compile again prints no warning again (measured
+/// on a second build without a change); Xcode keeps its diagnostic file, and
+/// the check reads those of the app target as well, for files that still
+/// stand under `Sources/`.
+///
 /// The limits: a log line of `Logger` interpolates through its own type and
 /// passes the overload; so do an optional or a generic value,
-/// `String(describing:)` and `print`. A file the build does not compile
-/// again prints no warning again.
+/// `String(describing:)` and `print`.
 struct SecretInterpolationFenceTests {
     static let message = "a secret comes out only through reveal() at a door"
 
@@ -40,8 +44,12 @@ struct SecretInterpolationFenceTests {
             .components(separatedBy: "\n}\n").first ?? ""
         let release = script.components(separatedBy: "release_symbols() {").dropFirst().first?
             .components(separatedBy: "\n}\n").first ?? ""
-        #expect(tests.contains("secret_in_string \"$STORE/lauf.log\""), "der Testbau prueft die Meldung nicht")
-        #expect(release.contains("secret_in_string \"$log\""), "der Release-Bau prueft die Meldung nicht")
+        // The log and the kept diagnostic files of the build folder: a file
+        // the build does not compile again prints its warning not again.
+        #expect(tests.contains("secret_in_string \"$STORE/lauf.log\" \"$BAU_ROOT/${udid:0:8}\""),
+                "der Testbau prueft die Meldung nicht in Log und Bau-Ablage")
+        #expect(release.contains("secret_in_string \"$log\" \"$dd\""),
+                "der Release-Bau prueft die Meldung nicht in Log und Bau-Ablage")
     }
 
     @Test("an interpolated secret still writes dots, the value comes out only through reveal()")

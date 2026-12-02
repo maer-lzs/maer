@@ -27,6 +27,20 @@ fail() { echo "FAIL $1"; [ -n "${2:-}" ] && echo "$2" | sed 's/^/     /' | head 
 cat > "$STUB/xcodebuild" <<'EOF'
 #!/bin/bash
 log="$LAUF_STUB_DIR/xcodebuild.log"
+# The files dia and dia-release list diagnostic files, relative to
+# Build/Intermediates.noindex of the build folder, that the test build or the
+# release build leaves, as Xcode keeps one per compiled file; each carries the
+# message of the deprecated overload of Secret between binary bytes. A build
+# that compiles nothing again prints no warning, but the file stays.
+write_dia() {
+    local list="$1" dd="$2" rel
+    [ -f "$list" ] || return 0
+    while read -r rel; do
+        [ -n "$rel" ] || continue
+        mkdir -p "$(dirname "$dd/Build/Intermediates.noindex/$rel")"
+        printf 'DIA\001\002warning\000a secret comes out only through reveal() at a door\000\003' > "$dd/Build/Intermediates.noindex/$rel"
+    done < "$list"
+}
 # The release build writes the program, its symbols from the file
 # release-symbols (none of a witness by default); it logs a line of its own.
 if [ "${1:-}" = build ]; then
@@ -43,6 +57,7 @@ if [ "${1:-}" = build ]; then
             fi
             stamp="$(git rev-parse --short HEAD)"; [ -f "$LAUF_STUB_DIR/stale-stamp" ] && stamp=0000000
             plutil -create xml1 "$app/Info.plist"; plutil -insert GitSHA -string "$stamp" "$app/Info.plist"
+            write_dia "$LAUF_STUB_DIR/dia-release" "$arg"
         fi
         prev="$arg"
     done
@@ -66,7 +81,7 @@ for arg in "$@"; do
             echo "silent yes $udid" >> "$log"; else echo "silent no $udid" >> "$log"; fi
     fi
     if [ "$prev" = "-resultBundlePath" ]; then mkdir -p "$arg"; echo data > "$arg/Info.plist"; fi
-    if [ "$prev" = "-derivedDataPath" ]; then mkdir -p "$arg/Build"; fi
+    if [ "$prev" = "-derivedDataPath" ]; then mkdir -p "$arg/Build"; write_dia "$LAUF_STUB_DIR/dia" "$arg"; fi
     prev="$arg"
 done
 # With the file stubborn the stub ignores TERM, as the real xcodebuild did
@@ -199,7 +214,7 @@ export MAER_ROLE_FENCE="$REAL/MaerTests/PublicReadmeFenceTests.swift"
 unset LAUF_PUSH
 clear_stub() { rm -f "$STUB/xcodebuild.log" "$STUB/simctl.log" "$STUB/sysctl.log" "$STUB/red" "$STUB/booted-foreign" "$STUB/load" \
     "$STUB/order.log" "$STUB/booted-once" "$STUB/booted" "$STUB/load-after-boot" "$STUB/release-symbols" "$STUB/keep-program" "$STUB/stale-stamp" "$STUB/moved" "$STUB/privacy-fails" "$STUB/keychain-fails" "$STUB/sticky" "$STUB/stuck" "$STUB/listapps-fails" "$STUB"/uninstalled.* \
-    "$STUB/idle" "$STUB/mem" "$STUB/top.log" "$STUB/warnings" "$STUB/warnings-release"; }
+    "$STUB/idle" "$STUB/mem" "$STUB/top.log" "$STUB/warnings" "$STUB/warnings-release" "$STUB/dia" "$STUB/dia-release"; }
 # A simulator the script has not seen: its mark is gone, the next final run erases it.
 forget_marks() { rm -f "$DEV"/bau/*/stand; }
 
@@ -1324,6 +1339,34 @@ if [ $rc_app -ne 0 ] && [ -z "$note_app" ] && echo "$out_app" | grep -qF "Probe.
     ok "86 a secret interpolated in the app stops the run, in a test or a foreign deprecation it does not"
 else
     fail "86 a secret interpolated in the app stops the run, in a test or a foreign deprecation it does not" "app rc=$rc_app note=$note_app $out_app / quiet rc=$rc_quiet / rel rc=$rc_rel note=$note_rel $out_rel"
+fi
+
+# 87. The second build: a file the build does not compile again prints no
+# warning again, but Xcode keeps its diagnostic file. A diagnostic file of the
+# app target with the message of Secret, for a file that stands under
+# Sources/, stops the run as the warning did, in the test build and in the
+# release build. One for a file that is gone (deleted or renamed) and one of
+# the test target do not.
+dia_app="Maer.build/Debug-iphonesimulator/Maer.build/Objects-normal/arm64/PlaybackSkip.dia"
+dia_gone="Maer.build/Debug-iphonesimulator/Maer.build/Objects-normal/arm64/RemovedProbe.dia"
+dia_test="MaerTests.build/Debug-iphonesimulator/MaerTests.build/Objects-normal/arm64/PlaybackSkipTests.dia"
+dia_rel="Maer.build/Release-iphoneos/Maer.build/Objects-normal/arm64/PlaybackSkip.dia"
+drop_dia() { find "$DEV/bau" -name '*.dia' -delete 2>/dev/null; }
+clear_stub; drop_dia; git notes --ref=lauf remove HEAD >/dev/null 2>&1; echo "$dia_app" > "$STUB/dia"
+out_second="$(bash scripts/lauf.sh voll 2>&1)"; rc_second=$?
+note_second="$(git notes --ref=lauf show HEAD 2>/dev/null)"
+clear_stub; drop_dia; git notes --ref=lauf remove HEAD >/dev/null 2>&1; printf '%s\n%s\n' "$dia_gone" "$dia_test" > "$STUB/dia"
+bash scripts/lauf.sh voll >/dev/null 2>&1; rc_left=$?
+clear_stub; drop_dia; git notes --ref=lauf remove HEAD >/dev/null 2>&1; echo "$dia_rel" > "$STUB/dia-release"
+out_rel2="$(bash scripts/lauf.sh abschluss 2>&1)"; rc_rel2=$?
+note_rel2="$(git notes --ref=lauf show HEAD 2>/dev/null)"
+clear_stub; drop_dia; git notes --ref=lauf remove HEAD >/dev/null 2>&1
+if [ $rc_second -ne 0 ] && [ -z "$note_second" ] && echo "$out_second" | grep -qF "Sources/Models/PlaybackSkip.swift" \
+    && [ $rc_left = 0 ] \
+    && [ $rc_rel2 -ne 0 ] && [ -z "$note_rel2" ] && echo "$out_rel2" | grep -qF "Sources/Models/PlaybackSkip.swift"; then
+    ok "87 the second build: the kept diagnostic of an app file stops the run, of a gone file or a test it does not"
+else
+    fail "87 the second build: the kept diagnostic of an app file stops the run, of a gone file or a test it does not" "second rc=$rc_second note=$note_second $out_second / left rc=$rc_left / rel rc=$rc_rel2 note=$note_rel2 $out_rel2"
 fi
 
 echo "failures: $failures"
