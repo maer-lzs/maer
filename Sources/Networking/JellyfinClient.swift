@@ -226,12 +226,12 @@ final class JellyfinClient {
         }
     }
 
-    /// Trades an approved secret for a token, the user id and the user's
-    /// name, and keeps the first two in this client.
     /// The door of the Quick Connect secret: the query of the look and the
     /// body of the trade both take it from here.
     private static func quickConnectValue(_ secret: Secret) -> String { secret.reveal() }
 
+    /// Trades an approved secret for a token, the user id and the user's
+    /// name, and keeps the first two in this client.
     func signIn(quickConnectSecret: Secret) async throws -> (token: Secret, userId: String, userName: String) {
         let body = try JSONEncoder().encode(["Secret": Self.quickConnectValue(quickConnectSecret)])
         let request = try quickConnectRequest("Users/AuthenticateWithQuickConnect", method: "POST", body: body)
