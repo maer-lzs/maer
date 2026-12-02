@@ -114,16 +114,6 @@ final class CatalogStockService: ObservableObject {
         return store.save(stock)
     }
 
-    /// Called by a surface when it appears. Does nothing when the stock is
-    /// there and belongs to today.
-    /// The gap after failed runs lives in `CatalogStockRetry`, per surface
-    /// and across a restart, with and without a kept stock, so a fresh
-    /// visit does not hammer a host that keeps failing (the measured -1004
-    /// class: the same source retried within seconds and failed
-    /// identically). The HOST's rest after it turned a connection away is
-    /// not kept here: the courtesy gate keeps it for every way to the host,
-    /// and a run that meets it waits there.
-
     /// The runs start when the app opens, not when a page appears: every
     /// collection whose source is switched on
     /// runs through the same `ensureStock`, one after the other, with the
@@ -154,6 +144,15 @@ final class CatalogStockService: ObservableObject {
         }
     }
 
+    /// Called by a surface when it appears. Does nothing when the stock is
+    /// there and belongs to today.
+    /// The gap after failed runs lives in `CatalogStockRetry`, per surface
+    /// and across a restart, with and without a kept stock, so a fresh
+    /// visit does not hammer a host that keeps failing (the measured -1004
+    /// class: the same source retried within seconds and failed
+    /// identically). The HOST's rest after it turned a connection away is
+    /// not kept here: the courtesy gate keeps it for every way to the host,
+    /// and a run that meets it waits there.
     func ensureStock(surface: String, archiveQuery: String?) async {
         // Every way out says why, so a run that did not happen can be told
         // from one that ended without a word.

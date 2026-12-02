@@ -31,10 +31,14 @@ nonisolated struct CatalogStockRetry: Equatable, Sendable {
         return steps[min(failures, steps.count) - 1]
     }
 
-    /// How long an occasion still waits; 0 when it may ask.
+    /// How long an occasion still waits; 0 when it may ask, never more than
+    /// the step. A failure after now (the clock set back) counts as now: the
+    /// record outlasts a restart, and a wait without a ceiling would hold
+    /// the surface for as long as the clock was set back.
     func wait(now: Date) -> TimeInterval {
         guard let lastFailure else { return 0 }
-        return max(0, Self.gap(afterFailures: failures) - now.timeIntervalSince(lastFailure))
+        let since = max(0, now.timeIntervalSince(lastFailure))
+        return max(0, Self.gap(afterFailures: failures) - since)
     }
 
     func mayAsk(now: Date) -> Bool { wait(now: now) == 0 }
