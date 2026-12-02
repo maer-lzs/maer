@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.10 (Build 70)
 
 **Passwords and tokens stay hidden in diagnostics.** A password or
 token the app reads from the keychain no longer shows its value when a
@@ -25,18 +25,6 @@ addresses. The app now removes it at every start.
 address that carried its access code after a `#` was treated as open.
 It now stays out of exports and directory requests like any other
 private feed, and the shared link page treats it the same way.
-
-**A title your service holds back later stays held while the app runs.**
-When the daily catalog update of your Mär Sync service held back a title
-of archive.org that it had allowed before, the app learned it only after
-a restart. Now it holds the title back as soon as the update arrives.
-
-**A title your service allows again is free while the app runs.** When
-the daily catalog update of your Mär Sync service allowed a title of
-archive.org again that it had held back, the app kept holding it back
-until a restart. Now the title may be kept on the device as soon as the
-update arrives, and it stays free after a restart. A title that another
-catalog of the service still holds back stays held.
 
 **Private feed addresses are hidden everywhere the app shows them.** The
 podcast settings, the list of feeds not followed, the premium feeds
@@ -63,14 +51,6 @@ access links of private feeds. It stayed in the app's temporary folder
 after sharing. Now it is deleted when the share closes, and at the next
 start if the app ended before.
 
-**Downloads from archive.org are offered again with sources switched off.**
-With a Mär Sync service, a title from archive.org can be downloaded once
-the service has said whether it holds the title back. If you had
-switched some archive.org sources off, the app waited for them forever
-and offered no download for titles that name no source. Now it waits
-only for the sources you have on, and it counts the service's daily
-catalog update as its answer, also for shelves you never opened.
-
 **More links open only as web addresses.** A radio station's website,
 the source page of a title from Jamendo, LibriVox or Musopen, and the
 links on a server's guide page could open an address with a user name
@@ -83,20 +63,6 @@ of your Audiobookshelf server while one of its titles was still loading,
 the player could appear afterwards with that title and the old server.
 Now the title stops loading when its server goes. A podcast episode
 from a feed keeps loading.
-
-**Mär Sync keeps working beside a newer version.** When a newer version
-of Mär on another device left a note for a kind of data this version
-does not know, this version stopped saving which kinds wait for an
-update, on every start. Now it skips that note, keeps it as it was, and
-saves its own as before.
-
-**Titles your service holds back stay held after a failed save.** The
-catalog of your Mär Sync service can hold a title of archive.org back
-from downloading. The app keeps that list on the device. If its very
-first save failed, the next start found no list and let every title
-with a free licence download. Now a start without the list waits for
-the service to answer before any archive.org download is offered.
-Without a service nothing waits.
 
 **Feed links with a password no longer open.** A podcast feed can name
 its website, transcript or support page with a user name and password
@@ -141,24 +107,10 @@ server. That server breaks off every few minutes, and the app lost
 everything it had fetched since the last break. Now it keeps what arrived
 and asks for the rest, so the catalogue comes in over several tries.
 
-**Titles barred from downloading stay barred after a restart while the
-device is locked.** If the app started before the device was first
-unlocked, it could not read its Mär Sync sign-in and took that for no Mär
-Sync at all, so it stopped holding back titles from archive.org that the
-catalogue had barred. Now it waits until the sign-in can be read when you
-come back to the app, and decides then.
-
 **The download ring moves on at the end of each track.** When a title
 with several tracks downloads, the ring now stands on the share of each
 finished track right away. Before, it could stop just short of it until
 the next track sent its first bytes.
-
-**Free titles can be kept without Mär Sync.** If the app could not read
-its list of titles barred from downloading, it waited for the catalogue
-of Mär Sync before letting you keep a title from archive.org. Without
-Mär Sync, or with a service that carries no catalogue, it waited for an
-answer that never came, until you opened every shelf. Now it knows at
-the start that there is nothing to wait for.
 
 **Mär Sync tells an error from silence.** When the service or the proxy
 in front of it answers with an error, such as 502, the Mär Sync page
@@ -181,8 +133,11 @@ sign-in never uses it.
 **A catalog title the index bars stays barred after a restart.** When
 the index of the free catalog says a title must not be kept on the
 device, that now holds after the app was closed, also if archive.org
-answers first. If the stored list cannot be read, no archive.org title
-can be kept until the index has answered for its collection again.
+answers first, and the daily update of the catalog takes effect while
+the app runs. A title that one catalog of the service allows no longer
+frees it where another catalog of the service holds it back. Until the
+index has answered for the sources you have switched on, no archive.org
+title can be kept; without Mär Sync nothing waits.
 
 **Error messages name their code.** A message about a failure with a
 technical cause now ends with the number the server or the system
@@ -196,7 +151,8 @@ way, and none without one.
 holds a kind of data in a newer form than this version of the app can
 read, Mär stops sending that kind on every change and waits for an
 update of the app; what it would have sent is kept, and the Mär Sync
-page says why.
+page says why. A note that a newer version on another device left for
+a kind this version does not know is kept as it is.
 
 **Playlists in Listen Again.** Every music playlist you have heard now
 stands in Listen Again on Start, on its page and in the car, ordered by
