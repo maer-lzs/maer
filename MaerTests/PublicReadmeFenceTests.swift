@@ -27,6 +27,15 @@ struct PublicReadmeFenceTests {
     /// more. **Capitals are a spelling of the name:** the fence once searched
     /// only the form below, and `MOMOS INVARIANTE` stood in the inventory,
     /// green, until someone else counted.
+    ///
+    /// **The boundary of a name** is no letter, or a change from lower to
+    /// upper case: with `X` for a name, `appX` and `xTests` name the person
+    /// as much as `x` does, and an underscore (`X_FIXTURES`) is no letter. The
+    /// service's fence (`role_pattern` in maer-sync) is case-blind as well;
+    /// this one stays with its two spellings, because two of the names are
+    /// ordinary words in lower case (measured 02.12.2026: a case-blind search
+    /// would add 13 hits, every one inside the fences themselves, and a random
+    /// identifier in a test fixture).
     static let roleNames = ["Laurenz", "Momo", "Pie", "Takt", "Wache", "fable", "Fable"]
 
     /// Words the open count `name\w*` finds in any case that are not a name:
@@ -503,6 +512,42 @@ struct PublicReadmeFenceTests {
             }
         }
         #expect(offenders.isEmpty, "eine Rolle steht in der Werkstatt: \(offenders)")
+    }
+
+    /// The seven forms of each name the boundary must hold: a name inside an
+    /// identifier in camel case on either side, the same in capitals, and
+    /// beside an underscore on either side.
+    static func sevenForms(of name: String) -> [String] {
+        let head = name.prefix(1).lowercased() + name.dropFirst()
+        let cap = name.prefix(1).uppercased() + name.dropFirst()
+        return ["app" + cap, head + "Tests", name.uppercased() + "_FIXTURES", "APP_" + name.uppercased(),
+                "app" + name.uppercased(), name + "_x", "x_" + name]
+    }
+
+    @Test("every name is found in the seven forms of an identifier: camel case on either side, capitals, underscore")
+    func theBoundaryHoldsInIdentifiers() {
+        for name in Self.roleNames {
+            for form in Self.sevenForms(of: name) {
+                #expect(!Self.roleNameHits(in: "let value = \(form)").isEmpty, "\(name) passes in \(form)")
+            }
+        }
+    }
+
+    @Test("the open count finds a name beside an underscore and inside camel case")
+    func theOpenCountFindsIdentifiers() throws {
+        #expect(try Self.openCountWords(in: "APP_FABLE appFable") == ["FABLE", "Fable"])
+        #expect(try Self.openCountWords(in: "LAURENZ_FIXTURES") == ["LAURENZ_FIXTURES"])
+    }
+
+    /// The open count is broad on purpose and finds a quiet word that begins
+    /// with a name too; what it finds
+    /// is either a form of the fence or an ordinary word that stands in the
+    /// scope. The fence itself is what must stay quiet here.
+    @Test("the quiet words stay quiet in both spellings: no letter of their own kind is a boundary")
+    func theQuietWordsStayQuiet() {
+        for word in ["Kontakt", "KONTAKT", "Spielplan", "SPIELPLAN", "Pier", "PIER"] {
+            #expect(Self.roleNameHits(in: "ein \(word) hier").isEmpty, "\(word) is read as a name")
+        }
     }
 
     /// Every word an open count finds, `name\w*` in any case: the name
