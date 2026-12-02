@@ -48,7 +48,7 @@ nonisolated struct CatalogStockRetry: Equatable, Sendable {
 
     /// The record of a surface, as the device keeps it. It never travels.
     /// An entry that does not read counts as no failure, and says so.
-    static func load(surface: String, defaults: UserDefaults = .standard) -> CatalogStockRetry {
+    static func load(surface: String, defaults: UserDefaults = AppStorageKeys.store) -> CatalogStockRetry {
         guard let stored = defaults.object(forKey: key(surface: surface)) else { return .none }
         guard let record = stored as? [String: Double],
               let failures = record["failures"], failures >= 1,
@@ -60,7 +60,7 @@ nonisolated struct CatalogStockRetry: Equatable, Sendable {
     }
 
     /// Writes the record; a success (no failure) removes it.
-    func store(surface: String, defaults: UserDefaults = .standard) {
+    func store(surface: String, defaults: UserDefaults = AppStorageKeys.store) {
         guard failures > 0, let lastFailure else {
             defaults.removeObject(forKey: Self.key(surface: surface))
             return
