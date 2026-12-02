@@ -1617,13 +1617,25 @@ final class MaerSyncSession {
                 family.versions[scope] = nil
                 return true
             }
-            // Another device's document in a form this build does not read
-            // counts as none: its fields may still decode and mean something
-            // else. The version is noted, so it is not fetched again each
-            // round; that device's next write in a readable form is taken.
-            // This device writes only its own scope, so nothing rests here.
             let own = ownFormats[family.kind] ?? 0
             if MaerSyncFormatHold.rests(own: own, stored: document.format) {
+                // The own scope, read by the statistics at their first read
+                // and before a write over a moved version: a newer build of
+                // this device wrote it, and a write in the older form would
+                // replace it. The kind rests, as after a refusal at a newer
+                // form, without a sentence; the rest ends with a build that
+                // reads the form. Answers false: no version is taken over
+                // and the write is not repeated.
+                if scope == deviceId() {
+                    rests[family.kind] = MaerSyncRest(format: document.format, reason: "", at: Date().timeIntervalSince1970)
+                    saveRests()
+                    Logger.library.error("MAERSYNC \(family.kind, privacy: .public) rests: the own document stands in form \(document.format), this build reads \(own) by=\(caller, privacy: .public)")
+                    return false
+                }
+                // Another device's document counts as none: its fields may
+                // still decode and mean something else. The version is
+                // noted, so it is not fetched again each round; that
+                // device's next write in a readable form is taken.
                 family.bodies[scope] = nil
                 family.versions[scope] = document.etag
                 Logger.library.notice("MAERSYNC \(family.kind, privacy: .public) foreign document not taken: form \(document.format), this build reads \(own) by=\(caller, privacy: .public)")

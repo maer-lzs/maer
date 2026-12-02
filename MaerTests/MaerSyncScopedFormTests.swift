@@ -105,7 +105,7 @@ struct MaerSyncScopedFormTests {
     func theTakeAsksTheForm() throws {
         let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"))
         let start = try #require(text.range(of: "    private func take(_ family: ScopedFamily, scope: String, by caller: String) async -> Bool {"))
-        let body = text[start.upperBound...].prefix(1_600)
+        let body = text[start.upperBound...].prefix(2_400)
         let asks = try #require(body.range(of: "MaerSyncFormatHold.rests(own:"), "the scoped take does not ask the form")
         let keeps = try #require(body.range(of: "family.bodies[scope] = document.body"))
         #expect(asks.lowerBound < keeps.lowerBound)
