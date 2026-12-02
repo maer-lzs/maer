@@ -1050,6 +1050,28 @@ final class ImageCache {
     /// the last candidate of every read path until `set` replaced it with the
     /// server's picture, so a gate that goes to the network asks first, and
     /// every other reader and a failed load still find it.
+    /// Drops covers under addresses nothing asks for any more (a drawn cover
+    /// under a former version of its drawing, `DrawnCover.formerURLs`):
+    /// memory, thumbnails, waiting entries and the file, without marking a
+    /// refresh. Nothing writes these addresses, so the file goes at once.
+    func forget(_ urls: [URL]) {
+        for url in urls {
+            let cacheKey = key(for: url)
+            memoryCache.removeObject(forKey: cacheKey as NSString)
+            for size in Self.thumbnailVariants {
+                thumbCache.removeObject(forKey: "\(cacheKey)@\(Int(size))" as NSString)
+            }
+            dropWaiting(cacheKey)
+            let target = diskDirectory.appendingPathComponent(cacheKey)
+            guard FileManager.default.fileExists(atPath: target.path) else { continue }
+            do {
+                try FileManager.default.removeItem(at: target)
+            } catch {
+                Logger.library.error("COVERCACHE former picture not removed: \(FailureReason.of(error), privacy: .public)")
+            }
+        }
+    }
+
     func invalidate(url: URL) {
         let cacheKey = key(for: url)
         refreshing.insert(cacheKey)

@@ -126,7 +126,7 @@ struct GoetheCircleTests {
         #expect(Self.representatives.count == 24)
         let side = Int(DrawnCoverRenderer.side)
         for (place, name) in Self.representatives.sorted(by: { $0.key < $1.key }) {
-            let data = try #require(DrawnCoverRenderer.png(for: DrawnCover.url(title: "", composer: name)))
+            let data = try #require(DrawnCoverRenderer.jpeg(for: DrawnCover.url(title: "", composer: name)))
             let image = try #require(UIImage(data: data))
             let near = pixel(image, x: 4, y: 4), far = pixel(image, x: side - 5, y: side - 5)
             guard near.count == 3, far.count == 3 else { Issue.record("place \(place): no pixels read"); continue }

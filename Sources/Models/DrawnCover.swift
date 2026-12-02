@@ -15,11 +15,24 @@ import Foundation
 nonisolated enum DrawnCover {
     static let scheme = "maer-drawn"
     /// 2: the colours of Goethe's circle (`MusopenCoverArt.art`); 3: its 24
-    /// places, every composer with a pair of his own.
-    static let version = "3"
+    /// places, every composer with a pair of his own; 4: the picture as
+    /// JPEG 0.9 instead of PNG, a tenth of the bytes.
+    static let version = "4"
+
+    /// The same cover under every former version of the drawing: the cache
+    /// drops these once the cover is drawn anew, so no former picture lies
+    /// beside the new one.
+    static func formerURLs(of url: URL) -> [URL] {
+        guard let current = Int(version), let drawn = parts(of: url) else { return [] }
+        return (1..<current).map { self.url(title: drawn.title, composer: drawn.composer, version: String($0)) }
+    }
 
     /// The address of the drawn cover of a recording.
     static func url(title: String, composer: String?) -> URL {
+        url(title: title, composer: composer, version: version)
+    }
+
+    private static func url(title: String, composer: String?, version: String) -> URL {
         var parts = URLComponents()
         parts.scheme = scheme
         parts.host = "musopen"

@@ -51,7 +51,7 @@ struct DrawnCoverTests {
     func renderedCornersStandApart() throws {
         let side = Int(DrawnCoverRenderer.side)
         for name in MusopenCoverArtTests.composers {
-            let data = try #require(DrawnCoverRenderer.png(for: DrawnCover.url(title: "", composer: name)))
+            let data = try #require(DrawnCoverRenderer.jpeg(for: DrawnCover.url(title: "", composer: name)))
             let image = try #require(UIImage(data: data))
             let near = pixel(image, x: 4, y: 4), far = pixel(image, x: side - 5, y: side - 5)
             #expect(near.count == 3 && far.count == 3, "\(name): no pixels read")

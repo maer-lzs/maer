@@ -121,7 +121,7 @@ struct MusopenCoverArtTests {
         }
         #expect(drawers == ["MusopenViews.swift: 1"], "a view draws the cover itself: \(drawers)")
         #expect(cover.contains("ImageRenderer(content: MusopenCover(title: parts.title, composer: parts.composer)"))
-        #expect(try source("Sources/Networking/Artwork.swift").contains("guard let data = DrawnCoverRenderer.png(for: url)"),
+        #expect(try source("Sources/Networking/Artwork.swift").contains("guard let data = DrawnCoverRenderer.jpeg(for: url)"),
                 "the door of the covers does not draw a drawn address")
         #expect(try source("Sources/Providers/FreeCatalogProvider.swift")
             .contains("return DrawnCover.url(title: meta.title ?? \"\", composer: meta.authorName)"),
@@ -135,7 +135,7 @@ struct MusopenCoverArtTests {
     @Test("a drawn cover that does not render leaves a line with its title", .needsTheSources)
     func aCoverThatDoesNotRenderSaysSo() throws {
         let door = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/Artwork.swift"))
-        let start = try #require(door.range(of: "guard let data = DrawnCoverRenderer.png(for: url) else {"),
+        let start = try #require(door.range(of: "guard let data = DrawnCoverRenderer.jpeg(for: url) else {"),
                                  "the door does not hold the render in its own branch")
         let branch = door[start.upperBound...].prefix(400)
         let line = try #require(branch.range(of: "Logger.library.error(\"COVER drawn not rendered: title=\\(parts.title"),

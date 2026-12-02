@@ -276,12 +276,15 @@ enum Artwork {
     /// surface that loads covers by their address.
     static func bytes(from url: URL) async throws -> (Data, HTTPURLResponse?) {
         if let parts = DrawnCover.parts(of: url) {
-            guard let data = DrawnCoverRenderer.png(for: url) else {
+            guard let data = DrawnCoverRenderer.jpeg(for: url) else {
                 // The callers swallow the throw; without this line a drawn
                 // cover that does not render leaves no trace.
                 Logger.library.error("COVER drawn not rendered: title=\(parts.title, privacy: .public)")
                 throw URLError(.cannotDecodeContentData)
             }
+            // Drawn anew: the same cover under a former version of the
+            // drawing does not stay beside it.
+            tiers.forget(DrawnCover.formerURLs(of: url))
             return (data, nil)
         }
         return try await HTTP.data(from: url, lane: .cover)
