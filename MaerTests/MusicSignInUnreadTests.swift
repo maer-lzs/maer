@@ -61,11 +61,40 @@ struct MusicSignInUnreadTests {
         #expect(!server.requests.contains { $0.path.contains("AuthenticateByName") }, "a sign-in was sent")
     }
 
-    @Test("Jellyfin: the stored client knows whether its password could not be read", .needsTheSources)
+    /// The keychain of the witness: unreadable until the unlock, then the
+    /// password. Unchecked because all access goes through the NSLock below.
+    nonisolated final class Keychain: @unchecked Sendable {
+        private let lock = NSLock()
+        private var current: KeychainRead = .unreadable
+        func unlock(with password: String) { lock.withLock { current = .value(Secret(password)) } }
+        func read() -> KeychainRead { lock.withLock { current } }
+    }
+
+    /// The hold must heal: the client was built while the password could not
+    /// be read, and once the device is unlocked the next sign-in it needs
+    /// reads the keychain again. Before, it held the unknown for its life,
+    /// and every request said to unlock a device that was unlocked.
+    @Test("Jellyfin: after the unlock, a refused token signs in with the password read again")
+    func theHoldHealsAfterTheUnlock() async throws {
+        let server = try await JellyfinLoopback.start()
+        defer { server.stop() }
+        let keychain = Keychain()
+        let client = JellyfinClient(serverURL: server.address, username: "hoerer", password: nil, deviceId: "device-unread",
+                                    accessToken: "token-revoked", userId: "user-unread", passwordUnknown: true,
+                                    rereadPassword: { keychain.read() })
+        #expect(await client.testConnection() == APIError.accessUnknown.errorDescription, "before the unlock it holds")
+        #expect(!server.requests.contains { $0.path.contains("AuthenticateByName") })
+        keychain.unlock(with: JellyfinLoopback.password)
+        #expect(await client.testConnection() == nil, "after the unlock it still holds: \(server.requests.map(\.path))")
+        #expect(server.requests.filter { $0.path.contains("AuthenticateByName") }.count == 1)
+    }
+
+    @Test("Jellyfin: the stored client knows whether its password could not be read, and reads it again", .needsTheSources)
     func theStoredClientKnowsTheUnknownPassword() throws {
         let source = try text("Sources/Providers/JellyfinProvider.swift")
-        let built = try body("    static func storedClient(", in: source, length: 1_200)
+        let built = try body("    static func storedClient(", in: source, length: 1_400)
         #expect(built.contains("passwordUnknown: KeychainStore.read(forKey: KeychainKey.jellyfinPassword) == .unreadable"))
+        #expect(built.contains("rereadPassword: { KeychainStore.read(forKey: KeychainKey.jellyfinPassword) }"))
     }
 
     @Test("the map shows the music area as unread while a music sign-in cannot be read")

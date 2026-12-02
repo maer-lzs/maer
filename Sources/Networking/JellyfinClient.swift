@@ -86,7 +86,8 @@ final class JellyfinClient {
     }
 
     init(serverURL: String, username: String, password: Secret?, deviceId: String,
-         accessToken: Secret?, userId: String?, passwordUnknown: Bool = false) {
+         accessToken: Secret?, userId: String?, passwordUnknown: Bool = false,
+         rereadPassword: (@Sendable () -> KeychainRead)? = nil) {
         self.serverURL = serverURL
         self.username = username
         self.password = password

@@ -224,6 +224,7 @@ nonisolated final class JellyfinLoopback: @unchecked Sendable {
     static let secret = "secret-qc"
     static let code = "123456"
     static let token = "token-qc"
+    static let password = "pw-unlocked"
 
     private let listener: NWListener
     private let lock = NSLock()
@@ -321,6 +322,11 @@ nonisolated final class JellyfinLoopback: @unchecked Sendable {
             (status, json) = body.contains(Self.secret)
                 ? (200, #"{"AccessToken":"\#(Self.token)","ServerId":"server-qc","User":{"Id":"user-qc","Name":"hoerer"}}"#)
                 : (404, "<html>Not Found</html>")
+        case ("POST", "/Users/AuthenticateByName"):
+            // The sign-in by name: only the password of the witness opens it.
+            (status, json) = body.contains(#""Pw":"\#(Self.password)""#)
+                ? (200, #"{"AccessToken":"\#(Self.token)","ServerId":"server-qc","User":{"Id":"user-qc","Name":"hoerer"}}"#)
+                : (401, "")
         case ("GET", "/Users/Me"):
             (status, json) = authorization?.contains("Token=\"\(Self.token)\"") == true
                 ? (200, #"{"Id":"user-qc","Name":"hoerer"}"#)
