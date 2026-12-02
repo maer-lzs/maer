@@ -39,10 +39,8 @@ struct SecretHolderFenceTests {
     /// The files that still hold a secret as a plain string, with the count
     /// and the reason. Each slice per service lowers it.
     nonisolated static let stock: [String: (count: Int, reason: String)] = [
-        "APIClient.swift": (1, "the Audiobookshelf token the client sends"),
         "AppStorageKeys.swift": (2, "the getters of the stored and the effective PodcastIndex secret"),
-        "AudiobookshelfModels.swift": (2, "the tokens of the sign-in answer of Audiobookshelf, decoded"),
-        "AuthViewModel.swift": (4, "the password and token fields of the sign-in, and the token of two sign-in ways"),
+        "AuthViewModel.swift": (2, "the password and API key fields of the sign-in form, bound to text fields that edit strings"),
         "FeedAuthBlock.swift": (1, "the password of a private feed in the block Mär Sync carries"),
         "PodcastDirectory.swift": (1, "the PodcastIndex secret that signs a request"),
     ]

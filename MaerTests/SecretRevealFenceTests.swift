@@ -63,6 +63,20 @@ import Foundation
 /// The decoders of the two answers read a string into a secret: an entry,
 /// not a door.
 ///
+/// Doors of the Audiobookshelf slice (holders in APIClient.swift 1 to 0, in
+/// AudiobookshelfModels.swift 2 to 0, in AuthViewModel.swift 4 to 2; the
+/// two left are the fields of the form), two kinds in the client, one
+/// counted door each:
+/// - the `Authorization: Bearer` header: the five requests of the client
+///   and the stream (`streamAuthHeaders` in `ABSProvider.swift`) take it
+///   from one helper;
+/// - the media addresses (`token` in the query of covers and author
+///   images), from one helper;
+/// - in `AuthViewModel`, the token into the keychain after a sign-in
+///   (password, API key or single sign-on, all through `adopt`).
+/// Gone: the two reveals of the stored token on its way into the client;
+/// the client takes the secret.
+///
 /// The limit: the fence counts the call by its text, outside comments. A
 /// value taken out another way (reflection, an unsafe cast) passes it.
 struct SecretRevealFenceTests {
@@ -77,8 +91,9 @@ struct SecretRevealFenceTests {
 
     /// The files that take a secret out, with the count and the reason.
     nonisolated static let stock: [String: (count: Int, reason: String)] = [
+        "APIClient.swift": (2, "the Audiobookshelf token in the Bearer header and in the media addresses"),
         "AppStorageKeys.swift": (1, "the getter hands the PodcastIndex secret to the directory as a string"),
-        "AuthViewModel.swift": (5, "the start reads the server address and the token for the client"),
+        "AuthViewModel.swift": (4, "the stored server address read three times, and the token into the keychain after a sign-in"),
         "DeviceLinkCodeStore.swift": (1, "the code of the device link, checked and handed on"),
         "FeedKeyStore.swift": (1, "the key of the feed block, decoded from base64"),
         "GPodderClient.swift": (1, "the gpodder password in the Basic header of every request"),

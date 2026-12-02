@@ -26,8 +26,24 @@ struct SecretLiteralFenceTests {
         }
     }
 
-    /// Files allowed to wrap a literal, with the count and the reason: none.
-    nonisolated static let stock: [String: (count: Int, reason: String)] = [:]
+    /// Files allowed to wrap a literal, with the count and the reason. The
+    /// one entry holds only while its file lies wholly inside `#if DEBUG`
+    /// (`theSeedStaysOutOfRelease` below): a Release build has no such line.
+    nonisolated static let stock: [String: (count: Int, reason: String)] = [
+        "UITestSeed.swift": (1, "the fixed token of the UI test seed, no secret; the file is compiled only in Debug (`#if DEBUG` over the whole file)"),
+    ]
+
+    @Test("the seed's literal stays out of Release: UITestSeed.swift lies wholly inside #if DEBUG", .needsTheSources)
+    func theSeedStaysOutOfRelease() throws {
+        let file = try #require(ProjectFileIntegrityTests.sourceFiles().first { $0.lastPathComponent == "UITestSeed.swift" })
+        let code = try SourceTree.text(file).split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("//") }
+        #expect(code.first == "#if DEBUG", "the first line of code is \(code.first ?? "none")")
+        #expect(code.last == "#endif", "the last line of code is \(code.last ?? "none")")
+        #expect(code.filter { $0.hasPrefix("#if") }.count == code.filter { $0.hasPrefix("#endif") }.count,
+                "the conditions do not close in pairs")
+    }
 
     @Test("No secret literal in the app: Secret( never takes a string literal in Sources", .needsTheSources)
     func noLiteralBecomesASecret() throws {
