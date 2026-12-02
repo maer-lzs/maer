@@ -19,10 +19,11 @@ import OSLog
 final class JellyfinClient {
     nonisolated let serverURL: String
     private let username: String
-    private let password: String
+    /// nil without a stored password (a sign-in by Quick Connect).
+    private let password: Secret?
     private let deviceId: String
     /// Persisted access token + user id (keychain-backed via the caller).
-    private var accessToken: String?
+    private var accessToken: Secret?
     private var userId: String?
 
     enum JellyfinError: LocalizedError, Equatable, ReportedCode {
@@ -76,8 +77,8 @@ final class JellyfinClient {
         }
     }
 
-    init(serverURL: String, username: String, password: String, deviceId: String,
-         accessToken: String?, userId: String?) {
+    init(serverURL: String, username: String, password: Secret?, deviceId: String,
+         accessToken: Secret?, userId: String?) {
         self.serverURL = serverURL
         self.username = username
         self.password = password
@@ -87,7 +88,7 @@ final class JellyfinClient {
     }
 
     /// Called after a fresh sign-in so the caller can persist the pair.
-    var onTokenRefresh: ((_ token: String, _ userId: String) -> Void)?
+    var onTokenRefresh: ((_ token: Secret, _ userId: String) -> Void)?
 
     // MARK: - Auth
 
@@ -97,13 +98,14 @@ final class JellyfinClient {
     /// authorization Jellyfin 12 accepts (the legacy `X-Emby-Token` header is
     /// off by default), and older servers accept it too, so it is the one
     /// shape for both the handshake and every authorized call.
-    nonisolated static func authorizationHeader(deviceId: String, token: String? = nil) -> String {
+    /// The door of the token in the header: it comes out only here.
+    nonisolated static func authorizationHeader(deviceId: String, token: Secret? = nil) -> String {
         var value = "MediaBrowser Client=\"Maer\", Device=\"iPhone\", DeviceId=\"\(deviceId)\", Version=\"2.6\""
-        if let token { value += ", Token=\"\(token)\"" }
+        if let token { value += ", Token=\"\(token.reveal())\"" }
         return value
     }
 
-    private func authorizationHeader(token: String? = nil) -> String {
+    private func authorizationHeader(token: Secret? = nil) -> String {
         JellyfinClient.authorizationHeader(deviceId: deviceId, token: token)
     }
 
@@ -113,8 +115,11 @@ final class JellyfinClient {
     /// under the Emby-legacy `api_key`; the server reads `ApiKey` since 10.7
     /// (`AuthorizationContext`), so this one name carries every server the
     /// source supports.
-    nonisolated static func mediaAuthQueryItem(token: String) -> URLQueryItem {
-        URLQueryItem(name: mediaAuthQueryName, value: token)
+    /// The door of the token in the media addresses. They go to the player,
+    /// the downloads and the image loader; the image cache keeps the token
+    /// out of its file names.
+    nonisolated static func mediaAuthQueryItem(token: Secret) -> URLQueryItem {
+        URLQueryItem(name: mediaAuthQueryName, value: token.reveal())
     }
 
     /// The name of that item. It names no picture, so no cover file name
@@ -137,13 +142,14 @@ final class JellyfinClient {
 
     /// Sign in with username/password → caches + reports token and user id.
     @discardableResult
-    func authenticate() async throws -> String {
+    func authenticate() async throws -> Secret {
         let url = try base().appendingPathComponent("Users/AuthenticateByName")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(authorizationHeader(), forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONEncoder().encode(["Username": username, "Pw": password])
+        // The door of the password: the body of the sign-in by name.
+        request.httpBody = try JSONEncoder().encode(["Username": username, "Pw": password?.reveal() ?? ""])
         let (data, http) = try await fetch(request)
         guard let status = http?.statusCode, (200...299).contains(status) else {
             throw Self.failure(forStatus: http?.statusCode)
@@ -191,7 +197,7 @@ final class JellyfinClient {
     }
 
     /// Asks the server for a code and the secret behind it.
-    func quickConnectStart() async throws -> (secret: String, code: String) {
+    func quickConnectStart() async throws -> (secret: Secret, code: String) {
         let (data, http) = try await fetch(try quickConnectRequest("QuickConnect/Initiate", method: "POST"), repeatable: false)
         guard let status = http?.statusCode, (200...299).contains(status) else {
             throw Self.failure(forStatus: http?.statusCode)
@@ -206,9 +212,10 @@ final class JellyfinClient {
 
     /// One look at the code (`/QuickConnect/Connect`). A look that does not
     /// reach the server is a failure without a status.
-    func quickConnectAnswer(secret: String) async -> JellyfinQuickConnect.Answer {
+    func quickConnectAnswer(secret: Secret) async -> JellyfinQuickConnect.Answer {
         do {
-            let request = try quickConnectRequest("QuickConnect/Connect", query: [URLQueryItem(name: "secret", value: secret)])
+            let request = try quickConnectRequest("QuickConnect/Connect",
+                                                  query: [URLQueryItem(name: "secret", value: Self.quickConnectValue(secret))])
             let (data, http) = try await fetch(request)
             // bearable, because an unreadable 200 becomes a failure of status 200 in the rule
             let state = try? JSONDecoder().decode(JFQuickConnectState.self, from: data)
@@ -221,8 +228,12 @@ final class JellyfinClient {
 
     /// Trades an approved secret for a token, the user id and the user's
     /// name, and keeps the first two in this client.
-    func signIn(quickConnectSecret: String) async throws -> (token: String, userId: String, userName: String) {
-        let body = try JSONEncoder().encode(["Secret": quickConnectSecret])
+    /// The door of the Quick Connect secret: the query of the look and the
+    /// body of the trade both take it from here.
+    private static func quickConnectValue(_ secret: Secret) -> String { secret.reveal() }
+
+    func signIn(quickConnectSecret: Secret) async throws -> (token: Secret, userId: String, userName: String) {
+        let body = try JSONEncoder().encode(["Secret": Self.quickConnectValue(quickConnectSecret)])
         let request = try quickConnectRequest("Users/AuthenticateWithQuickConnect", method: "POST", body: body)
         let (data, http) = try await fetch(request, repeatable: false)
         guard let status = http?.statusCode, (200...299).contains(status) else {
@@ -242,9 +253,9 @@ final class JellyfinClient {
     /// Ensures a token exists (silent sign-in with the stored credentials).
     /// Without a password there is nothing to sign in with again: the token
     /// came from Quick Connect, and the person signs in anew.
-    private func ensureAuth() async throws -> (token: String, userId: String) {
+    private func ensureAuth() async throws -> (token: Secret, userId: String) {
         if let accessToken, let userId { return (accessToken, userId) }
-        guard !password.isEmpty else { throw username.isEmpty ? JellyfinError.auth : JellyfinError.signInAgain }
+        guard !(password?.isEmpty ?? true) else { throw username.isEmpty ? JellyfinError.auth : JellyfinError.signInAgain }
         guard !username.isEmpty else { throw JellyfinError.auth }
         _ = try await authenticate()
         guard let accessToken, let userId else { throw JellyfinError.auth }
@@ -255,7 +266,7 @@ final class JellyfinClient {
     /// text. A token without a password is asked with the token itself.
     func testConnection() async -> String? {
         do {
-            if password.isEmpty, accessToken != nil {
+            if password?.isEmpty ?? true, accessToken != nil {
                 _ = try await get("Users/Me", as: JFUser.self)
             } else {
                 _ = try await authenticate()

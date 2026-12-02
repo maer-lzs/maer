@@ -48,8 +48,8 @@ struct ServerAddressSwitchTests {
         let url = AppStorageKeys.jellyfinServerURLValue
         let user = AppStorageKeys.jellyfinUsernameValue
         let userId = AppStorageKeys.jellyfinUserIdValue
-        let token = AppStorageKeys.jellyfinTokenValue
-        let password = AppStorageKeys.jellyfinPasswordValue
+        let token = AppStorageKeys.jellyfinStoredToken?.reveal() ?? ""
+        let password = AppStorageKeys.jellyfinStoredPassword?.reveal() ?? ""
         func restore() {
             AppStorageKeys.jellyfinServerURLValue = url
             AppStorageKeys.jellyfinUsernameValue = user
@@ -153,13 +153,13 @@ struct ServerAddressSwitchTests {
         #expect(JellyfinProvider.passwordAfterAddress(url, user: "ben", typed: "pw-anna").isEmpty,
                 "the field kept the password of the stored user")
         #expect(JellyfinProvider.forgetAccessOnSwitch(to: url, user: "ben"))
-        #expect(AppStorageKeys.jellyfinTokenValue.isEmpty, "the access token of the stored user stayed")
+        #expect((AppStorageKeys.jellyfinStoredToken == nil), "the access token of the stored user stayed")
         #expect(AppStorageKeys.jellyfinUserIdValue.isEmpty, "the user id of the stored user stayed")
-        #expect(AppStorageKeys.jellyfinPasswordValue.isEmpty)
+        #expect((AppStorageKeys.jellyfinStoredPassword == nil))
         AppStorageKeys.jellyfinUsernameValue = "ben"
         AppStorageKeys.setJellyfinToken("token-ben")
         #expect(!JellyfinProvider.forgetAccessOnSwitch(to: url, user: "Ben"), "the same user in other letters is no switch")
-        #expect(AppStorageKeys.jellyfinTokenValue == "token-ben")
+        #expect(AppStorageKeys.jellyfinStoredToken == "token-ben")
     }
 
     @Test("gpodder: a new address forgets the password and round state of the stored account, a typed password stays")
@@ -228,16 +228,16 @@ struct ServerAddressSwitchTests {
         AppStorageKeys.jellyfinServerURLValue = "https://jf.a.example"
         AppStorageKeys.setJellyfinPassword("password-of-a")
         #expect(saveJellyfin("https://jf.b.example", field: "password-of-a").isEmpty, "the field writes the password of A back")
-        #expect(AppStorageKeys.jellyfinPasswordValue.isEmpty, "the password of A is still stored")
+        #expect((AppStorageKeys.jellyfinStoredPassword == nil), "the password of A is still stored")
 
         AppStorageKeys.jellyfinServerURLValue = "https://jf.a.example"
         AppStorageKeys.setJellyfinPassword("password-of-a")
         #expect(saveJellyfin("https://jf.b.example", field: "password-of-b") == "password-of-b")
-        #expect(AppStorageKeys.jellyfinPasswordValue == "password-of-b")
+        #expect(AppStorageKeys.jellyfinStoredPassword == "password-of-b")
 
         AppStorageKeys.jellyfinServerURLValue = "http://jf.b.example"
         #expect(saveJellyfin("https://jf.b.example", field: "password-of-b") == "password-of-b", "only the scheme keeps the password")
-        #expect(AppStorageKeys.jellyfinPasswordValue == "password-of-b")
+        #expect(AppStorageKeys.jellyfinStoredPassword == "password-of-b")
     }
 
     @Test("Jellyfin: a new address, no address of the client carries the token of A")
@@ -255,7 +255,7 @@ struct ServerAddressSwitchTests {
         let client = JellyfinProvider.storedClient()
         #expect(client.imageURL(itemId: "x", maxWidth: 80) == nil, "an image address of B with the token of A")
         #expect(client.streamURL(songId: "x") == nil, "a stream address of B with the token of A")
-        #expect(AppStorageKeys.jellyfinTokenValue.isEmpty && AppStorageKeys.jellyfinUserIdValue.isEmpty,
+        #expect((AppStorageKeys.jellyfinStoredToken == nil) && AppStorageKeys.jellyfinUserIdValue.isEmpty,
                 "the token and the user id of A are still stored")
     }
 
@@ -271,7 +271,7 @@ struct ServerAddressSwitchTests {
         saveJellyfin("https://jf.a.example")
         let image = try #require(JellyfinProvider.storedClient().imageURL(itemId: "x", maxWidth: 80))
         #expect(image.host == "jf.a.example" && image.absoluteString.contains("token-of-a"))
-        #expect(AppStorageKeys.jellyfinTokenValue == "token-of-a" && AppStorageKeys.jellyfinUserIdValue == "user-of-a")
+        #expect(AppStorageKeys.jellyfinStoredToken == "token-of-a" && AppStorageKeys.jellyfinUserIdValue == "user-of-a")
     }
 
     @Test("Jellyfin: the callback of a client of A writes nothing after the switch, at the same server it does")
@@ -287,7 +287,7 @@ struct ServerAddressSwitchTests {
         saveJellyfin("https://jf.b.example")
         // The client of A signs in anew at A while a task still runs.
         former.onTokenRefresh?("fresh-token-of-a", "user-of-a")
-        #expect(AppStorageKeys.jellyfinTokenValue.isEmpty && AppStorageKeys.jellyfinUserIdValue.isEmpty,
+        #expect((AppStorageKeys.jellyfinStoredToken == nil) && AppStorageKeys.jellyfinUserIdValue.isEmpty,
                 "the fresh access of A was stored after the switch")
         #expect(JellyfinProvider.storedClient().imageURL(itemId: "x", maxWidth: 80) == nil,
                 "the next client of B carries the access of A")
@@ -295,7 +295,7 @@ struct ServerAddressSwitchTests {
         // The current server's own fresh sign-in is kept.
         let current = JellyfinProvider.storedClient()
         current.onTokenRefresh?("token-of-b", "user-of-b")
-        #expect(AppStorageKeys.jellyfinTokenValue == "token-of-b" && AppStorageKeys.jellyfinUserIdValue == "user-of-b")
+        #expect(AppStorageKeys.jellyfinStoredToken == "token-of-b" && AppStorageKeys.jellyfinUserIdValue == "user-of-b")
     }
 
     /// The stored Subsonic values, put back after the witness.
@@ -434,7 +434,7 @@ struct ServerAddressSwitchTests {
     @Test("both forms and the Quick Connect sign-in ask the rule before they write an address, and only they write one", .needsTheSources)
     func bothFormsAskBeforeTheyWrite() throws {
         let quickConnect = try FetchAnswerTests.squeezedSource("Sources/Providers/JellyfinProvider.swift")
-        #expect(quickConnect.contains("keep(signed.userName) AppStorageKeys.setJellyfinToken(signed.token)"),
+        #expect(quickConnect.contains("keep(signed.userName) storeToken(signed.token)"),
                 "the Quick Connect sign-in keeps its token before the account went the one way")
         let jellyfin = try FetchAnswerTests.squeezedSource("Sources/Views/JellyfinSourceView.swift")
         #expect(jellyfin.contains("JellyfinProvider.finishQuickConnect(client: client, secret: start.secret) { user in Self.keep(serverURL: address, username: user, password: \"\") }"),

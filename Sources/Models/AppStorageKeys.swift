@@ -289,15 +289,16 @@ nonisolated enum AppStorageKeys {
         return fresh
     }
     /// Password + access token → keychain (credentials, never UserDefaults).
-    static var jellyfinPasswordValue: String {
-        KeychainStore.load(forKey: KeychainKey.jellyfinPassword)?.reveal() ?? ""
+    /// Read as secrets, nil when none is stored.
+    static var jellyfinStoredPassword: Secret? {
+        KeychainStore.load(forKey: KeychainKey.jellyfinPassword)
     }
     static func setJellyfinPassword(_ value: String) {
         if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.jellyfinPassword) }
         else { KeychainStore.save(value, forKey: KeychainKey.jellyfinPassword) }
     }
-    static var jellyfinTokenValue: String {
-        KeychainStore.load(forKey: KeychainKey.jellyfinToken)?.reveal() ?? ""
+    static var jellyfinStoredToken: Secret? {
+        KeychainStore.load(forKey: KeychainKey.jellyfinToken)
     }
     static func setJellyfinToken(_ value: String) {
         if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.jellyfinToken) }

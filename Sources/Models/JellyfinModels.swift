@@ -11,11 +11,18 @@ import Foundation
 // maps into the domain types.
 
 nonisolated struct JFAuthResponse: Decodable {
-    let accessToken: String?
+    let accessToken: Secret?
     let user: JFUser?
     enum CodingKeys: String, CodingKey {
         case accessToken = "AccessToken"
         case user = "User"
+    }
+
+    /// The token is read as a string into a secret: an entry, not a door.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        accessToken = try container.decodeIfPresent(String.self, forKey: .accessToken).map(Secret.init)
+        user = try container.decodeIfPresent(JFUser.self, forKey: .user)
     }
 }
 
@@ -30,13 +37,21 @@ nonisolated struct JFUser: Decodable {
 
 /// The state of a Quick Connect code (`/QuickConnect/Initiate`, `/Connect`).
 nonisolated struct JFQuickConnectState: Decodable {
-    let secret: String?
+    let secret: Secret?
     let code: String?
     let authenticated: Bool?
     enum CodingKeys: String, CodingKey {
         case secret = "Secret"
         case code = "Code"
         case authenticated = "Authenticated"
+    }
+
+    /// The secret is read as a string into a secret: an entry, not a door.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        secret = try container.decodeIfPresent(String.self, forKey: .secret).map(Secret.init)
+        code = try container.decodeIfPresent(String.self, forKey: .code)
+        authenticated = try container.decodeIfPresent(Bool.self, forKey: .authenticated)
     }
 }
 

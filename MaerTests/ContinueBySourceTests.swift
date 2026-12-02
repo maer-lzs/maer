@@ -464,7 +464,7 @@ struct ContinueBySourceTests {
         let keptSnapshot = try? Data(contentsOf: snapshotURL)
         let keptCover = try? Data(contentsOf: coverURL)
         let rows = ContinueRows.load()
-        let jellyfin = (url: AppStorageKeys.jellyfinServerURLValue, token: AppStorageKeys.jellyfinTokenValue,
+        let jellyfin = (url: AppStorageKeys.jellyfinServerURLValue, token: AppStorageKeys.jellyfinStoredToken?.reveal() ?? "",
                         user: AppStorageKeys.jellyfinUserIdValue)
         let subsonic = AppStorageKeys.subsonicServerURLValue
         defer {

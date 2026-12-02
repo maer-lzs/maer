@@ -12,7 +12,7 @@ import SwiftUI
 struct JellyfinSourceView: View {
     @State private var serverURL = AppStorageKeys.jellyfinServerURLValue
     @State private var username = AppStorageKeys.jellyfinUsernameValue
-    @State private var password = AppStorageKeys.jellyfinPasswordValue
+    @State private var password = Self.storedPassword()
     @State private var enabled = AppStorageKeys.jellyfinEnabledValue
 
     @State private var isTesting = false
@@ -138,8 +138,14 @@ struct JellyfinSourceView: View {
         .onAppear {
             if serverURL.isEmpty { serverURL = AppStorageKeys.jellyfinServerURLValue }
             if username.isEmpty { username = AppStorageKeys.jellyfinUsernameValue }
-            if password.isEmpty { password = AppStorageKeys.jellyfinPasswordValue }
+            if password.isEmpty { password = Self.storedPassword() }
         }
+    }
+
+    /// The stored password into the field the person edits: a secure field
+    /// edits a string. The one place the view takes the secret out.
+    private static func storedPassword() -> String {
+        AppStorageKeys.jellyfinStoredPassword?.reveal() ?? ""
     }
 
     private func save() {
@@ -185,7 +191,7 @@ struct JellyfinSourceView: View {
         statusMessage = nil
         quickConnectTask = Task {
             defer { quickConnectCode = nil; quickConnectTask = nil }
-            let start: (secret: String, code: String)
+            let start: (secret: Secret, code: String)
             do {
                 start = try await client.quickConnectStart()
             } catch {

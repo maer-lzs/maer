@@ -106,7 +106,7 @@ struct JellyfinQuickConnectTests {
         #expect(await client.quickConnectAnswer(secret: start.secret) == .approved)
         #expect(await client.quickConnectAnswer(secret: "unknown") == .gone)
         let signed = try await client.signIn(quickConnectSecret: start.secret)
-        #expect(signed.token == JellyfinLoopback.token)
+        #expect(signed.token == Secret(JellyfinLoopback.token))
         #expect(signed.userId == "user-qc")
         #expect(signed.userName == "hoerer")
         let seen = server.requests
@@ -116,7 +116,7 @@ struct JellyfinQuickConnectTests {
         #expect(seen.allSatisfy { $0.authorization?.hasPrefix("MediaBrowser ") == true && $0.authorization?.contains("Token=") == false },
                 "a request before the sign-in carries a token or no client header")
         #expect(seen.last?.method == "POST")
-        #expect(seen.last?.body.contains("\"Secret\":\"\(start.secret)\"") == true, "the trade does not carry the secret")
+        #expect(seen.last?.body.contains("\"Secret\":\"\(start.secret.reveal())\"") == true, "the trade does not carry the secret")
         #expect(!seen.contains { $0.body.contains("Pw") }, "a request carries a password field")
     }
 
@@ -134,7 +134,7 @@ struct JellyfinQuickConnectTests {
         let server = try await JellyfinLoopback.start()
         defer { server.stop() }
         let held = JellyfinClient(serverURL: server.address, username: "hoerer", password: "", deviceId: "device-qc",
-                                  accessToken: JellyfinLoopback.token, userId: "user-qc")
+                                  accessToken: Secret(JellyfinLoopback.token), userId: "user-qc")
         #expect(await held.testConnection() == nil, "\(server.requests.map(\.path)) \(server.diagnosis)")
         #expect(server.requests.last?.path == "/Users/Me")
         let refused = JellyfinClient(serverURL: server.address, username: "hoerer", password: "", deviceId: "device-qc",
@@ -146,8 +146,8 @@ struct JellyfinQuickConnectTests {
     struct Stand {
         let url = AppStorageKeys.jellyfinServerURLValue
         let user = AppStorageKeys.jellyfinUsernameValue
-        let password = AppStorageKeys.jellyfinPasswordValue
-        let token = AppStorageKeys.jellyfinTokenValue
+        let password = AppStorageKeys.jellyfinStoredPassword?.reveal() ?? ""
+        let token = AppStorageKeys.jellyfinStoredToken?.reveal() ?? ""
         let userId = AppStorageKeys.jellyfinUserIdValue
         let enabled = AppStorageKeys.jellyfinEnabledValue
         func restore() {
@@ -183,7 +183,7 @@ struct JellyfinQuickConnectTests {
         #expect(AppStorageKeys.jellyfinUsernameValue == "hoerer")
         #expect(KeychainStore.load(forKey: KeychainKey.jellyfinToken) == Secret(JellyfinLoopback.token))
         #expect(AppStorageKeys.jellyfinUserIdValue == "user-qc")
-        #expect(AppStorageKeys.jellyfinPasswordValue.isEmpty, "the password of another account stays")
+        #expect(AppStorageKeys.jellyfinStoredPassword == nil, "the password of another account stays")
         let defaults = UserDefaults.standard.dictionaryRepresentation().values.compactMap { $0 as? String }
         #expect(!defaults.contains(JellyfinLoopback.token), "the token lies in the settings")
     }

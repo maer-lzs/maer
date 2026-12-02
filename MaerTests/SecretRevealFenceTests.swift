@@ -54,7 +54,7 @@ import Foundation
 /// - the media addresses (`ApiKey`): they go to the player, the downloads
 ///   and the image loader; the image cache keeps the token out of its file
 ///   names (`ImageCacheKeyTests`); no fence holds them out of a log line or
-///   a page yet (G-39-84);
+///   a page yet, that fence is the next item;
 /// - the body of the sign-in by name: the server reads the password there;
 /// - the Quick Connect secret, in the query of the look and the body of the
 ///   trade, through one helper;

@@ -2,11 +2,12 @@
 
 ## Unreleased
 
-**The Subsonic password stays hidden in diagnostics.** Like the other
-passwords before it, the password or key of your music server no longer
-shows its value when a diagnostic, a debugger or a crash report
-describes it, until it signs a request. Nothing changes in how you sign
-in.
+**Music server passwords stay hidden in diagnostics.** Like the other
+passwords before them, the password or key of your Subsonic server, and
+the password, access token and Quick Connect code behind your Jellyfin
+sign-in, no longer show their value when a diagnostic, a debugger or a
+crash report describes them, until they sign a request. Nothing changes
+in how you sign in.
 
 **A catalogue that fails to update waits before it tries again.** When
 the daily update of a free catalogue failed while the app already held

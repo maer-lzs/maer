@@ -120,7 +120,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     /// only when the person typed another one for the new server.
     static func passwordAfterAddress(_ newURL: String, user newUser: String? = nil, typed: String) -> String {
         let storedUser = AppStorageKeys.jellyfinUsernameValue
-        let after = ServerAddressSwitch.password(typed: typed, stored: Secret(AppStorageKeys.jellyfinPasswordValue),
+        let after = ServerAddressSwitch.password(typed: typed, stored: AppStorageKeys.jellyfinStoredPassword,
                                                  from: AppStorageKeys.jellyfinServerURLValue, to: newURL,
                                                  fromUser: storedUser, toUser: newUser ?? storedUser)
         if after.forgetsStored {
@@ -133,7 +133,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     /// A client for a Quick Connect sign-in at `address`: no user, no
     /// password, no token of the stored account.
     static func quickConnectClient(address: String) -> JellyfinClient {
-        JellyfinClient(serverURL: address, username: "", password: "",
+        JellyfinClient(serverURL: address, username: "", password: nil,
                        deviceId: AppStorageKeys.jellyfinDeviceIdValue, accessToken: nil, userId: nil)
     }
 
@@ -143,19 +143,25 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     /// stored one goes the way of any account switch, its password with
     /// it; then the token goes to the keychain and the user id is kept.
     /// nil when it is kept, else the sentence.
-    static func finishQuickConnect(client: JellyfinClient, secret: String,
+    static func finishQuickConnect(client: JellyfinClient, secret: Secret,
                                    keep: (_ userName: String) -> Void) async -> String? {
-        let signed: (token: String, userId: String, userName: String)
+        let signed: (token: Secret, userId: String, userName: String)
         do {
             signed = try await client.signIn(quickConnectSecret: secret)
         } catch {
             return ErrorSentence.of(error)
         }
         keep(signed.userName)
-        AppStorageKeys.setJellyfinToken(signed.token)
+        storeToken(signed.token)
         AppStorageKeys.jellyfinUserIdValue = signed.userId
         shared.reloadConfig()
         return nil
+    }
+
+    /// The door of the token into the keychain after a sign-in, for both
+    /// ways (by name and by Quick Connect). Writes stay strings.
+    private static func storeToken(_ token: Secret) {
+        AppStorageKeys.setJellyfinToken(token.reveal())
     }
 
     /// The client the stored settings describe: address, user, password and
@@ -169,9 +175,9 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         let client = JellyfinClient(
             serverURL: builtFor,
             username: builtUser,
-            password: AppStorageKeys.jellyfinPasswordValue,
+            password: AppStorageKeys.jellyfinStoredPassword,
             deviceId: AppStorageKeys.jellyfinDeviceIdValue,
-            accessToken: AppStorageKeys.jellyfinTokenValue.isEmpty ? nil : AppStorageKeys.jellyfinTokenValue,
+            accessToken: AppStorageKeys.jellyfinStoredToken.flatMap { $0.isEmpty ? nil : $0 },
             userId: AppStorageKeys.jellyfinUserIdValue.isEmpty ? nil : AppStorageKeys.jellyfinUserIdValue)
         client.onTokenRefresh = { token, userId in
             guard !ServerAddressSwitch.isAccountSwitch(fromAddress: builtFor, fromUser: builtUser,
@@ -180,7 +186,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
                 Logger.music.notice("JELLYFIN sign-in of a former account not kept")
                 return
             }
-            AppStorageKeys.setJellyfinToken(token)
+            storeToken(token)
             AppStorageKeys.jellyfinUserIdValue = userId
         }
         return client
