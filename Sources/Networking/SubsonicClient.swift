@@ -18,7 +18,9 @@ import Synchronization
 struct SubsonicClient {
     let baseURL: URL
     let username: String
-    private let password: String
+    /// nil without a stored password: the client then asks as it always
+    /// did with an empty one.
+    private let password: Secret?
 
     /// API version we speak and a stable client name (both required by the API).
     /// Booksonic compat: the version NEGOTIATES. Booksonic-Air
@@ -151,7 +153,7 @@ struct SubsonicClient {
         return url
     }
 
-    init?(serverURL: String, username: String, password: String,
+    init?(serverURL: String, username: String, password: Secret?,
           keyTransportIsSafe: @escaping @Sendable (URL) -> Bool = SubsonicSignIn.keyTransportIsSafe) {
         guard let url = Self.address(serverURL), !username.isEmpty else { return nil }
         self.baseURL = url
@@ -248,10 +250,13 @@ struct SubsonicClient {
                             extraItems: [URLQueryItem] = []) -> URL? {
         let mode = signInMode
         let salt = mode == .token ? Self.randomSalt() : ""
-        let token = mode == .token ? Self.md5Hex(password + salt) : ""
+        // The one door of the Subsonic password: the token or the key of
+        // the request. No stored password asks as an empty one always did.
+        let plain = password?.reveal() ?? ""
+        let token = mode == .token ? Self.md5Hex(plain + salt) : ""
         var comps = URLComponents(url: baseURL.appendingPathComponent("rest/\(endpoint).view"),
                                   resolvingAgainstBaseURL: false)
-        var items = SubsonicSignIn.items(mode, username: username, secret: password,
+        var items = SubsonicSignIn.items(mode, username: username, secret: plain,
                                          token: token, salt: salt)
         items += [
             URLQueryItem(name: "v", value: apiVersion),

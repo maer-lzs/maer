@@ -239,9 +239,11 @@ nonisolated enum AppStorageKeys {
         get { UserDefaults.standard.bool(forKey: subsonicEnabled) }
         set { UserDefaults.standard.set(newValue, forKey: subsonicEnabled) }
     }
-    /// Password → keychain (credential, never plaintext UserDefaults).
-    static var subsonicPasswordValue: String {
-        KeychainStore.load(forKey: KeychainKey.subsonicPassword)?.reveal() ?? ""
+    /// Password → keychain (credential, never plaintext UserDefaults). Read
+    /// as a `Secret`, nil when none is stored; it comes out only in the
+    /// sign-in of a request and in the field of the settings.
+    static var subsonicStoredPassword: Secret? {
+        KeychainStore.load(forKey: KeychainKey.subsonicPassword)
     }
     static func setSubsonicPassword(_ value: String) {
         if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.subsonicPassword) }
@@ -580,7 +582,7 @@ nonisolated enum AppStorageKeys {
     }
 
     static var subsonicConfigured: Bool {
-        !subsonicServerURLValue.isEmpty && !subsonicUsernameValue.isEmpty && !subsonicPasswordValue.isEmpty
+        !subsonicServerURLValue.isEmpty && !subsonicUsernameValue.isEmpty && !(subsonicStoredPassword?.isEmpty ?? true)
     }
 
     /// ABS as a podcast source only when explicitly enabled (default OFF). The

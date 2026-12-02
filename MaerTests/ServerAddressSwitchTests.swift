@@ -302,7 +302,7 @@ struct ServerAddressSwitchTests {
     private struct SubsonicStand {
         let url = AppStorageKeys.subsonicServerURLValue
         let user = AppStorageKeys.subsonicUsernameValue
-        let password = AppStorageKeys.subsonicPasswordValue
+        let password = AppStorageKeys.subsonicStoredPassword?.reveal() ?? ""
         let servers: [String]
         let modes: [String?]
         init(servers: [String]) {
@@ -387,7 +387,7 @@ struct ServerAddressSwitchTests {
         AppStorageKeys.subsonicServerURLValue = "https://\(serverB)"
         if !kept.isEmpty { AppStorageKeys.setSubsonicPassword(kept) }
         #expect(kept.isEmpty, "the field writes the key of A back")
-        #expect(AppStorageKeys.subsonicPasswordValue.isEmpty, "the key of A is still stored")
+        #expect(AppStorageKeys.subsonicStoredPassword == nil, "the key of A is still stored")
         let url = SubsonicProvider.storedClient()?.mediaURL("stream", ["id": "x"])
         #expect(url.map { !$0.absoluteString.contains("key-of-a") } ?? true, "an address of B carries the key of A")
 
@@ -408,13 +408,13 @@ struct ServerAddressSwitchTests {
         AppStorageKeys.set(nil, for: "subsonicSignIn.\(serverA)")
         #expect(SubsonicProvider.passwordAfterAddress("https://b-\(run).example/sub", typed: "password-of-a").isEmpty,
                 "the field writes the password of A back")
-        #expect(AppStorageKeys.subsonicPasswordValue.isEmpty, "the password of A is still stored")
+        #expect(AppStorageKeys.subsonicStoredPassword == nil, "the password of A is still stored")
         AppStorageKeys.setSubsonicPassword("password-of-a")
         #expect(SubsonicProvider.passwordAfterAddress("https://b-\(run).example/sub", typed: "password-of-b") == "password-of-b")
         AppStorageKeys.setSubsonicPassword("password-of-a")
         #expect(SubsonicProvider.passwordAfterAddress("http://\(serverA)", typed: "password-of-a") == "password-of-a",
                 "only the scheme keeps the password")
-        #expect(AppStorageKeys.subsonicPasswordValue == "password-of-a")
+        #expect(AppStorageKeys.subsonicStoredPassword == "password-of-a")
     }
 
     @Test("both forms and the Quick Connect sign-in ask the rule before they write an address, and only they write one", .needsTheSources)

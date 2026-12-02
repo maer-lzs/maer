@@ -12,7 +12,7 @@ import SwiftUI
 struct SubsonicSourceView: View {
     @State private var serverURL = AppStorageKeys.subsonicServerURLValue
     @State private var username = AppStorageKeys.subsonicUsernameValue
-    @State private var password = AppStorageKeys.subsonicPasswordValue
+    @State private var password = Self.storedPassword()
     @State private var enabled = AppStorageKeys.subsonicEnabledValue
     @State private var servesMusic = AppStorageKeys.subsonicModes.servesMusic
     @State private var servesAudiobooks = AppStorageKeys.subsonicModes.servesAudiobooks
@@ -173,8 +173,14 @@ struct SubsonicSourceView: View {
         .onAppear {
             if serverURL.isEmpty { serverURL = AppStorageKeys.subsonicServerURLValue }
             if username.isEmpty { username = AppStorageKeys.subsonicUsernameValue }
-            if password.isEmpty { password = AppStorageKeys.subsonicPasswordValue }
+            if password.isEmpty { password = Self.storedPassword() }
         }
+    }
+
+    /// The stored password into the field the person edits: a secure field
+    /// edits a string. The one place the view takes the secret out.
+    private static func storedPassword() -> String {
+        AppStorageKeys.subsonicStoredPassword?.reveal() ?? ""
     }
 
     private func save() {

@@ -129,7 +129,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// for the new server.
     static func passwordAfterAddress(_ newURL: String, user newUser: String? = nil, typed: String) -> String {
         let storedUser = AppStorageKeys.subsonicUsernameValue
-        let after = ServerAddressSwitch.password(typed: typed, stored: Secret(AppStorageKeys.subsonicPasswordValue),
+        let after = ServerAddressSwitch.password(typed: typed, stored: AppStorageKeys.subsonicStoredPassword,
                                                  from: AppStorageKeys.subsonicServerURLValue, to: newURL,
                                                  fromUser: storedUser, toUser: newUser ?? storedUser)
         if after.forgetsStored {
@@ -144,12 +144,12 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     static func storedClient() -> SubsonicClient? {
         SubsonicClient(serverURL: AppStorageKeys.subsonicServerURLValue,
                        username: AppStorageKeys.subsonicUsernameValue,
-                       password: AppStorageKeys.subsonicPasswordValue)
+                       password: AppStorageKeys.subsonicStoredPassword)
     }
 
     /// Rebuild the client from the stored settings (call after a settings change).
     func reloadConfig() {
-        let password = AppStorageKeys.subsonicPasswordValue
+        let withoutPassword = AppStorageKeys.subsonicStoredPassword?.isEmpty ?? true
         // TF bib-toggles: build the client ONLY when the source is effectively
         // active (music tab ∧ subsonic on). Otherwise nil, so the existing
         // `guard let client` in every method becomes THE one gate and ALL calls
@@ -172,7 +172,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         // source. Never let it happen silently.
         if AppStorageKeys.subsonicActive, client == nil {
             Logger.music.error("subsonic source enabled but client rebuild failed (URL/user missing)")
-        } else if AppStorageKeys.subsonicActive, password.isEmpty {
+        } else if AppStorageKeys.subsonicActive, withoutPassword {
             Logger.music.error("subsonic client built WITHOUT a password (keychain empty or unreadable)")
         }
     }
