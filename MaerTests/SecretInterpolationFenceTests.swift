@@ -36,6 +36,25 @@ struct SecretInterpolationFenceTests {
                 "die Ueberladung fehlt")
     }
 
+    /// A log line interpolates through `OSLogInterpolation`, not the overload
+    /// above. An overload there does not build where it is chosen: the
+    /// compiler refuses extensions of the os types in a log message
+    /// (measured on 2.12.2026: "invalid log message; extending types defined
+    /// in the os module is not supported", with the deprecation warning
+    /// beside it). That refusal is the tripwire: a log line with a secret
+    /// does not build. No witness can show it here, the test targets would
+    /// not build; the probe of that day is the evidence.
+    @Test("a log line with a secret meets an overload that does not build, with the message of the run", .needsTheSources)
+    func theLogLineHasItsTripwire() throws {
+        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Models/Secret.swift"))
+        let start = try #require(text.range(of: "extension OSLogInterpolation {"), "no tripwire for log lines")
+        let body = text[start.upperBound...].prefix(600)
+        #expect(body.contains("@available(*, deprecated, message: \"\(Self.message)\")"), "the tripwire carries not the message of the run")
+        #expect(body.contains("mutating func appendInterpolation(_ secret: Secret, privacy: OSLogPrivacy = .auto)"))
+        let head = text[..<start.lowerBound].suffix(900)
+        #expect(head.contains("not supported"), "the head does not say why a call does not build")
+    }
+
     @Test("the run stops on the message in the test build and in the Release build", .needsTheSources)
     func theRunStopsOnTheMessage() throws {
         let script = try SourceTree.text(SourceTree.root.appendingPathComponent("scripts/lauf.sh"))
