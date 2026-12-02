@@ -11,13 +11,6 @@ overview says the sign-in can be read once the device is unlocked, as
 it already did for Audiobookshelf, and the music comes back by itself
 when you return to the app after unlocking.
 
-**A password can no longer slip into the app as dots.** If the code
-of the app ever puts a password or token into a piece of text by
-mistake, the text would carry only dots, and a sign in or a request
-built from it would fail without a clear reason. Every test run of the
-app now stops on such a place before it can ship. Nothing changes in
-how you use the app.
-
 **The access to a private feed stays hidden in diagnostics.** The
 password of a private podcast feed, as Mär Sync carries it between your
 devices, no longer shows its value when a diagnostic, a debugger or a
