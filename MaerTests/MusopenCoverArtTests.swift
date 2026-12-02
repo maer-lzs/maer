@@ -127,5 +127,34 @@ struct MusopenCoverArtTests {
             .contains("return DrawnCover.url(title: meta.title ?? \"\", composer: meta.authorName)"),
                 "a recording's cover address is not the drawn one")
     }
+
+    /// A drawn cover the renderer gives no image for says so before the
+    /// door throws: the callers swallow the throw, and without a line the
+    /// missing cover had no trace. Read at the source, because the renderer
+    /// has no seam for a failure; the limit, named.
+    @Test("a drawn cover that does not render leaves a line with its title", .needsTheSources)
+    func aCoverThatDoesNotRenderSaysSo() throws {
+        let door = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/Artwork.swift"))
+        let start = try #require(door.range(of: "guard let data = DrawnCoverRenderer.png(for: url) else {"),
+                                 "the door does not hold the render in its own branch")
+        let branch = door[start.upperBound...].prefix(400)
+        let line = try #require(branch.range(of: "Logger.library.error(\"COVER drawn not rendered: title=\\(parts.title"),
+                                "the branch writes no line")
+        let throwing = try #require(branch.range(of: "throw URLError(.cannotDecodeContentData)"))
+        #expect(line.lowerBound < throwing.lowerBound, "the line comes after the throw")
+    }
+
+    /// Every rule of the drawn cover has a caller in the app: a rule nobody
+    /// calls describes a cover nobody draws. Read by name, so a call of
+    /// another function of the same name counts too; the limit, named.
+    @Test("every rule of the drawn cover has a caller", .needsTheSources)
+    func everyRuleHasACaller() throws {
+        let rules = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Models/MusopenCoverArt.swift"))
+        let names = rules.matches(of: #/static func ([A-Za-z]+)/#).map { String($0.1) }
+        #expect(names.count > 10, "the precondition: the rules were read, \(names.count)")
+        let sources = ProjectFileIntegrityTests.sourceTexts().map(\.text).joined(separator: "\n")
+        let uncalled = names.filter { sources.components(separatedBy: "\($0)(").count - 1 < 2 }
+        #expect(uncalled.isEmpty, "a rule without a caller: \(uncalled)")
+    }
 }
 #endif
