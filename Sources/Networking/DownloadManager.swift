@@ -1044,6 +1044,12 @@ final class DownloadManager {
     /// its own tracks); such a download is left out of every deletion per
     /// kind and falls only with its own delete or with deleting everything.
     ///
+    /// A download a person started with a button.
+    @discardableResult
+    func downloadByHand(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {
+        await download(item: item, provider: provider, kind: kind)
+    }
+
     /// Returns whether this call began the download: true once it set the
     /// phase to downloading, also when the transfer fails afterwards; false
     /// on every return before that, where it began nothing.

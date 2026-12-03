@@ -1,0 +1,88 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import Foundation
+import Testing
+@testable import Maer
+
+/// After a start the phase of a paused download is gone, so the page offers
+/// „Download“ again, not „Resume“. A start by hand and a finished download
+/// end the pause; a download an automatism starts does not.
+@MainActor
+struct PausedByHandAfterTests {
+    private static func manager(in directory: URL) async -> DownloadManager {
+        let database = MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path)
+        let manager = DownloadManager(documents: directory, database: database)
+        await manager.ensureScanned()
+        return manager
+    }
+
+    private func folder(_ name: String) -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    @Test("a finished download ends the pause: the record goes")
+    func aFinishedDownloadEndsThePause() async throws {
+        let kept = DownloadManager.pausedByHand
+        defer { DownloadManager.pausedByHand = kept }
+        let directory = folder("paused-finished")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let host = try TrackFileSizeTests.FixedAnswerHost(head: TrackFileSizeTests.withLength(20_000),
+                                                          body: TrackFileSizeTests.audioBytes(20_000))
+        try await host.start()
+        defer { host.stop() }
+        let manager = await Self.manager(in: directory)
+        let id = "paused-finished-\(UUID().uuidString)"
+        DownloadManager.pausedByHand.insert(id)
+        await manager.download(item: TrackFileSizeTests.book(id, path: host.url.absoluteString, size: 20_000),
+                               provider: TrackFileSizeTests.SizedProvider(original: true), kind: nil)
+        #expect(manager.isDeletableDownload(itemId: id), "the precondition: the download finished")
+        #expect(!DownloadManager.pausedByHand.contains(id), "the finished download left its record")
+    }
+
+    @Test("a start by hand ends the pause, also when the download fails; an automatism's failed start keeps it")
+    func aStartByHandEndsThePause() async throws {
+        let kept = DownloadManager.pausedByHand
+        defer { DownloadManager.pausedByHand = kept }
+        let directory = folder("paused-by-hand-start")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let missing = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\n"
+        let host = try TrackFileSizeTests.FixedAnswerHost(head: missing, body: Data("not found".utf8))
+        try await host.start()
+        defer { host.stop() }
+        let manager = await Self.manager(in: directory)
+        let byHand = "paused-hand-\(UUID().uuidString)"
+        let byRun = "paused-run-\(UUID().uuidString)"
+        DownloadManager.pausedByHand.formUnion([byHand, byRun])
+        await manager.downloadByHand(item: TrackFileSizeTests.book(byHand, path: host.url.absoluteString, size: 9),
+                                     provider: TrackFileSizeTests.SizedProvider(original: true), kind: nil)
+        #expect(!DownloadManager.pausedByHand.contains(byHand), "the start by hand left the record")
+        await manager.download(item: TrackFileSizeTests.book(byRun, path: host.url.absoluteString, size: 9),
+                               provider: TrackFileSizeTests.SizedProvider(original: true), kind: nil)
+        #expect(DownloadManager.pausedByHand.contains(byRun), "an automatism's start took the pause away")
+    }
+
+    @Test("after a start by hand the run takes its own episode as it does today")
+    func theRunAfterAStartByHand() {
+        #expect(PodcastAutoDownloadRules.takes(hasPhase: true, partial: true, begunByRun: true, pausedByHand: false),
+                "its own episode, no longer paused")
+        #expect(!PodcastAutoDownloadRules.takes(hasPhase: true, partial: true, begunByRun: false, pausedByHand: false),
+                "a download by hand stays the person's")
+    }
+
+    @Test("every button that starts a download goes the way by hand", .needsTheSources)
+    func theButtonsStartByHand() throws {
+        let manager = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"))
+        let start = try #require(manager.range(of: "    func startDownload(itemId: String, kind: DownloadKind) async {"))
+        #expect(manager[start.upperBound...].prefix(500).contains("Self.pausedByHand.remove(itemId)"), "the button's start keeps the pause")
+        for file in ["Sources/Views/BookDetailScreen.swift", "Sources/Views/Music/MusicAlbumView.swift"] {
+            let text = try SourceTree.text(SourceTree.root.appendingPathComponent(file))
+            #expect(text.contains("downloadManager.downloadByHand(item: detail"), "\(file) starts its download as an automatism")
+            #expect(!text.contains("downloadManager.download(item: detail"), "\(file) keeps an automatism's start")
+        }
+    }
+}
+#endif
