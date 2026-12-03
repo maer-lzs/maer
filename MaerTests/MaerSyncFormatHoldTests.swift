@@ -539,5 +539,28 @@ struct MaerSyncFormatHoldTests {
         #expect(s.ownFormats[MaerSyncSession.claimKind] == MaerSyncClaimWire.format)
         #expect(s.ownFormats[MaerSyncSession.feedAuthKind] == FeedAuthCrypto.format)
     }
+
+    /// A kind that rests waits for an update of this app; „tries again at
+    /// the next occasion“ promised what it does not do. The sentence of the
+    /// decision of 2.12.2026 stands in the branch of the rest, the other one
+    /// stays, and no placeholder is left. The page is a view, so its source
+    /// is read; the choice of the branch is witnessed above.
+    @Test("a resting kind says it syncs again once Mär is updated", .needsTheSources)
+    func aRestingKindSaysTheUpdate() throws {
+        let english = "Nothing was lost. This device syncs again once Mär is updated."
+        let page = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/MaerSyncSettingsView.swift"))
+        let start = try #require(page.range(of: "    private func refusalFooterText(_ footer: MaerSyncRefusalFooter) -> Text {"))
+        let body = page[start.upperBound...].prefix(900)
+        let rest = try #require(body.range(of: "case .waitsForUpdate:"))
+        #expect(body[rest.upperBound...].contains("Text(\"\(english)\")"), "the resting kind says another sentence")
+        #expect(body[..<rest.lowerBound].contains("tries again at the next occasion"), "the other case lost its sentence")
+        #expect(!page.contains("until the wording of a resting kind is set") && !page.contains("Until the wording"),
+                "a placeholder is left")
+        let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"), encoding: .utf8)
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(catalog.utf8)) as? [String: Any])
+        let entry = try #require((json["strings"] as? [String: Any])?[english] as? [String: Any], "the catalog lacks the sentence")
+        let german = ((entry["localizations"] as? [String: Any])?["de"] as? [String: Any])?["stringUnit"] as? [String: Any]
+        #expect(german?["value"] as? String == "Nichts ist verloren. Dieses Gerät gleicht wieder ab, sobald Mär aktualisiert ist.")
+    }
 }
 #endif
