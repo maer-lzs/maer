@@ -84,8 +84,15 @@ struct PodcastShowSettingsSheet: View {
     /// saved speed stays visible and valid until the person picks another.
     private var shownRates: [Float] { Self.shownRates(rates, saved: rate) }
 
-    /// The step the picker shows as chosen for a saved speed.
-    static func shownSelection(_ saved: Float?) -> Float? { saved }
+    /// The step the picker shows as chosen for a saved speed: a speed outside
+    /// the range (0 or 50 out of the sync) shows as the speed the player
+    /// plays it at (`PlaybackRateRule.kept`), so a step is chosen. Only the
+    /// picker's getter reads this; the state keeps the stored value, so
+    /// opening the sheet writes nothing.
+    static func shownSelection(_ saved: Float?) -> Float? {
+        guard let saved, !PlaybackRateRule.range.contains(saved) else { return saved }
+        return PlaybackRateRule.kept(saved)
+    }
 
     /// A saved speed outside the range the player takes (0 or 50 out of the
     /// sync) is no step: the player plays it kept, so the sheet does not
@@ -197,7 +204,7 @@ struct PodcastShowSettingsSheet: View {
                     }
                 }
                 Section("Playback Speed") {
-                    Picker("Speed", selection: $rate) {
+                    Picker("Speed", selection: Binding(get: { Self.shownSelection(rate) }, set: { rate = $0 })) {
                         Text("Default").tag(Float?.none)
                         ForEach(shownRates, id: \.self) { r in
                             Text(String(format: "%g×", r)).tag(Float?.some(r))
