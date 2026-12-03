@@ -10756,6 +10756,35 @@
         }
       }
     },
+    "Download failed." : {
+      "comment" : "A download the server answered with a status outside 2xx; the status follows in brackets.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download fehlgeschlagen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La descarga ha fallado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le téléchargement a échoué."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Download non riuscito."
+          }
+        }
+      }
+    },
     "Download failed. Check your connection and try again." : {
       "localizations" : {
         "de" : {

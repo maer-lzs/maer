@@ -32,8 +32,9 @@ nonisolated struct SilentHostError: LocalizedError {
 
 /// Thrown when the server answered a download with a status outside 2xx.
 /// It carries only the number; the downloader reads no meaning into it.
-nonisolated struct DownloadStatusError: Error, Equatable {
+nonisolated struct DownloadStatusError: Error, Equatable, ReportedCode {
     let status: Int
+    var reportedCode: Int? { status }
 }
 
 /// Downloads files with progress reporting over ONE shared background
@@ -382,7 +383,7 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
         if let http = downloadTask.response as? HTTPURLResponse,
            !(200...299).contains(http.statusCode) {
             Logger.library.error("DOWNLOAD status task=\(downloadTask.taskIdentifier) status=\(http.statusCode), failed")
-            handler?.continuation.resume(throwing: URLError(.badServerResponse))
+            handler?.continuation.resume(throwing: DownloadStatusError(status: http.statusCode))
             return
         }
         // A body that ended early reports success when the server sent no

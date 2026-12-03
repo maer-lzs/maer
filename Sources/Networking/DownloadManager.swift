@@ -1289,16 +1289,21 @@ final class DownloadManager {
                 controls[itemId]?.resumeData = data
                 controls[itemId]?.resumeTrackIndex = inFlight
             }
-            phase[itemId] = .failed(String(localized: "Download failed: \(ErrorSentence.of(error))"))
+            phase[itemId] = .failed(Self.failureSentence(for: error))
             controls[itemId]?.currentTask = nil
             lastPublishedFraction[itemId] = nil
         }
         return true
     }
 
-    /// The sentence of a download that failed on a track.
+    /// The sentence of a download that failed on a track. A status of the
+    /// server says only that it failed, with the number: right for a 404
+    /// and a 503 alike. Every other failure says its own sentence.
     nonisolated static func failureSentence(for error: Error) -> String {
-        String(localized: "Download failed: \(ErrorSentence.of(error))")
+        if let refused = error as? DownloadStatusError {
+            return ErrorSentence.with(String(localized: "Download failed."), code: refused.status)
+        }
+        return String(localized: "Download failed: \(ErrorSentence.of(error))")
     }
 
     /// The resume data a failed download left: from the silence rule, or

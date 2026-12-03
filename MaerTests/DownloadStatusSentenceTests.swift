@@ -42,8 +42,8 @@ struct DownloadStatusSentenceTests {
         let manager = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"))
         #expect(manager.components(separatedBy: "phase[itemId] = .failed(Self.failureSentence(for: error))").count - 1 == 1,
                 "the failure of a track does not take the function")
-        let resume = try #require(manager.range(of: "controls[itemId]?.resumeTrackIndex = inFlight"))
-        #expect(manager[resume.upperBound...].prefix(200).contains(".failed(Self.failureSentence(for: error))"),
+        let failure = try #require(manager.range(of: "// Keep partial files: the next attempt fetches only missing tracks,"))
+        #expect(manager[failure.upperBound...].prefix(700).contains(".failed(Self.failureSentence(for: error))"),
                 "the function is not on the way of a track that failed")
     }
 

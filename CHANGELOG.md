@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**A download the server refuses names the status.** When a server
+answers a download with an error status, the download now says
+„Download failed. (404)“ with the status of the server. Before, the
+status was lost and it said „Download failed: Something went wrong.
+Please try again. (-1011)“.
+
 **A wrong Mär Sync address says so.** When you test the connection to
 an address where no Mär Sync service runs, such as a web page, or sign
 in there, the Mär Sync page now says „No Mär Sync service answers at
