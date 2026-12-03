@@ -58,6 +58,9 @@ nonisolated struct MaerSyncFailing: Equatable {
         }
     }
 
+    /// Keeps only the rows of these ways.
+    mutating func keep(only asked: Set<String>) {}
+
     private var failingRows: [Row] {
         ways.values.compactMap { $0 }.filter { $0.count >= Self.repeats }
     }

@@ -79,7 +79,41 @@ struct MaerSyncFailingTests {
         #expect(rule.failing?.since == at(0), "the way failing longest names the time")
     }
 
+    @Test("the rule forgets a way that was not asked: its row cannot stand for a way nobody asks any more")
+    func aWayNotAskedIsForgotten() {
+        var rule = MaerSyncFailing()
+        for second in [0.0, 30, 60] {
+            rule.record(.status(502), on: "stands fetch after refusal", at: at(second))
+            rule.record(.answered, on: "stands fetch", at: at(second))
+        }
+        #expect(rule.failing?.status == 502, "the precondition")
+        rule.keep(only: ["stands fetch"])
+        #expect(rule.failing == nil, "the way nobody asked any more is forgotten")
+        #expect(!rule.everyWayFails)
+    }
+
     // MARK: - The session
+
+    @Test("a new access begins with nothing failing: a sign-out, a sign-in or another service")
+    func aNewAccessForgets() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        let s = session(transport, defaults: defaults)
+        transport.failStatus = 502
+        for _ in 0..<3 { await s.refresh(by: "witness") }
+        #expect(s.failing.failing?.status == 502, "the precondition")
+        s.reloadAccess()
+        #expect(s.failing.failing == nil, "the rows of the old access are gone")
+    }
+
+    @Test("every round keeps only the ways it asked, and a new access forgets every row", .needsTheSources)
+    func theRoundForgetsWhatItDidNotAsk() throws {
+        let carriers = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"))
+        #expect(carriers.contains("self.failing.keep(only: self.askedThisRound)"), "the round does not forget the ways it did not ask")
+        let reload = try #require(carriers.range(of: "        serviceOlder = false\n        // A refusal belongs to the access it was given under"))
+        #expect(carriers[..<reload.lowerBound].suffix(200).contains("failing = MaerSyncFailing()"), "a new access keeps the old rows")
+    }
 
     @Test("the session: three rounds answered with 404 are failing, not an older service; one answer ends it")
     func theSessionFailsAndRecovers() async {
