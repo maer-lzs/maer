@@ -562,5 +562,24 @@ struct MaerSyncFormatHoldTests {
         let german = ((entry["localizations"] as? [String: Any])?["de"] as? [String: Any])?["stringUnit"] as? [String: Any]
         #expect(german?["value"] as? String == "Nichts ist verloren. Dieses Gerät gleicht wieder ab, sobald Mär aktualisiert ist.")
     }
+
+    /// The line of a refusal says when, in the language of the person. The
+    /// reason is the service's own English text; it stays in the model and
+    /// in the log line, and the footer below says what follows.
+    @Test("the line of a refusal says only its date, and the reason stays out of the page", .needsTheSources)
+    func aRefusalLineSaysTheDate() throws {
+        let english = "The service refused a write on %@."
+        let page = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/MaerSyncSettingsView.swift"))
+        #expect(page.contains("Text(\"The service refused a write on \\(refusal.at.formatted(date: .abbreviated, time: .shortened)).\")"),
+                "the line is not the sentence of the date")
+        #expect(!page.contains("refusal.reason"), "the page shows the reason of the service")
+        let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"), encoding: .utf8)
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(catalog.utf8)) as? [String: Any])
+        let strings = try #require(json["strings"] as? [String: Any])
+        #expect(strings["The service refused a write on %@: %@"] == nil, "the old key stands")
+        let entry = try #require(strings[english] as? [String: Any], "the catalog lacks the sentence")
+        let german = ((entry["localizations"] as? [String: Any])?["de"] as? [String: Any])?["stringUnit"] as? [String: Any]
+        #expect(german?["value"] as? String == "Der Dienst hat am %@ ein Schreiben abgelehnt.")
+    }
 }
 #endif
