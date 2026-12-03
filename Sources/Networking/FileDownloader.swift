@@ -30,6 +30,12 @@ nonisolated struct SilentHostError: LocalizedError {
     var errorDescription: String? { String(localized: "The server stopped answering. Try the download again.") }
 }
 
+/// Thrown when the server answered a download with a status outside 2xx.
+/// It carries only the number; the downloader reads no meaning into it.
+nonisolated struct DownloadStatusError: Error, Equatable {
+    let status: Int
+}
+
 /// Downloads files with progress reporting over ONE shared background
 /// URLSession: transfers keep running while the app is backgrounded,
 /// suspended, or killed by the system. Each task's destination is persisted.

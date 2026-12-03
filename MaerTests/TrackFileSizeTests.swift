@@ -206,8 +206,8 @@ struct TrackFileSizeTests {
         // the background session, so the witness takes the status path.
         let missing = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\n"
         let stored = try await store(head: missing, body: Data("not found".utf8), stated: nil)
-        let error = try #require(stored.error as? URLError, "ends with an error: \(String(describing: stored.error))")
-        #expect(error.code == .badServerResponse && stored.bytes == nil)
+        let error = try #require(stored.error as? DownloadStatusError, "ends with the status: \(String(describing: stored.error))")
+        #expect(error.status == 404 && stored.bytes == nil)
         let logStore = try OSLogStore(scope: .currentProcessIdentifier)
         let entries = try logStore.getEntries(at: logStore.position(date: since)).compactMap { $0 as? OSLogEntryLog }
         let lines: [String] = entries.filter { entry in

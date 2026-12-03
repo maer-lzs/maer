@@ -1296,6 +1296,11 @@ final class DownloadManager {
         return true
     }
 
+    /// The sentence of a download that failed on a track.
+    nonisolated static func failureSentence(for error: Error) -> String {
+        String(localized: "Download failed: \(ErrorSentence.of(error))")
+    }
+
     /// The resume data a failed download left: from the silence rule, or
     /// in the error's own information (the resource limit).
     nonisolated static func resumeData(of error: Error) -> Data? {
