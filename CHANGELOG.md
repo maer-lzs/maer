@@ -26,7 +26,8 @@ tick. Syncing keeps trying and the message goes away with the first
 answer. Before, the page said sync was in use while nothing arrived.
 
 **A download the server refuses names the status.** When a server
-answers a download with an error status, the download now says
+answers a download or its details with an error status, the download
+now says
 „Download failed. (404)“ with the status of the server. Before, the
 status was lost and it said „Download failed: Something went wrong.
 Please try again. (-1011)“.

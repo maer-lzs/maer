@@ -1023,7 +1023,7 @@ final class DownloadManager {
             let detail = try await provider.fetchItemDetail(itemId: itemId)
             await download(item: detail, provider: provider, kind: kind)
         } catch {
-            phase[itemId] = .failed(String(localized: "Download failed: \(ErrorSentence.of(error))"))
+            phase[itemId] = .failed(Self.failureSentence(for: error))
             Logger.library.error("DOWNLOAD detail fetch failed for \(itemId, privacy: .public): \(FailureReason.of(error), privacy: .public)")
         }
     }
@@ -1327,12 +1327,15 @@ final class DownloadManager {
         return true
     }
 
-    /// The sentence of a download that failed on a track. A status of the
-    /// server says only that it failed, with the number: right for a 404
-    /// and a 503 alike. Every other failure says its own sentence.
+    /// The sentence of a download that failed, on a track or on its details.
+    /// A status the server or the source answered (`ReportedCode`: the
+    /// file's `DownloadStatusError`, a source's own error with a number)
+    /// says only that it failed, with the number: right for a 404 and a 503
+    /// alike. Every other failure, a system error among them, says its own
+    /// sentence.
     nonisolated static func failureSentence(for error: Error) -> String {
-        if let refused = error as? DownloadStatusError {
-            return ErrorSentence.with(String(localized: "Download failed."), code: refused.status)
+        if let status = (error as? ReportedCode)?.reportedCode {
+            return ErrorSentence.with(String(localized: "Download failed."), code: status)
         }
         return String(localized: "Download failed: \(ErrorSentence.of(error))")
     }
