@@ -496,9 +496,12 @@ struct AccessFollowersTests {
         let signIn = try code("Sources/Networking/MaerSyncSignIn.swift")
         #expect(signIn.components(separatedBy: "AccessFollowers.followAll(by:").count - 1 == 2,
                 "sign-in and sign-out both move the runners")
-        // Every writer of the access, counted over the whole app.
+        // Every writer of the access, counted over the whole app. The fourth
+        // line of sign-in names the key to read the sentence of a token the
+        // keychain did not take (`notStoredSentence`), beside the one place
+        // that writes it; it writes nothing.
         let writers = try Self.accessWriters()
-        #expect(writers == ["Sources/Networking/MaerSyncSignIn.swift": 3],
+        #expect(writers == ["Sources/Networking/MaerSyncSignIn.swift": 4],
                 "a writer of the access outside sign-in and sign-out: \(writers)")
     }
 

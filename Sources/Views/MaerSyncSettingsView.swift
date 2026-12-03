@@ -453,8 +453,7 @@ struct MaerSyncSettingsView: View {
                 // the session holds no access, and the page says why
                 // instead of „Signed in.“.
                 refreshFromSession()
-                setStatus(KeychainStore.notStoredSentence(forKeys: [KeychainKey.maerSyncToken])
-                          ?? ErrorSentence.notStored(status: nil), isError: true)
+                setStatus(MaerSyncSignIn.notStoredSentence ?? ErrorSentence.notStored(status: nil), isError: true)
                 return
             }
             serverURL = access.baseURL.absoluteString

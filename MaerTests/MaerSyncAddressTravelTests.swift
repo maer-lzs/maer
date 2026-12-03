@@ -98,7 +98,9 @@ struct MaerSyncAddressTravelTests {
     func wiring() throws {
         let anmeldung = try sourceText("Sources/Networking/MaerSyncSignIn.swift")
         let store = try #require(anmeldung.range(of: "static func store(_ access: MaerSyncAccess"))
-        let body = String(anmeldung[store.upperBound...].prefix(900))
+        // 1200: the seam `keepToken:` of the signature, which lets a witness
+        // fail the keychain, moved the body; the order checked below stays.
+        let body = String(anmeldung[store.upperBound...].prefix(1200))
         #expect(body.contains("rememberAddress(access)"), "store merkt die Adresse nicht")
         // After the runners followed, so a change of account puts the
         // address into the new account's register, not into the resting one.

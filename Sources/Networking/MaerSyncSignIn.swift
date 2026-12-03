@@ -391,6 +391,13 @@ enum MaerSyncSignIn {
         }
     }
 
+    /// The sentence of a token the keychain did not take, or nil. Here,
+    /// beside `store`, so the key is named only where the access is written
+    /// (fence `AccessFollowersTests.theSeam`).
+    static var notStoredSentence: String? {
+        KeychainStore.notStoredSentence(forKeys: [KeychainKey.maerSyncToken])
+    }
+
     /// Stores what the service accepted, tells the session, and moves every
     /// runner built so far onto the service at once. Together with
     /// `signOut` the only place that writes the access (fence
