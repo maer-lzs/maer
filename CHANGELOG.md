@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A broken speed no longer stops playback.** A playback speed outside
+0.8× to 2.0×, as it could arrive from another device, now plays at the
+nearest speed Mär offers, and a speed of 0 or below at 1.0×. Before, a
+speed of 0 could stop playback while Mär showed it as playing.
+
 **Albums can be removed from Listen Again.** Long-press an album in
 Listen Again on Start or its page and choose „Remove from Listen
 Again“. It stays away until you listen to it again here, or on another

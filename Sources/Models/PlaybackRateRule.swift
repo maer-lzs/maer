@@ -12,14 +12,23 @@ import Foundation
 /// default. The remembered speed is only read, never deleted, so it counts
 /// again when the same title loads as a book.
 nonisolated enum PlaybackRateRule {
-    /// The bounds of the speeds the app offers.
+    /// The bounds of the speeds the app offers: the lowest and the highest
+    /// step of its speed lists (a fence holds the lists to them).
     static let range: ClosedRange<Float> = 0.8...2.0
 
-    /// A speed the player may take.
-    static func kept(_ rate: Float) -> Float { rate }
+    /// A speed the player may take. The player takes any number (measured:
+    /// 0 and -2 stop it while the app counts it as playing, 50 runs at
+    /// 50), and a speed out of the sync or a store passes no menu. A number
+    /// above 0 goes to the nearest bound, a wish too fast or too slow; 0, a
+    /// negative, NaN and infinity are broken data, not a wish, and become
+    /// 1.0. What is stored stays as it is.
+    static func kept(_ rate: Float) -> Float {
+        guard rate.isFinite, rate > 0 else { return 1.0 }
+        return min(max(rate, range.lowerBound), range.upperBound)
+    }
 
     static func atLoad(isMusic: Bool, remembered: Float?, showRate: Float?, fallback: Float) -> Float {
         if isMusic { return 1.0 }
-        return remembered ?? showRate ?? fallback
+        return kept(remembered ?? showRate ?? fallback)
     }
 }

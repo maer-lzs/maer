@@ -796,14 +796,18 @@ final class PlayerViewModel: NSObject, ObservableObject {
         currentTime = startTime
         isFinished = restart ? false : (item.userMediaProgress?.isFinished ?? false)
         // Music at 1.0; else the remembered speed, the show's, the default
-        // (`PlaybackRateRule.atLoad`). The remembered speed stays stored.
+        // (`PlaybackRateRule.atLoad`), kept in the app's range. The
+        // remembered speed stays stored.
         let showRate: Float? = AppStorageKeys.podcastShowId(forEpisodeId: item.id).flatMap {
             AppStorageKeys.float(AppStorageKeys.podcastShowRate($0))
         }
-        playbackRate = PlaybackRateRule.atLoad(isMusic: isMusicItem,
-                                               remembered: AppStorageKeys.float(AppStorageKeys.playbackRate(item.id)),
-                                               showRate: showRate,
-                                               fallback: AppStorageKeys.defaultPlaybackRateValue)
+        let remembered = AppStorageKeys.float(AppStorageKeys.playbackRate(item.id))
+        let fallback = AppStorageKeys.defaultPlaybackRateValue
+        playbackRate = PlaybackRateRule.atLoad(isMusic: isMusicItem, remembered: remembered,
+                                               showRate: showRate, fallback: fallback)
+        if let stored = remembered ?? showRate ?? Optional(fallback), !isMusicItem, playbackRate != stored {
+            Logger.player.notice("PLAYER rate kept asked=\(stored, privacy: .public) kept=\(self.playbackRate, privacy: .public) by=load")
+        }
         updateCurrentChapter()
         updateNowPlayingInfo()
         updateWidgetSnapshot()
@@ -1795,16 +1799,22 @@ final class PlayerViewModel: NSObject, ObservableObject {
     }
 
     func setPlaybackRate(_ rate: Float) {
-        playbackRate = rate
-        if isPlaying { player?.rate = rate }
+        // Every way to the player goes through the rule's range; a kept
+        // speed is also what is stored and travels, never the broken one.
+        let kept = PlaybackRateRule.kept(rate)
+        if kept != rate {
+            Logger.player.notice("PLAYER rate kept asked=\(rate, privacy: .public) kept=\(kept, privacy: .public) by=set")
+        }
+        playbackRate = kept
+        if isPlaying { player?.rate = kept }
         // The widget runs on at the rate of its last snapshot.
         updateWidgetSnapshot()
         // Remember per book.
         if let item {
-            AppStorageKeys.set(rate, for: AppStorageKeys.playbackRate(item.id))
+            AppStorageKeys.set(kept, for: AppStorageKeys.playbackRate(item.id))
             // Choice family: "this title at 1.25×" is a content judgement.
             UserChoiceCloudSync.shared.noteScalar(
-                key: AppStorageKeys.playbackRate(item.id), value: Double(rate))
+                key: AppStorageKeys.playbackRate(item.id), value: Double(kept))
         }
     }
 
