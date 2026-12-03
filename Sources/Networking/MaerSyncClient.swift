@@ -164,8 +164,9 @@ nonisolated enum MaerSyncFailure: Error, Equatable, Sendable {
     /// `retryAfter` is the service's `Retry-After` in seconds, when it
     /// sent one. Never retried by itself.
     case tooManyAttempts(retryAfter: Int?)
-    /// The service is older than this app: it has no key path (404 on
-    /// `/v2/key`) or it answers a request inside the session with 426, the
+    /// The service is older than this app: it answers 426 on `/v2/key`, the
+    /// handshake or the tunnel answers 404, or it answers a request inside
+    /// the session with 426, the
     /// status it gives requests it reads as plain. Retrying cannot help;
     /// the rounds stop and the page says so, until the next sign-in or
     /// start (retrying on every occasion helps nothing against an older service).
@@ -764,7 +765,10 @@ nonisolated enum MaerSyncAnswer {
                   let printed = object["fingerprint"] as? String, printed == computed
             else { throw MaerSyncFailure.unreadable }
             return MaerSyncServiceKey(key: raw, fingerprint: computed, contract: reply.contract.flatMap { Int($0) })
-        case 404, 426: throw MaerSyncFailure.serviceIsOlder
+        // An older service answers 426 here. No service answers 404 on the
+        // key path, so a 404 is an address without the service and stays a
+        // status, which the page says as such.
+        case 426: throw MaerSyncFailure.serviceIsOlder
         case 503 where reason(in: reply.body) == noKeySentence: throw MaerSyncFailure.serviceHasNoKey
         default: throw MaerSyncFailure.status(reply.status)
         }

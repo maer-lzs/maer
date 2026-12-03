@@ -302,7 +302,7 @@ enum MaerSyncSignIn {
         } catch let failure as MaerSyncFailure where failure == .serviceHasNoKey {
             return .serviceHasNoKey
         } catch let failure as MaerSyncFailure where failure == .serviceIsOlder {
-            Logger.library.notice("MAERSYNC sign-in stopped host=\(base.host ?? "-", privacy: .public) reason=no key path; the service is older than this app")
+            Logger.library.notice("MAERSYNC sign-in stopped host=\(base.host ?? "-", privacy: .public) reason=the key path answers 426; the service is older than this app")
             return .serviceIsOlder
         } catch let failure as MaerSyncFailure where failure == .status(403) {
             return .blockedHere
