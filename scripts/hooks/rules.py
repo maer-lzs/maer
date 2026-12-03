@@ -49,6 +49,59 @@ def role_names():
 
 
 ROLES = re.compile(r"\b(" + "|".join(role_names()) + r")\b", re.I)
+
+
+def name_forms():
+    # The boundary of a name as the fence of the sources draws it: no letter,
+    # or a change from lower to upper case, on either side. So a name inside
+    # an identifier in camel case or beside an underscore is found as well,
+    # in each spelling: as written, with a capital, in capitals.
+    forms = []
+    for name in role_names():
+        for spelling in {name, name[:1].upper() + name[1:], name.upper()}:
+            left = r"(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))" if spelling[:1].isupper() else r"(?<![A-Za-z])"
+            right = r"(?:(?![A-Za-z])|(?=[A-Z]))" if spelling[-1:].islower() else r"(?![A-Za-z])"
+            forms.append(left + re.escape(spelling) + right)
+    return re.compile("|".join(forms))
+
+
+NAME_FORMS = name_forms()
+
+
+def names_a_role(text):
+    # Blind to case at a word's edge, as before, and the forms inside an
+    # identifier besides.
+    return bool(ROLES.search(text) or NAME_FORMS.search(text))
+
+
+# The English shapes of the note of a decision live in ONE place as well, the
+# fence of the sources; the hook reads them from there and refuses every
+# commit when it cannot, rather than letting every decision through.
+DECISION_FENCE = os.environ.get("MAER_DECISION_FENCE",
+                                os.path.join(HERE, "..", "..", "MaerTests", "ProjectFileIntegrityTests.swift"))
+
+
+def decision_patterns():
+    try:
+        text = open(DECISION_FENCE, encoding="utf-8").read()
+    except OSError:
+        raise SystemExit(f"rules.py: the shapes of a decision are missing: {DECISION_FENCE}")
+    match = re.search(r"static let decisionPatterns = \[(.*?)\n\s*\]", text, re.S)
+    if not match:
+        raise SystemExit(f"rules.py: no decisionPatterns in {DECISION_FENCE}")
+    shapes = re.findall(r'#"(.*?)"#', match.group(1))
+    if not shapes:
+        raise SystemExit(f"rules.py: no shapes in decisionPatterns in {DECISION_FENCE}")
+    return [re.compile(shape) for shape in shapes]
+
+
+DECISION_SHAPES = decision_patterns()
+
+
+def cites_a_decision(text):
+    return bool(DECISION.search(text) or any(shape.search(text) for shape in DECISION_SHAPES))
+
+
 TRAILER = re.compile(r"^(co-authored-by|generated with|signed-off-by: claude)", re.I | re.M)
 # Technical terms with a hyphen and digits that look like channel codes but
 # name a standard; they are taken out before the search for channel codes.
@@ -122,13 +175,13 @@ def check_message(text):
     allowed = exceptions()
     body = "\n".join(line for line in text.split("\n") if not line.startswith("#"))
     found = []
-    if ROLES.search(body):
+    if names_a_role(body):
         found.append("the message names a role or a person")
     if TRAILER.search(body):
         found.append("the message carries an attribution trailer")
     if CHANNEL_CODE.search(TECH_TERMS.sub(" ", body)) or HASH.search(body):
         found.append("the message carries a channel code or a hash")
-    if DECISION.search(body):
+    if cites_a_decision(body):
         found.append("the message cites a decision")
     if DASH.search(body):
         found.append("the message carries a dash")
@@ -209,7 +262,7 @@ def check_staged():
             continue
         comment = by_line.get(number) if by_line is not None else None
         if comment is not None and not any(h.match(comment) for h in HEADER):
-            if ROLES.search(comment):
+            if names_a_role(comment):
                 found.append(f"a comment names a role or a person: {where}")
             if DASH.search(comment):
                 found.append(f"a comment carries a dash: {where}")
@@ -228,7 +281,7 @@ def main():
         return 0
     if len(sys.argv) >= 3 and sys.argv[1] == "decision":
         # Whether a text carries the note of a decision, for the witnesses.
-        print("hit" if DECISION.search(sys.argv[2]) else "miss")
+        print("hit" if cites_a_decision(sys.argv[2]) else "miss")
         return 0
     if len(sys.argv) >= 3 and sys.argv[1] == "msg":
         found, hints = check_message(open(sys.argv[2], encoding="utf-8").read()), []

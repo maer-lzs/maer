@@ -1938,6 +1938,8 @@ extension ProjectFileIntegrityTests {
     /// behind "per".
     nonisolated static let decisionPatterns = [
         #"(?i)\b(decided|decision)\b[^.]{0,20}[0-9]{2}\.[0-9]{2}\."#,
+        #"(?i)\b(decided|decision)\b[^.]{0,20}\b(?:[0-9]\.[0-9]{1,2}|[0-9]{2}\.[0-9])\.[0-9]{4}\b"#,
+        #"(?i)\b(decided|decision)\b[^.]{0,20}\b[0-9]\.1[0-2]\."#,
         #"(?i)\b(decided|decision)\b[^.]{0,20}\b[0-9]{4}-[0-9]{2}-[0-9]{2}\b"#,
         #"(?i)\(\s*decision"#,
         #"(?i)\bas (agreed|decided)\b"#,

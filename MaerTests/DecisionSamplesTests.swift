@@ -25,5 +25,14 @@ struct DecisionSamplesTests {
         }
         #expect(read >= 10, "the samples were not read: \(read)")
     }
+
+    /// A day of one digit counts with a month of 10 to 12 or with a year. A
+    /// section number of that shape behind "decision" reads as a date too:
+    /// the known price of finding "2.12.", held here so it is not a surprise.
+    @Test("the known limit: a section number 3.10. behind decision reads as a date")
+    func theKnownLimit() {
+        #expect(!ProjectFileIntegrityTests.decisionWords(in: "the decision, see 3.10. for the rows").isEmpty)
+        #expect(ProjectFileIntegrityTests.decisionWords(in: "the decision, see 3.5. for the rows").isEmpty)
+    }
 }
 #endif

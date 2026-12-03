@@ -4,7 +4,11 @@
 # the same shapes in the same text.
 hit decision of 02.12.2026
 hit decision of 2.12.2026
-hit decided on 2.1.
+hit decided on 2.12.
+# A day of one digit with a month of one digit is no date: it reads like a
+# section number (3.5.), so it passes, as a known limit.
+miss decided on 2.1.
+miss the decision, see 3.5. for the rows
 hit decided on 2026-12-02
 hit the step (decision of the owner) stays
 hit as agreed before
