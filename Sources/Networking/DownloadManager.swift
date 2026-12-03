@@ -1016,12 +1016,11 @@ final class DownloadManager {
     /// `phase`, so every surface that already shows a download state shows
     /// this one too. No new channel for a case that has one.
     func startDownload(itemId: String, kind: DownloadKind) async {
-        // A button: the person starts it again, the pause is over.
-        Self.pausedByHand.remove(itemId)
         let provider = source(of: itemId)
         do {
             let detail = try await provider.fetchItemDetail(itemId: itemId)
-            await download(item: detail, provider: provider, kind: kind)
+            // A button: the way by hand, which ends a pause.
+            await downloadByHand(item: detail, provider: provider, kind: kind)
         } catch {
             phase[itemId] = .failed(Self.failureSentence(for: error))
             Logger.library.error("DOWNLOAD detail fetch failed for \(itemId, privacy: .public): \(FailureReason.of(error), privacy: .public)")
@@ -1041,11 +1040,6 @@ final class DownloadManager {
         return try await provider.fetchItemDetail(itemId: item.id)
     }
 
-    /// `kind` is the kind the surface that starts the download shows the
-    /// title as. `nil` only where no surface is involved (the player healing
-    /// its own tracks); such a download is left out of every deletion per
-    /// kind and falls only with its own delete or with deleting everything.
-    ///
     /// A download a person started with a button: after a start the paused
     /// phase is gone and the page offers „Download“, so this is the resume
     /// then, and the pause is over. An automatism goes `download(item:)`,
@@ -1056,6 +1050,11 @@ final class DownloadManager {
         return await download(item: item, provider: provider, kind: kind)
     }
 
+    /// `kind` is the kind the surface that starts the download shows the
+    /// title as. `nil` only where no surface is involved (the player healing
+    /// its own tracks); such a download is left out of every deletion per
+    /// kind and falls only with its own delete or with deleting everything.
+    ///
     /// Returns whether this call began the download: true once it set the
     /// phase to downloading, also when the transfer fails afterwards; false
     /// on every return before that, where it began nothing.
@@ -1334,7 +1333,7 @@ final class DownloadManager {
     /// alike. Every other failure, a system error among them, says its own
     /// sentence.
     nonisolated static func failureSentence(for error: Error) -> String {
-        if let status = (error as? ReportedCode)?.reportedCode {
+        if let status = (error as? ReportedStatus)?.reportedStatus {
             return ErrorSentence.with(String(localized: "Download failed."), code: status)
         }
         return String(localized: "Download failed: \(ErrorSentence.of(error))")

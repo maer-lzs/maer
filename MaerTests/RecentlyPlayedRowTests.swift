@@ -157,7 +157,7 @@ struct RecentlyPlayedRowTests {
         #expect(merged == [.catalogTrack(id: "jam:1"), .album(id: "sub:album:a"), .album(id: "sub:album:d")])
     }
 
-    @Test("an album's moment as a table: the server's where known, else this device's, else none")
+    @Test("an album's moment as a table: the newest of the server's and this device's, else none")
     func albumMomentsAsATable() {
         let server = ["sub:album:a": BookProgress(fraction: 0.2, isFinished: false, lastUpdate: 9_000_000),
                       "sub:album:z": BookProgress(fraction: 0.2, isFinished: false, lastUpdate: 0)]
@@ -166,7 +166,7 @@ struct RecentlyPlayedRowTests {
         let times = RecentlyPlayedRow.albumMoments(["sub:album:a", "sub:album:b", "sub:album:c", "sub:album:z"],
                                                    server: server, positions: positions)
         #expect(times == ["sub:album:a": 9000, "sub:album:b": 3000, "sub:album:z": 4000],
-                "the server wins where it knows a moment; a zero from it leaves the device's; none from either stays undated")
+                "the newer of the two moments; a zero from the server leaves the device's; none from either stays undated")
         // The car and the app with the same inputs give the same row.
         let car = RecentlyPlayedRow.merged(albums: ["sub:album:b", "sub:album:a"], albumTimes: times, continued: [],
                                            stations: [], stationTimes: [:], catalog: [], catalogTimes: [:], limit: 10)

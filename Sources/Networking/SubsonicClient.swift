@@ -162,7 +162,7 @@ struct SubsonicClient {
         self.keyTransportIsSafe = keyTransportIsSafe
     }
 
-    enum SubsonicError: LocalizedError, Equatable, ReportedCode {
+    enum SubsonicError: LocalizedError, Equatable, ReportedStatus {
         case badURL
         case network
         /// The server answered, but not to this device from here: a proxy
@@ -217,6 +217,12 @@ struct SubsonicClient {
             case .http(let code), .api(let code, _): return code
             default: return nil
             }
+        }
+        /// Only the HTTP status: the number of Subsonic's answer (40, 70)
+        /// is the server's word, not a status of the transfer.
+        var reportedStatus: Int? {
+            if case .http(let code) = self { return code }
+            return nil
         }
     }
 

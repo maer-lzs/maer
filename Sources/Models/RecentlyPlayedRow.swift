@@ -144,13 +144,20 @@ nonisolated enum RecentlyPlayedRow {
     }
 
     /// The `albumTimes` argument every surface passes (Start, the music
-    /// tab, the mixed page and the car): the server's moment of an album
-    /// where its progress names one, since it knows what other devices
-    /// heard; else the moment this device last heard it. An album neither
+    /// tab, the mixed page and the car): the newest listen of an album, the
+    /// server's (it knows what other devices heard) or this device's, by the
+    /// same rule as the mark of "Remove from Listen Again"
+    /// (`albumMomentMs`), so an album heard here after its removal comes
+    /// back though the server still names an older listen. An album neither
     /// knows stays undated and keeps its source order.
     static func albumMoments(_ ids: [String], server: [String: BookProgress],
                              positions: [String: [Double]]) -> [String: Double] {
-        deviceTimes(ids, positions: positions).merging(albumTimes(server)) { _, served in served }
+        var times: [String: Double] = [:]
+        for id in Set(ids).union(server.keys) {
+            let ms = albumMomentMs(server: server[id], position: positions[id], album: nil)
+            if let time = knownTime(ms / 1000) { times[id] = time }
+        }
+        return times
     }
 
     /// The music ids that may stand in the row beside the server's shelf:

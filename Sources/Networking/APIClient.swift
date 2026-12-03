@@ -5,7 +5,7 @@
 
 import Foundation
 
-enum APIError: LocalizedError, ReportedCode {
+enum APIError: LocalizedError, ReportedStatus {
     case invalidURL
     case invalidResponse
     case http(Int, String)
@@ -40,6 +40,9 @@ enum APIError: LocalizedError, ReportedCode {
         if case .http(let code, _) = self { return code }
         return nil
     }
+
+    /// The same number: an HTTP status is all this error reports.
+    var reportedStatus: Int? { reportedCode }
 
     /// Condense a raw error body (often a whole HTML or JSON page) into a short,
     /// readable line: strip tags, collapse whitespace, truncate.

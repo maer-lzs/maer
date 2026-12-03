@@ -31,11 +31,13 @@ final class JellyfinClient {
     private var accessToken: Secret?
     private var userId: String?
 
-    enum JellyfinError: LocalizedError, Equatable, ReportedCode {
+    enum JellyfinError: LocalizedError, Equatable, ReportedStatus {
         var reportedCode: Int? {
             if case .http(let code) = self { return code }
             return nil
         }
+        /// The same number: an HTTP status is all this error reports.
+        var reportedStatus: Int? { reportedCode }
 
         case badURL
         case network

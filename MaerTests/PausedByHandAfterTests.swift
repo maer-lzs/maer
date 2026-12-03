@@ -77,7 +77,7 @@ struct PausedByHandAfterTests {
     func theButtonsStartByHand() throws {
         let manager = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"))
         let start = try #require(manager.range(of: "    func startDownload(itemId: String, kind: DownloadKind) async {"))
-        #expect(manager[start.upperBound...].prefix(500).contains("Self.pausedByHand.remove(itemId)"), "the button's start keeps the pause")
+        #expect(manager[start.upperBound...].prefix(500).contains("downloadByHand(item:"), "the button's start keeps the pause")
         for file in ["Sources/Views/BookDetailScreen.swift", "Sources/Views/Music/MusicAlbumView.swift"] {
             let text = try SourceTree.text(SourceTree.root.appendingPathComponent(file))
             #expect(text.contains("downloadManager.downloadByHand(item: detail"), "\(file) starts its download as an automatism")

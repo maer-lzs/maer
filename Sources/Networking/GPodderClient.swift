@@ -10,7 +10,7 @@ import OSLog
 /// Nextcloud GPodder and gpodder.net. Auth: HTTP Basic (login also sets a
 /// session cookie, sent along by the shared cookie store). Pure transport. The
 /// reconcile logic lives in `GPodderSync`.
-enum GPodderError: Error, LocalizedError, ReportedCode {
+enum GPodderError: Error, LocalizedError, ReportedStatus {
     case badURL, network, status(Int), badPayload
     /// A 401 or 403 that survived the login retry: the credentials, or a
     /// block on this network. The number rides along.
@@ -39,6 +39,9 @@ enum GPodderError: Error, LocalizedError, ReportedCode {
         default: return nil
         }
     }
+
+    /// The same number: both carry an HTTP status.
+    var reportedStatus: Int? { reportedCode }
 }
 
 /// An episode action from the server response (`GET episodes`).

@@ -32,9 +32,10 @@ nonisolated struct SilentHostError: LocalizedError {
 
 /// Thrown when the server answered a download with a status outside 2xx.
 /// It carries only the number; the downloader reads no meaning into it.
-nonisolated struct DownloadStatusError: Error, Equatable, ReportedCode {
+nonisolated struct DownloadStatusError: Error, Equatable, ReportedStatus {
     let status: Int
     var reportedCode: Int? { status }
+    var reportedStatus: Int? { status }
 }
 
 /// Downloads files with progress reporting over ONE shared background
