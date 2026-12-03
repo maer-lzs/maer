@@ -578,10 +578,13 @@ nonisolated struct MaerSyncReply: Sendable {
     var refusal: String?
     /// `Retry-After`, on a 429: seconds until the next attempt is taken.
     var retryAfter: String?
+    /// `WWW-Authenticate`, on a 401: the scheme the answer asks for.
+    var authenticate: String?
     var body: Data
 
     init(status: Int, etag: String? = nil, format: String? = nil, session: String? = nil,
-         contract: String? = nil, refusal: String? = nil, retryAfter: String? = nil, body: Data = Data()) {
+         contract: String? = nil, refusal: String? = nil, retryAfter: String? = nil,
+         authenticate: String? = nil, body: Data = Data()) {
         self.status = status
         self.etag = etag
         self.format = format
@@ -589,6 +592,7 @@ nonisolated struct MaerSyncReply: Sendable {
         self.contract = contract
         self.refusal = refusal
         self.retryAfter = retryAfter
+        self.authenticate = authenticate
         self.body = body
     }
 
