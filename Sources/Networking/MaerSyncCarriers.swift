@@ -292,6 +292,8 @@ final class MaerSyncSession {
     /// nothing runs until the next sign-in, or the next start of the app,
     /// which asks once more; the settings page says it from here.
     private(set) var serviceOlder = false
+    /// A status the service answers again and again on a way.
+    private(set) var failing = MaerSyncFailing()
 
     /// Everything that stops the rounds until a person or a new start acts.
     var halted: Bool { unauthorized || keyChange != nil || serviceOlder }

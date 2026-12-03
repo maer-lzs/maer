@@ -35,6 +35,9 @@ struct MaerSyncTunnelTests {
         /// The new key path answers 404, as an address does where no
         /// Mär Sync runs.
         var keyNotFound = false
+        /// The handshake answers 404, as an address does where no Mär Sync
+        /// runs behind the key.
+        var handshakeNotFound = false
         /// Every session is forgotten before the next sealed request.
         var forgetNext = false
         /// What the inner request is answered with.
@@ -49,6 +52,7 @@ struct MaerSyncTunnelTests {
         func set(forgetNext: Bool) { self.forgetNext = forgetNext }
         func set(speaksVersion5: Bool) { self.speaksVersion5 = speaksVersion5 }
         func set(keyNotFound: Bool) { self.keyNotFound = keyNotFound }
+        func set(handshakeNotFound: Bool) { self.handshakeNotFound = handshakeNotFound }
 
         private func response(_ status: Int, _ url: URL, headers: [String: String] = [:]) -> HTTPURLResponse {
             HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!
@@ -60,6 +64,10 @@ struct MaerSyncTunnelTests {
             if url.path.hasSuffix("/v2/key") {
                 if speaksVersion5 { return (Data(), response(426, url)) }
                 if keyNotFound { return (Data(), response(404, url)) }
+            }
+            if handshakeNotFound, url.path.hasSuffix("/v1/session"),
+               request.value(forHTTPHeaderField: "X-Maer-Session") == nil {
+                return (Data(), response(404, url))
             }
             let keyPath = speaksVersion5 ? "/v1/key" : "/v2/key"
             if url.path.hasSuffix(keyPath) {

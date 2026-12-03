@@ -35,12 +35,15 @@ nonisolated enum MaerSyncStanding: Equatable {
     /// The rounds stop until the person decides on the page; signed in
     /// with the switch on read as carrying while nothing travelled.
     case keyChangeOpen
+    /// **The service answers a way with the same status again and again.**
+    case failing(status: Int, since: Date, everyWay: Bool)
 
     static func standing(syncAcrossDevices: Bool,
                          signedIn: Bool,
                          tokenRefused: Bool = false,
                          serviceOlder: Bool = false,
-                         keyChangeOpen: Bool = false) -> MaerSyncStanding {
+                         keyChangeOpen: Bool = false,
+                         failing: MaerSyncFailing = MaerSyncFailing()) -> MaerSyncStanding {
         // The switch stands above everything, as everywhere else.
         guard syncAcrossDevices else { return .switchedOff }
         // An older service answers nothing this app can use, token or not.

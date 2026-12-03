@@ -21,12 +21,14 @@ struct QuietWaysTests {
 
     // MARK: - An older service
 
-    @Test("older service: 426 at the key, 404 at the handshake and 426 on every data path are called by name")
+    @Test("older service: 426 at the key and on every data path is called by name; 404 at the handshake and in the tunnel is a status")
     func anOlderServiceIsNamedWhereTheNumberIsRead() {
         #expect(failure { _ = try MaerSyncAnswer.serviceKey(MaerSyncReply(status: 426)) } == .serviceIsOlder,
                 "G20-1: what Dienst 5 measurably answered on the key")
-        #expect(failure { _ = try MaerSyncAnswer.session(MaerSyncReply(status: 404)) } == .serviceIsOlder)
-        #expect(failure { _ = try MaerSyncAnswer.tunnel(MaerSyncReply(status: 404)) } == .serviceIsOlder)
+        #expect(failure { _ = try MaerSyncAnswer.session(MaerSyncReply(status: 404)) } == .status(404),
+                "no service answers 404 at the handshake")
+        #expect(failure { _ = try MaerSyncAnswer.tunnel(MaerSyncReply(status: 404)) } == .status(404),
+                "no service answers 404 in the tunnel")
         #expect(failure { _ = try MaerSyncAnswer.tunnel(MaerSyncReply(status: 426)) } == .serviceIsOlder)
         #expect(failure { _ = try MaerSyncAnswer.document(MaerSyncReply(status: 426)) } == .serviceIsOlder)
         #expect(failure { _ = try MaerSyncAnswer.written(MaerSyncReply(status: 426)) } == .serviceIsOlder)

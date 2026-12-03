@@ -47,6 +47,8 @@ struct MaerSyncCarrierTests {
         var refuseEveryWrite: String?
         var unauthorized = false
         var offline = false
+        /// Every request is answered with this status while it is set.
+        var failStatus: Int?
         /// The line died under the request: the platform's own error, not a
         /// service answer.
         var lineLost = false
@@ -210,6 +212,7 @@ struct MaerSyncCarrierTests {
             if passwordWithdrawn { throw MaerSyncFailure.passwordChanged }
             if let keyChanged { throw MaerSyncFailure.serviceKeyChanged(held: keyChanged.held, offered: keyChanged.offered) }
             if offline { throw MaerSyncFailure.status(503) }
+            if let failStatus { throw MaerSyncFailure.status(failStatus) }
             if lineLost { throw URLError(.networkConnectionLost) }
             if platformRefuses { throw URLError(.appTransportSecurityRequiresSecureConnection) }
         }

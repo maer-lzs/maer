@@ -136,6 +136,8 @@ struct MaerSyncSettingsView: View {
                         }
                     }
                     .accessibilityIdentifier("maer-sync-token-refused")
+                case .failing:
+                    EmptyView()
                 case .carrying:
                     Label {
                         Text("Sync across devices is on, so what is set up here is in use.")
