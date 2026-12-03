@@ -30,6 +30,11 @@ nonisolated protocol ReportedStatus: ReportedCode {
     var reportedStatus: Int? { get }
 }
 
+extension ErrorSentence {
+    /// The sentence of a sign-in the keychain did not take.
+    static func notStored(status: Int32?) -> String { "" }
+}
+
 nonisolated enum ErrorSentence {
     /// A sentence and the number the system or the server reported:
     /// `"<sentence> (<code>)"`; without a number, the sentence alone.

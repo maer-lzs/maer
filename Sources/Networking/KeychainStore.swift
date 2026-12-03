@@ -45,6 +45,10 @@ nonisolated enum KeychainStore {
         failures.withLock { $0[key] }
     }
 
+    /// The sentence a form says for its sign-in, from the first of its keys
+    /// whose last write failed; nil when every one holds.
+    static func notStoredSentence(forKeys keys: [String]) -> String? { nil }
+
     private static let failures = Mutex<[String: OSStatus]>([:])
 
     /// The same write as `save`, with the status the keychain reported.

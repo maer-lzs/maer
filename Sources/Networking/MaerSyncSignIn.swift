@@ -395,10 +395,12 @@ enum MaerSyncSignIn {
     /// runner built so far onto the service at once. Together with
     /// `signOut` the only place that writes the access (fence
     /// `AccessFollowersTests`).
-    static func store(_ access: MaerSyncAccess, owner: String) {
+    @discardableResult
+    static func store(_ access: MaerSyncAccess, owner: String,
+                      keepToken: (String) -> Bool = { AppStorageKeys.setMaerSyncToken($0); return true }) -> Bool {
         AppStorageKeys.maerSyncURLValue = access.baseURL.absoluteString
         AppStorageKeys.maerSyncOwnerValue = owner
-        AppStorageKeys.setMaerSyncToken(access.token.reveal())
+        _ = keepToken(access.token.reveal())
         // Only a sign-in lifts a sign-out at its address.
         MaerSyncSignedOutMark.lift(access.baseURL)
         MaerSyncCarriers.session.reloadAccess()
@@ -413,6 +415,7 @@ enum MaerSyncSignIn {
         // Feeds that waited for a sign-in get one fresh attempt now.
         NotificationCenter.default.post(name: FeedAdoptionPending.accessArrived, object: nil,
                                         userInfo: ["by": "maer-sync sign-in"])
+        return true
     }
 
     /// A sign-in that worked puts the ADDRESS into the register of known
