@@ -52,6 +52,9 @@ struct PlaybackRateRangeTests {
                 .split(separator: ",").compactMap { Float($0.trimmingCharacters(in: .whitespaces)) }
             #expect(numbers.min() == PlaybackRateRule.range.lowerBound && numbers.max() == PlaybackRateRule.range.upperBound,
                     "\(file): \(numbers)")
+            // The same steps in every list: a show at one speed reads the
+            // same step in the player's menu.
+            #expect(numbers == SpeedMenu.rates.map(Float.init), "\(file) offers other steps: \(numbers)")
         }
     }
 }
