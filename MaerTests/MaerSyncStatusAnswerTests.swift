@@ -65,9 +65,28 @@ struct MaerSyncStatusAnswerTests {
 
     @Test("the sentence of both buttons names the status, from one place")
     func theSentenceNamesTheStatus() {
-        for status in answers {
+        for status in answers where status != 404 {
             #expect(MaerSyncSignIn.sentence(answeredWithError: status)
                     == ErrorSentence.with(String(localized: "The service answered with an error."), code: status))
+        }
+    }
+
+    /// The usual 404 is an address where no Mär Sync runs; the sentence
+    /// leads to checking the address, with the status behind it.
+    @Test("a 404 says that no Mär Sync service answers at this address, with the status")
+    func aNotFoundSaysTheAddress() {
+        #expect(MaerSyncSignIn.sentence(answeredWithError: 404)
+                == ErrorSentence.with(String(localized: "No Mär Sync service answers at this address."), code: 404))
+    }
+
+    @Test("the sentence of an address without the service is in German as chosen, and in Spanish, French and Italian", .needsTheSources)
+    func theAddressSentenceIsTranslated() throws {
+        let key = "No Mär Sync service answers at this address."
+        let values = try CatalogValues.all().filter { $0.catalog == "Localizable" && $0.key == key && $0.part.isEmpty }
+        #expect(values.first { $0.language == "de" }?.text == "An dieser Adresse antwortet kein Mär-Sync-Dienst.")
+        for language in ["es", "fr", "it"] {
+            let text = values.first { $0.language == language }?.text ?? ""
+            #expect(!text.isEmpty && text != key, "\(language): \(text)")
         }
     }
 
