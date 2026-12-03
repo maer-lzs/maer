@@ -84,6 +84,11 @@ struct PodcastShowSettingsSheet: View {
     /// saved speed stays visible and valid until the person picks another.
     private var shownRates: [Float] { Self.shownRates(rates, saved: rate) }
 
+    /// The picker's choice: it shows the kept speed, and only a pick writes.
+    private var speedSelection: Binding<Float?> {
+        Binding(get: { Self.shownSelection(rate) }, set: { rate = $0 })
+    }
+
     /// The step the picker shows as chosen for a saved speed: a speed outside
     /// the range (0 or 50 out of the sync) shows as the speed the player
     /// plays it at (`PlaybackRateRule.kept`), so a step is chosen. Only the
@@ -204,7 +209,7 @@ struct PodcastShowSettingsSheet: View {
                     }
                 }
                 Section("Playback Speed") {
-                    Picker("Speed", selection: Binding(get: { Self.shownSelection(rate) }, set: { rate = $0 })) {
+                    Picker("Speed", selection: speedSelection) {
                         Text("Default").tag(Float?.none)
                         ForEach(shownRates, id: \.self) { r in
                             Text(String(format: "%g×", r)).tag(Float?.some(r))

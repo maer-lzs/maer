@@ -57,7 +57,8 @@ struct AlbumTimeAndStatusTests {
     @Test("the picker reads the kept speed through its getter, and opening the sheet leaves the store as it is", .needsTheSources)
     func openingWritesNothing() throws {
         let sheet = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/PodcastShowSettingsSheet.swift"))
-        #expect(sheet.contains("Picker(\"Speed\", selection: Binding(get: { Self.shownSelection(rate) }, set: { rate = $0 }))"),
+        #expect(sheet.contains("Picker(\"Speed\", selection: speedSelection)")
+                    && sheet.contains("Binding(get: { Self.shownSelection(rate) }, set: { rate = $0 })"),
                 "the picker binds the stored value itself")
         #expect(sheet.contains("rate = AppStorageKeys.float(AppStorageKeys.podcastShowRate(showId))"),
                 "the sheet does not load the stored value as it is")
