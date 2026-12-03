@@ -110,7 +110,7 @@ enum SharedRows {
     /// list at the moment it was heard, a server playlist at its stand or
     /// its shuffle from the card, whichever is newer; nil for an album
     /// (the row shows the server's shelf, the remove would not hold).
-    static func listenAgainTile(_ id: String) -> ListenAgainTile? {
+    static func listenAgainTile(_ id: String, album: LibraryItem? = nil) -> ListenAgainTile? {
         let plays = PlaylistPlaysStore.moments()
         if listenAgainList(id) != nil {
             return ListenAgainTile(id: id, momentMs: plays[id] ?? 0)

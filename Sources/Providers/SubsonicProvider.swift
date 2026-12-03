@@ -1348,7 +1348,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         albums.map { libraryItem(from: $0) }
     }
 
-    nonisolated private static func libraryItem(from album: SubsonicAlbum) -> LibraryItem {
+    nonisolated static func libraryItem(from album: SubsonicAlbum) -> LibraryItem {
         LibraryItem(
             id: Self.itemId(albumId: album.id),
             media: LibraryItemMedia(

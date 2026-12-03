@@ -227,6 +227,10 @@ nonisolated struct LibraryItem: Codable, Identifiable, Equatable {
     let id: String
     var media: LibraryItemMedia?
     let addedAt: Double?
+    /// When the server last saw this album played (ms), where its shelf
+    /// says so: Jellyfin `UserData.LastPlayedDate`, OpenSubsonic `played`.
+    /// Also a play on another client; absent elsewhere.
+    var lastPlayedAt: Double? = nil
 
     var title: String {
         media?.metadata?.title ?? String(localized: "Unknown Title")

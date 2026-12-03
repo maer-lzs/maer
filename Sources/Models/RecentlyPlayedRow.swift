@@ -96,6 +96,15 @@ nonisolated enum RecentlyPlayedRow {
         seconds > 0 ? seconds : nil
     }
 
+    /// The moment "Remove from Listen Again" marks for an album (ms).
+    static func albumMomentMs(server: BookProgress?, position: [Double]?, album: LibraryItem?) -> Double { 0 }
+
+    /// The time of each album of the server's shelf that names one (s).
+    static func shelfTimes(_ albums: [LibraryItem]) -> [String: Double] { [:] }
+
+    /// The albums of the shelf a "Remove from Listen Again" did not take.
+    static func shelfAlbums(_ ids: [String], times: [String: Double], hidden: [String: Double]) -> [String] { ids }
+
     /// The `albumTimes` argument, built from the progress the music surfaces
     /// hold. Every surface asks this instead of writing the mapping again.
     static func albumTimes(_ progress: [String: BookProgress]) -> [String: Double] {

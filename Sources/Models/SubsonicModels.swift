@@ -204,11 +204,14 @@ nonisolated struct SubsonicAlbum: Decodable, Identifiable {
     let created: String?
     /// OpenSubsonic: release MBID. Key into the Cover Art Archive.
     let musicBrainzId: String?
+    /// OpenSubsonic: when the album was last played, ISO-8601; a server
+    /// without OpenSubsonic sends nothing.
+    var played: String? = nil
     let song: [SubsonicSong]?
 
     enum CodingKeys: String, CodingKey {
         case id, name, artist, artistId, coverArt, songCount, duration, year,
-             genre, created, musicBrainzId, song
+             genre, created, musicBrainzId, played, song
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
