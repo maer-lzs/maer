@@ -84,6 +84,9 @@ struct PodcastShowSettingsSheet: View {
     /// saved speed stays visible and valid until the person picks another.
     private var shownRates: [Float] { Self.shownRates(rates, saved: rate) }
 
+    /// The step the picker shows as chosen for a saved speed.
+    static func shownSelection(_ saved: Float?) -> Float? { saved }
+
     /// A saved speed outside the range the player takes (0 or 50 out of the
     /// sync) is no step: the player plays it kept, so the sheet does not
     /// offer it either.

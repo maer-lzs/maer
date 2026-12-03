@@ -44,6 +44,26 @@ struct AlbumTimeAndStatusTests {
         #expect(PodcastShowSettingsSheet.shownRates(rates, saved: 1.2) == [0.8, 1.0, 1.1, 1.2, 1.25, 1.5, 1.75, 2.0])
     }
 
+    @Test("the picker shows the speed the player plays for a broken saved one; a speed in range and none stay")
+    func thePickerShowsTheKeptSpeed() {
+        #expect(PodcastShowSettingsSheet.shownSelection(0) == 1.0, "0 plays at 1.0")
+        #expect(PodcastShowSettingsSheet.shownSelection(50) == 2.0, "50 plays at 2.0")
+        #expect(PodcastShowSettingsSheet.shownSelection(1.2) == 1.2)
+        #expect(PodcastShowSettingsSheet.shownSelection(nil) == nil, "no own speed: the default")
+    }
+
+    /// Opening the sheet writes nothing: the state keeps the stored value, and
+    /// only the picker's getter shows the kept one, so no change fires.
+    @Test("the picker reads the kept speed through its getter, and opening the sheet leaves the store as it is", .needsTheSources)
+    func openingWritesNothing() throws {
+        let sheet = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/PodcastShowSettingsSheet.swift"))
+        #expect(sheet.contains("Picker(\"Speed\", selection: Binding(get: { Self.shownSelection(rate) }, set: { rate = $0 }))"),
+                "the picker binds the stored value itself")
+        #expect(sheet.contains("rate = AppStorageKeys.float(AppStorageKeys.podcastShowRate(showId))"),
+                "the sheet does not load the stored value as it is")
+        #expect(!sheet.contains("Picker(\"Speed\", selection: $rate)"), "the picker still binds the stored value")
+    }
+
     @Test("the short form is for a status of the transfer; a number of Subsonic's answer keeps its sentence")
     func theShortFormIsForAStatus() {
         let api = SubsonicClient.SubsonicError.api(code: 40, message: "Wrong username or password.")
