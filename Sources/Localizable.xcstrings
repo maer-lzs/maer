@@ -22851,6 +22851,34 @@
         }
       }
     },
+    "Nothing was lost: the device keeps what it wrote and tries again at the next occasion. A pot that shrank or a format the service holds newer is not something this device decides on its own." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts ist verloren: das Gerät behält, was es geschrieben hat, und versucht es beim nächsten Anlass erneut. Ein geschrumpfter Stand oder ein Format, das der Dienst neuer hält, entscheidet dieses Gerät nicht allein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se ha perdido nada: el dispositivo conserva lo que escribió y lo vuelve a intentar en la próxima ocasión. Un estado que se ha reducido o un formato que el servicio tiene más nuevo no es algo que este dispositivo decida por sí solo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a été perdu : l’appareil conserve ce qu’il a écrit et réessaie à la prochaine occasion. Un quota qui a diminué ou un format plus récent sur le service, cet appareil n’en décide pas seul."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non si è perso nulla: il dispositivo conserva ciò che ha scritto e riprova alla prossima occasione. Un contenitore che si è ridotto o un formato che il servizio ha più recente non sono cose che questo dispositivo decide da solo."
+          }
+        }
+      }
+    },
     "Nothing was lost. This device syncs again once Mär is updated." : {
       "comment" : "Mär Sync page, under a refusal: the kind rests because the service holds a newer form; it writes again only after an update of this app.",
       "localizations" : {
@@ -22876,34 +22904,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Non è andato perso nulla. Questo dispositivo si sincronizza di nuovo non appena Mär viene aggiornato."
-          }
-        }
-      }
-    },
-    "Nothing was lost: the device keeps what it wrote and tries again at the next occasion. A pot that shrank or a format the service holds newer is not something this device decides on its own." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nichts ist verloren: das Gerät behält, was es geschrieben hat, und versucht es beim nächsten Anlass erneut. Ein geschrumpfter Stand oder ein Format, das der Dienst neuer hält, entscheidet dieses Gerät nicht allein."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "No se ha perdido nada: el dispositivo conserva lo que escribió y lo vuelve a intentar en la próxima ocasión. Un estado que se ha reducido o un formato que el servicio tiene más nuevo no es algo que este dispositivo decida por sí solo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rien n’a été perdu : l’appareil conserve ce qu’il a écrit et réessaie à la prochaine occasion. Un quota qui a diminué ou un format plus récent sur le service, cet appareil n’en décide pas seul."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Non si è perso nulla: il dispositivo conserva ciò che ha scritto e riprova alla prossima occasione. Un contenitore che si è ridotto o un formato che il servizio ha più recente non sono cose che questo dispositivo decide da solo."
           }
         }
       }
