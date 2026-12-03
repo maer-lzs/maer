@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Mär Sync says when it waits for an update.** When another of your
+devices already syncs with a newer version of Mär, this device stops
+writing that part until you update it too. The Mär Sync page now says
+„Nothing was lost. This device syncs again once Mär is updated.“
+instead of promising to try again at the next occasion.
+
 **A sign-in the keychain could not keep says so.** When the keychain
 does not take your Audiobookshelf sign-in, Mär says „The sign-in could
 not be stored in the keychain.“ with the code of the keychain. If the

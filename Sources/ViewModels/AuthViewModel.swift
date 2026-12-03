@@ -564,6 +564,7 @@ final class AuthViewModel: ObservableObject {
         needsReauth = false
         accessUnknown = false
         apiClient.accessUnknown = false
+        signInNotKept = nil
         Logger.library.notice("ABS logout by USER — token removed from the keychain")
         AppSession.shared.notifySourcesChanged()
         Task { await Self.forgetFormerServer() }

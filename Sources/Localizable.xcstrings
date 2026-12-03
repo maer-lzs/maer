@@ -22851,6 +22851,35 @@
         }
       }
     },
+    "Nothing was lost. This device syncs again once Mär is updated." : {
+      "comment" : "Mär Sync page, under a refusal: the kind rests because the service holds a newer form; it writes again only after an update of this app.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts ist verloren. Dieses Gerät gleicht wieder ab, sobald Mär aktualisiert ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se ha perdido nada. Este dispositivo volverá a sincronizar en cuanto Mär se actualice."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n'est perdu. Cet appareil se synchronise à nouveau dès que Mär est mis à jour."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non è andato perso nulla. Questo dispositivo si sincronizza di nuovo non appena Mär viene aggiornato."
+          }
+        }
+      }
+    },
     "Nothing was lost: the device keeps what it wrote and tries again at the next occasion. A pot that shrank or a format the service holds newer is not something this device decides on its own." : {
       "localizations" : {
         "de" : {

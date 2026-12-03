@@ -297,6 +297,30 @@ struct ABSSignInSwitchTests {
         #expect(auth.signInNotKept == nil, "a sign-in that stored its token leaves the sentence")
     }
 
+    /// A sign-out ends the sign-in the sentence spoke of, as it resets every
+    /// other state of the session.
+    @Test("a sign-out ends the sentence of a token not kept")
+    func aSignOutEndsTheSentence() async throws {
+        let stand = Stand()
+        defer { stand.restore() }
+        KeychainStore.delete(forKey: KeychainKey.serverURL)
+        KeychainStore.delete(forKey: KeychainKey.apiToken)
+        let server = try await ABSLoopback.start(login: .accept("token-of-b"), libraries: .accept)
+        defer { server.stop() }
+        let auth = AuthViewModel(read: { _ in .missing }, saveAddress: { address in
+            KeychainStore.save(address, forKey: KeychainKey.serverURL)
+            return true
+        }, storeToken: { _ in .none })
+        auth.serverURLString = server.address
+        auth.loginMode = .password
+        auth.username = "hoerer"
+        auth.password = "passwort-fuer-b"
+        await auth.connect()
+        #expect(auth.signInNotKept != nil, "the precondition: the sentence stands")
+        auth.logout()
+        #expect(auth.signInNotKept == nil, "the sentence outlived the sign-out")
+    }
+
     @Test("the card of the session shows a token not kept", .needsTheSources)
     func theCardShowsATokenNotKept() throws {
         let card = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/AbsSessionStateBanner.swift"))

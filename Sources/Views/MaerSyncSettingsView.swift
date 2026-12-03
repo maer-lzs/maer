@@ -499,15 +499,15 @@ struct MaerSyncSettingsView: View {
     /// What the page reads off the session, read again after every change
     /// this page makes: the last refusal, the refused token, the withdrawn
     /// password and an older service.
-    /// The sentence under a refusal, chosen by the rule. Until the wording
-    /// of a resting kind is set, both cases say today's sentence.
+    /// The sentence under a refusal, chosen by the rule: a kind that rests
+    /// writes again only after an update of this app, so it does not say
+    /// that it tries again (wording of 2.12.2026).
     private func refusalFooterText(_ footer: MaerSyncRefusalFooter) -> Text {
         switch footer {
         case .triesAgain:
             Text("Nothing was lost: the device keeps what it wrote and tries again at the next occasion. A pot that shrank or a format the service holds newer is not something this device decides on its own.")
         case .waitsForUpdate:
-            // Today's sentence until the wording of a resting kind is set.
-            Text("Nothing was lost: the device keeps what it wrote and tries again at the next occasion. A pot that shrank or a format the service holds newer is not something this device decides on its own.")
+            Text("Nothing was lost. This device syncs again once Mär is updated.")
         }
     }
 
