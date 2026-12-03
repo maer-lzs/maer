@@ -398,12 +398,13 @@ struct AutoDownloadByHandTests {
 
     @Test("the rule: a phase or a partial folder the run did not begin is not taken, everything else is")
     func theRule() {
-        #expect(PodcastAutoDownloadRules.takes(hasPhase: false, partial: false, begunByRun: false))
-        #expect(!PodcastAutoDownloadRules.takes(hasPhase: true, partial: false, begunByRun: false), "a phase by hand")
-        #expect(!PodcastAutoDownloadRules.takes(hasPhase: false, partial: true, begunByRun: false), "a partial folder by hand")
-        #expect(!PodcastAutoDownloadRules.takes(hasPhase: true, partial: true, begunByRun: false))
-        #expect(PodcastAutoDownloadRules.takes(hasPhase: true, partial: false, begunByRun: true), "an own phase")
-        #expect(PodcastAutoDownloadRules.takes(hasPhase: false, partial: true, begunByRun: true), "an own partial folder")
+        #expect(PodcastAutoDownloadRules.takes(hasPhase: false, partial: false, begunByRun: false, pausedByHand: false))
+        #expect(!PodcastAutoDownloadRules.takes(hasPhase: true, partial: false, begunByRun: false, pausedByHand: false), "a phase by hand")
+        #expect(!PodcastAutoDownloadRules.takes(hasPhase: false, partial: true, begunByRun: false, pausedByHand: false), "a partial folder by hand")
+        #expect(!PodcastAutoDownloadRules.takes(hasPhase: true, partial: true, begunByRun: false, pausedByHand: false))
+        #expect(PodcastAutoDownloadRules.takes(hasPhase: true, partial: false, begunByRun: true, pausedByHand: false), "an own running phase")
+        #expect(!PodcastAutoDownloadRules.takes(hasPhase: true, partial: false, begunByRun: true, pausedByHand: true), "an own phase paused by hand")
+        #expect(PodcastAutoDownloadRules.takes(hasPhase: false, partial: true, begunByRun: true, pausedByHand: false), "an own partial folder")
     }
 
     @Test("the run reads the answer of its download, and writes its entry in one place", .needsTheSources)

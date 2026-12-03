@@ -244,7 +244,7 @@ nonisolated enum PodcastAutoDownloadRules {
     /// (running, paused, failed) or a partial folder the run did not begin
     /// belongs to a download by hand, and the run leaves it; without either,
     /// or with its own, it takes the episode.
-    static func takes(hasPhase: Bool, partial: Bool, begunByRun: Bool) -> Bool {
+    static func takes(hasPhase: Bool, partial: Bool, begunByRun: Bool, pausedByHand: Bool) -> Bool {
         hasPhase || partial ? begunByRun : true
     }
 }

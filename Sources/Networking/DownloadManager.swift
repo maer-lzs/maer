@@ -636,6 +636,11 @@ final class DownloadManager {
         phase[detail.id] = .paused(0)
     }
     func _testClearRemnants(_ remnants: [String: Date], now: Date) { clearOldRemnants(remnants, now: now) }
+    /// For witnesses: a download held as running, without a transfer.
+    func _testHoldAsDownloading(_ detail: LibraryItemDetail, provider: (any AudioProvider)?) {
+        controls[detail.id] = DownloadControl(detail: detail, provider: provider)
+        phase[detail.id] = .downloading(0)
+    }
     #endif
 
     /// The size of every download, measured on the disk, and their sum. Run
@@ -725,6 +730,15 @@ final class DownloadManager {
         let files = (try? FileManager.default.contentsOfDirectory(
             at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
         return !files.isEmpty
+    }
+
+    /// Downloads paused by hand. The phase lives in memory; this lasts a
+    /// start, so the automatic run leaves a paused episode until the person
+    /// resumes, cancels or deletes it. This device's own record.
+    static let pausedByHandKey = "downloadsPausedByHand"
+    static var pausedByHand: Set<String> {
+        get { Set(AppStorageKeys.stringArray(pausedByHandKey) ?? []) }
+        set { AppStorageKeys.set(Array(newValue), for: pausedByHandKey) }
     }
 
     /// Pause: cancel the current track transfer, keeping resume data.
