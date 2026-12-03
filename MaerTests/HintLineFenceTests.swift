@@ -21,7 +21,7 @@ import Foundation
         "SyncHistoryView.swift": (1, "the guard note of a history entry, in the entry's caption rhythm"),
         "ShowAccessRefusedBanner.swift": (1, "the symbol of a banner title, not a sentence"),
         "CoverGlyphStack.swift": (1, "the one alert tone of the marks (GlyphTone.alert): a failed download and a refused feed, no sentence"),
-        "AbsSessionStateBanner.swift": (1, "the symbol of a banner title, orange only while a sign-in is asked for"),
+        "AbsSessionStateBanner.swift": (2, "the symbol of a banner title, orange only while a sign-in is asked for, and the key of a sign-in the keychain did not keep: both warn that the next start asks again"),
         "MediaType+Tint.swift": (1, "the audiobooks' type colour, no hint"),
     ]
 
