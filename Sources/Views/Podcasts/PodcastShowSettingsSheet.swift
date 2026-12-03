@@ -77,7 +77,15 @@ struct PodcastShowSettingsSheet: View {
     @State private var notify = true
     /// The show's own value per field; a missing field follows all shows.
     @State private var own: [PodcastGeneralField: String] = [:]
-    private let rates: [Float] = [0.8, 1.0, 1.1, 1.2, 1.5, 1.75, 2.0]
+    private let rates: [Float] = [0.8, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0]
+
+    /// The steps the picker shows: the app's, and a saved speed of this
+    /// show that is not one of them (an earlier list offered 1.2), so the
+    /// saved speed stays visible and valid until the person picks another.
+    private var shownRates: [Float] {
+        guard let rate, !rates.contains(rate) else { return rates }
+        return (rates + [rate]).sorted()
+    }
 
     /// In order with All the automatism can load the whole archive: the
     /// sheet says so from the values the show acts on, its own or those of
@@ -183,7 +191,7 @@ struct PodcastShowSettingsSheet: View {
                 Section("Playback Speed") {
                     Picker("Speed", selection: $rate) {
                         Text("Default").tag(Float?.none)
-                        ForEach(rates, id: \.self) { r in
+                        ForEach(shownRates, id: \.self) { r in
                             Text(String(format: "%g×", r)).tag(Float?.some(r))
                         }
                     }
