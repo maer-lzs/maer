@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Testing Mär Sync on a wrong address says so.** When you test the
+connection to an address where no Mär Sync service runs, such as a web
+page, the Mär Sync page now says „No Mär Sync service answers at this
+address. (404)“ instead of „The service answered with an error. (404)“,
+so you know to check the address. Every other status keeps its sentence.
+
 **A refused Mär Sync write is said in your language.** When the Mär
 Sync service refuses a write, the Mär Sync page now says only when it
 happened, „The service refused a write on …“, and the line below says

@@ -150,7 +150,12 @@ enum MaerSyncSignIn {
     /// the status behind it. Pure, so the two buttons cannot tell two
     /// stories about one status.
     nonisolated static func sentence(answeredWithError status: Int) -> String {
-        ErrorSentence.with(String(localized: "The service answered with an error."), code: status)
+        // The usual 404 is an address where no Mär Sync runs, such as a
+        // web page; the sentence leads to checking the address.
+        if status == 404 {
+            return ErrorSentence.with(String(localized: "No Mär Sync service answers at this address."), code: status)
+        }
+        return ErrorSentence.with(String(localized: "The service answered with an error."), code: status)
     }
 
     /// The sentence both buttons show for an answer that did not read: the

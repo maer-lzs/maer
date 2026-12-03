@@ -20756,6 +20756,35 @@
         }
       }
     },
+    "No Mär Sync service answers at this address." : {
+      "comment" : "Mär Sync, test of the connection or sign-in: the address answered 404, so no Mär Sync service runs there. The status follows in brackets.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An dieser Adresse antwortet kein Mär-Sync-Dienst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En esta dirección no responde ningún servicio de Mär Sync."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun service Mär Sync ne répond à cette adresse."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A questo indirizzo non risponde nessun servizio Mär Sync."
+          }
+        }
+      }
+    },
     "No matches in your library." : {
       "localizations" : {
         "de" : {
