@@ -33,18 +33,29 @@ struct DownloadStatusSentenceTests {
         let offline = URLError(.notConnectedToInternet)
         #expect(DownloadManager.failureSentence(for: offline)
                 == String(localized: "Download failed: \(ErrorSentence.of(offline))"))
+        let unread = APIError.decoding("no field")
+        #expect(DownloadManager.failureSentence(for: unread)
+                == String(localized: "Download failed: \(ErrorSentence.of(unread))"), "a source's error without a status")
+    }
+
+    @Test("the details of a download refused with a status say that it failed, with the status")
+    func theDetailsStatusSaysItFailed() {
+        #expect(DownloadManager.failureSentence(for: APIError.http(404, "<html>gone</html>"))
+                == ErrorSentence.with(String(localized: "Download failed."), code: 404))
     }
 
     /// The function is witnessed alone; this fence holds that the failure of
-    /// a track in the download manager takes exactly it.
-    @Test("the failure of a track takes the sentence from the one function", .needsTheSources)
+    /// a track and the failure of the details take exactly it.
+    @Test("the failure of a track and of the details take the sentence from the one function", .needsTheSources)
     func theTrackFailureTakesTheFunction() throws {
         let manager = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"))
-        #expect(manager.components(separatedBy: "phase[itemId] = .failed(Self.failureSentence(for: error))").count - 1 == 1,
-                "the failure of a track does not take the function")
+        #expect(manager.components(separatedBy: "phase[itemId] = .failed(Self.failureSentence(for: error))").count - 1 == 2,
+                "the failure of a track or of the details does not take the function")
         let failure = try #require(manager.range(of: "// Keep partial files: the next attempt fetches only missing tracks,"))
         #expect(manager[failure.upperBound...].prefix(700).contains(".failed(Self.failureSentence(for: error))"),
                 "the function is not on the way of a track that failed")
+        #expect(!manager.contains("\"Download failed: \\(ErrorSentence.of(error))\"))\n            Logger.library.error(\"DOWNLOAD detail fetch failed"),
+                "the details still say the long sentence")
     }
 
     @Test("the sentence is in German as chosen, and in Spanish, French and Italian", .needsTheSources)
