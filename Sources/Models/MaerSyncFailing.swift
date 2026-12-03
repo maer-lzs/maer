@@ -58,8 +58,11 @@ nonisolated struct MaerSyncFailing: Equatable {
         }
     }
 
-    /// Keeps only the rows of these ways.
-    mutating func keep(only asked: Set<String>) {}
+    /// Keeps only the rows of these ways: a way nobody asks any more (a
+    /// fetch after a refusal that no longer comes) cannot stand for one.
+    mutating func keep(only asked: Set<String>) {
+        ways = ways.filter { asked.contains($0.key) }
+    }
 
     private var failingRows: [Row] {
         ways.values.compactMap { $0 }.filter { $0.count >= Self.repeats }

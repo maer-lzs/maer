@@ -303,8 +303,12 @@ final class MaerSyncSession {
         }
     }
 
+    /// The ways a round asked; at its end the rows of every other way go.
+    private var askedThisRound: Set<String> = []
+
     /// A way of the sync went through: its row of failures ends.
     private func answered(on what: String) {
+        askedThisRound.insert(what)
         failing.record(.answered, on: what, at: Date(timeIntervalSince1970: clock()))
     }
 
@@ -775,6 +779,8 @@ final class MaerSyncSession {
         unauthorized = false
         passwordWithdrawn = false
         keyChange = nil
+        // The rows were met under the old access; the new one asks anew.
+        failing = MaerSyncFailing()
         serviceOlder = false
         // A refusal belongs to the access it was given under; the page
         // showed one frozen across a sign-out and a sign-in. A kind still
@@ -930,6 +936,7 @@ final class MaerSyncSession {
             defer { self.activeRounds -= 1 }
             await previous?.value
             guard let access = self.access, !self.halted else { return }
+            self.askedThisRound = []
             self.checkEchoes(insideRound: true)
             if !self.announcer.isOpen { self.openSocket(access) }
             // After an identity change the new account is read first; its
@@ -948,6 +955,8 @@ final class MaerSyncSession {
             if await self.takePlaylists(by: caller) { self.onPlaylistsChange?() }
             if await self.takeChoices(by: caller) { self.onChoicesChange?() }
             for family in self.families { await self.take(family, by: caller) }
+            // A way this round did not ask cannot keep a row that fails.
+            self.failing.keep(only: self.askedThisRound)
         }
         refreshRun = run
         await run.value
@@ -1680,6 +1689,7 @@ final class MaerSyncSession {
 
     private func note(_ error: Error, on what: String, by caller: String) {
         // Every failure of a way counts in its row; only a status counts up.
+        askedThisRound.insert(what)
         failing.record(MaerSyncFailing.outcome(of: error), on: what, at: Date(timeIntervalSince1970: clock()))
         // A token withdrawn by a password change stops the rounds the same
         // way; the reason stays in the log line.
