@@ -263,7 +263,41 @@ struct ABSSignInSwitchTests {
         #expect(saved.count == 2 && saved.last == "https://abs.a.example", "the address before did not go back: \(saved)")
         #expect(KeychainStore.load(forKey: KeychainKey.serverURL) == "https://abs.a.example")
         #expect(KeychainStore.load(forKey: KeychainKey.apiToken) == "token-of-a")
-        #expect(auth.errorMessage == String(localized: "The sign-in could not be stored on this device. You stay signed in as before."))
+        #expect(auth.errorMessage == String(localized: "The sign-in could not be stored in the keychain."))
+    }
+
+    /// The quiet case: the sign-in succeeds, the keychain takes its token
+    /// not and none stood before. The token holds until the app ends; the
+    /// card of the session says so, until a sign-in stores the token.
+    @Test("a sign-in whose token the keychain does not take succeeds and says so, until a sign-in stores it")
+    func aTokenNotKeptIsSaid() async throws {
+        let stand = Stand()
+        defer { stand.restore() }
+        KeychainStore.delete(forKey: KeychainKey.serverURL)
+        KeychainStore.delete(forKey: KeychainKey.apiToken)
+        let server = try await ABSLoopback.start(login: .accept("token-of-b"), libraries: .accept)
+        defer { server.stop() }
+        var stores: [TokenStore.Outcome] = [.none, .new]
+        let auth = AuthViewModel(read: { _ in .missing }, saveAddress: { address in
+            KeychainStore.save(address, forKey: KeychainKey.serverURL)
+            return true
+        }, storeToken: { _ in stores.isEmpty ? .new : stores.removeFirst() })
+        auth.serverURLString = server.address
+        auth.loginMode = .password
+        auth.username = "hoerer"
+        auth.password = "passwort-fuer-b"
+        await auth.connect()
+        #expect(auth.isLoggedIn, "the sign-in did not hold")
+        #expect(auth.signInNotKept == String(localized: "The sign-in could not be stored in the keychain."),
+                "the quiet case says nothing: \(String(describing: auth.signInNotKept))")
+        await auth.connect()
+        #expect(auth.signInNotKept == nil, "a sign-in that stored its token leaves the sentence")
+    }
+
+    @Test("the card of the session shows a token not kept", .needsTheSources)
+    func theCardShowsATokenNotKept() throws {
+        let card = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/AbsSessionStateBanner.swift"))
+        #expect(card.contains("auth.signInNotKept"), "the card does not read the state")
     }
 
     @Test("an address before that cannot be read stops the sign-in before the new one is stored: nothing saved, the token not touched, the sentence of a locked device")

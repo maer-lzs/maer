@@ -60,6 +60,11 @@ final class AuthViewModel: ObservableObject {
     /// available, until `rereadIfUnknown` reads it.
     @Published private(set) var accessUnknown: Bool
 
+    /// The sign-in succeeded, but the keychain did not take its token: it
+    /// holds only until the app ends. The sentence, with its code, for the
+    /// card of the session in the library; nil once a sign-in stores it.
+    @Published private(set) var signInNotKept: String?
+
     /// The keychain read, a seam for the witness.
     private let readKeychain: (String) -> KeychainRead
     /// Stores the server address in the keychain and says whether it held;
