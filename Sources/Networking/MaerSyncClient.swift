@@ -166,7 +166,8 @@ nonisolated enum MaerSyncFailure: Error, Equatable, Sendable {
     case tooManyAttempts(retryAfter: Int?)
     /// The service is older than this app: it answers 426 on `/v2/key`, in
     /// the tunnel, or to a request inside the session, the status it gives
-    /// requests it reads as plain. A 404 is never this: no service answers
+    /// requests it reads as plain; on `/v2/key` also 401 with the Bearer
+    /// scheme and its JSON reason. A 404 is never this: no service answers
     /// it on these ways, so it stays a status. Retrying cannot help;
     /// the rounds stop and the page says so, until the next sign-in or
     /// start (retrying on every occasion helps nothing against an older service).
@@ -604,6 +605,7 @@ nonisolated struct MaerSyncReply: Sendable {
                   contract: response.value(forHTTPHeaderField: "X-Maer-Contract"),
                   refusal: response.value(forHTTPHeaderField: "X-Maer-Refusal"),
                   retryAfter: response.value(forHTTPHeaderField: "Retry-After"),
+                  authenticate: response.value(forHTTPHeaderField: "WWW-Authenticate"),
                   body: body)
     }
 
@@ -779,10 +781,12 @@ nonisolated enum MaerSyncAnswer {
                   let printed = object["fingerprint"] as? String, printed == computed
             else { throw MaerSyncFailure.unreadable }
             return MaerSyncServiceKey(key: raw, fingerprint: computed, contract: reply.contract.flatMap { Int($0) })
-        // An older service answers 426 here. No service answers 404 on the
-        // key path, so a 404 is an address without the service and stays a
-        // status, which the page says as such.
+        // An older service answers 426 here, or 401 with its own mark
+        // (`isOlderServiceRefusal`); any other 401 is something in front of
+        // it and stays a status. No service answers 404 on the key path, so
+        // a 404 is an address without the service and stays a status too.
         case 426: throw MaerSyncFailure.serviceIsOlder
+        case 401 where isOlderServiceRefusal(reply): throw MaerSyncFailure.serviceIsOlder
         case 503 where reason(in: reply.body) == noKeySentence: throw MaerSyncFailure.serviceHasNoKey
         default: throw MaerSyncFailure.status(reply.status)
         }
@@ -813,6 +817,21 @@ nonisolated enum MaerSyncAnswer {
         case 503 where reason(in: reply.body) == noKeySentence: throw MaerSyncFailure.serviceHasNoKey
         default: throw MaerSyncFailure.status(reply.status)
         }
+    }
+
+    /// The 401 an older service gives on the key path, which the app asks
+    /// without a token: the Bearer scheme and a JSON body with a reason
+    /// (measured on v0.1 and v0.2). Bearer alone is not enough, an OAuth
+    /// proxy sends it too; the JSON reason is the service's own mark. A
+    /// login in front of the service (Basic, an HTML page) is not this.
+    static func isOlderServiceRefusal(_ reply: MaerSyncReply) -> Bool {
+        guard reply.status == 401,
+              let scheme = reply.authenticate?.split(separator: " ").first,
+              scheme.lowercased() == "bearer",
+              // bearable, because a body that does not read as JSON is not the service's mark, so it stays a status
+              let object = (try? JSONSerialization.jsonObject(with: reply.body)) as? [String: Any]
+        else { return false }
+        return object["reason"] is String
     }
 
     /// The gate's sentence out of a refusal, or the bare word when the
