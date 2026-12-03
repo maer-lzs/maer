@@ -280,7 +280,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         guard booksViewId != AppStorageKeys.jellyfinBooksViewIdValue else { return }
         AppStorageKeys.jellyfinBooksViewIdValue = booksViewId
         Logger.music.notice("jellyfin books library \(booksViewId.isEmpty ? "gone" : "found", privacy: .public)")
-        AppSession.shared.notifySourcesChanged()
+        sourcesChanged()
     }
 
     func reconnectIfNeeded() {

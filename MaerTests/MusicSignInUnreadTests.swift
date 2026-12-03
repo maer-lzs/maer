@@ -113,11 +113,32 @@ struct MusicSignInUnreadTests {
                                     rereadPassword: { keychain.read() })
         client.onAccessUnknown = { told.hold() }
         client.onTokenRefresh = { _, _ in told.signIn() }
+        // Two requests while held: the hold is told once, not per request.
         _ = await client.testConnection()
-        #expect(told.counts.held == 1, "the hold was not told")
+        _ = await client.testConnection()
+        #expect(told.counts.held == 1, "the hold was told \(told.counts.held) times")
         keychain.unlock(with: JellyfinLoopback.password)
         #expect(await client.testConnection() == nil)
         #expect(told.counts.held == 1 && told.counts.signedIn == 1, "after the unlock: \(told.counts)")
+    }
+
+    /// Once read, the password stays with its client, so the same client
+    /// never holds again; a new hold comes with a new client (a reload of
+    /// the provider), and it is told again.
+    @Test("Jellyfin: a new client that holds tells its hold again")
+    func aNewClientTellsAgain() async throws {
+        let server = try await JellyfinLoopback.start()
+        defer { server.stop() }
+        let told = Told()
+        for device in ["device-first", "device-second"] {
+            let client = JellyfinClient(serverURL: server.address, username: "hoerer", password: nil, deviceId: device,
+                                        accessToken: "token-revoked", userId: "user-told", passwordUnknown: true,
+                                        rereadPassword: { .unreadable })
+            client.onAccessUnknown = { told.hold() }
+            _ = await client.testConnection()
+            _ = await client.testConnection()
+        }
+        #expect(told.counts.held == 2, "two clients, two holds: \(told.counts.held)")
     }
 
     @Test("Jellyfin: the stored client tells its provider the hold and its end", .needsTheSources)

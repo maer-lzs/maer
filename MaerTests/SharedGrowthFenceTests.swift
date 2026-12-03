@@ -250,7 +250,9 @@ struct SharedGrowthFenceTests {
     /// same, a witness's own manager now sees them.
     /// 802: the return to the app runs the app's catalogue index once the
     /// sync access reads, so an unknown access at start decides later.
-    nonisolated static let sourcesStock = 802
+    /// 801: the Jellyfin provider tells the session of a changed source
+    /// through its one helper also after reading its libraries.
+    nonisolated static let sourcesStock = 801
 
     /// A line that names `.shared` as the browser session of the system's
     /// sign-in window (`preferredBrowserSession: .shared`) chooses a policy,

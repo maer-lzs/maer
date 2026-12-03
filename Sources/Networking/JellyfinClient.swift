@@ -282,8 +282,10 @@ final class JellyfinClient {
         }
         password = read
         passwordUnknown = false
-        holdTold = false
     }
+    /// Set once the hold was told. Never reset: once the password is read,
+    /// `passwordUnknown` is false and this client never holds again; a new
+    /// hold comes with a new client.
     private var holdTold = false
 
     /// Ensures a token exists (silent sign-in with the stored credentials).
