@@ -12,6 +12,12 @@ import Foundation
 /// default. The remembered speed is only read, never deleted, so it counts
 /// again when the same title loads as a book.
 nonisolated enum PlaybackRateRule {
+    /// The bounds of the speeds the app offers.
+    static let range: ClosedRange<Float> = 0.8...2.0
+
+    /// A speed the player may take.
+    static func kept(_ rate: Float) -> Float { rate }
+
     static func atLoad(isMusic: Bool, remembered: Float?, showRate: Float?, fallback: Float) -> Float {
         if isMusic { return 1.0 }
         return remembered ?? showRate ?? fallback
