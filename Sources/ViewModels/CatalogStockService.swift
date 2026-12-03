@@ -57,6 +57,10 @@ final class CatalogStockService: ObservableObject {
 
     func state(_ surface: String) -> State { states[surface] ?? .idle }
 
+    /// When the kept stock of a surface was last updated, where the quiet
+    /// line says it.
+    func lastUpdated(_ surface: String, now: Date = Date()) -> Date? { nil }
+
     /// The answer to the cellular question. Yes fetches now; no leaves the
     /// old way carrying the surface, exactly as before.
     func allowCellular(surface: String, archiveQuery: String?) {

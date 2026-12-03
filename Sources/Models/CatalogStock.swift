@@ -75,6 +75,9 @@ nonisolated struct CatalogStock: Codable, Sendable {
 /// The rules over a stock. Pure, so they are testable without a network and
 /// without a disk.
 nonisolated enum CatalogStockRules {
+    /// When a kept stock was last updated, for the quiet line under it.
+    static func lastUpdatedLine(_ stock: CatalogStock?, isDump: Bool, isReady: Bool, now: Date) -> Date? { nil }
+
     /// The gate of the browse-everything shelf for the archive
     /// audiobooks: only entries with a DECLARED licence enter. The
     /// popularity order amplified pirate uploads to the top of the

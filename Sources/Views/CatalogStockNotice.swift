@@ -21,6 +21,8 @@ struct CatalogStockNotice: View {
     /// What the answer to the cellular question does. Absent means the
     /// surface does not offer it.
     var onAllowCellular: (() -> Void)?
+    /// When the kept stock was last updated, where a line says it.
+    var lastUpdated: Date?
 
     var body: some View {
         switch state {
