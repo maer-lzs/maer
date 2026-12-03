@@ -38,6 +38,28 @@ struct ChosenWordsAndPlacesTests {
         #expect(!page.contains("The held key cannot be read right now."))
     }
 
+    /// A damaged key does not heal by reading it again; the next sign-in
+    /// asks for it like a changed one (witnessed in `damagedKeyAsks`). So the
+    /// page says that, and the key that cannot be read now keeps its
+    /// sentence.
+    @Test("Fence: a damaged held key says the next sign-in confirms it, an unreadable one says it cannot be read now", .needsTheSources)
+    func aDamagedKeySaysTheNextSignIn() throws {
+        let english = "The stored key is damaged. At the next sign-in you confirm the key of this service again."
+        let page = try Self.code("Sources/Views/MaerSyncSettingsView.swift")
+        #expect(!page.contains("heldKey == .unreadable || heldKey == .damaged"), "one line still serves both cases")
+        let damaged = try #require(page.range(of: "if heldKey == .damaged {"), "the damaged key has no branch of its own")
+        #expect(page[damaged.upperBound...].prefix(400).contains("Text(\"\(english)\")"), "the damaged key says another sentence")
+        let unreadable = try #require(page.range(of: "if heldKey == .unreadable {"), "the unreadable key has no branch of its own")
+        #expect(page[unreadable.upperBound...].prefix(400).contains("Text(\"The stored key cannot be read right now.\")"),
+                "the unreadable key lost its sentence")
+        let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"), encoding: .utf8)
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(catalog.utf8)) as? [String: Any])
+        let entry = try #require((json["strings"] as? [String: Any])?[english] as? [String: Any], "the catalog lacks the sentence")
+        let german = ((entry["localizations"] as? [String: Any])?["de"] as? [String: Any])?["stringUnit"] as? [String: Any]
+        #expect(german?["value"] as? String
+                == "Der gespeicherte Schlüssel ist beschädigt. Bei der nächsten Anmeldung bestätigst du den Schlüssel dieses Dienstes neu.")
+    }
+
     @Test("Fence: the folder sheet offers short values and carries the folder's name as its title; the suggestions sheet a short one", .needsTheSources)
     func folderSheet() throws {
         let sheet = try Self.code("Sources/Views/Podcasts/AddShowToFolderSheet.swift")
