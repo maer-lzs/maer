@@ -224,6 +224,48 @@ ln -s Old.swift Sources/alt/Link.swift && git add Sources/alt/Link.swift && git 
 rm Sources/alt/Link.swift && printf '// Die Zeile wird nicht mehr gezeigt\n' > Sources/alt/Link.swift && git add Sources/alt/Link.swift
 judge refuse "a change of type from a link to a file is read" "Replace a link with a source"
 
+# The boundary of a name, as the fence of the sources draws it: inside an
+# identifier in camel case on either side, in capitals, beside an underscore.
+for form in "app$ROLE_CAPITAL" "${ROLE}Tests" "${ROLE_UPPER}_FIXTURES" "APP_$ROLE_UPPER" \
+            "app$ROLE_UPPER" "${ROLE}_x" "x_$ROLE"; do
+    expect refuse "message names a role as $form" docs/n.md "$form" "A row reads $form now"
+    expect refuse "comment names a role as $form" Sources/N.swift "// $form reads it" "A source reads it"
+done
+for word in Kontakt Spielplan; do
+    expect pass "a quiet word stays quiet: $word" docs/q.md "$word" "A line about $word"
+done
+
+# The note of a decision: the hook and the fence of the sources read the
+# same samples, so the shapes found are the same in both.
+while read -r want text; do
+    case "$want" in hit|miss) ;; *) continue ;; esac
+    got="$(python3 -I "$HOOKS/rules.py" decision "$text")"
+    if [ "$got" = "$want" ]; then
+        echo "ok   $want  decision sample: $text"
+    else
+        echo "FAIL want $want, got $got: decision sample: $text"; failures=$((failures + 1))
+    fi
+done < "$HOOKS/decision-samples.txt"
+# A hook that cannot read the shapes refuses loudly instead of passing all.
+MAER_DECISION_FENCE="$WORK/missing.swift" expect refuse "a hook without its shapes refuses" docs/d.md "one" "A plain line"
+
+# The active hooks against these: a copy that is the same, one that differs,
+# and none at all, then the real copy as a line of its own.
+mkdir -p "$WORK/active-same" "$WORK/active-other"
+cp "$HOOKS"/* "$WORK/active-same/" 2>/dev/null
+cp "$HOOKS"/* "$WORK/active-other/" 2>/dev/null
+echo "# drift" >> "$WORK/active-other/rules.py"
+for case in "same:active-same" "differs:active-other" "skipped:active-none"; do
+    want="${case%%:*}"
+    got="$(bash "$HOOKS/compare-active.sh" "$WORK/${case#*:}" "$HOOKS" 2>/dev/null | head -1 | cut -d: -f1)"
+    if [ "$got" = "$want" ]; then
+        echo "ok   $want  the comparison of the active hooks"
+    else
+        echo "FAIL want $want, got $got: the comparison of the active hooks"; failures=$((failures + 1))
+    fi
+done
+echo "line $(bash "$HOOKS/compare-active.sh" "$HOME/Developer/maer-haken/scripts/hooks" "$HOOKS" 2>&1 | head -1)"
+
 # The hooks leave no bytecode beside them: the folder of the hooks holds no
 # cache after the commits above.
 cache="$(find "$HOOKS" -name __pycache__ 2>/dev/null | head -1)"

@@ -1,0 +1,15 @@
+# Lines the note of a decision must be found in (hit) and lines it must not
+# (miss), one per line as "<hit|miss> <text>". Read by the commit hook
+# (rules.py decision) and by the Swift fence (decisionPatterns), so both read
+# the same shapes in the same text.
+hit decision of 02.12.2026
+hit decision of 2.12.2026
+hit decided on 2.1.
+hit decided on 2026-12-02
+hit the step (decision of the owner) stays
+hit as agreed before
+hit as decided before
+hit Entscheid A is built
+miss the person's decision stays theirs
+miss decided by its own rule
+miss a decision without a date

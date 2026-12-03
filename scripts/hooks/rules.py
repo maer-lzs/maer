@@ -226,6 +226,10 @@ def main():
         # One name of the list, for the witnesses that must be refused.
         print([n for n in role_names() if n not in FURTHER_NAMES][0])
         return 0
+    if len(sys.argv) >= 3 and sys.argv[1] == "decision":
+        # Whether a text carries the note of a decision, for the witnesses.
+        print("hit" if DECISION.search(sys.argv[2]) else "miss")
+        return 0
     if len(sys.argv) >= 3 and sys.argv[1] == "msg":
         found, hints = check_message(open(sys.argv[2], encoding="utf-8").read()), []
     elif len(sys.argv) >= 2 and sys.argv[1] == "staged":
