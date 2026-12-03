@@ -26,9 +26,16 @@ struct CatalogStockNotice: View {
 
     var body: some View {
         switch state {
-        case .idle, .ready:
-            // Nothing to say. A stock that is there is not news.
+        case .idle:
             EmptyView()
+        case .ready:
+            // A stock that is there is not news, unless its update was due a
+            // day ago and has not come: then it says how old, quietly and
+            // without a promise.
+            if let lastUpdated {
+                line(icon: "clock.arrow.circlepath",
+                     text: Text("Last updated on \(lastUpdated.formatted(date: .abbreviated, time: .omitted))."))
+            }
         case .asksForCellular(let megabytes):
             // It ASKS instead of refusing, and it names the measured size so
             // the answer can be an informed one. A number in a question like

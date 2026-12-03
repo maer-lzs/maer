@@ -75,8 +75,18 @@ nonisolated struct CatalogStock: Codable, Sendable {
 /// The rules over a stock. Pure, so they are testable without a network and
 /// without a disk.
 nonisolated enum CatalogStockRules {
-    /// When a kept stock was last updated, for the quiet line under it.
-    static func lastUpdatedLine(_ stock: CatalogStock?, isDump: Bool, isReady: Bool, now: Date) -> Date? { nil }
+    /// When a kept stock was last updated, for the quiet line under it: only
+    /// for a ready stock whose run was already due a day ago, on the same
+    /// day clock (a daily catalog after more than one day change, a dump
+    /// after more than its `fullRefetchDays`). Only the age counts: a
+    /// Gutenberg stock waiting for its class (`needsClass`) is not old.
+    /// A stock never taken (`takenAt` 0) says nothing.
+    static func lastUpdatedLine(_ stock: CatalogStock?, isDump: Bool, isReady: Bool, now: Date) -> Date? {
+        guard isReady, let stock, stock.takenAt > 0 else { return nil }
+        let dayAgo = now.addingTimeInterval(-86_400)
+        let dueADayAgo = isDump ? needsFullRefetch(stock, now: dayAgo) : needsRefresh(stock, now: dayAgo)
+        return dueADayAgo ? Date(timeIntervalSince1970: stock.takenAt) : nil
+    }
 
     /// The gate of the browse-everything shelf for the archive
     /// audiobooks: only entries with a DECLARED licence enter. The

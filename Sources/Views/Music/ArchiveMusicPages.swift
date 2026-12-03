@@ -75,7 +75,8 @@ struct ArchiveMusicPage: View {
                         // so. The rows below come from the day store
                         // meanwhile.
                         CatalogStockNotice(state: stockService.state(area.key),
-                                           collection: area.title)
+                                           collection: area.title,
+                                           lastUpdated: stockService.lastUpdated(area.key))
                         // The same order as on the catalog pages: the
                         // popular row sits ON TOP as a tile row with a
                         // chevron, the shelves below it. Endless paging
@@ -463,7 +464,8 @@ struct ShellacShelvesPage: View {
                 ArchiveRightsNote()
                 CatalogStockNotice(
                     state: stockService.state(ArchiveMusicCatalog.shellacAll.key),
-                    collection: String(localized: "Old Records"))
+                    collection: String(localized: "Old Records"),
+                    lastUpdated: stockService.lastUpdated(ArchiveMusicCatalog.shellacAll.key))
                 // A failed load says so and offers a retry. A
                 // caption-only page would read as "nothing here".
                 if rows.values.allSatisfy(\.isEmpty), loadFailed {

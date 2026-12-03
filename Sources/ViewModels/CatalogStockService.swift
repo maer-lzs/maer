@@ -53,13 +53,21 @@ final class CatalogStockService: ObservableObject {
     /// persisted on purpose: a standing permission to spend a data plan
     /// would be invisible from then on.
     private var cellularAllowed: Set<String> = []
+    /// The surfaces asked as a dump (no archive query) in this session: a
+    /// dump's rhythm is its full re-fetch, not the daily delta.
+    private var dumps: Set<String> = []
     private let store = CatalogStockStore.shared
 
     func state(_ surface: String) -> State { states[surface] ?? .idle }
 
     /// When the kept stock of a surface was last updated, where the quiet
-    /// line says it.
-    func lastUpdated(_ surface: String, now: Date = Date()) -> Date? { nil }
+    /// line says it (`CatalogStockRules.lastUpdatedLine`). Read through the
+    /// held copy: the stock file is large, and the line is asked per render.
+    func lastUpdated(_ surface: String, now: Date = Date()) -> Date? {
+        let isReady = if case .ready = state(surface) { true } else { false }
+        return CatalogStockRules.lastUpdatedLine(kept(surface)?.stock, isDump: dumps.contains(surface),
+                                                 isReady: isReady, now: now)
+    }
 
     /// The answer to the cellular question. Yes fetches now; no leaves the
     /// old way carrying the surface, exactly as before.
@@ -158,6 +166,7 @@ final class CatalogStockService: ObservableObject {
     /// not kept here: the courtesy gate keeps it for every way to the host,
     /// and a run that meets it waits there.
     func ensureStock(surface: String, archiveQuery: String?) async {
+        if archiveQuery == nil { dumps.insert(surface) } else { dumps.remove(surface) }
         // Every way out says why, so a run that did not happen can be told
         // from one that ended without a word.
         guard !running.contains(surface) else {

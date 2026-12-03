@@ -16403,6 +16403,35 @@
         }
       }
     },
+    "Last updated on %@." : {
+      "comment" : "Catalog page: the kept collection could not be updated for longer than its rhythm; the date of its last update.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuletzt aktualisiert am %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Última actualización: %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dernière mise à jour le %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ultimo aggiornamento: %@."
+          }
+        }
+      }
+    },
     "Latest Episodes" : {
       "localizations" : {
         "de" : {
