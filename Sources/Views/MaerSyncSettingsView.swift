@@ -254,7 +254,9 @@ struct MaerSyncSettingsView: View {
             if let refusal {
                 Section {
                     HintLine(systemImage: "exclamationmark.triangle") {
-                        Text("The service refused a write on \(refusal.at.formatted(date: .abbreviated, time: .shortened)): \(refusal.reason)")
+                        // The reason is the service's own English text; it
+                        // stays in the log line, the footer says what follows.
+                        Text("The service refused a write on \(refusal.at.formatted(date: .abbreviated, time: .shortened)).")
                     }
                     .accessibilityIdentifier("maer-sync-refusal")
                 } footer: {

@@ -36416,30 +36416,31 @@
         }
       }
     },
-    "The service refused a write on %@: %@" : {
+    "The service refused a write on %@." : {
+      "comment" : "Mär Sync page: the line of the last refusal of the service, with its date and time.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Dienst hat am %1$@ einen Schrieb abgewiesen: %2$@"
+            "value" : "Der Dienst hat am %@ ein Schreiben abgelehnt."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "El servicio rechazó una escritura el %@: %@"
+            "value" : "El servicio rechazó una escritura el %@."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le service a refusé une écriture le %@ : %@"
+            "value" : "Le service a refusé une écriture le %@."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Il servizio ha rifiutato una scrittura il %@: %@"
+            "value" : "Il servizio ha rifiutato una scrittura il %@."
           }
         }
       }

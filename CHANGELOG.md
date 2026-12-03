@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**A refused Mär Sync write is said in your language.** When the Mär
+Sync service refuses a write, the Mär Sync page now says only when it
+happened, „The service refused a write on …“, and the line below says
+what follows. Before, the raw English reason of the service stood
+behind it in every language.
+
 **A damaged Mär Sync key says what comes next.** When the key of your
 Mär Sync service stored on this device is damaged, the Mär Sync page
 now says „The stored key is damaged. At the next sign-in you confirm
