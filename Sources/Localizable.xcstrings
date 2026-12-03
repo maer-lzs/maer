@@ -36390,6 +36390,35 @@
         }
       }
     },
+    "The service has not answered properly since %@." : {
+      "comment" : "Mär Sync page: a way of the sync met the same status again and again since this date and time; the status follows in brackets.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Dienst antwortet seit %@ nicht richtig."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El servicio no responde correctamente desde el %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le service ne répond plus correctement depuis le %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Il servizio non risponde correttamente dal %@."
+          }
+        }
+      }
+    },
     "The service is newer than this Mär. Update the app, then sign in." : {
       "localizations" : {
         "de" : {
@@ -36414,6 +36443,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Il servizio è più recente di questa versione di Mär. Aggiorna l'app, poi accedi."
+          }
+        }
+      }
+    },
+    "The service is not answering properly." : {
+      "comment" : "Source map, Mär Sync row: a way of the sync meets the same status again and again; the status follows in brackets.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Dienst antwortet nicht richtig."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El servicio no responde correctamente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le service ne répond pas correctement."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Il servizio non risponde correttamente."
           }
         }
       }

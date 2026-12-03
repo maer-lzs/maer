@@ -33,6 +33,7 @@ struct MaerSyncSettingsView: View {
     @State private var passwordWithdrawn = false
     /// The rounds stopped because the service is older than this app.
     @State private var serviceOlder = false
+    @State private var failing = MaerSyncFailing()
     @State private var statusMessage: String?
     @State private var statusIsError = false
     /// The one switch above every carrier. It lives on the settings page,
@@ -113,7 +114,8 @@ struct MaerSyncSettingsView: View {
                                                  signedIn: signedIn,
                                                  tokenRefused: tokenRefused,
                                                  serviceOlder: serviceOlder,
-                                                 keyChangeOpen: keyChange != nil) {
+                                                 keyChangeOpen: keyChange != nil,
+                                                 failing: failing) {
                 case .keyChangeOpen:
                     HintLine(systemImage: "key") {
                         Text("The service shows a new key, so nothing travels until you decide below.")
@@ -136,8 +138,13 @@ struct MaerSyncSettingsView: View {
                         }
                     }
                     .accessibilityIdentifier("maer-sync-token-refused")
-                case .failing:
-                    EmptyView()
+                case .failing(let status, let since, _):
+                    // The rounds keep running; the line says what they meet
+                    // until one answers.
+                    HintLine(systemImage: "exclamationmark.arrow.triangle.2.circlepath") {
+                        Text(ErrorSentence.with(String(localized: "The service has not answered properly since \(since.formatted(date: .abbreviated, time: .shortened))."), code: status))
+                    }
+                    .accessibilityIdentifier("maer-sync-failing")
                 case .carrying:
                     Label {
                         Text("Sync across devices is on, so what is set up here is in use.")
@@ -532,6 +539,7 @@ struct MaerSyncSettingsView: View {
         tokenRefused = MaerSyncCarriers.session.unauthorized
         passwordWithdrawn = MaerSyncCarriers.session.passwordWithdrawn
         serviceOlder = MaerSyncCarriers.session.serviceOlder
+        failing = MaerSyncCarriers.session.failing
     }
 
     private func setStatus(_ message: String, isError: Bool) {

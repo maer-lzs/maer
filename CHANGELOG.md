@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Mär Sync says when the service keeps failing.** When the Mär Sync
+service answers a part of the sync with the same error three times in a
+row, the Mär Sync page now says „The service has not answered properly
+since …“ with the time and the status, and the source overview loses its
+tick. Syncing keeps trying and the message goes away with the first
+answer. Before, the page said sync was in use while nothing arrived.
+
 **A download the server refuses names the status.** When a server
 answers a download with an error status, the download now says
 „Download failed. (404)“ with the status of the server. Before, the

@@ -6,6 +6,17 @@
 import Foundation
 
 /// A status the service answers again and again on a way of the sync.
+///
+/// Counted per way (the stands, the playlists, the choices and each family
+/// with a scope, each for fetching and writing), so a family that always
+/// fails is not hidden by the others that carry. A way fails once the same
+/// status came `repeats` times in a row; another status begins the row
+/// anew, an answer ends it, and a failure without a status (a lost line, an
+/// answer that did not read) neither counts nor breaks the row. The rounds
+/// keep running; this only says what they meet.
+///
+/// Pure, and held only in memory: a new start begins with nothing, which
+/// is right, since the next round asks again anyway. The time is handed in.
 nonisolated struct MaerSyncFailing: Equatable {
     /// What one request on a way came to.
     enum Outcome: Equatable {
@@ -17,19 +28,47 @@ nonisolated struct MaerSyncFailing: Equatable {
         case other
     }
 
+    /// The row of one way.
+    private struct Row: Equatable {
+        var status: Int
+        var count: Int
+        var since: Date
+    }
+
     /// How often the same status has to come in a row on one way.
     static let repeats = 3
 
+    /// Every way that asked, with its row; nil once it answered.
+    private var ways: [String: Row?] = [:]
+
     init() {}
 
-    /// What a thrown error counts as on a way.
-    static func outcome(of error: Error) -> Outcome { .other }
+    mutating func record(_ outcome: Outcome, on way: String, at time: Date) {
+        switch outcome {
+        case .answered:
+            ways[way] = .some(nil)
+        case .other:
+            if ways[way] == nil { ways[way] = .some(nil) }
+        case .status(let status):
+            if let row = ways[way] ?? nil, row.status == status {
+                ways[way] = Row(status: status, count: row.count + 1, since: row.since)
+            } else {
+                ways[way] = Row(status: status, count: 1, since: time)
+            }
+        }
+    }
 
-    mutating func record(_ outcome: Outcome, on way: String, at time: Date) {}
+    private var failingRows: [Row] {
+        ways.values.compactMap { $0 }.filter { $0.count >= Self.repeats }
+    }
 
     /// The status that fails, and since when, of the way failing longest.
-    var failing: (status: Int, since: Date)? { nil }
+    var failing: (status: Int, since: Date)? {
+        failingRows.min { $0.since < $1.since }.map { ($0.status, $0.since) }
+    }
 
     /// Every way that asked fails.
-    var everyWayFails: Bool { false }
+    var everyWayFails: Bool {
+        !ways.isEmpty && failingRows.count == ways.count
+    }
 }

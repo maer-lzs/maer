@@ -75,7 +75,8 @@ nonisolated enum SourceMapSyncLine {
         case .serviceOlder: return (String(localized: "The service is older than this app"), false)
         case .keyChangeOpen: return (String(localized: "New service key · tap to decide"), false)
         case .switchedOff: return (String(localized: "Syncing between devices is off"), false)
-        case .failing: return (String(localized: "Connected to \(name)"), true)
+        case .failing(let status, _, _):
+            return (ErrorSentence.with(String(localized: "The service is not answering properly."), code: status), false)
         }
     }
 }

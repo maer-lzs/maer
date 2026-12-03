@@ -35,7 +35,10 @@ nonisolated enum MaerSyncStanding: Equatable {
     /// The rounds stop until the person decides on the page; signed in
     /// with the switch on read as carrying while nothing travelled.
     case keyChangeOpen
-    /// **The service answers a way with the same status again and again.**
+    /// **The service answers a way with the same status again and again**
+    /// (`MaerSyncFailing`). The rounds keep running; signed in with the
+    /// switch on read as carrying while a way, or every way, failed.
+    /// `everyWay`: nothing travels at all.
     case failing(status: Int, since: Date, everyWay: Bool)
 
     static func standing(syncAcrossDevices: Bool,
@@ -53,7 +56,11 @@ nonisolated enum MaerSyncStanding: Equatable {
         // person signs in again.
         if tokenRefused { return .tokenRefused }
         if keyChangeOpen { return .keyChangeOpen }
-        return signedIn ? .carrying : .notInUse
+        guard signedIn else { return .notInUse }
+        if let failed = failing.failing {
+            return .failing(status: failed.status, since: failed.since, everyWay: failing.everyWayFails)
+        }
+        return .carrying
     }
 
     /// The sentence under the settings' sync switch.
@@ -68,6 +75,11 @@ nonisolated enum MaerSyncStanding: Equatable {
 
     static func footer(standing: MaerSyncStanding, signedIn: Bool) -> Footer {
         guard signedIn else { return .iCloud }
-        return standing == .carrying ? .travelsOverService : .serviceStands
+        switch standing {
+        case .carrying: return .travelsOverService
+        // A way that fails while others carry: something still travels.
+        case .failing(_, _, let everyWay): return everyWay ? .serviceStands : .travelsOverService
+        default: return .serviceStands
+        }
     }
 }

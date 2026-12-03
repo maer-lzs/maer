@@ -164,10 +164,10 @@ nonisolated enum MaerSyncFailure: Error, Equatable, Sendable {
     /// `retryAfter` is the service's `Retry-After` in seconds, when it
     /// sent one. Never retried by itself.
     case tooManyAttempts(retryAfter: Int?)
-    /// The service is older than this app: it answers 426 on `/v2/key`, the
-    /// handshake or the tunnel answers 404, or it answers a request inside
-    /// the session with 426, the
-    /// status it gives requests it reads as plain. Retrying cannot help;
+    /// The service is older than this app: it answers 426 on `/v2/key`, in
+    /// the tunnel, or to a request inside the session, the status it gives
+    /// requests it reads as plain. A 404 is never this: no service answers
+    /// it on these ways, so it stays a status. Retrying cannot help;
     /// the rounds stop and the page says so, until the next sign-in or
     /// start (retrying on every occasion helps nothing against an older service).
     case serviceIsOlder
@@ -191,6 +191,16 @@ extension MaerSyncFailure: ReportedCode {
     nonisolated var reportedCode: Int? {
         if case .status(let status) = self { return status }
         return nil
+    }
+}
+
+/// What a thrown error counts as on a way of the sync (`MaerSyncFailing`,
+/// pure in Models): only a status the service answered counts; the named
+/// failures have their own states. Here, beside the failure it reads.
+extension MaerSyncFailing {
+    nonisolated static func outcome(of error: Error) -> Outcome {
+        if case .status(let status)? = error as? MaerSyncFailure { return .status(status) }
+        return .other
     }
 }
 
@@ -779,7 +789,7 @@ nonisolated enum MaerSyncAnswer {
         case 200:
             guard let name = reply.session, !name.isEmpty else { throw MaerSyncFailure.unreadable }
             return (reply.body, name)
-        case 404: throw MaerSyncFailure.serviceIsOlder
+        // No service answers 404 at the handshake: it stays a status.
         case 503 where reason(in: reply.body) == noKeySentence: throw MaerSyncFailure.serviceHasNoKey
         default: throw MaerSyncFailure.status(reply.status)
         }
@@ -793,7 +803,9 @@ nonisolated enum MaerSyncAnswer {
         case 200: return reply.body
         case 410: throw MaerSyncFailure.sessionEnded
         case 400: throw MaerSyncFailure.unreadable
-        case 404, 426: throw MaerSyncFailure.serviceIsOlder
+        // An older service answers 426; no service answers 404 here, so a
+        // 404 stays a status, which the rows of the session count.
+        case 426: throw MaerSyncFailure.serviceIsOlder
         case 503 where reason(in: reply.body) == noKeySentence: throw MaerSyncFailure.serviceHasNoKey
         default: throw MaerSyncFailure.status(reply.status)
         }

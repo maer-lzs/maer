@@ -292,8 +292,21 @@ final class MaerSyncSession {
     /// nothing runs until the next sign-in, or the next start of the app,
     /// which asks once more; the settings page says it from here.
     private(set) var serviceOlder = false
-    /// A status the service answers again and again on a way.
-    private(set) var failing = MaerSyncFailing()
+    /// A status the service answers again and again on a way. Held only
+    /// here, in memory: a start begins with nothing, and the next round
+    /// asks again anyway. Its beginning and end ring `onRefusalChange`, so
+    /// an open page says it.
+    private(set) var failing = MaerSyncFailing() {
+        didSet {
+            if oldValue.failing?.status != failing.failing?.status || oldValue.failing?.since != failing.failing?.since
+                || oldValue.everyWayFails != failing.everyWayFails { onRefusalChange?() }
+        }
+    }
+
+    /// A way of the sync went through: its row of failures ends.
+    private func answered(on what: String) {
+        failing.record(.answered, on: what, at: Date(timeIntervalSince1970: clock()))
+    }
 
     /// Everything that stops the rounds until a person or a new start acts.
     var halted: Bool { unauthorized || keyChange != nil || serviceOlder }
@@ -499,6 +512,7 @@ final class MaerSyncSession {
             return false
         }
         guard stillAsked(generation, "\(kind) fetch after refusal", by: caller) else { return false }
+        answered(on: "\(kind) fetch after refusal")
         let own = ownFormats[kind] ?? 0
         guard let stored = fetched?.format, MaerSyncFormatHold.rests(own: own, stored: stored) else { return false }
         rests[kind] = MaerSyncRest(format: stored, reason: reason, at: Date().timeIntervalSince1970)
@@ -707,8 +721,8 @@ final class MaerSyncSession {
     /// The app came back to the foreground: an older service is asked ONCE
     /// more. Not at every occasion (that retried without end), and not only at a cold
     /// start either, which on iOS can be days: a service updated in the
-    /// meantime, or a proxy that answered 404 while it restarted, would keep
-    /// the sync stopped that long with only the page saying so.
+    /// meantime would keep the sync stopped that long with only the page
+    /// saying so.
     func askAgainOnReturn() {
         guard serviceOlder else { return }
         serviceOlder = false
@@ -1076,6 +1090,7 @@ final class MaerSyncSession {
                                                        format: MaerSyncStandsWire.format, ifMatch: standsVersion,
                                                        declaredShrink: false, access: access)
                 guard stillAsked(generation, "stands write", by: caller) else { return }
+                answered(on: "stands write")
                 switch answer {
                 case .written(let etag):
                     standsVersion = etag
@@ -1124,6 +1139,7 @@ final class MaerSyncSession {
             return false
         }
         guard stillAsked(generation, "stands fetch", by: caller) else { return false }
+        answered(on: "stands fetch")
         unreadKinds.remove(Self.standsKind)
         guard let fetched else {
             // The service holds no pot yet: the next write is the first.
@@ -1212,6 +1228,7 @@ final class MaerSyncSession {
                                                        format: MaerSyncPlaylistWire.format, ifMatch: playlistsVersion,
                                                        declaredShrink: true, access: access)
                 guard stillAsked(generation, "playlists write", by: caller) else { return }
+                answered(on: "playlists write")
                 switch answer {
                 case .written(let etag):
                     playlistsVersion = etag
@@ -1281,6 +1298,7 @@ final class MaerSyncSession {
             return false
         }
         guard stillAsked(generation, "playlists fetch", by: caller) else { return false }
+        answered(on: "playlists fetch")
         unreadKinds.remove(Self.playlistsKind)
         guard let fetched else {
             // The service holds none yet: the next write is the first.
@@ -1337,6 +1355,7 @@ final class MaerSyncSession {
                                                        format: MaerSyncChoiceWire.format, ifMatch: choicesVersion,
                                                        declaredShrink: true, access: access)
                 guard stillAsked(generation, "choices write", by: caller) else { return }
+                answered(on: "choices write")
                 switch answer {
                 case .written(let etag):
                     choicesVersion = etag
@@ -1398,6 +1417,7 @@ final class MaerSyncSession {
             return false
         }
         guard stillAsked(generation, "choices fetch", by: caller) else { return false }
+        answered(on: "choices fetch")
         unreadKinds.remove(Self.choicesKind)
         guard let fetched else {
             if choicesVersion != nil { choicesVersion = nil; persist() }
@@ -1505,6 +1525,7 @@ final class MaerSyncSession {
                                                        format: family.format, ifMatch: family.ownVersion,
                                                        declaredShrink: family.declaredShrink, access: access)
                 guard stillAsked(generation, "\(family.kind) write", by: caller) else { return }
+                answered(on: "\(family.kind) write")
                 switch answer {
                 case .written(let etag):
                     family.ownVersion = etag
@@ -1574,6 +1595,7 @@ final class MaerSyncSession {
             return
         }
         guard stillAsked(generation, "\(family.kind) listing", by: caller) else { return }
+        answered(on: "\(family.kind) listing")
         unreadKinds.remove(family.kind)
         decideUnreadRest(family.kind, stored: listed.first { $0.scope == own }?.format, by: caller)
         var changed = false
@@ -1614,6 +1636,7 @@ final class MaerSyncSession {
         do {
             let fetched = try await transport.fetch(kind: family.kind, scope: scope, access: access)
             guard stillAsked(generation, "\(family.kind) fetch", by: caller) else { return false }
+            answered(on: "\(family.kind) fetch")
             guard let document = fetched else {
                 family.bodies[scope] = nil
                 family.versions[scope] = nil
@@ -1656,6 +1679,8 @@ final class MaerSyncSession {
     // MARK: - Failures
 
     private func note(_ error: Error, on what: String, by caller: String) {
+        // Every failure of a way counts in its row; only a status counts up.
+        failing.record(MaerSyncFailing.outcome(of: error), on: what, at: Date(timeIntervalSince1970: clock()))
         // A token withdrawn by a password change stops the rounds the same
         // way; the reason stays in the log line.
         if let failure = error as? MaerSyncFailure, failure == .unauthorized || failure == .passwordChanged {
