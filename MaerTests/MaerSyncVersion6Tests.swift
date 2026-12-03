@@ -144,6 +144,22 @@ struct MaerSyncVersion6Tests {
         #expect(ServiceKeyPin.read(for: base).held == nil, "nothing was held")
     }
 
+    @Test("a 404 on the key path at sign-in is an address without the service, not an older one, and nothing goes out after it")
+    @MainActor
+    func aNotFoundKeyIsTheAddress() async throws {
+        let base = URL(string: "https://\(UUID().uuidString.lowercased()).test")!
+        let account = try #require(ServiceKeyPin.account(for: base))
+        defer { KeychainStore.delete(forKey: account) }
+        let service = MaerSyncTunnelTests.FakeService()
+        await service.set(keyNotFound: true)
+        let door = MaerSyncHTTP(tunnels: MaerSyncTunnels { try await service.answer($0) }) { try await service.answer($0) }
+        let outcome = await MaerSyncSignIn.perform(address: base.absoluteString, owner: "owner-a",
+                                                   password: "ein langes passwort", device: "dev-a", transport: door)
+        #expect(outcome == .answeredWithError(status: 404))
+        #expect(await service.innerTargets.isEmpty, "no session, no salt, no token")
+        #expect(ServiceKeyPin.read(for: base).held == nil, "nothing was held")
+    }
+
     /// The source of the way back, counted without comments.
     nonisolated static func stripped(_ file: URL) throws -> String {
         SyncContractFenceTests.stripped(try SourceTree.text(file))

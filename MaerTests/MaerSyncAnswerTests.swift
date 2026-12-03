@@ -103,8 +103,10 @@ struct MaerSyncAnswerTests {
                 "the old label over other bytes")
         #expect(failure { try MaerSyncAnswer.serviceKey(MaerSyncReply(status: 200, body: keyBody(Data(repeating: 7, count: 31), label: "9ER6"))) } == .unreadable,
                 "31 bytes are not a key")
-        #expect(failure { try MaerSyncAnswer.serviceKey(MaerSyncReply(status: 404)) } == .serviceIsOlder,
+        #expect(failure { try MaerSyncAnswer.serviceKey(MaerSyncReply(status: 426)) } == .serviceIsOlder,
                 "an older service, by its name here, so the sign-in AND the rounds read it (GT-20)")
+        #expect(failure { try MaerSyncAnswer.serviceKey(MaerSyncReply(status: 404)) } == .status(404),
+                "no service answers 404 on the key path; it is an address without the service")
     }
 
     @Test("503 means that the service has no key only with the service's sentence; without the sentence it is the number of something else")

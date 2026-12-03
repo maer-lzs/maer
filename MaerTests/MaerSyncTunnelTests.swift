@@ -30,8 +30,11 @@ struct MaerSyncTunnelTests {
         /// Every path asked in the clear, in order.
         var plainPaths: [String] = []
         /// Answers as a service of contract version 5 does: the old key
-        /// path, and 404 on the new one.
+        /// path, and 426 on the new one, as measured on the service.
         var speaksVersion5 = false
+        /// The new key path answers 404, as an address does where no
+        /// Mär Sync runs.
+        var keyNotFound = false
         /// Every session is forgotten before the next sealed request.
         var forgetNext = false
         /// What the inner request is answered with.
@@ -45,6 +48,7 @@ struct MaerSyncTunnelTests {
         func set(inner: @escaping @Sendable (String, String, Data) -> (Int, [String: String], Data)) { self.inner = inner }
         func set(forgetNext: Bool) { self.forgetNext = forgetNext }
         func set(speaksVersion5: Bool) { self.speaksVersion5 = speaksVersion5 }
+        func set(keyNotFound: Bool) { self.keyNotFound = keyNotFound }
 
         private func response(_ status: Int, _ url: URL, headers: [String: String] = [:]) -> HTTPURLResponse {
             HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!
@@ -53,6 +57,10 @@ struct MaerSyncTunnelTests {
         func answer(_ request: URLRequest) throws -> (Data, HTTPURLResponse?) {
             let url = request.url!
             if request.value(forHTTPHeaderField: "X-Maer-Session") == nil { plainPaths.append(url.path) }
+            if url.path.hasSuffix("/v2/key") {
+                if speaksVersion5 { return (Data(), response(426, url)) }
+                if keyNotFound { return (Data(), response(404, url)) }
+            }
             let keyPath = speaksVersion5 ? "/v1/key" : "/v2/key"
             if url.path.hasSuffix(keyPath) {
                 let body = try JSONSerialization.data(withJSONObject: [
