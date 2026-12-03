@@ -744,6 +744,7 @@ final class DownloadManager {
     /// Pause: cancel the current track transfer, keeping resume data.
     func pauseDownload(itemId: String) {
         guard case .downloading = phase[itemId], var control = controls[itemId] else { return }
+        Self.pausedByHand.insert(itemId)
         control.pendingPause = true
         controls[itemId] = control
         control.currentTask?.cancel { _ in /* resume data arrives via delegate */ }
@@ -752,6 +753,7 @@ final class DownloadManager {
     /// Resume a paused download (continues mid-file via resume data).
     func resumeDownload(itemId: String) {
         guard case .paused = phase[itemId], let control = controls[itemId] else { return }
+        Self.pausedByHand.remove(itemId)
         guard let provider = control.provider else {
             // The source this download began with is gone: the title says
             // so instead of staying paused without a way on.
@@ -769,6 +771,7 @@ final class DownloadManager {
     /// Abort: stop the transfer, keep completed tracks (a later download
     /// fetches only the missing files), clear the visible state.
     func cancelDownload(itemId: String) {
+        Self.pausedByHand.remove(itemId)
         guard var control = controls[itemId] else {
             phase[itemId] = nil
             return
@@ -1339,6 +1342,9 @@ final class DownloadManager {
 
     func deleteAllDownloads() {
         deleteDownloads(downloadedItemIds)
+        // A paused download is not among the downloaded ones; its record
+        // goes with everything else.
+        Self.pausedByHand = []
     }
 
     func deleteDownload(itemId: String) {
@@ -1350,6 +1356,9 @@ final class DownloadManager {
     /// freeze of many walks over every folder.
     func deleteDownloads(_ itemIds: Set<String>) {
         guard !itemIds.isEmpty else { return }
+        // A deleted download is no pause any more, also when the cleanup of
+        // the automatic run deletes it: no record stays behind.
+        Self.pausedByHand.subtract(itemIds)
         var kindsChanged = false
         var sessionCoversChanged = false
         for itemId in itemIds {
