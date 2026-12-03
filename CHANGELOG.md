@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**A damaged Mär Sync key says what comes next.** When the key of your
+Mär Sync service stored on this device is damaged, the Mär Sync page
+now says „The stored key is damaged. At the next sign-in you confirm
+the key of this service again.“ Before, it said the key could not be
+read right now, as if reading again would help.
+
 **Mär Sync says when it waits for an update.** When another of your
 devices already syncs with a newer version of Mär, this device stops
 writing that part until you update it too. The Mär Sync page now says

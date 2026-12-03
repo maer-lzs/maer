@@ -540,11 +540,11 @@ struct MaerSyncFormatHoldTests {
         #expect(s.ownFormats[MaerSyncSession.feedAuthKind] == FeedAuthCrypto.format)
     }
 
-    /// A kind that rests waits for an update of this app; „tries again at
-    /// the next occasion“ promised what it does not do. The sentence of the
-    /// decision of 2.12.2026 stands in the branch of the rest, the other one
-    /// stays, and no placeholder is left. The page is a view, so its source
-    /// is read; the choice of the branch is witnessed above.
+    /// A kind that rests waits for an update of this app and does not try
+    /// again at the next occasion, so the branch of the rest says the update
+    /// and the other branch says the next occasion, with no placeholder. The
+    /// page is a view, so its source is read; the choice of the branch is
+    /// witnessed above.
     @Test("a resting kind says it syncs again once Mär is updated", .needsTheSources)
     func aRestingKindSaysTheUpdate() throws {
         let english = "Nothing was lost. This device syncs again once Mär is updated."

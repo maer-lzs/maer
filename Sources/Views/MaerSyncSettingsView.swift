@@ -201,10 +201,21 @@ struct MaerSyncSettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(statusIsError ? .red : .secondary)
                 }
-                if heldKey == .unreadable || heldKey == .damaged {
-                    // A held key that cannot be read is said, not hidden as none.
+                // A held key that cannot be read is said, not hidden as none.
+                if heldKey == .unreadable {
                     Label {
                         Text("The stored key cannot be read right now.")
+                            .font(.footnote)
+                    } icon: {
+                        Image(systemName: "key")
+                    }
+                    .foregroundStyle(.secondary)
+                }
+                // A damaged one does not heal by reading again: the next
+                // sign-in asks for the key like a changed one.
+                if heldKey == .damaged {
+                    Label {
+                        Text("The stored key is damaged. At the next sign-in you confirm the key of this service again.")
                             .font(.footnote)
                     } icon: {
                         Image(systemName: "key")
@@ -501,7 +512,7 @@ struct MaerSyncSettingsView: View {
     /// password and an older service.
     /// The sentence under a refusal, chosen by the rule: a kind that rests
     /// writes again only after an update of this app, so it does not say
-    /// that it tries again (wording of 2.12.2026).
+    /// that it tries again.
     private func refusalFooterText(_ footer: MaerSyncRefusalFooter) -> Text {
         switch footer {
         case .triesAgain:

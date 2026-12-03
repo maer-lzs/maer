@@ -36978,6 +36978,35 @@
         }
       }
     },
+    "The stored key is damaged. At the next sign-in you confirm the key of this service again." : {
+      "comment" : "Mär Sync settings: the stored key of the service is damaged; the next sign-in asks to confirm the service's key again.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der gespeicherte Schlüssel ist beschädigt. Bei der nächsten Anmeldung bestätigst du den Schlüssel dieses Dienstes neu."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La clave guardada está dañada. En el próximo inicio de sesión confirmarás de nuevo la clave de este servicio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La clé enregistrée est endommagée. À la prochaine connexion, vous confirmerez à nouveau la clé de ce service."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La chiave salvata è danneggiata. Al prossimo accesso confermerai di nuovo la chiave di questo servizio."
+          }
+        }
+      }
+    },
     "The stored key of this service cannot be read right now. Try again in a moment. Your password was not sent." : {
       "comment" : "Mär Sync sign-in stopped: the stored key of the service cannot be read right now.",
       "localizations" : {
