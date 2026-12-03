@@ -24,6 +24,12 @@ nonisolated protocol ReportedCode {
     var reportedCode: Int? { get }
 }
 
+/// A status of the transfer itself, HTTP or the file's answer: narrower
+/// than `ReportedCode`, which also carries a number a body reported.
+nonisolated protocol ReportedStatus: ReportedCode {
+    var reportedStatus: Int? { get }
+}
+
 nonisolated enum ErrorSentence {
     /// A sentence and the number the system or the server reported:
     /// `"<sentence> (<code>)"`; without a number, the sentence alone.
