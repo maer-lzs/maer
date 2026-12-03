@@ -1361,7 +1361,9 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
                 chapters: nil,
                 tracks: nil
             ),
-            addedAt: Self.parseCreated(album.created)
+            addedAt: Self.parseCreated(album.created),
+            // OpenSubsonic only; without it the shelf names no listen.
+            lastPlayedAt: Self.parseCreated(album.played)
         )
     }
 

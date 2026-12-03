@@ -403,7 +403,7 @@ RowHeading<LibraryListRoute>.action("Up Next") { showQueueSheet = true }
                                         .stackedKind(MediaFamily.kind(for: id))
                                         .frame(width: Self.recentlyPlayedTileWidth,
                                                alignment: .top)
-                                        .modifier(ListenAgainRemove(tile: SharedRows.listenAgainTile(id)))
+                                        .modifier(ListenAgainRemove(tile: SharedRows.listenAgainTile(id, album: item)))
                                 }
                             case .catalogTrack(let id):
                                 CatalogTrackCell(itemId: id,

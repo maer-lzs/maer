@@ -1076,7 +1076,9 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
                 duration: seconds(fromTicks: album.runTimeTicks),
                 chapters: nil, tracks: nil
             ),
-            addedAt: epochMs(fromJFDate: album.dateCreated)
+            addedAt: epochMs(fromJFDate: album.dateCreated),
+            // The shelf's own last listen, also from another client.
+            lastPlayedAt: epochMs(fromJFDate: album.userData?.lastPlayedDate)
         )
     }
 

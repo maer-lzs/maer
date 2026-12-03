@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Albums can be removed from Listen Again.** Long-press an album in
+Listen Again on Start or its page and choose „Remove from Listen
+Again“. It stays away until you listen to it again here, or on another
+device where your music server reports that listen.
+
 **An old Mär Sync service is named as such.** Signing in to a Mär Sync
 service of an older version now says that the service is older than this
 Mär and should be updated, instead of „The service answered with an

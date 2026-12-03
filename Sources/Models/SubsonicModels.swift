@@ -226,6 +226,7 @@ nonisolated struct SubsonicAlbum: Decodable, Identifiable {
         genre = try c.decodeIfPresent(String.self, forKey: .genre)
         created = try c.decodeIfPresent(String.self, forKey: .created)
         musicBrainzId = try c.decodeIfPresent(String.self, forKey: .musicBrainzId)
+        played = try c.decodeIfPresent(String.self, forKey: .played)
         song = try c.decodeIfPresent([SubsonicSong].self, forKey: .song)
     }
     init(id: String, name: String?, artist: String?, artistId: String?,

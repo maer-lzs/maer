@@ -165,7 +165,7 @@ struct MixedMediaPage: View {
                                           playerCoordinator: playerCoordinator)
                                     .stackedKind(MediaFamily.kind(for: id))
                                     .frame(width: cardWidth, alignment: .top)
-                                    .modifier(ListenAgainRemove(tile: SharedRows.listenAgainTile(id)))
+                                    .modifier(ListenAgainRemove(tile: SharedRows.listenAgainTile(id, album: item)))
                             }
                         case .catalogTrack(let id):
                             CatalogTrackCell(itemId: id, width: cardWidth,

@@ -96,14 +96,32 @@ nonisolated enum RecentlyPlayedRow {
         seconds > 0 ? seconds : nil
     }
 
-    /// The moment "Remove from Listen Again" marks for an album (ms).
-    static func albumMomentMs(server: BookProgress?, position: [Double]?, album: LibraryItem?) -> Double { 0 }
+    /// The moment "Remove from Listen Again" marks for an album (ms): its
+    /// newest listen, the server's progress, this device's listening stock
+    /// (`[position, tsMs, …]`) or the shelf's own (`lastPlayedAt`); 0 when
+    /// none names one.
+    static func albumMomentMs(server: BookProgress?, position: [Double]?, album: LibraryItem?) -> Double {
+        let device = (position?.count ?? 0) >= 2 ? position![1] : 0
+        return max(server?.lastUpdate ?? 0, device, album?.lastPlayedAt ?? 0)
+    }
 
-    /// The time of each album of the server's shelf that names one (s).
-    static func shelfTimes(_ albums: [LibraryItem]) -> [String: Double] { [:] }
+    /// The time of each album of the server's shelf that names one (s):
+    /// a listen the shelf saw, also on another client.
+    static func shelfTimes(_ albums: [LibraryItem]) -> [String: Double] {
+        var times: [String: Double] = [:]
+        for album in albums {
+            if let ms = album.lastPlayedAt, let time = knownTime(ms / 1000) { times[album.id] = time }
+        }
+        return times
+    }
 
-    /// The albums of the shelf a "Remove from Listen Again" did not take.
-    static func shelfAlbums(_ ids: [String], times: [String: Double], hidden: [String: Double]) -> [String] { ids }
+    /// The albums of the shelf a "Remove from Listen Again" did not take:
+    /// one stays out until a listen newer than its mark (`times`, s). An
+    /// album no time names (a Subsonic without OpenSubsonic, heard only
+    /// elsewhere) stays out until a listen here gives it one.
+    static func shelfAlbums(_ ids: [String], times: [String: Double], hidden: [String: Double]) -> [String] {
+        ids.filter { !ContinueHidden.isHidden(id: $0, lastUpdate: times[$0] ?? 0, markers: hidden) }
+    }
 
     /// The `albumTimes` argument, built from the progress the music surfaces
     /// hold. Every surface asks this instead of writing the mapping again.

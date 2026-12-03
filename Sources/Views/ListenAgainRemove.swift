@@ -17,12 +17,12 @@ extension EnvironmentValues {
     @Entry var listenAgainTile: ListenAgainTile? = nil
 }
 
-/// "Remove from Listen Again" for a playlist tile of that row: the marker
-/// the Continue cards use, set at the tile's moment, so a newer moment
-/// brings it back. The tile's own long-press menu carries the entry
+/// "Remove from Listen Again" for a playlist or album tile of that row: the
+/// marker the Continue cards use, set at the tile's moment, so a newer
+/// moment brings it back. The tile's own long-press menu carries the entry
 /// (`ListenAgainRemoveButton` in `CollectionMenuItems`).
 struct ListenAgainRemove: ViewModifier {
-    /// The tile, or nil where the row offers no remove (an album).
+    /// The tile, or nil where the row offers no remove.
     let tile: ListenAgainTile?
 
     func body(content: Content) -> some View {

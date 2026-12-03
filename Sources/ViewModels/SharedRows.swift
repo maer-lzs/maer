@@ -108,15 +108,21 @@ enum SharedRows {
 
     /// What "Remove from Listen Again" marks for a tile of the row: an own
     /// list at the moment it was heard, a server playlist at its stand or
-    /// its shuffle from the card, whichever is newer; nil for an album
-    /// (the row shows the server's shelf, the remove would not hold).
+    /// its shuffle from the card, whichever is newer; an album of the
+    /// server's shelf (handed in) at its newest listen, which the row reads
+    /// the same way, so the mark holds until a newer one.
     static func listenAgainTile(_ id: String, album: LibraryItem? = nil) -> ListenAgainTile? {
         let plays = PlaylistPlaysStore.moments()
         if listenAgainList(id) != nil {
             return ListenAgainTile(id: id, momentMs: plays[id] ?? 0)
         }
+        let server = LateMusicValues.shared.progress[id]
+        if let album {
+            let moment = RecentlyPlayedRow.albumMomentMs(server: server, position: ListeningStore.positions()[id], album: album)
+            return ListenAgainTile(id: id, momentMs: max(moment, plays[id] ?? 0))
+        }
         guard AppSession.shared.musicProvider(for: id).kind(of: id) == .playlist else { return nil }
-        return ListenAgainTile(id: id, momentMs: max(LateMusicValues.shared.progress[id]?.lastUpdate ?? 0, plays[id] ?? 0))
+        return ListenAgainTile(id: id, momentMs: max(server?.lastUpdate ?? 0, plays[id] ?? 0))
     }
 
     /// "Listen Again", the one row Start, the page behind it and the car
@@ -127,14 +133,18 @@ enum SharedRows {
     /// moment. Returns the moments too, for the widget's rows.
     static func listenAgain(albums: [LibraryItem], continued: Set<String>,
                             limit: Int) -> (entries: [RecentlyPlayedRow.Entry], times: [String: Double]) {
-        let ids = AppStorageKeys.musicServerActive ? albums.map(\.id) : []
+        let shelf = AppStorageKeys.musicServerActive ? albums.map(\.id) : []
         let positions = ListeningStore.positions()
         let hidden = ContinueHiddenStore.markers()
         let plays = PlaylistPlaysStore.moments()
         let tracks = ContinueSources.positionless(positions: positions, serverKnows: [], hiddenMarkers: hidden)
-        let shuffled = plays.filter { ids.contains($0.key) }.compactMapValues { RecentlyPlayedRow.knownTime($0 / 1000) }
-        let albumTimes = RecentlyPlayedRow.albumMoments(ids, server: LateMusicValues.shared.progress, positions: positions)
+        let shuffled = plays.filter { shelf.contains($0.key) }.compactMapValues { RecentlyPlayedRow.knownTime($0 / 1000) }
+        // The shelf's own last listen (also another client's) counts like
+        // the server's progress and this device's.
+        let albumTimes = RecentlyPlayedRow.albumMoments(shelf, server: LateMusicValues.shared.progress, positions: positions)
             .merging(shuffled) { max($0, $1) }
+            .merging(RecentlyPlayedRow.shelfTimes(albums)) { max($0, $1) }
+        let ids = RecentlyPlayedRow.shelfAlbums(shelf, times: albumTimes, hidden: hidden)
         let lists = MaerPlaylists.shared.playlists.map { (id: $0.id, home: $0.home) }
         let ownLists = RecentlyPlayedRow.ownListTimes(lists, plays: plays, hidden: hidden)
         let stationTimes = RadioStore.recentTimes()
