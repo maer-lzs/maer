@@ -117,6 +117,7 @@ struct SubsonicSourceView: View {
             Section {
                 Button {
                     save()
+                    if sayNotStored() { return }
                     isTesting = true
                     Task {
                         // A press gets the answer of now, even during the
@@ -138,6 +139,7 @@ struct SubsonicSourceView: View {
                 // other sources). Lands in Settings → Sync → Sync History.
                 Button {
                     save()
+                    if sayNotStored() { return }
                     isTesting = true
                     Task {
                         let err = await SubsonicProvider.shared.syncLibraryNow()
@@ -174,6 +176,7 @@ struct SubsonicSourceView: View {
             if serverURL.isEmpty { serverURL = AppStorageKeys.subsonicServerURLValue }
             if username.isEmpty { username = AppStorageKeys.subsonicUsernameValue }
             if password.isEmpty { password = Self.storedPassword() }
+            sayNotStored()
         }
     }
 
@@ -211,7 +214,7 @@ struct SubsonicSourceView: View {
         // failure), the unconditional save on disappear silently erased the
         // stored credential. An empty field simply leaves the keychain alone.
         if !password.isEmpty {
-            AppStorageKeys.setSubsonicPassword(password)
+            if !AppStorageKeys.setSubsonicPassword(password) { sayNotStored() }
         }
         AppStorageKeys.subsonicEnabledValue = enabled
         AppStorageKeys.subsonicModes = modes
@@ -251,5 +254,15 @@ struct SubsonicSourceView: View {
     private func setStatus(_ message: String, isError: Bool) {
         statusMessage = message
         statusIsError = isError
+    }
+
+    /// Says the sentence of a password the keychain did not take, after a
+    /// save and when the form opens; true when it said it, and then a
+    /// button does not go on to the server with no password.
+    @discardableResult
+    private func sayNotStored() -> Bool {
+        guard let sentence = KeychainStore.notStoredSentence(forKeys: [KeychainKey.subsonicPassword]) else { return false }
+        setStatus(sentence, isError: true)
+        return true
     }
 }

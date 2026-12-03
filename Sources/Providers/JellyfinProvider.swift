@@ -188,9 +188,13 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     }
 
     /// The door of the token into the keychain after a sign-in, for both
-    /// ways (by name and by Quick Connect). Writes stay strings.
+    /// ways (by name and by Quick Connect). Writes stay strings. A token the
+    /// keychain did not take is said by the form (`sayNotStored` reads the
+    /// failed key); the client signs in with the password next time.
     private static func storeToken(_ token: Secret) {
-        AppStorageKeys.setJellyfinToken(token.reveal())
+        if !AppStorageKeys.setJellyfinToken(token.reveal()) {
+            Logger.music.error("JELLYFIN token not kept by the keychain")
+        }
     }
 
     /// Whether the stored sign-in cannot be used yet (the device not

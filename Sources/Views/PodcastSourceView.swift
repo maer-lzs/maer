@@ -410,6 +410,12 @@ struct PodcastSourceView: View {
                 Label("Use Pinchflat", systemImage: "play.rectangle.on.rectangle")
             }
             .accessibilityIdentifier("pinchflat-toggle")
+            .onAppear {
+                // A write that failed before says so again when the form opens.
+                if pinchflatStatus == nil, let url = PinchflatClient.serverURL {
+                    pinchflatStatus = KeychainStore.notStoredSentence(forKeys: PinchflatClient.signInKeys(for: url))
+                }
+            }
             DisclosureGroup(isExpanded: $showPinchflat) {
                 CredentialField.serverURL("Server URL", text: $pinchflatURL,
                                           id: "pinchflat-url",
@@ -529,10 +535,18 @@ struct PodcastSourceView: View {
                 return
             }
             pinchflatURL = url.absoluteString
-            PinchflatClient.setServer(url: url,
+            let kept = PinchflatClient.setServer(url: url,
                                       routeToken: pinchflatToken.trimmingCharacters(in: .whitespaces),
                                       user: pinchflatUser.trimmingCharacters(in: .whitespaces),
                                       password: pinchflatPassword)
+            // Without the token the server would answer 401, and the form
+            // would blame the server: it says what failed instead, and the
+            // fields keep what was typed.
+            guard kept else {
+                pinchflatStatus = KeychainStore.notStoredSentence(forKeys: PinchflatClient.signInKeys(for: url))
+                    ?? ErrorSentence.notStored(status: nil)
+                return
+            }
             pinchflatToken = ""
             pinchflatPassword = ""
         }

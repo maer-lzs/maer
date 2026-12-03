@@ -47,7 +47,9 @@ nonisolated enum KeychainStore {
 
     /// The sentence a form says for its sign-in, from the first of its keys
     /// whose last write failed; nil when every one holds.
-    static func notStoredSentence(forKeys keys: [String]) -> String? { nil }
+    static func notStoredSentence(forKeys keys: [String]) -> String? {
+        keys.lazy.compactMap { failedStatus(forKey: $0) }.first.map { ErrorSentence.notStored(status: $0) }
+    }
 
     private static let failures = Mutex<[String: OSStatus]>([:])
 
@@ -190,6 +192,8 @@ nonisolated enum KeychainStore {
             kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
         ]
         let status = SecItemDelete(query as CFDictionary)
+        // A deleted sign-in has nothing left that failed to be stored.
+        failures.withLock { $0[key] = nil }
         Logger.library.notice("KEYCHAIN delete key=\(key, privacy: .public) by=\(String(describing: file), privacy: .public)#\(String(describing: caller), privacy: .public) status=\(status)")
     }
 }

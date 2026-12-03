@@ -73,6 +73,7 @@ struct GPodderSettingsView: View {
             Section {
                 Button {
                     save()
+                    if sayNotStored() { return }
                     isTesting = true
                     Task {
                         // A press gets the answer of now, even during the
@@ -193,6 +194,7 @@ struct GPodderSettingsView: View {
             if serverURL.isEmpty { serverURL = AppStorageKeys.gpodderServerURLValue }
             if username.isEmpty { username = AppStorageKeys.gpodderUsernameValue }
             if password.isEmpty { password = Self.storedPassword() }
+            sayNotStored()
         }
     }
 
@@ -222,7 +224,7 @@ struct GPodderSettingsView: View {
             AppStorageKeys.gpodderUsernameValue = trimmedUser
         }
         if !password.isEmpty {
-            AppStorageKeys.setGpodderPassword(password)
+            if !AppStorageKeys.setGpodderPassword(password) { sayNotStored() }
         }
         AppStorageKeys.setGpodderEnabled(enabled)   // enforces gpodder↔ABS exclusivity
     }
@@ -238,6 +240,16 @@ struct GPodderSettingsView: View {
     private func setStatus(_ message: String, isError: Bool) {
         statusMessage = message
         statusIsError = isError
+    }
+
+    /// Says the sentence of a password the keychain did not take, after a
+    /// save and when the form opens; true when it said it, and then a
+    /// button does not go on to the server with no password.
+    @discardableResult
+    private func sayNotStored() -> Bool {
+        guard let sentence = KeychainStore.notStoredSentence(forKeys: [KeychainKey.gpodderPassword]) else { return false }
+        setStatus(sentence, isError: true)
+        return true
     }
 
     private func syncSummary(_ r: GPodderSync.Report) -> String {

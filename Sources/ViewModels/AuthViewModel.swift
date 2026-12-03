@@ -192,8 +192,7 @@ final class AuthViewModel: ObservableObject {
     /// The sentence when the sign-in could not be stored, with the status
     /// the keychain reported.
     nonisolated static func notStoredSentence(status: OSStatus?) -> String {
-        ErrorSentence.with(String(localized: "The sign-in could not be stored in the keychain."),
-                           code: status.map(Int.init))
+        ErrorSentence.notStored(status: status)
     }
 
     /// The one way a client of the server comes into being: the shared one

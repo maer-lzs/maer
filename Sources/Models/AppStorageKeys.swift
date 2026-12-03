@@ -181,9 +181,12 @@ nonisolated enum AppStorageKeys {
     static var gpodderStoredPassword: Secret? {
         KeychainStore.load(forKey: KeychainKey.gpodderPassword)
     }
-    static func setGpodderPassword(_ value: String) {
-        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.gpodderPassword) }
-        else { KeychainStore.save(value, forKey: KeychainKey.gpodderPassword) }
+    /// Whether the keychain took it; deleting with "" stores nothing that
+    /// could fail. The same for every setter of a sign-in below.
+    @discardableResult
+    static func setGpodderPassword(_ value: String) -> Bool {
+        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.gpodderPassword); return true }
+        return KeychainStore.save(value, forKey: KeychainKey.gpodderPassword)
     }
 
     /// Stable device id for gpodder sync (created once, then fixed).
@@ -251,9 +254,10 @@ nonisolated enum AppStorageKeys {
     static var subsonicStoredPassword: Secret? {
         KeychainStore.load(forKey: KeychainKey.subsonicPassword)
     }
-    static func setSubsonicPassword(_ value: String) {
-        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.subsonicPassword) }
-        else { KeychainStore.save(value, forKey: KeychainKey.subsonicPassword) }
+    @discardableResult
+    static func setSubsonicPassword(_ value: String) -> Bool {
+        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.subsonicPassword); return true }
+        return KeychainStore.save(value, forKey: KeychainKey.subsonicPassword)
     }
 
     // Jellyfin music server (Etappe 2). Mirrors the Subsonic key family.
@@ -299,16 +303,18 @@ nonisolated enum AppStorageKeys {
     static var jellyfinStoredPassword: Secret? {
         KeychainStore.load(forKey: KeychainKey.jellyfinPassword)
     }
-    static func setJellyfinPassword(_ value: String) {
-        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.jellyfinPassword) }
-        else { KeychainStore.save(value, forKey: KeychainKey.jellyfinPassword) }
+    @discardableResult
+    static func setJellyfinPassword(_ value: String) -> Bool {
+        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.jellyfinPassword); return true }
+        return KeychainStore.save(value, forKey: KeychainKey.jellyfinPassword)
     }
     static var jellyfinStoredToken: Secret? {
         KeychainStore.load(forKey: KeychainKey.jellyfinToken)
     }
-    static func setJellyfinToken(_ value: String) {
-        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.jellyfinToken) }
-        else { KeychainStore.save(value, forKey: KeychainKey.jellyfinToken) }
+    @discardableResult
+    static func setJellyfinToken(_ value: String) -> Bool {
+        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.jellyfinToken); return true }
+        return KeychainStore.save(value, forKey: KeychainKey.jellyfinToken)
     }
 
     /// The Mär sync service the person set up: the address and the account
@@ -337,9 +343,10 @@ nonisolated enum AppStorageKeys {
     static var maerSyncTokenRead: KeychainRead {
         KeychainStore.read(forKey: KeychainKey.maerSyncToken)
     }
-    static func setMaerSyncToken(_ value: String) {
-        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.maerSyncToken) }
-        else { KeychainStore.save(value, forKey: KeychainKey.maerSyncToken) }
+    @discardableResult
+    static func setMaerSyncToken(_ value: String) -> Bool {
+        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.maerSyncToken); return true }
+        return KeychainStore.save(value, forKey: KeychainKey.maerSyncToken)
     }
 
     /// The stored content type of the older single-capability form. Nothing

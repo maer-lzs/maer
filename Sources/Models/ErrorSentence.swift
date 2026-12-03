@@ -30,9 +30,12 @@ nonisolated protocol ReportedStatus: ReportedCode {
     var reportedStatus: Int? { get }
 }
 
-extension ErrorSentence {
+nonisolated extension ErrorSentence {
     /// The sentence of a sign-in the keychain did not take.
-    static func notStored(status: Int32?) -> String { "" }
+    /// Said in the form of every source, Audiobookshelf's included.
+    static func notStored(status: Int32?) -> String {
+        with(String(localized: "The sign-in could not be stored in the keychain."), code: status.map(Int.init))
+    }
 }
 
 nonisolated enum ErrorSentence {

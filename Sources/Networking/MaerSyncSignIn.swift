@@ -395,12 +395,16 @@ enum MaerSyncSignIn {
     /// runner built so far onto the service at once. Together with
     /// `signOut` the only place that writes the access (fence
     /// `AccessFollowersTests`).
+    /// Returns whether the keychain took the token; without it the session
+    /// holds no access, and the page says the sentence instead of
+    /// „Signed in.“. `keepToken` is the write itself, handed in so a
+    /// witness can let it fail; the app passes nothing.
     @discardableResult
     static func store(_ access: MaerSyncAccess, owner: String,
-                      keepToken: (String) -> Bool = { AppStorageKeys.setMaerSyncToken($0); return true }) -> Bool {
+                      keepToken: (String) -> Bool = { AppStorageKeys.setMaerSyncToken($0) }) -> Bool {
         AppStorageKeys.maerSyncURLValue = access.baseURL.absoluteString
         AppStorageKeys.maerSyncOwnerValue = owner
-        _ = keepToken(access.token.reveal())
+        let kept = keepToken(access.token.reveal())
         // Only a sign-in lifts a sign-out at its address.
         MaerSyncSignedOutMark.lift(access.baseURL)
         MaerSyncCarriers.session.reloadAccess()
@@ -415,7 +419,7 @@ enum MaerSyncSignIn {
         // Feeds that waited for a sign-in get one fresh attempt now.
         NotificationCenter.default.post(name: FeedAdoptionPending.accessArrived, object: nil,
                                         userInfo: ["by": "maer-sync sign-in"])
-        return true
+        return kept
     }
 
     /// A sign-in that worked puts the ADDRESS into the register of known

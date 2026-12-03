@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**A sign-in the keychain did not keep now says so.** When the keychain
+of the device could not store a password or token, the sign-in form of
+gpodder, Subsonic, Jellyfin, Mär Sync and Pinchflat now says „The
+sign-in could not be stored in the keychain.“ with the keychain's code,
+as Audiobookshelf already did. Before, gpodder and Subsonic looked as if
+they had never been set up, Mär Sync said „Signed in.“ and then stopped,
+and Pinchflat blamed the server.
+
 **A catalog says when it was last updated.** When a free catalog could
 not be updated for longer than usual, its page now says „Last updated
 on …“ under the collection. Before, an old collection looked like a

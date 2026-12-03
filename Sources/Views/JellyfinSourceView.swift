@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import SwiftUI
+import OSLog
 
 /// Configure a Jellyfin server as the music source (Etappe 2). Same pattern
 /// as the Subsonic source page: server/user/password, test the connection,
@@ -79,6 +80,7 @@ struct JellyfinSourceView: View {
             Section {
                 Button {
                     save()
+                    if sayNotStored() { return }
                     isTesting = true
                     Task {
                         // A press gets the answer of now, even during the
@@ -88,6 +90,8 @@ struct JellyfinSourceView: View {
                         if err == nil { KnownServers.remember(serverURL, service: .jellyfin) }
                         if let failure = err { err = await AccessGuard.sentence(after: failure, address: serverURL) }
                         setStatus(err ?? String(localized: "Connected."), isError: err != nil)
+                        // The sign-in of the test stores its token.
+                        if err == nil { sayNotStored() }
                         isTesting = false
                     }
                 } label: {
@@ -97,6 +101,7 @@ struct JellyfinSourceView: View {
 
                 Button {
                     save()
+                    if sayNotStored() { return }
                     isTesting = true
                     Task {
                         let err = await JellyfinProvider.shared.syncLibraryNow()
@@ -139,6 +144,7 @@ struct JellyfinSourceView: View {
             if serverURL.isEmpty { serverURL = AppStorageKeys.jellyfinServerURLValue }
             if username.isEmpty { username = AppStorageKeys.jellyfinUsernameValue }
             if password.isEmpty { password = Self.storedPassword() }
+            sayNotStored()
         }
     }
 
@@ -177,8 +183,12 @@ struct JellyfinSourceView: View {
         if !trimmedUser.isEmpty {
             AppStorageKeys.jellyfinUsernameValue = trimmedUser
         }
+        // The form says a password the keychain did not take: `sayNotStored`
+        // reads the failed key after the save.
         if !password.isEmpty {
-            AppStorageKeys.setJellyfinPassword(password)
+            if !AppStorageKeys.setJellyfinPassword(password) {
+                Logger.music.error("JELLYFIN password not kept by the keychain")
+            }
         }
         return password
     }
@@ -211,7 +221,8 @@ struct JellyfinSourceView: View {
                 username = AppStorageKeys.jellyfinUsernameValue
                 password = ""
                 KnownServers.remember(address, service: .jellyfin)
-                setStatus(String(localized: "Connected."), isError: false)
+                // The token of Quick Connect may not have been kept either.
+                if !sayNotStored() { setStatus(String(localized: "Connected."), isError: false) }
             } else if let sentence = outcome.sentence {
                 setStatus(sentence, isError: true)
             }
@@ -221,5 +232,16 @@ struct JellyfinSourceView: View {
     private func setStatus(_ message: String, isError: Bool) {
         statusMessage = message
         statusIsError = isError
+    }
+
+    /// Says the sentence of a password or token the keychain did not take,
+    /// after a save, after a sign-in and when the form opens; true when it
+    /// said it, and then a button does not go on to the server.
+    @discardableResult
+    private func sayNotStored() -> Bool {
+        let keys = [KeychainKey.jellyfinPassword, KeychainKey.jellyfinToken]
+        guard let sentence = KeychainStore.notStoredSentence(forKeys: keys) else { return false }
+        setStatus(sentence, isError: true)
+        return true
     }
 }

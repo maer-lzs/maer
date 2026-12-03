@@ -53,15 +53,27 @@ enum PinchflatClient {
     /// never land in a delete branch and destroy the existing configuration.
     /// Callers validate via `normalizedServerURL` and show a visible form
     /// error instead.
-    static func setServer(url: URL, routeToken: String?, user: String?, password: String?) {
-        guard let host = url.host else { return }
+    /// Returns whether the keychain took what was typed; the form says the
+    /// sentence of `KeychainStore.notStoredSentence` when not.
+    @discardableResult
+    static func setServer(url: URL, routeToken: String?, user: String?, password: String?) -> Bool {
+        guard let host = url.host else { return true }
         AppStorageKeys.set(url.absoluteString, for: serverDefaultsKey)
+        var kept = true
         if let routeToken, !routeToken.isEmpty {
-            KeychainStore.save(routeToken, forKey: tokenKey(host))
+            kept = KeychainStore.save(routeToken, forKey: tokenKey(host)) && kept
         }
         if let user, let password, !user.isEmpty {
-            KeychainStore.save("\(user)\n\(password)", forKey: loginKey(host))
+            kept = KeychainStore.save("\(user)\n\(password)", forKey: loginKey(host)) && kept
         }
+        return kept
+    }
+
+    /// The keys a sign-in at `url` lives under, for the sentence of a write
+    /// that failed.
+    static func signInKeys(for url: URL) -> [String] {
+        guard let host = url.host else { return [] }
+        return [tokenKey(host), loginKey(host)]
     }
 
     /// The explicit remove path of the management surface.

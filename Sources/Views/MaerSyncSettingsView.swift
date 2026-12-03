@@ -448,7 +448,15 @@ struct MaerSyncSettingsView: View {
             newPassword = ""
             repeatedPassword = ""
             settingNewPassword = false
-            MaerSyncSignIn.store(access, owner: account)
+            if !MaerSyncSignIn.store(access, owner: account) {
+                // The service took the sign-in, the keychain not its token:
+                // the session holds no access, and the page says why
+                // instead of „Signed in.“.
+                refreshFromSession()
+                setStatus(KeychainStore.notStoredSentence(forKeys: [KeychainKey.maerSyncToken])
+                          ?? ErrorSentence.notStored(status: nil), isError: true)
+                return
+            }
             serverURL = access.baseURL.absoluteString
             owner = account
             secret = ""
