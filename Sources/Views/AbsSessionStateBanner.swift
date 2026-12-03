@@ -53,6 +53,22 @@ struct AbsSessionStateBanner: View {
                 SetupView(viewModel: auth)
                     .followsAppearanceChoice()
             }
+        } else if let line = auth.signInNotKept {
+            // The sign-in holds, but only until the app ends: the keychain
+            // did not take its token. Said here, where the person is after
+            // a sign-in; the form is gone by then. Until a sign-in stores it.
+            Label {
+                Text(line)
+                    .font(.subheadline)
+            } icon: {
+                Image(systemName: "key.slash")
+                    .foregroundStyle(.orange)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal)
+            .accessibilityIdentifier("abs-session-not-kept")
         }
     }
 }

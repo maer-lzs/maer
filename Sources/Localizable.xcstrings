@@ -36667,31 +36667,31 @@
         }
       }
     },
-    "The sign-in could not be stored on this device. You stay signed in as before." : {
-      "comment" : "Sign-in error: the keychain refused the new token and kept the one before.",
+    "The sign-in could not be stored in the keychain." : {
+      "comment" : "Sign-in: the keychain refused the token. Shown on the sign-in form when the token before stays, and on the card of the session in the library when the sign-in holds only until the app ends. The code follows in brackets.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Anmeldung ließ sich auf diesem Gerät nicht speichern. Du bleibst wie vorher angemeldet."
+            "value" : "Die Zugangsdaten konnten nicht im Schlüsselbund gespeichert werden."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "No se pudo guardar el inicio de sesión en este dispositivo. Sigues conectado como antes."
+            "value" : "No se pudieron guardar los datos de acceso en el llavero."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La connexion n'a pas pu être enregistrée sur cet appareil. Tu restes connecté comme avant."
+            "value" : "Les identifiants n'ont pas pu être enregistrés dans le trousseau."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Non è stato possibile salvare l'accesso su questo dispositivo. Resti connesso come prima."
+            "value" : "Non è stato possibile salvare le credenziali nel portachiavi."
           }
         }
       }

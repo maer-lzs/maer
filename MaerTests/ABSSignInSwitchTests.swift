@@ -290,7 +290,10 @@ struct ABSSignInSwitchTests {
         #expect(auth.isLoggedIn, "the sign-in did not hold")
         #expect(auth.signInNotKept == String(localized: "The sign-in could not be stored in the keychain."),
                 "the quiet case says nothing: \(String(describing: auth.signInNotKept))")
+        // A sign-in clears the password field; the next one types it again.
+        auth.password = "passwort-fuer-b"
         await auth.connect()
+        #expect(auth.isLoggedIn, "the second sign-in did not hold")
         #expect(auth.signInNotKept == nil, "a sign-in that stored its token leaves the sentence")
     }
 

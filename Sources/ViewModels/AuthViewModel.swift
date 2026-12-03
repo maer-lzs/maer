@@ -192,7 +192,7 @@ final class AuthViewModel: ObservableObject {
     /// The sentence when the sign-in could not be stored, with the status
     /// the keychain reported.
     nonisolated static func notStoredSentence(status: OSStatus?) -> String {
-        ErrorSentence.with(String(localized: "The sign-in could not be stored on this device. You stay signed in as before."),
+        ErrorSentence.with(String(localized: "The sign-in could not be stored in the keychain."),
                            code: status.map(Int.init))
     }
 
@@ -446,8 +446,13 @@ final class AuthViewModel: ObservableObject {
                     : String(localized: "The server access can be read once this device is unlocked.")
                 return
             }
+            // A sign-in that holds only until the app ends says so on the
+            // card of the session; one that stored its token ends that.
             if stored == .none {
                 Logger.library.error("AUTH sign-in token not stored host=\(url.host ?? "-", privacy: .public): it holds for this run only")
+                signInNotKept = Self.notStoredSentence(status: KeychainStore.failedStatus(forKey: KeychainKey.apiToken))
+            } else {
+                signInNotKept = nil
             }
             // The shared client takes the server only now that it answered.
             apiClient.updateBaseURL(url)

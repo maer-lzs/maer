@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**A sign-in the keychain could not keep says so.** When the keychain
+does not take your Audiobookshelf sign-in, Mär says „The sign-in could
+not be stored in the keychain.“ with the code of the keychain. If the
+sign-in still works, it holds only until you quit the app, and the card
+at the top of your library now says so until a later sign-in is stored;
+before, nothing said it, and the app simply asked again after a restart.
+
 ## v3.10 (Build 71)
 
 **Music servers wait for the unlock instead of signing in blind.**
