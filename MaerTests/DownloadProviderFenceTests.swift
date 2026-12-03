@@ -105,7 +105,8 @@ struct DownloadProviderFenceTests {
             let code = try codeOf(path)
             // The wrapper itself is not a caller.
             let calls = code.replacingOccurrences(of: "func download(item:", with: "func download(DECL:")
-            if calls.contains(".download(item:") { callers.insert(path) }
+            // The start by hand hands its detail on the same way.
+            if calls.contains(".download(item:") || calls.contains(".downloadByHand(item:") { callers.insert(path) }
         }
         #expect(callers == Set(holdsTheDetail.keys),
                 "jemand laedt aus einer Kennung, ohne die eine Handlung zu nehmen: \(callers.symmetricDifference(Set(holdsTheDetail.keys)).sorted())")

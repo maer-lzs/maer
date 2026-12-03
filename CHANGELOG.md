@@ -13,9 +13,10 @@ Mär and should be updated, instead of „The service answered with an
 error. (401)“. A login in front of the service still shows the status.
 
 **A paused download stays paused.** When you pause a podcast episode
-that automatic downloads began, the next automatic run over Wi‑Fi no
+that automatic downloads began, the next automatic run over Wi-Fi no
 longer continues it, also after Mär restarts. It stays paused until you
-resume, cancel or delete it; automatic cleanup works as before.
+resume, start, cancel or delete it, or it finishes; automatic cleanup
+works as before.
 
 **Mär Sync says when the service keeps failing.** When the Mär Sync
 service answers a part of the sync with the same error three times in a

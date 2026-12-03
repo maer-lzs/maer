@@ -1016,6 +1016,8 @@ final class DownloadManager {
     /// `phase`, so every surface that already shows a download state shows
     /// this one too. No new channel for a case that has one.
     func startDownload(itemId: String, kind: DownloadKind) async {
+        // A button: the person starts it again, the pause is over.
+        Self.pausedByHand.remove(itemId)
         let provider = source(of: itemId)
         do {
             let detail = try await provider.fetchItemDetail(itemId: itemId)
@@ -1044,10 +1046,14 @@ final class DownloadManager {
     /// its own tracks); such a download is left out of every deletion per
     /// kind and falls only with its own delete or with deleting everything.
     ///
-    /// A download a person started with a button.
+    /// A download a person started with a button: after a start the paused
+    /// phase is gone and the page offers „Download“, so this is the resume
+    /// then, and the pause is over. An automatism goes `download(item:)`,
+    /// which leaves a pause by hand standing.
     @discardableResult
     func downloadByHand(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {
-        await download(item: item, provider: provider, kind: kind)
+        Self.pausedByHand.remove(item.id)
+        return await download(item: item, provider: provider, kind: kind)
     }
 
     /// Returns whether this call began the download: true once it set the
@@ -1281,6 +1287,8 @@ final class DownloadManager {
 
             MusicServerStampBook.stamp(itemId, kind: .download)
             downloadedItemIds.insert(itemId)
+            // A finished download is no pause any more.
+            Self.pausedByHand.remove(itemId)
             phase[itemId] = nil
             controls[itemId] = nil
             lastPublishedFraction[itemId] = nil

@@ -573,7 +573,7 @@ private struct AlbumDownloadMenuItems: View {
         } else if let detail, let provider, isOnline,
                   MediaDownloadOffer.isPossible(provider.capabilities, mayKeep: provider.mayKeep(itemId: detail.id)) {
             Button {
-                Task { await downloadManager.download(item: detail, provider: provider, kind: .music) }
+                Task { await downloadManager.downloadByHand(item: detail, provider: provider, kind: .music) }
             } label: { Label("Download Album", systemImage: "arrow.down.circle") }
         }
     }
