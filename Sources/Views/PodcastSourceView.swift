@@ -849,11 +849,18 @@ struct PodcastSourceView: View {
 private struct PodcastIndexKeyView: View {
     @AppStorage(AppStorageKeys.podcastIndexKey) private var key = ""
     @State private var secret = Self.storedSecret()
+    /// The sentence of a secret the keychain did not take, after a save and
+    /// when the page opens (a refused move of an old value says it too).
+    @State private var notStored: String?
 
     /// The stored secret into the field the person edits: a secure field
     /// edits a string. The one place the view takes the secret out.
     private static func storedSecret() -> String {
         AppStorageKeys.podcastIndexStoredSecret?.reveal() ?? ""
+    }
+
+    private static func notStoredSentence() -> String? {
+        KeychainStore.notStoredSentence(forKeys: [KeychainKey.podcastIndexSecret])
     }
 
     var body: some View {
@@ -864,12 +871,19 @@ private struct PodcastIndexKeyView: View {
                     .autocorrectionDisabled()
                 SecureField("API Secret", text: $secret)
                     .onChange(of: secret) { _, newValue in
-                        AppStorageKeys.setPodcastIndexSecret(newValue)
+                        notStored = nil
+                        if !AppStorageKeys.setPodcastIndexSecret(newValue) { notStored = Self.notStoredSentence() }
                     }
+                if let notStored {
+                    Text(notStored)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
             } footer: {
                 Text("Optional. A free key from podcastindex.org enables searching the open PodcastIndex catalog in addition to Apple.")
             }
         }
+        .onAppear { notStored = Self.notStoredSentence() }
         .navigationTitle("PodcastIndex Access")
         .navigationBarTitleDisplayMode(.inline)
         .bottomBarClearance()

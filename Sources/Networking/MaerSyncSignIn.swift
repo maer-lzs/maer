@@ -402,16 +402,23 @@ enum MaerSyncSignIn {
     /// runner built so far onto the service at once. Together with
     /// `signOut` the only place that writes the access (fence
     /// `AccessFollowersTests`).
-    /// Returns whether the keychain took the token; without it the session
-    /// holds no access, and the page says the sentence instead of
-    /// „Signed in.“. `keepToken` is the write itself, handed in so a
-    /// witness can let it fail; the app passes nothing.
+    /// The token comes first: only when the keychain took it do address,
+    /// account and every step after follow. Without it nothing changes,
+    /// the former sign-in stands whole (a failed write leaves the former
+    /// token in place), and the page says the sentence instead of
+    /// „Signed in.“. Returns whether the keychain took the token.
+    /// `keepToken` is the write itself, handed in so a witness can let it
+    /// fail; the app passes nothing.
     @discardableResult
     static func store(_ access: MaerSyncAccess, owner: String,
                       keepToken: (String) -> Bool = { AppStorageKeys.setMaerSyncToken($0) }) -> Bool {
+        let kept = keepToken(access.token.reveal())
+        guard kept else {
+            Logger.library.error("MAERSYNC sign-in not stored: the keychain did not take the token, the former sign-in stays")
+            return false
+        }
         AppStorageKeys.maerSyncURLValue = access.baseURL.absoluteString
         AppStorageKeys.maerSyncOwnerValue = owner
-        let kept = keepToken(access.token.reveal())
         // Only a sign-in lifts a sign-out at its address.
         MaerSyncSignedOutMark.lift(access.baseURL)
         MaerSyncCarriers.session.reloadAccess()
@@ -426,7 +433,7 @@ enum MaerSyncSignIn {
         // Feeds that waited for a sign-in get one fresh attempt now.
         NotificationCenter.default.post(name: FeedAdoptionPending.accessArrived, object: nil,
                                         userInfo: ["by": "maer-sync sign-in"])
-        return kept
+        return true
     }
 
     /// A sign-in that worked puts the ADDRESS into the register of known

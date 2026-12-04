@@ -71,27 +71,35 @@ nonisolated enum AppStorageKeys {
     /// of a request and in the field of the settings.
     static var podcastIndexStoredSecret: Secret? { podcastIndexMovedSecret() }
 
-    /// The read with its move. `keep` is the write into the keychain,
-    /// handed in so a witness can let it refuse; the app passes nothing.
+    /// The read with its move. The old value leaves the settings only
+    /// when the keychain took it; a refused move keeps it there for the
+    /// next read, and the field says the sentence. `keep` is the write into
+    /// the keychain, handed in so a witness can let it refuse; the app
+    /// passes nothing.
     static func podcastIndexMovedSecret(keep: (String) -> Bool = { KeychainStore.save($0, forKey: KeychainKey.podcastIndexSecret) }) -> Secret? {
         if let s = KeychainStore.load(forKey: KeychainKey.podcastIndexSecret), !s.isEmpty {
             return s
         }
         let old = UserDefaults.standard.string(forKey: podcastIndexSecret) ?? ""
         guard !old.isEmpty else { return nil }
-        _ = keep(old)
-        UserDefaults.standard.removeObject(forKey: podcastIndexSecret)
+        if keep(old) {
+            UserDefaults.standard.removeObject(forKey: podcastIndexSecret)
+        }
         return Secret(old)
     }
 
-    /// `keep` as at the move.
+    /// Returns whether the keychain took the secret, like the setters of
+    /// the sign-ins; deleting with "" always holds. A new secret replaces
+    /// an old value in the settings only once it is kept. `keep` as at the
+    /// move.
     @discardableResult
     static func setPodcastIndexSecret(_ value: String, keep: (String) -> Bool = { KeychainStore.save($0, forKey: KeychainKey.podcastIndexSecret) }) -> Bool {
         if value.isEmpty {
             KeychainStore.delete(forKey: KeychainKey.podcastIndexSecret)
-        } else {
-            _ = keep(value)
+            UserDefaults.standard.removeObject(forKey: podcastIndexSecret)
+            return true
         }
+        guard keep(value) else { return false }
         UserDefaults.standard.removeObject(forKey: podcastIndexSecret)
         return true
     }

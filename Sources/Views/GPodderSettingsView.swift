@@ -92,6 +92,7 @@ struct GPodderSettingsView: View {
 
                 Button {
                     save()
+                    if sayNotStored() { return }
                     // While gpodder rests, the button says so instead of a
                     // round that ran nothing and would read "in sync".
                     rest = GPodderSync.rest(on: MaerDatabase.restingShelf, quietly: true)

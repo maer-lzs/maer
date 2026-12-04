@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**A sign-in to Mär Sync the keychain did not keep leaves the former one
+standing.** When the keychain could not store the token of a new sign-in
+to Mär Sync, the address, the account and the former sign-in now stay as
+they were. Before, the new address was set without a token, and the
+feeds and the sync followed it. Sync Now in gpodder and the PodcastIndex
+secret now say „The sign-in could not be stored in the keychain.“ too,
+and an older PodcastIndex secret is no longer lost when the keychain
+refuses it.
+
 **A paused download started again offline is fetched later.** When
 you start a download you had paused while the device is offline, the
 download now fails with its sentence and the pause ends. The automatic
