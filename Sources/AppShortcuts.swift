@@ -326,6 +326,18 @@ nonisolated struct EpisodeOffer: Equatable, Sendable {
                 }
         }
     }
+
+    /// The id this episode leaves the app with.
+    var outwardId: String { itemId }
+
+    /// The episodes `identifiers` name, in their order.
+    static func offers(for identifiers: [String], in shows: [PodcastShow]) -> [EpisodeOffer] {
+        let found = episodes(from: shows).filter { identifiers.contains($0.itemId) }
+        return identifiers.compactMap { id in found.first { $0.itemId == id } }
+    }
+
+    /// The id of the app an id from outside names.
+    static func inner(of id: String, in shows: [PodcastShow]) -> String { id }
 }
 
 /// A show for the audio domain (`.audio.podcastShow`), from the shows
