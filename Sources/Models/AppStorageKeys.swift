@@ -69,24 +69,31 @@ nonisolated enum AppStorageKeys {
     /// A leftover UserDefaults value is migrated on first access. Read as a
     /// `Secret`, nil when none is stored; it comes out only in the signature
     /// of a request and in the field of the settings.
-    static var podcastIndexStoredSecret: Secret? {
+    static var podcastIndexStoredSecret: Secret? { podcastIndexMovedSecret() }
+
+    /// The read with its move. `keep` is the write into the keychain,
+    /// handed in so a witness can let it refuse; the app passes nothing.
+    static func podcastIndexMovedSecret(keep: (String) -> Bool = { KeychainStore.save($0, forKey: KeychainKey.podcastIndexSecret) }) -> Secret? {
         if let s = KeychainStore.load(forKey: KeychainKey.podcastIndexSecret), !s.isEmpty {
             return s
         }
         let old = UserDefaults.standard.string(forKey: podcastIndexSecret) ?? ""
         guard !old.isEmpty else { return nil }
-        KeychainStore.save(old, forKey: KeychainKey.podcastIndexSecret)
+        _ = keep(old)
         UserDefaults.standard.removeObject(forKey: podcastIndexSecret)
         return Secret(old)
     }
 
-    static func setPodcastIndexSecret(_ value: String) {
+    /// `keep` as at the move.
+    @discardableResult
+    static func setPodcastIndexSecret(_ value: String, keep: (String) -> Bool = { KeychainStore.save($0, forKey: KeychainKey.podcastIndexSecret) }) -> Bool {
         if value.isEmpty {
             KeychainStore.delete(forKey: KeychainKey.podcastIndexSecret)
         } else {
-            KeychainStore.save(value, forKey: KeychainKey.podcastIndexSecret)
+            _ = keep(value)
         }
         UserDefaults.standard.removeObject(forKey: podcastIndexSecret)
+        return true
     }
 
     /// The ONE resolution rule for app keys. A user-entered value beats

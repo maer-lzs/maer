@@ -496,13 +496,14 @@ struct AccessFollowersTests {
         let signIn = try code("Sources/Networking/MaerSyncSignIn.swift")
         #expect(signIn.components(separatedBy: "AccessFollowers.followAll(by:").count - 1 == 2,
                 "sign-in and sign-out both move the runners")
-        // Every writer of the access, counted over the whole app. The fourth
-        // line of sign-in names the key to read the sentence of a token the
-        // keychain did not take (`notStoredSentence`), beside the one place
-        // that writes it; it writes nothing.
-        let writers = try Self.accessWriters()
-        #expect(writers == ["Sources/Networking/MaerSyncSignIn.swift": 4],
-                "a writer of the access outside sign-in and sign-out: \(writers)")
+        // Every writer of the access, counted over the whole app, and apart
+        // from them the lines that only read the key: the sentence of a
+        // token the keychain did not take (`notStoredSentence`).
+        let lines = try Self.accessLines()
+        #expect(lines.writers == ["Sources/Networking/MaerSyncSignIn.swift": 3],
+                "a writer of the access outside sign-in and sign-out: \(lines.writers)")
+        #expect(lines.readers == ["Sources/Networking/MaerSyncSignIn.swift": 1],
+                "a reader of the key outside sign-in: \(lines.readers)")
     }
 
     /// The change of carrier is written five times, once per runner, each
@@ -561,23 +562,26 @@ struct AccessFollowersTests {
     /// Files under `Sources` with the number of lines that write the token
     /// or the address of the access: through the two writers of
     /// `AppStorageKeys`, or past them by the key itself. The keys' own home
-    /// is not counted.
-    static func accessWriters() throws -> [String: Int] {
+    /// is not counted. A line that only asks for the sentence of a failed
+    /// write (`notStoredSentence(forKeys:`) reads; it is counted apart.
+    static func accessLines() throws -> (writers: [String: Int], readers: [String: Int]) {
         let root = SourceTree.root
         let sources = root.appendingPathComponent("Sources")
-        var found: [String: Int] = [:]
+        var writers: [String: Int] = [:]
+        var readers: [String: Int] = [:]
         for url in SourceTree.files(under: sources) where url.pathExtension == "swift" && url.lastPathComponent != "AppStorageKeys.swift" {
             let text = SyncContractFenceTests.stripped(try SourceTree.text(url))
-            let count = text.split(separator: "\n").filter {
+            let named = text.split(separator: "\n").filter {
                 $0.contains("AppStorageKeys.setMaerSyncToken(") || $0.contains("AppStorageKeys.maerSyncURLValue =")
                     || $0.contains("KeychainKey.maerSyncToken") || $0.contains("AppStorageKeys.maerSyncURL)")
                     || $0.contains("AppStorageKeys.maerSyncURL,")
-            }.count
-            if count > 0 {
-                found[SourceTree.relativePath(of: url)] = count
             }
+            let reading = named.filter { $0.contains("notStoredSentence(forKeys:") }.count
+            let path = SourceTree.relativePath(of: url)
+            if named.count > reading { writers[path] = named.count - reading }
+            if reading > 0 { readers[path] = reading }
         }
-        return found
+        return (writers, readers)
     }
 }
 #endif
