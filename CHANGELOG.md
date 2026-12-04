@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**A server address typed with a name and password no longer lands in the
+log when a request fails.** Three log lines (the progress sent to
+Audiobookshelf, the LibriVox upload and one Jellyfin write) now name the
+kind of failure instead of its full description, which contained the
+address. A failed stream logs the code of the failure, not the player's
+comment, which could hold a stream address with its key.
+
 **An oversized number from a server no longer stops the app.** A book
 whose year came as a number larger than the device can count stopped
 Mär on every load of the library; the year now stays empty and the book

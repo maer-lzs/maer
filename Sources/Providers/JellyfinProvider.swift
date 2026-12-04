@@ -516,7 +516,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
                 // wrong place until the track moves again. The mark below
                 // stays empty, and the next write tries the neighbours again.
                 failed += 1
-                Logger.music.notice("JELLYFIN folded neighbour write failed track=\(index) reason=\(String(describing: error), privacy: .public); reconciled again at the next write")
+                Logger.music.notice("JELLYFIN folded neighbour write failed track=\(index) reason=\(FailureReason.of(error), privacy: .public); reconciled again at the next write")
             }
         }
         lastWrittenTrackIndex[itemId] = JellyfinBookFold.markAfterNeighbours(planned: plan.index, failed: failed)

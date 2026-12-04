@@ -82,7 +82,7 @@ final class PodcastServerSave {
                 // the next playback event pushes it again over the normal,
                 // queued path. What must not happen is a failure without a
                 // trace, so the reason is findable when the server lags.
-                Logger.library.error("SERVERSAVE progress push failed for \(new, privacy: .public): \(String(describing: error), privacy: .public)")
+                Logger.library.error("SERVERSAVE progress push failed for \(new, privacy: .public): \(FailureReason.of(error), privacy: .public)")
             }
         } else {
             Logger.library.notice("SERVERSAVE the server episode holds a newer stand, nothing pushed for \(new, privacy: .public)")

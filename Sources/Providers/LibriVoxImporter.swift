@@ -259,7 +259,7 @@ final class LibriVoxImporter: ObservableObject {
         } catch {
             if Task.isCancelled || error is CancellationError
                 || (error as? URLError)?.code == .cancelled { return }
-            Logger.library.error("LIBRIVOX import upload failed: \(String(describing: error), privacy: .public)")
+            Logger.library.error("LIBRIVOX import upload failed: \(FailureReason.of(error), privacy: .public)")
             phase = .failed(String(localized: "Upload failed. Check the server and try again."))
         }
         // ActiveBookId stays. Done/duplicate/failed belong to

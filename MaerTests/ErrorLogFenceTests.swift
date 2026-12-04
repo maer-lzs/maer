@@ -35,7 +35,6 @@ struct ErrorLogFenceTests {
     nonisolated private static let device = "an error of the device (a file, the database), no address"
     nonisolated private static let cloud = "a CloudKit error, no address"
     nonisolated private static let catalogue = "a public catalogue; its addresses carry no access of the person"
-    nonisolated private static let header = "a request whose access rides in the header, not in the address"
 
     /// The files that still describe an error freely, with the count and
     /// the reason why no address with access can be in it.
@@ -56,11 +55,9 @@ struct ErrorLogFenceTests {
         "DownloadManager.swift": (2, "the folder of the downloads on the device"),
         "FeedAuthSync.swift": (1, device),
         "FreeCatalogLoader.swift": (5, "a public catalogue; the Jamendo address carries the app's public client id, no access of the person"),
-        "GPodderSync.swift": (4, "the holder on the device, and the gpodder push whose password rides in the header"),
+        "GPodderSync.swift": (4, "the holder on the device, and the gpodder push whose client turns every transport error into its own (`GPodderError.network`), so no failed address reaches the line"),
         "JamendoLoader.swift": (2, "Jamendo; its address carries the app's public client id, no access of the person"),
-        "JellyfinProvider.swift": (1, header),
         "LibraryViewModel.swift": (1, device),
-        "LibriVoxImporter.swift": (1, "the upload to Audiobookshelf; " + header),
         "ListeningStats.swift": (8, device),
         "MaerDatabase.swift": (1, device),
         "MaerSyncCarriers.swift": (1, device),
@@ -69,7 +66,6 @@ struct ErrorLogFenceTests {
         "PlaybackNotices.swift": (1, device),
         "PodcastImport.swift": (1, "a file the person picked"),
         "PodcastRowStore.swift": (1, device),
-        "PodcastServerSave.swift": (1, "the Audiobookshelf progress push; " + header),
         "PodcastSourceView.swift": (1, "the OPML file on the device"),
         "PodcastSubscriptions.swift": (3, device),
         "RadioView.swift": (1, catalogue),
@@ -78,6 +74,7 @@ struct ErrorLogFenceTests {
         "ShelfFollower.swift": (2, device),
         "ShellacSection.swift": (1, catalogue),
         "StandMirror.swift": (3, device),
+        "WidgetShared.swift": (2, "a file in the app group's folder on the device, no address"),
     ]
 
     @Test("Ratchet: a log line describes an error freely only where the stock names it", .needsTheSources)
