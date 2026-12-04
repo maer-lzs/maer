@@ -23,9 +23,11 @@ struct ResumeMessageBanner: View {
 
     private var shape: Capsule { Capsule(style: .continuous) }
 
-    /// The catalog key of the pill's hint, for VoiceOver.
+    /// The catalog key of the pill's hint, for VoiceOver: what the tap does.
+    /// The question only where the notice asks for it and this host can
+    /// open it; everywhere else the log.
     static func tapHint(leadsToDecision: Bool, canDecide: Bool) -> String {
-        "Shows all notices"
+        leadsToDecision && canDecide ? "Opens the question" : "Shows all notices"
     }
 
     var body: some View {
@@ -51,7 +53,7 @@ struct ResumeMessageBanner: View {
                     .contentShape(shape)
                     .onTapGesture { if hint.leadsToDecision, let onDecision { onDecision() } else { showsLog = true } }
                     .accessibilityAddTraits(.isButton)
-                    .accessibilityHint(Text("Shows all notices"))
+                    .accessibilityHint(Text(LocalizedStringKey(Self.tapHint(leadsToDecision: hint.leadsToDecision, canDecide: onDecision != nil))))
                     .accessibilityIdentifier("notice-pill")
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }

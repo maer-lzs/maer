@@ -16,7 +16,9 @@ player asks "You were further along", names the saved position and where
 this device stands, and offers "Continue at <saved>", the filled button,
 or "Set back to <current>". The question belongs to its title and goes
 away with another one. Its notice above the mini player says "You were
-further along" too, and tapping it opens the player with the question.
+further along" too, and tapping it opens the player with the question;
+VoiceOver says so. While the question stands, the log holds one line for
+it, not one every half minute.
 
 **Switching devices no longer writes the old place over the newer one.**
 When a book waited in the mini player on one device while you listened

@@ -162,9 +162,11 @@ extension PlayerViewModel {
             return false
         case .conflict(let raise):
             // Core rule: a backward jump the user did NOT initiate is never
-            // written silently.
-            noteHeld(origin, item.id, because: "lower than the last written stand")
+            // written silently. One line when the question is raised; while
+            // it stands, every tick holds without a line, like a tick below
+            // the threshold, so the log keeps the others.
             if raise {
+                noteHeld(origin, item.id, because: "lower than the last written stand")
                 pendingServerConflict = ServerConflict(itemId: item.id, serverTime: lastSyncedTime, localTime: currentTime)
                 showSourceHint(.conflict)
             }
@@ -539,12 +541,6 @@ extension PlayerViewModel {
         return target
     }
 
-
-    /// Called when the app comes back to the foreground. Covers the case that
-    /// another device kept listening in the meantime while this app instance was
-    /// only in the background (not killed). Adopts the server state ONLY if it is
-    /// further ahead than the local position. Never the reverse, which would
-    /// discard own progress.
     /// The line of a write the plan held back: the occasion and the reason,
     /// never a value.
     func noteHeld(_ origin: SyncOrigin, _ itemId: String, because reason: String) {
@@ -581,6 +577,11 @@ extension PlayerViewModel {
         }
     }
 
+    /// Called when the app comes back to the foreground. Covers the case that
+    /// another device kept listening in the meantime while this app instance was
+    /// only in the background (not killed). Adopts the server state ONLY if it is
+    /// further ahead than the local position. Never the reverse, which would
+    /// discard own progress.
     func reconcileWithServer() async {
         guard let item else { return }
         do {
