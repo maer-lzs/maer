@@ -450,9 +450,9 @@ struct ServerAddressSwitchTests {
         AppStorageKeys.setSubsonicPassword("password-of-a")
         #expect(SubsonicProvider.passwordAfterAddress("https://b-\(run).example/sub", typed: "password-of-b") == "password-of-b")
         AppStorageKeys.setSubsonicPassword("password-of-a")
-        #expect(SubsonicProvider.passwordAfterAddress("http://\(serverA)", typed: "password-of-a") == "password-of-a",
-                "only the scheme keeps the password")
-        #expect(AppStorageKeys.subsonicStoredPassword == "password-of-a")
+        #expect(SubsonicProvider.passwordAfterAddress("http://\(serverA)", typed: "password-of-a").isEmpty,
+                "an address without encryption writes the password of A back")
+        #expect(AppStorageKeys.subsonicStoredPassword == nil, "the password of A would travel without encryption")
     }
 
     @Test("both forms and the Quick Connect sign-in ask the rule before they write an address, and only they write one", .needsTheSources)

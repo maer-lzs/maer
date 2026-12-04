@@ -44,6 +44,10 @@ nonisolated extension ErrorSentence {
         with(String(localized: "The key of this service could not be stored in the keychain."), code: status)
     }
 
+    /// The sentence after an address of the same server that is no longer
+    /// encrypted: the stored sign-in was forgotten (`dropsEncryption`).
+    static var encryptionDropped: String { "" }
+
     /// The same at a sign-in, which stopped before its password travelled.
     static func keyNotStoredAtSignIn(status: Int?) -> String {
         with(String(localized: "The key of this service could not be stored in the keychain. Your password was not sent."), code: status)

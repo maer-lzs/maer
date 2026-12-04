@@ -25,6 +25,15 @@ nonisolated enum ServerAddressSwitch {
         return old != fresh
     }
 
+    /// Whether a new address names the same server as the stored one, no
+    /// longer encrypted: https (or no scheme, read as https) before, http
+    /// after. What that server handed out under https would travel in
+    /// clear text from then on, so it is forgotten; the server's rows stay,
+    /// it is the same server. The way up keeps everything.
+    static func dropsEncryption(from stored: String, to new: String) -> Bool {
+        false
+    }
+
     /// Whether new settings name another account: another server by
     /// `isSwitch`, or another user at the same server. What the stored
     /// account was handed out, and what it wrote, belong to it alone. Names
