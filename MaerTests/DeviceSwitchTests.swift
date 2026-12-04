@@ -173,11 +173,11 @@ struct DeviceSwitchTests {
         #expect(o.writesAfter.isEmpty, "D: \(o.writesAfter)")
     }
 
-    @Test("D2: the first try fails, the next one answers while it plays: the tablet moves to the other stand", .needsAudio)
+    @Test("D, then an answer: the first try fails, the next one answers while it plays, the tablet moves to the other stand", .needsAudio)
     func firstTryFailsSecondAnswers() async throws {
         let o = try await Self.run(Case(failReads: 1, playsOn: 6, tick: true, wait: 5))
-        Self.nothingBelowTheOther(o, "D2")
-        #expect(o.tablet >= 45, "D2: \(o.tablet)")
+        Self.nothingBelowTheOther(o, "second try")
+        #expect(o.tablet >= 45, "second try: \(o.tablet)")
     }
 
     @Test("E: the answer comes late, the tablet played six seconds and ticked before it", .needsAudio)
