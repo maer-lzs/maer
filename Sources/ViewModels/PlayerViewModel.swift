@@ -630,6 +630,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
         eventSinceLoad = restart
         ownStandMs = nil
         progressedSinceLoad = false
+        // A conflict belongs to its title: another title does not inherit
+        // the question, nor the hold on its writes.
+        if pendingServerConflict?.itemId != item.id { pendingServerConflict = nil }
         progressWatchTime = nil
         loadBuiltNothing = false
         endChapterEntry()

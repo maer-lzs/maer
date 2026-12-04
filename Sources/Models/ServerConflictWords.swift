@@ -18,10 +18,11 @@ nonisolated struct ServerConflictWords: Equatable, Sendable {
     /// `clock` writes a time the way the player's clock does
     /// (`PlayerView.clock`); the caller hands it in, so the rule stays pure.
     static func of(saved: Double, current: Double, clock: (Double) -> String) -> ServerConflictWords {
-        ServerConflictWords(
-            title: String(localized: "Lower progress?"),
-            message: String(localized: "Last saved: \(clock(saved)). Current: \(clock(current)). Nothing is overwritten without confirmation. Cancel jumps playback back to the saved position."),
-            keep: String(localized: "Cancel"),
-            setBack: String(localized: "Overwrite"))
+        let savedText = clock(saved), currentText = clock(current)
+        return ServerConflictWords(
+            title: String(localized: "You were further along"),
+            message: String(localized: "Saved is \(savedText), this device is at \(currentText)."),
+            keep: String(localized: "Continue at \(savedText)"),
+            setBack: String(localized: "Set back to \(currentText)"))
     }
 }

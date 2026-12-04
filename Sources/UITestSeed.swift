@@ -399,6 +399,13 @@ enum UITestSeed {
         if ProcessInfo.processInfo.arguments.contains("-uitest-notice") {
             session.playerCoordinator.notices.show(.loadFailed(.network), title: npTitle)
         }
+        // The lower progress question with two places, for its pictures:
+        // saved 1:23:45, this device at 12:34. Opt-in (`-uitest-conflict`).
+        if ProcessInfo.processInfo.arguments.contains("-uitest-conflict") {
+            session.playerCoordinator.viewModel?.pendingServerConflict =
+                PlayerViewModel.ServerConflict(itemId: npId, serverTime: 5025, localTime: 754)
+            session.playerCoordinator.notices.show(.conflict, title: npTitle)
+        }
     }
 
     // MARK: - Fixtures

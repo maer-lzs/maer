@@ -1037,7 +1037,16 @@ struct LibraryView: View {
         // The one channel, observed by the pill itself: it draws when a
         // notice arrives and shows nothing otherwise. A failed open is one
         // of its notices too, not a line of its own.
-        ResumeMessageBanner(notices: playerCoordinator.notices)
+        // A conflict's pill opens the full player, where its question stands.
+        ResumeMessageBanner(notices: playerCoordinator.notices, onDecision: openFullPlayer)
+    }
+
+    /// The one way the full player opens: a tap on the playback bar, or on
+    /// the pill of a conflict whose question stands there.
+    private func openFullPlayer() {
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
+            isShowingFullPlayer = true
+        }
     }
 
     /// What the bar shows, by the full player's rule: the running session,
@@ -1071,11 +1080,7 @@ struct LibraryView: View {
                 // The held session is the stopped one: its buttons would act
                 // on nothing, the bar itself still opens the full player.
                 controlsLive: miniContent == .player,
-                onOpenPlayer: {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
-                        isShowingFullPlayer = true
-                    }
-                },
+                onOpenPlayer: openFullPlayer,
                 onOpenQueue: { showQueueSheet = true },
                 glassMorphID: "player", glassMorphNamespace: bottomGlassNS,
                 // Beside the side column at the search's height.

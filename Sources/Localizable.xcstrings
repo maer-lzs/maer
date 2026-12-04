@@ -7882,34 +7882,6 @@
         }
       }
     },
-    "Conflict detected" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Konflikt erkannt"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Conflicto detectado"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conflit détecté"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Conflitto rilevato"
-          }
-        }
-      }
-    },
     "Connect" : {
       "localizations" : {
         "de" : {
@@ -8160,6 +8132,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Continua"
+          }
+        }
+      }
+    },
+    "Continue at %@" : {
+      "comment" : "The safe button of the lower progress question: back to the saved place, nothing written.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei %@ weiterhören"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Continuar en %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reprendre à %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Continua da %@"
           }
         }
       }
@@ -16347,34 +16348,6 @@
         }
       }
     },
-    "Last saved: %@. Current: %@. Nothing is overwritten without confirmation. Cancel jumps playback back to the saved position." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zuletzt gespeichert: %@. Aktuell: %@. Ohne Bestätigung wird nichts überschrieben. Bei Abbrechen springt die Wiedergabe zurück zum gespeicherten Stand."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Último guardado: %@. Actual: %@. No se sobrescribe nada sin confirmación. Cancelar devuelve la reproducción a la posición guardada."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dernier enregistrement : %@. Actuel : %@. Rien n’est écrasé sans confirmation. Annuler ramène la lecture à la position enregistrée."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ultimo salvataggio: %@. Attuale: %@. Nulla viene sovrascritto senza conferma. Annulla riporta la riproduzione alla posizione salvata."
-          }
-        }
-      }
-    },
     "Last Sync" : {
       "localizations" : {
         "de" : {
@@ -17421,34 +17394,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Cerca i testi online"
-          }
-        }
-      }
-    },
-    "Lower progress?" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fortschritt senken?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "¿Reducir el progreso?"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réduire la progression ?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Vuoi ridurre i progressi?"
           }
         }
       }
@@ -24272,35 +24217,6 @@
         }
       }
     },
-    "Overwrite" : {
-      "comment" : "Destructive button in 'Lower progress?' alert: overwrite the server's further position.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Überschreiben"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Sobrescribir"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remplacer"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Sovrascrivi"
-          }
-        }
-      }
-    },
     "Overwrite All" : {
       "localizations" : {
         "de" : {
@@ -29320,6 +29236,35 @@
         }
       }
     },
+    "Saved is %@, this device is at %@." : {
+      "comment" : "The sentence of the lower progress question: the saved place, then where this device stands.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gespeichert ist %@, das Gerät steht bei %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lo guardado está en %@, este dispositivo está en %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La position enregistrée est %@, cet appareil est à %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Il salvataggio è a %@, questo dispositivo è a %@."
+          }
+        }
+      }
+    },
     "Science" : {
       "comment" : "Genre of books, podcasts or music",
       "localizations" : {
@@ -30189,6 +30134,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Sessione scaduta. Accedi di nuovo."
+          }
+        }
+      }
+    },
+    "Set back to %@" : {
+      "comment" : "The destructive button of the lower progress question: writes the lower place.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf %@ zurücksetzen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volver a %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revenir à %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Torna a %@"
           }
         }
       }
@@ -42319,6 +42293,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Sì, sono stato io"
+          }
+        }
+      }
+    },
+    "You were further along" : {
+      "comment" : "The title of the lower progress question.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du warst schon weiter"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ya ibas más adelante"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous étiez déjà plus loin"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eri già più avanti"
           }
         }
       }

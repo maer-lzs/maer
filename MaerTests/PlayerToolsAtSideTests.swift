@@ -66,13 +66,15 @@ struct PlayerToolsAtSideTests {
         #expect(library.components(separatedBy: "FoldLine(").count - 1 == 1)
         let player = try source("Sources/Views/PlayerView.swift")
         #expect(player.contains("if sideBySide, foldLine.fold != nil {\n                    FoldColumns { column in"))
-        // Only a tap on the playback bar opens the player: no posture
-        // change, no binding, no second writer.
+        // Only a tap opens the player, on the playback bar or on the pill
+        // of a conflict: no posture change, no binding, one writer.
         let opens = ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]).reduce(0) {
             $0 + SyncContractFenceTests.stripped($1.1).components(separatedBy: "isShowingFullPlayer = true").count - 1
         }
         #expect(opens == 1)
-        #expect(library.contains("onOpenPlayer: {\n                    withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {\n                        isShowingFullPlayer = true"))
+        #expect(library.contains("private func openFullPlayer() {\n        withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {\n            isShowingFullPlayer = true"))
+        #expect(library.contains("onOpenPlayer: openFullPlayer,") && library.contains("onDecision: openFullPlayer)"),
+                "a way to the player beside the bar and the conflict's pill")
         #expect(!library.contains("$isShowingFullPlayer") && !library.contains("isShowingFullPlayer.toggle"))
     }
 

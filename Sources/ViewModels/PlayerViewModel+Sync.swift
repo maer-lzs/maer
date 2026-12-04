@@ -143,27 +143,27 @@ extension PlayerViewModel {
         case .estimatedDurations:
             Logger.player.notice("SYNC skipped: durations before the place are estimated")
             return false
-        case .unresolvedStart, .belowThreshold:
+        case .unresolvedStart:
             // A start that no source answered may not push, not even
             // forced: at 00:00 in a fresh session this would overwrite a
             // server that is hours ahead, and the suspicious-drop guard has
-            // no reference value to catch it.
+            // no reference value to catch it. Held, so it says so.
+            noteHeld(origin, item.id, because: "no source answered the start")
+            return false
+        case .belowThreshold:
+            // A tick closer than five seconds to the last stand: nothing to
+            // hold, and a line every half minute would bury the others.
             return false
         case .queueOnly:
-            // This start has no answer yet, so the device does not know
-            // whether another one is further: what it heard waits in the
-            // queue, which asks the server before it sends
-            // (`SyncRules.queuedFate`) and drains at the answer.
-            await queue.enqueue(itemId: item.id, currentTime: currentTime,
-                                duration: duration, isFinished: false)
-            Logger.player.notice("SYNC queued origin=\(origin.rawValue, privacy: .public) item=\(item.id, privacy: .private(mask: .hash)): the start has no answer yet")
+            await queueUntilAnswered(origin, item.id, in: queue)
             return true
         case .noOwnStand:
-            Logger.player.notice("SYNC held origin=\(origin.rawValue, privacy: .public) item=\(item.id, privacy: .private(mask: .hash)): this device owes no stand")
+            noteHeld(origin, item.id, because: "this device owes no stand")
             return false
         case .conflict(let raise):
             // Core rule: a backward jump the user did NOT initiate is never
             // written silently.
+            noteHeld(origin, item.id, because: "lower than the last written stand")
             if raise {
                 pendingServerConflict = ServerConflict(itemId: item.id, serverTime: lastSyncedTime, localTime: currentTime)
                 showSourceHint(.conflict)
@@ -545,6 +545,21 @@ extension PlayerViewModel {
     /// only in the background (not killed). Adopts the server state ONLY if it is
     /// further ahead than the local position. Never the reverse, which would
     /// discard own progress.
+    /// The line of a write the plan held back: the occasion and the reason,
+    /// never a value.
+    func noteHeld(_ origin: SyncOrigin, _ itemId: String, because reason: String) {
+        Logger.player.notice("SYNC held origin=\(origin.rawValue, privacy: .public) item=\(itemId, privacy: .private(mask: .hash)): \(reason, privacy: .public)")
+    }
+
+    /// This start has no answer yet, so the device does not know whether
+    /// another one is further: what it heard waits in the queue, which asks
+    /// the server before it sends (`SyncRules.queuedFate`) and drains at the
+    /// answer.
+    func queueUntilAnswered(_ origin: SyncOrigin, _ itemId: String, in queue: SyncQueue) async {
+        await queue.enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: false)
+        Logger.player.notice("SYNC queued origin=\(origin.rawValue, privacy: .public) item=\(itemId, privacy: .private(mask: .hash)): the start has no answer yet")
+    }
+
     /// After a start whose reconcile did not answer: it is asked again while
     /// the title plays, with growing waits (`SyncRules.reconcileRetryDelay`),
     /// until it answers; a pause, a stop or another title ends the tries.
@@ -636,6 +651,10 @@ extension PlayerViewModel {
                     lastSyncedTime = queued.currentTime
                     if let ms = try? await provider.fetchItemDetail(itemId: item.id).userMediaProgress?.lastUpdate {
                         lastKnownServerUpdate = max(lastKnownServerUpdate, ms)
+                    } else {
+                        // The same case as after a write: the echo guard
+                        // holds by position, the known moment stays old.
+                        Logger.player.notice("SYNC drain refresh failed item=\(item.id, privacy: .private(mask: .hash)) knownMs kept=\(WholeNumber.logged(self.lastKnownServerUpdate))")
                     }
                 }
             }

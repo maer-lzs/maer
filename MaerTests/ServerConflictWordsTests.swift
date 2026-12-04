@@ -5,6 +5,7 @@
 
 import AVFoundation
 import Foundation
+import SwiftUI
 import Testing
 @testable import Maer
 
@@ -70,18 +71,54 @@ struct ServerConflictWordsTests {
                 "the dialog shows a conflict of another title")
         #expect(!player.contains("\"Lower progress?\""))
         let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"), encoding: .utf8)
-        for gone in ["\"Lower progress?\" :", "\"Overwrite\" :", "Nothing is overwritten without confirmation"] {
+        for gone in ["\"Lower progress?\" :", "\"Overwrite\" :", "Nothing is overwritten without confirmation", "\"Conflict detected\" :"] {
             #expect(!catalog.contains(gone), "\(gone) still stands in the catalog")
         }
+    }
+
+    @Test("the safe choice is the filled one, its text readable in both appearances, the tint ends before the sheets", .needsTheSources)
+    func theSafeChoiceStandsApart() throws {
+        let player = try FetchAnswerTests.squeezedSource("Sources/Views/PlayerView.swift")
+        #expect(player.contains("Button(words.keep, role: .cancel) { viewModel.cancelAndRestoreServerPosition() } .keyboardShortcut(.defaultAction) Button(words.setBack, role: .destructive)"),
+                "the saved place is not the default action")
+        // The question sits between two tints: the inner white one for the
+        // player, the outer one for the question. The sheets follow outside.
+        #expect(player.contains(".tint(.white) .alert( Text(conflictWords?.title ?? \"\")"))
+        #expect(player.contains("Text(words.message) } .tint(Self.decisionText(dark: colorScheme == .dark)) .task(id: shownCoverURL)"),
+                "the question takes the app's grey accent on its blue fill")
+        // The fills as measured on iOS 27: (0, 112, 224) light, (39, 184, 255) dark.
+        #expect(Self.contrast(PlayerView.decisionText(dark: false), on: (0, 112, 224)) >= 4.5)
+        #expect(Self.contrast(PlayerView.decisionText(dark: true), on: (39, 184, 255)) >= 4.5)
+    }
+
+    /// The WCAG ratio of a text colour on a fill given in 8 bit sRGB.
+    static func contrast(_ text: Color, on fill: (Double, Double, Double)) -> Double {
+        func linear(_ v: Double) -> Double { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        func luminance(_ r: Double, _ g: Double, _ b: Double) -> Double {
+            0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+        }
+        // A resolved colour carries linear components already.
+        let t = text.resolve(in: EnvironmentValues())
+        let a = 0.2126 * Double(t.linearRed) + 0.7152 * Double(t.linearGreen) + 0.0722 * Double(t.linearBlue)
+        let b = luminance(fill.0 / 255, fill.1 / 255, fill.2 / 255)
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    @Test("the conflict's pill speaks the dialog's title")
+    func thePillSpeaksTheTitle() {
+        #expect(PlaybackNotice.conflict.label == "Du warst schon weiter")
+        #expect(PlaybackNotice.conflict.label == ServerConflictWords.of(saved: 1, current: 0, clock: PlayerView.clock).title)
     }
 
     @Test("every write the plan holds back leaves a line without a value", .needsTheSources)
     func everyHeldWriteSaysSo() throws {
         let sync = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel+Sync.swift")
-        for reason in ["no source answered the start", "lower than the last written stand"] {
-            #expect(sync.contains("Logger.player.notice(\"SYNC held origin=\\(origin.rawValue, privacy: .public) item=\\(item.id, privacy: .private(mask: .hash)): \(reason)"),
+        for reason in ["no source answered the start", "lower than the last written stand", "this device owes no stand"] {
+            #expect(sync.contains("noteHeld(origin, item.id, because: \"\(reason)\")"),
                     "a held write without its line: \(reason)")
         }
+        #expect(sync.contains("Logger.player.notice(\"SYNC held origin=\\(origin.rawValue, privacy: .public) item=\\(itemId, privacy: .private(mask: .hash)): \\(reason, privacy: .public)\")"),
+                "the line of a held write names occasion and reason, the title only as a hash")
     }
 
     @Test("the pill of a conflict leads to the dialog, every other pill to the log", .needsTheSources)
@@ -93,7 +130,7 @@ struct ServerConflictWordsTests {
         let banner = try FetchAnswerTests.squeezedSource("Sources/Views/ResumeMessageBanner.swift")
         #expect(banner.contains("if hint.leadsToDecision, let onDecision { onDecision() } else { showsLog = true }"))
         let library = try FetchAnswerTests.squeezedSource("Sources/Views/LibraryView.swift")
-        #expect(library.contains("ResumeMessageBanner(notices: playerCoordinator.notices, onDecision: { isShowingFullPlayer = true })"),
+        #expect(library.contains("ResumeMessageBanner(notices: playerCoordinator.notices, onDecision: openFullPlayer)"),
                 "the library's pill does not open the player with the dialog")
     }
 }

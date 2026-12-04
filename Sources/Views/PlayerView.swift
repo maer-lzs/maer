@@ -200,6 +200,34 @@ struct PlayerView: View {
         }
         .foregroundStyle(.white)
         .tint(.white)
+        // The question names both places and where each choice goes
+        // (`ServerConflictWords`); only a conflict of the title on screen.
+        .alert(
+            Text(conflictWords?.title ?? ""),
+            isPresented: Binding(
+                get: { conflictWords != nil },
+                set: { if !$0 { viewModel.dismissLowerProgressConflict() } }
+            ),
+            presenting: conflictWords
+        ) { words in
+            // The safe choice is the preferred one: back to the saved place.
+            // iOS 27 draws a cancel button plain and sets apart only the
+            // default action, filled blue, its text in the tint below.
+            Button(words.keep, role: .cancel) {
+                viewModel.cancelAndRestoreServerPosition()
+            }
+            .keyboardShortcut(.defaultAction)
+            Button(words.setBack, role: .destructive) {
+                Task { await viewModel.confirmLowerProgress() }
+            }
+        } message: { words in
+            Text(words.message)
+        }
+        // The text on the fill, not the app's grey accent: white on the dark
+        // blue of the light appearance, black on the light blue of the dark
+        // one (measured 4.78:1 and 2.24:1 for white). Only this question,
+        // the sheets below keep the accent.
+        .tint(Self.decisionText(dark: colorScheme == .dark))
         .task(id: shownCoverURL) { await colorLoader.load(from: shownCoverURL) }
         // Fetch lyrics per song change (cached; nil hides the button).
         // The task id carries the opt-out. A flip re-evaluates
@@ -263,23 +291,6 @@ struct PlayerView: View {
                 showChapters = false
             }
             .followsAppearanceChoice()
-        }
-        .alert(
-            "Lower progress?",
-            isPresented: Binding(
-                get: { viewModel.pendingServerConflict != nil },
-                set: { if !$0 { viewModel.dismissLowerProgressConflict() } }
-            ),
-            presenting: viewModel.pendingServerConflict
-        ) { _ in
-            Button("Overwrite", role: .destructive) {
-                Task { await viewModel.confirmLowerProgress() }
-            }
-            Button("Cancel", role: .cancel) {
-                viewModel.cancelAndRestoreServerPosition()
-            }
-        } message: { conflict in
-            Text("Last saved: \(format(conflict.serverTime)). Current: \(format(conflict.localTime)). Nothing is overwritten without confirmation. Cancel jumps playback back to the saved position.")
         }
         .alert(
             "Multiple rapid skips detected",
@@ -1218,6 +1229,14 @@ struct PlayerView: View {
 
     private func format(_ seconds: Double) -> String { Self.clock(seconds) }
 
+    /// The words of the lower progress question, for a conflict of the
+    /// title on screen only; a conflict of another title shows nothing here.
+    private var conflictWords: ServerConflictWords? {
+        guard viewModel.pendingServerConflict?.itemId == viewModel.item?.id,
+              let conflict = viewModel.pendingServerConflict else { return nil }
+        return ServerConflictWords.of(saved: conflict.serverTime, current: conflict.localTime, clock: Self.clock)
+    }
+
     /// A time as the player shows it. A time that is no whole number of
     /// seconds the device can count (a length a server sent beyond it)
     /// shows as nothing played, like a time that is not finite.
@@ -1248,6 +1267,10 @@ extension PlayerView {
     /// Where the ground is black: at the foot in the dark appearance, a
     /// little higher in the light one, under the lifted colour.
     static func groundBlack(dark: Bool) -> Double { dark ? 1 : 0.9 }
+
+    /// The text on the filled answer of a question: the system fills it dark
+    /// blue in the light appearance and light blue in the dark one.
+    static func decisionText(dark: Bool) -> Color { dark ? .black : .white }
 
     static func ground(_ accent: Color, blackAt: Double = 1) -> LinearGradient {
         LinearGradient(stops: [.init(color: accent, location: 0), .init(color: accent, location: groundHold),

@@ -189,7 +189,7 @@ struct QueueTrackEndTests {
         #expect(published > 0, "the channel says the hint arrived")
         #expect(notices.shown == .serverAdopted, "the channel carries the hint: \(String(describing: notices.shown))")
         let library = try Self.source("Sources/Views/LibraryView.swift")
-        #expect(library.contains("ResumeMessageBanner(notices: playerCoordinator.notices)"),
+        #expect(library.contains("ResumeMessageBanner(notices: playerCoordinator.notices"),
                 "the pill above the mini bar does not read the channel")
         let player = try Self.source("Sources/Views/FullPlayerOverlay.swift")
         #expect(player.contains("ResumeMessageBanner(notices: coordinator.notices)"),

@@ -414,7 +414,8 @@ struct PlaybackNoticesTests {
         let pill = try #require(banner.components(separatedBy: "if let hint = notices.shown {").last?
             .components(separatedBy: ".animation(").first, "the fence did not find the pill")
         #expect(pill.contains(".contentShape(shape)"), "the pill takes more than its capsule")
-        #expect(pill.contains(".onTapGesture { showsLog = true }"), "a tap on the pill does not open the log")
+        #expect(pill.contains(".onTapGesture { if hint.leadsToDecision, let onDecision { onDecision() } else { showsLog = true } }"),
+                "a tap on the pill opens neither the log nor, for a conflict, its question")
         let afterPill = banner.components(separatedBy: ".animation(").last ?? ""
         #expect(afterPill.contains(".sheet(isPresented: $showsLog)"), "the log hangs on the pill and closes with it")
         let settings = SyncContractFenceTests.stripped(try String(contentsOf: root.appendingPathComponent("Sources/Views/SettingsView.swift"), encoding: .utf8))

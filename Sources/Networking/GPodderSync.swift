@@ -634,8 +634,11 @@ final class GPodderSync {
         // dropped update via the last-push cursor, so nothing is lost.
         let nowMs = Date().timeIntervalSince1970 * 1000
         // A position the device cannot count is pushed by nobody.
-        guard let posInt = WholeNumber.of(position),
-              realtimeThrottle.shouldPush(rssId, position: posInt, nowMs: nowMs) else { return }
+        guard let posInt = WholeNumber.of(position) else {
+            Logger.library.notice("GPODDER realtime push skipped: the position is no whole number")
+            return
+        }
+        guard realtimeThrottle.shouldPush(rssId, position: posInt, nowMs: nowMs) else { return }
         realtimeThrottle.noteAttempt(rssId, position: posInt, nowMs: nowMs)
         Task { await pushSingle(rssItemId: rssId, position: position, duration: duration, attemptedAtMs: nowMs) }
     }
@@ -658,7 +661,10 @@ final class GPodderSync {
         // moments ago, so nothing changes there.
         let entryTs = ListeningStore.backup(rssItemId).flatMap { $0.count >= 2 ? $0[1] : nil }
             ?? Date().timeIntervalSince1970 * 1000
-        guard let wholePosition = WholeNumber.of(position) else { return }
+        guard let wholePosition = WholeNumber.of(position) else {
+            Logger.library.notice("GPODDER single push skipped: the position is no whole number")
+            return
+        }
         let action: [String: Any] = [
             "podcast": found.show.feedURL,
             "episode": found.episode.audioURL,

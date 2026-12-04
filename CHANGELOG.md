@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**The question about a lower position says what each answer does.** When
+this device stands behind the position saved on the server, the full
+player asks "You were further along", names the saved position and where
+this device stands, and offers "Continue at <saved>", the filled button,
+or "Set back to <current>". The question belongs to its title and goes
+away with another one. Its notice above the mini player says "You were
+further along" too, and tapping it opens the player with the question.
+
 **Switching devices no longer writes the old place over the newer one.**
 When a book waited in the mini player on one device while you listened
 on another, pressing play there could start at the old place, and if the

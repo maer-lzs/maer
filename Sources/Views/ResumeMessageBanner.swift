@@ -15,6 +15,10 @@ import SwiftUI
 /// channel decides.
 struct ResumeMessageBanner: View {
     @ObservedObject var notices: PlaybackNotices
+    /// Where a notice that asks for a decision leads (`leadsToDecision`):
+    /// the full player with its question. Nil where the question already
+    /// stands, then the tap opens the log like every other.
+    var onDecision: (() -> Void)? = nil
     @State private var showsLog = false
 
     private var shape: Capsule { Capsule(style: .continuous) }
@@ -33,13 +37,14 @@ struct ResumeMessageBanner: View {
                     .padding(.vertical, 10)
                     .modifier(AdaptiveGlassBackground(shape: shape))
                     .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
-                    // A tap opens the log. The pill takes exactly its own
-                    // capsule, nothing beside or under it: the sort menu,
-                    // sign-out, search, the mini player and the player
-                    // controls keep every touch outside it. Reading the
-                    // log does not end a stopping error; the next start does.
+                    // A tap opens the log, or the decision a conflict asks
+                    // for. The pill takes exactly its own capsule, nothing
+                    // beside or under it: the sort menu, sign-out, search,
+                    // the mini player and the player controls keep every
+                    // touch outside it. Reading the log does not end a
+                    // stopping error; the next start does.
                     .contentShape(shape)
-                    .onTapGesture { showsLog = true }
+                    .onTapGesture { if hint.leadsToDecision, let onDecision { onDecision() } else { showsLog = true } }
                     .accessibilityAddTraits(.isButton)
                     .accessibilityHint(Text("Shows all notices"))
                     .accessibilityIdentifier("notice-pill")

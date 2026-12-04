@@ -72,7 +72,7 @@ nonisolated enum PlaybackNotice: Equatable, Sendable {
         case .localUsed: return String(localized: "Using local position")
         case .queued: return String(localized: "Offline: queued for sync")
         case .offline: return String(localized: "Offline: progress saved locally")
-        case .conflict: return String(localized: "Conflict detected")
+        case .conflict: return String(localized: "You were further along")
         case .trackFailed: return String(localized: "Playback error: track unavailable")
         case .streamFailed: return String(localized: "Stream unavailable: the station could not be reached")
         case .loadFailed: return String(localized: "Could not load. Tap play to try again.")
@@ -85,8 +85,10 @@ nonisolated enum PlaybackNotice: Equatable, Sendable {
         }
     }
 
-    /// Whether a tap on the pill leads to a decision instead of the log.
-    var leadsToDecision: Bool { false }
+    /// Whether a tap on the pill leads to a decision instead of the log: a
+    /// conflict holds every write of its title until the person decides,
+    /// and the question stands in the full player.
+    var leadsToDecision: Bool { self == .conflict }
 
     /// The few words a held error says on the playback bar's second line,
     /// in place of the time, once its pill is gone. Nil for every notice
