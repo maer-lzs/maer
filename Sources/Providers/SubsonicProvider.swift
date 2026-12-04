@@ -133,6 +133,11 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         return true
     }
 
+    /// Before a new address is stored: the same server no longer encrypted
+    /// forgets the key sign-in chosen and offered there.
+    @discardableResult
+    static func forgetKeyChoiceOnDrop(to newURL: String) -> Bool { false }
+
     /// Before a new address is stored: on a switch (`ServerAddressSwitch`)
     /// the stored password, or the key the stored server handed out, goes
     /// with that server and is forgotten. The form fills the field with it,

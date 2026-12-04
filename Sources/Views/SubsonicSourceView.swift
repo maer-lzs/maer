@@ -215,6 +215,9 @@ struct SubsonicSourceView: View {
         return SubsonicClient.keyOffered(server: server) || keySignInChosen(address: address)
     }
 
+    /// Whether the form says that the key needs an encrypted address.
+    static func keyNeedsEncryptionShown(address: String) -> Bool { false }
+
     static func keySignInChosen(address: String) -> Bool {
         signInServer(address).flatMap(SubsonicClient.negotiatedSignIn(server:)) == .apiKey
     }
