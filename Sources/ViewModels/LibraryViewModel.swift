@@ -293,7 +293,8 @@ final class LibraryViewModel: ObservableObject {
     /// re-evaluated very often (scroll, download ticks, playback state). The
     /// locale-aware sorts are far too expensive to run per evaluation, so both
     /// lists are memoized and recomputed only when one of their inputs changes.
-    private var entriesStamp = 0
+    /// Every build assigns `entries`, so the stamp also counts the builds.
+    private(set) var entriesStamp = 0
     private struct DerivedKey: Equatable {
         var stamp: Int
         var sort: SortOption
