@@ -41,18 +41,22 @@ nonisolated enum ServerAddressSwitch {
     }
 
     /// The reading of a stored or typed address that every side of a
-    /// switch and of a drop takes.
+    /// switch and of a drop takes: trimmed, read as https without a scheme,
+    /// with a host. So the key of a server stored without a scheme is the
+    /// key its values were written under in the time with https, and a drop
+    /// from there forgets them. Nil for an address without a host.
     static func address(of typed: String) -> URL? {
-        let trimmed = typed.trimmingCharacters(in: .whitespaces)
-        guard let url = URL(string: trimmed), url.scheme != nil, url.host != nil else { return nil }
+        let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let withScheme = trimmed.contains("://") ? trimmed : "https://" + trimmed
+        guard let url = URL(string: withScheme), let host = url.host, !host.isEmpty else { return nil }
         return url
     }
 
-    /// The scheme of an address, lowercased; https without one, the way
-    /// `place` reads it.
+    /// The scheme of an address, lowercased; https without one, by the one
+    /// reading.
     private static func scheme(of address: String) -> String {
-        guard let end = address.range(of: "://") else { return "https" }
-        return address[..<end.lowerBound].lowercased()
+        Self.address(of: address)?.scheme?.lowercased() ?? "https"
     }
 
     /// Whether new settings name another account: another server by
@@ -130,8 +134,8 @@ nonisolated enum ServerAddressSwitch {
     }
 
     private static func place(of address: String) -> Place? {
-        let withScheme = address.contains("://") ? address : "https://" + address
-        guard let parts = URLComponents(string: withScheme), let host = parts.host, !host.isEmpty else { return nil }
+        guard let url = Self.address(of: address), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let host = parts.host, !host.isEmpty else { return nil }
         var path = parts.path.lowercased()
         while path.hasSuffix("/") { path.removeLast() }
         return Place(host: host.lowercased(), port: foreignPort(scheme: parts.scheme, port: parts.port), path: path)

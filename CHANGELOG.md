@@ -67,7 +67,8 @@ server, so two services on one host no longer share it. A choice made
 before stays at the default port. Over an http address the switch does
 not show, since the key never travels there; the form says the server
 needs its https address instead. Saving the same server with http
-forgets the key choice made under https.
+forgets the key choice made under https, also when the address was
+saved without https:// in front.
 
 **A stored sign-in no longer travels in clear text when an address goes
 from https to http.** Saving the same Jellyfin, Subsonic or gpodder
