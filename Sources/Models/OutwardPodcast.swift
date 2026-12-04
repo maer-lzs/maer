@@ -6,15 +6,40 @@
 import Foundation
 
 /// The id of a feed's episode as it leaves the app toward Siri, Shortcuts
-/// and the device's search.
+/// and the device's search. An episode without a GUID is named by its
+/// enclosure address (`rss:<feedKey>:<address>`), and a private feed's
+/// enclosure often carries a token: such an id leaves as
+/// `rss:<feedKey>:h:<hash>`. Every other id leaves as it is, so a shortcut
+/// saved before keeps finding its episode. The hash is
+/// `PodcastIdentity.stableHash`, the same on every launch and device.
 nonisolated enum OutwardEpisodeId {
-    static func of(_ guid: String) -> String { guid }
+    static let hashed = "h:"
 
-    /// Whether `id` names the episode with this guid.
-    static func names(_ id: String, guid: String) -> Bool { id == guid }
+    static func of(_ guid: String) -> String {
+        guard ItemNamespace.isRSS(guid), let space = ItemNamespace.of(guid) else { return guid }
+        let rest = guid.dropFirst(space.count)
+        guard let colon = rest.firstIndex(of: ":") else { return guid }
+        let original = String(rest[rest.index(after: colon)...])
+        guard PodcastFeedAddress.carriesAccess(original) else { return guid }
+        return "\(space)\(rest[..<colon]):\(hashed)\(PodcastIdentity.stableHash(original))"
+    }
+
+    /// Whether `id` names the episode with this guid: by the id that leaves,
+    /// or by the id of the app a shortcut saved before still holds.
+    static func names(_ id: String, guid: String) -> Bool { id == guid || id == of(guid) }
 }
 
-/// The title of a show as it leaves the app.
+/// The title of a show as it leaves the app. A feed without a `<title>` is
+/// named by its own address in the app; outward it is named by its host
+/// alone, without the user, password, path and query the address may carry.
 nonisolated enum OutwardShowTitle {
-    static func of(title: String, feedURL: String) -> String { title }
+    static func of(title: String, feedURL: String) -> String {
+        let address = feedURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !address.isEmpty, title.trimmingCharacters(in: .whitespacesAndNewlines) == address else { return title }
+        // The host of the address, without a user and password before it
+        // and without `www.`, the way the app names a feed's host.
+        let afterUser = address.replacingOccurrences(of: #"^([a-zA-Z][a-zA-Z0-9+.-]*://)?[^/?#]*@"#,
+                                                     with: "$1", options: .regularExpression)
+        return PodcastIdentity.feedHost(afterUser)
+    }
 }

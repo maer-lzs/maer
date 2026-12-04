@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**A private feed's address no longer reaches Siri, Shortcuts or
+Spotlight.** An episode without its own id in the feed is named by its
+audio address inside Mär, and in a private feed that address often
+carries a token; such an episode now goes to Siri and Shortcuts under a
+hashed id instead. A show whose feed has no title goes out under its
+host name instead of its whole address. Shortcuts made before keep
+finding their episode.
+
 **A Subsonic server that signs in with an API key asks first.** When a
 server such as Nextcloud Music refuses the usual sign-in and offers its
 API key, Mär no longer sends what is in the password field as that key

@@ -441,8 +441,11 @@ struct ShortcutBooksTests {
                 "Siri's list does not go through the start of lists")
         #expect(shortcuts.contains("await RoutinePlayback.start(list, in: PlaylistQuery.lists(), on: coordinator, shuffled: shuffled)"),
                 "the start of a list is a way of its own")
-        #expect(shortcuts.contains("case .audiobook(let book): .item(book.itemId) case .episode(let episode): .item(episode.id) case .show(let show): .show(show.id) case .station(let station): .item(station.id) case .playlist(let list): .list(list.id)"),
+        #expect(shortcuts.contains("case .audiobook(let book): .item(book.itemId) case .episode(let episode): .episode(episode.id) case .show(let show): .show(show.id) case .station(let station): .item(station.id) case .playlist(let list): .list(list.id)"),
                 "a kind starts something else than its id of the app")
+        // An episode leaves with its outward id and starts by its id of the app.
+        #expect(shortcuts.contains("case .episode(let id): let itemId = await PodcastEpisodeQuery.offMain { EpisodeOffer.inner(of: id, in: $0) } try await ResumeListeningIntent.run(itemId: itemId)"),
+                "Siri's episode does not go through the door with its id of the app")
         #expect(!shortcuts.contains("resume(namedItemId:"), "a way of its own beside the door")
         let widget = try FetchAnswerTests.squeezedSource("Sources/Models/WidgetShared.swift")
         #expect(widget.contains("try await Self.run(itemId: itemId) { try await Self.opensApp(self) }"),

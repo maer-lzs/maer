@@ -276,8 +276,10 @@ nonisolated enum AudioAsk: Equatable, Sendable {
 }
 
 /// An episode on offer to Siri, with its show: the episodes of the shows
-/// subscribed by their feed (`rss:` ids, the id of the app, which carries no
-/// address). An Audiobookshelf episode is not offered yet: the owner
+/// subscribed by their feed (`rss:` ids). An episode without a GUID is named
+/// by its enclosure address, which can carry access, so the id that leaves
+/// is `outwardId`, and a show named by its feed address leaves under its
+/// host (`OutwardShowTitle`). An Audiobookshelf episode is not offered yet: the owner
 /// register names only library ids, so its server has no tag.
 nonisolated struct EpisodeOffer: Equatable, Sendable {
     let itemId: String
@@ -320,24 +322,30 @@ nonisolated struct EpisodeOffer: Equatable, Sendable {
                 .filter(isOffered)
                 .sorted { $0.pubDate > $1.pubDate }
                 .map { episode in
-                    EpisodeOffer(itemId: episode.guid, title: episode.title, showId: show.id, showTitle: show.title,
+                    EpisodeOffer(itemId: episode.guid, title: episode.title, showId: show.id,
+                                 showTitle: OutwardShowTitle.of(title: show.title, feedURL: show.feedURL),
                                  released: episode.pubDate > 0 ? Date(timeIntervalSince1970: episode.pubDate / 1000) : nil,
                                  duration: episode.duration > 0 ? episode.duration : nil)
                 }
         }
     }
 
-    /// The id this episode leaves the app with.
-    var outwardId: String { itemId }
+    /// The id this episode leaves the app with (`OutwardEpisodeId`).
+    var outwardId: String { OutwardEpisodeId.of(itemId) }
 
-    /// The episodes `identifiers` name, in their order.
+    /// The episodes `identifiers` name, in their order: by the id that
+    /// leaves, or by an id of the app a shortcut saved before still holds.
     static func offers(for identifiers: [String], in shows: [PodcastShow]) -> [EpisodeOffer] {
-        let found = episodes(from: shows).filter { identifiers.contains($0.itemId) }
-        return identifiers.compactMap { id in found.first { $0.itemId == id } }
+        let wanted = Set(identifiers)
+        let found = episodes(from: shows).filter { wanted.contains($0.itemId) || wanted.contains($0.outwardId) }
+        return identifiers.compactMap { id in found.first { OutwardEpisodeId.names(id, guid: $0.itemId) } }
     }
 
-    /// The id of the app an id from outside names.
-    static func inner(of id: String, in shows: [PodcastShow]) -> String { id }
+    /// The id of the app an id from outside names; an id that names no
+    /// episode on offer stays as it came.
+    static func inner(of id: String, in shows: [PodcastShow]) -> String {
+        offers(for: [id], in: shows).first?.itemId ?? id
+    }
 }
 
 /// A show for the audio domain (`.audio.podcastShow`), from the shows
@@ -370,7 +378,7 @@ struct PodcastShowQuery: EntityStringQuery {
     /// The shows on offer among `shows`, as entities.
     @MainActor
     static func offer(_ shows: [PodcastShow]) -> [PodcastShowEntity] {
-        shows.filter(EpisodeOffer.hasOffer).map { PodcastShowEntity(id: $0.id, title: $0.title) }
+        shows.filter(EpisodeOffer.hasOffer).map { PodcastShowEntity(id: $0.id, title: OutwardShowTitle.of(title: $0.title, feedURL: $0.feedURL)) }
     }
 
     func entities(for identifiers: [String]) async throws -> [PodcastShowEntity] {
@@ -402,7 +410,7 @@ struct PodcastEpisodeEntity: AppEntity {
     var duration: Double?
 
     init(_ offer: EpisodeOffer) {
-        id = offer.itemId
+        id = offer.outwardId
         title = offer.title
         show = PodcastShowEntity(id: offer.showId, title: offer.showTitle)
         showName = offer.showTitle
@@ -438,9 +446,7 @@ struct PodcastEpisodeQuery: EntityStringQuery {
     }
 
     func entities(for identifiers: [String]) async throws -> [PodcastEpisodeEntity] {
-        let wanted = Set(identifiers)
-        let found = await Self.offMain { EpisodeOffer.episodes(from: $0).filter { wanted.contains($0.itemId) } }
-        return identifiers.compactMap { id in found.first { $0.itemId == id } }.map(PodcastEpisodeEntity.init)
+        await Self.offMain { EpisodeOffer.offers(for: identifiers, in: $0) }.map(PodcastEpisodeEntity.init)
     }
 
     func entities(matching string: String) async throws -> [PodcastEpisodeEntity] {
@@ -556,6 +562,8 @@ struct PlaylistQuery: EntityStringQuery {
 /// continue listening, or a list through the one start of every list.
 nonisolated enum AudioStart: Equatable, Sendable {
     case item(String)
+    /// An episode by the id it left the app with (`OutwardEpisodeId`).
+    case episode(String)
     case list(String)
     /// A whole show: its begun episode, else its newest unheard one
     /// (`EpisodeOffer.showStart`).
@@ -576,7 +584,7 @@ enum PlayableAudio {
     var start: AudioStart {
         switch self {
         case .audiobook(let book): .item(book.itemId)
-        case .episode(let episode): .item(episode.id)
+        case .episode(let episode): .episode(episode.id)
         case .show(let show): .show(show.id)
         case .station(let station): .item(station.id)
         case .playlist(let list): .list(list.id)
@@ -715,6 +723,12 @@ struct PlayAudioIntent: AppIntent {
         }
         switch audioEntity.start {
         case .item(let itemId):
+            try await ResumeListeningIntent.run(itemId: itemId) {
+                try await continueInForeground(nil, alwaysConfirm: false)
+                return true
+            }
+        case .episode(let id):
+            let itemId = await PodcastEpisodeQuery.offMain { EpisodeOffer.inner(of: id, in: $0) }
             try await ResumeListeningIntent.run(itemId: itemId) {
                 try await continueInForeground(nil, alwaysConfirm: false)
                 return true
