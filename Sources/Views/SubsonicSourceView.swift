@@ -202,6 +202,7 @@ struct SubsonicSourceView: View {
         // of the stored account stays with it, also the one the field was
         // filled with.
         let address = trimmedURL.isEmpty ? AppStorageKeys.subsonicServerURLValue : trimmedURL
+        let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.subsonicServerURLValue, to: serverURL.trimmingCharacters(in: .whitespaces))
         password = SubsonicProvider.passwordAfterAddress(address, user: newUser, typed: password)
         SubsonicProvider.forgetAccessOnSwitch(to: address, user: newUser)
         if !trimmedURL.isEmpty { AppStorageKeys.subsonicServerURLValue = trimmedURL }
@@ -222,6 +223,7 @@ struct SubsonicSourceView: View {
         // Rebuild the client so the next request uses the new credentials.
         // Via the session so BOTH music clients and the tab bar reconfigure.
         AppSession.shared.reconfigureSources()
+        if dropped { setStatus(ErrorSentence.encryptionDropped, isError: true) }
     }
 
     /// Fetch the server's libraries. Saving first is not tidiness: the client

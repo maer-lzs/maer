@@ -218,6 +218,7 @@ struct GPodderSettingsView: View {
         // address when the field is empty, so another user at the stored
         // server counts too.
         let address = trimmedURL.isEmpty ? AppStorageKeys.gpodderServerURLValue : trimmedURL
+        let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.gpodderServerURLValue, to: serverURL.trimmingCharacters(in: .whitespaces))
         password = GPodderSync.forgetAccessOnSwitch(to: address, user: newUser, typed: password)
         if !trimmedURL.isEmpty { AppStorageKeys.gpodderServerURLValue = trimmedURL }
         let trimmedUser = username.trimmingCharacters(in: .whitespaces)
@@ -228,6 +229,7 @@ struct GPodderSettingsView: View {
             if !AppStorageKeys.setGpodderPassword(password) { sayNotStored() }
         }
         AppStorageKeys.setGpodderEnabled(enabled)   // enforces gpodder↔ABS exclusivity
+        if dropped { setStatus(ErrorSentence.encryptionDropped, isError: true) }
     }
 
     /// One round and its report, from the button and after going on with

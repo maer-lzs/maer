@@ -114,7 +114,8 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     /// rows). Answers whether anything was forgotten.
     /// Another user at the same address is another account and goes the
     /// same way (`ServerAddressSwitch.isAccountSwitch`); nil keeps the
-    /// stored user.
+    /// stored user. The same account at an address no longer encrypted
+    /// goes `forgetAccessOnDrop`, which the form asks first.
     @discardableResult
     static func forgetAccessOnSwitch(to newURL: String, user newUser: String? = nil,
                                      player: PlayerCoordinator? = nil) -> Bool {
@@ -141,6 +142,21 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             }
         }
         Logger.music.notice("JELLYFIN account switch: the access of the stored account is forgotten")
+        return true
+    }
+
+    /// Before a new address is stored: the same server, no longer encrypted
+    /// (`ServerAddressSwitch.dropsEncryption`). The token and the user id it
+    /// handed out under https would ride in clear text in every request, so
+    /// they are forgotten and the next request signs in anew with a password
+    /// the person typed for the plain address. Nothing leaves the device: it
+    /// is the same server, its rows and pages stay.
+    @discardableResult
+    static func forgetAccessOnDrop(to newURL: String) -> Bool {
+        guard ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.jellyfinServerURLValue, to: newURL) else { return false }
+        AppStorageKeys.setJellyfinToken("")
+        AppStorageKeys.jellyfinUserIdValue = ""
+        Logger.music.notice("JELLYFIN address drops encryption: the stored access is forgotten")
         return true
     }
 
@@ -233,7 +249,10 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         client.onTokenRefresh = { token, userId in
             guard !ServerAddressSwitch.isAccountSwitch(fromAddress: builtFor, fromUser: builtUser,
                                                        toAddress: AppStorageKeys.jellyfinServerURLValue,
-                                                       toUser: AppStorageKeys.jellyfinUsernameValue) else {
+                                                       toUser: AppStorageKeys.jellyfinUsernameValue),
+                  // A token signed in under https stays behind when the
+                  // address became plain: kept, it would ride in clear text.
+                  !ServerAddressSwitch.dropsEncryption(from: builtFor, to: AppStorageKeys.jellyfinServerURLValue) else {
                 Logger.music.notice("JELLYFIN sign-in of a former account not kept")
                 return
             }

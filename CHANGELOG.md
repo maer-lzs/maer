@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**A stored sign-in no longer travels in clear text when an address goes
+from https to http.** Saving the same Jellyfin, Subsonic or gpodder
+server with an http address now removes what it handed out under https:
+the Jellyfin token and user id and the stored password of all three. The
+form says „This address is not encrypted, so the stored sign-in was
+removed. Enter the password again to sign in over it.“ The library and
+the subscriptions stay, it is the same server. Going from http to https
+keeps everything. A port is a default only for its own scheme now, so
+https on port 80 counts as another server.
+
 **A service key the keychain did not keep is no longer taken as held.**
 When the keychain could not store the key of a Mär Sync service at the
 first meeting, the sign-in now stops before the password is sent and

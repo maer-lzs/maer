@@ -13,8 +13,11 @@ import Foundation
 ///
 /// Another host, port or path is another server. The scheme is not: http
 /// and https of the same host are one server, and so are letters in
-/// another case, a trailing slash and the scheme's default port. An empty
-/// stored address is no switch, there is nothing of a server to forget.
+/// another case, a trailing slash and the default port of the address's
+/// own scheme (80 for http, 443 for https): `https://h:80` is another
+/// port. An empty stored address is no switch, there is nothing of a
+/// server to forget. The same server no longer encrypted is no switch
+/// either, but what it handed out goes all the same (`dropsEncryption`).
 nonisolated enum ServerAddressSwitch {
     static func isSwitch(from stored: String, to new: String) -> Bool {
         let before = stored.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -31,7 +34,17 @@ nonisolated enum ServerAddressSwitch {
     /// clear text from then on, so it is forgotten; the server's rows stay,
     /// it is the same server. The way up keeps everything.
     static func dropsEncryption(from stored: String, to new: String) -> Bool {
-        false
+        let before = stored.trimmingCharacters(in: .whitespacesAndNewlines)
+        let after = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !before.isEmpty, !after.isEmpty, !isSwitch(from: before, to: after) else { return false }
+        return scheme(of: before) == "https" && scheme(of: after) == "http"
+    }
+
+    /// The scheme of an address, lowercased; https without one, the way
+    /// `place` reads it.
+    private static func scheme(of address: String) -> String {
+        guard let end = address.range(of: "://") else { return "https" }
+        return address[..<end.lowerBound].lowercased()
     }
 
     /// Whether new settings name another account: another server by
@@ -79,11 +92,14 @@ nonisolated enum ServerAddressSwitch {
     /// emptied, so the form does not write it back for the new one; a
     /// password typed for the new account stays. Without names given only
     /// the address decides. The stored password is a `Secret`: the field is
-    /// compared with it, nothing is revealed.
+    /// compared with it, nothing is revealed. The same server no longer
+    /// encrypted forgets it the same way: it would travel in clear text, and
+    /// only a password the person types again for the plain address goes.
     static func password(typed: String, stored: Secret?,
                          from storedAddress: String, to new: String,
                          fromUser: String = "", toUser: String = "") -> (field: String, forgetsStored: Bool) {
         guard isAccountSwitch(fromAddress: storedAddress, fromUser: fromUser, toAddress: new, toUser: toUser)
+                || dropsEncryption(from: storedAddress, to: new)
         else { return (typed, false) }
         return (Secret(typed) == stored ? "" : typed, true)
     }
@@ -98,7 +114,7 @@ nonisolated enum ServerAddressSwitch {
     }
 
     /// Host, port and path of an address, compared without case, without
-    /// a trailing slash and without the default ports.
+    /// a trailing slash and without the default port of its own scheme.
     private struct Place: Equatable {
         let host: String
         let port: Int?
@@ -110,7 +126,9 @@ nonisolated enum ServerAddressSwitch {
         guard let parts = URLComponents(string: withScheme), let host = parts.host, !host.isEmpty else { return nil }
         var path = parts.path.lowercased()
         while path.hasSuffix("/") { path.removeLast() }
-        let port = parts.port.flatMap { [80, 443].contains($0) ? nil : $0 }
+        // Only the scheme's own default falls away: 80 at https is a port.
+        let own = ["http": 80, "https": 443][parts.scheme?.lowercased() ?? ""]
+        let port = parts.port.flatMap { $0 == own ? nil : $0 }
         return Place(host: host.lowercased(), port: port, path: path)
     }
 }

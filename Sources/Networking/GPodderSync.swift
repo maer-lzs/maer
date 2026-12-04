@@ -352,12 +352,23 @@ final class GPodderSync {
     /// sends nothing of the old account to the new host. The subscriptions
     /// stay on the device. Answers the password field: emptied when it
     /// still shows the stored password, kept when one was typed.
+    /// The same account at an address no longer encrypted forgets only the
+    /// password (`ServerAddressSwitch.dropsEncryption`): it would ride in
+    /// the `Basic` header in clear text. The rounds' state stays, it is the
+    /// same server; every round builds from the stored config and finds no
+    /// password until the person types one.
     static func forgetAccessOnSwitch(to newURL: String, user newUser: String, typed: String) -> String {
         let after = ServerAddressSwitch.password(typed: typed, stored: AppStorageKeys.gpodderStoredPassword,
                                                  from: AppStorageKeys.gpodderServerURLValue, to: newURL,
                                                  fromUser: AppStorageKeys.gpodderUsernameValue, toUser: newUser)
         guard after.forgetsStored else { return after.field }
         AppStorageKeys.setGpodderPassword("")
+        guard ServerAddressSwitch.isAccountSwitch(fromAddress: AppStorageKeys.gpodderServerURLValue,
+                                                  fromUser: AppStorageKeys.gpodderUsernameValue,
+                                                  toAddress: newURL, toUser: newUser) else {
+            Logger.gpodder.notice("GPODDER address drops encryption: the stored password is forgotten")
+            return after.field
+        }
         for key in [AppStorageKeys.gpodderLastSyncedFeeds, AppStorageKeys.gpodderPendingRemoveLocal,
                     AppStorageKeys.gpodderPendingRemoveServer, AppStorageKeys.gpodderLeftOnServer,
                     AppStorageKeys.gpodderDeviceRegisteredFor] + historyPointerKeys {

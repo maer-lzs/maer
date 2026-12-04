@@ -155,9 +155,12 @@ struct JellyfinSourceView: View {
     }
 
     private func save() {
+        // Asked against the stored address, before `keep` writes the new one.
+        let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.jellyfinServerURLValue, to: serverURL.trimmingCharacters(in: .whitespaces))
         password = Self.keep(serverURL: serverURL, username: username, password: password)
         AppStorageKeys.jellyfinEnabledValue = enabled
         JellyfinProvider.shared.reloadConfig()
+        if dropped { setStatus(ErrorSentence.encryptionDropped, isError: true) }
     }
 
     /// The one way an account is stored, from the fields and from Quick
@@ -176,6 +179,8 @@ struct JellyfinSourceView: View {
         // stored account was handed out, and its password, go to no other.
         let address = trimmedURL.isEmpty ? AppStorageKeys.jellyfinServerURLValue : trimmedURL
         var password = password
+        // The same server, no longer encrypted: its token stays behind.
+        JellyfinProvider.forgetAccessOnDrop(to: address)
         password = JellyfinProvider.passwordAfterAddress(address, user: newUser, typed: password)
         JellyfinProvider.forgetAccessOnSwitch(to: address, user: newUser)
         if !trimmedURL.isEmpty { AppStorageKeys.jellyfinServerURLValue = trimmedURL }

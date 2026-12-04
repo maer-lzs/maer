@@ -37857,6 +37857,35 @@
         }
       }
     },
+    "This address is not encrypted, so the stored sign-in was removed. Enter the password again to sign in over it." : {
+      "comment" : "Settings of a music source or gpodder after saving an http address of the same server that was stored with https: the token and password were forgotten so they do not travel in clear text.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Adresse ist nicht verschlüsselt, deshalb wurde die gespeicherte Anmeldung entfernt. Gib das Passwort erneut ein, um dich darüber anzumelden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta dirección no está cifrada, así que se ha eliminado el inicio de sesión guardado. Vuelve a introducir la contraseña para iniciar sesión a través de ella."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette adresse n'est pas chiffrée, la connexion enregistrée a donc été supprimée. Saisis à nouveau le mot de passe pour te connecter par cette adresse."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questo indirizzo non è cifrato, quindi l'accesso salvato è stato rimosso. Inserisci di nuovo la password per accedere tramite esso."
+          }
+        }
+      }
+    },
     "This book already waits in Up Next." : {
       "localizations" : {
         "de" : {

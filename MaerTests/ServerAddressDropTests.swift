@@ -99,6 +99,7 @@ struct ServerAddressDropTests {
     /// The steps of the Jellyfin form: ask, then store; the field after it.
     @discardableResult
     private func saveJellyfin(_ url: String, field: String) -> String {
+        JellyfinProvider.forgetAccessOnDrop(to: url)
         let kept = JellyfinProvider.passwordAfterAddress(url, typed: field)
         JellyfinProvider.forgetAccessOnSwitch(to: url)
         AppStorageKeys.jellyfinServerURLValue = url
@@ -272,8 +273,14 @@ struct ServerAddressDropTests {
             #expect(form.contains("if dropped { setStatus(ErrorSentence.encryptionDropped, isError: true) }"),
                     "\(file) does not say the sentence")
         }
-        #expect(ErrorSentence.encryptionDropped
-                == "This address is not encrypted, so the stored sign-in was removed. Enter the password again to sign in over it.")
+        // The suite runs in the device's language: the sentence is the
+        // catalog's entry for the agreed words, not an empty one.
+        let words = "This address is not encrypted, so the stored sign-in was removed. Enter the password again to sign in over it."
+        #expect(ErrorSentence.encryptionDropped == String(localized: String.LocalizationValue(words)))
+        #expect(!ErrorSentence.encryptionDropped.isEmpty)
+        let jellyfin = try FetchAnswerTests.squeezedSource("Sources/Views/JellyfinSourceView.swift")
+        #expect(jellyfin.contains("var password = password JellyfinProvider.forgetAccessOnDrop(to: address) password = JellyfinProvider.passwordAfterAddress("),
+                "the Jellyfin form does not forget the token of a dropped encryption before it stores")
     }
 
     @Test("a token from the encrypted address is not kept for the plain one; forgetting keeps the rows", .needsTheSources)

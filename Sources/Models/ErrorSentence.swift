@@ -46,7 +46,10 @@ nonisolated extension ErrorSentence {
 
     /// The sentence after an address of the same server that is no longer
     /// encrypted: the stored sign-in was forgotten (`dropsEncryption`).
-    static var encryptionDropped: String { "" }
+    /// Said once on the form after the save, at every source it concerns.
+    static var encryptionDropped: String {
+        String(localized: "This address is not encrypted, so the stored sign-in was removed. Enter the password again to sign in over it.")
+    }
 
     /// The same at a sign-in, which stopped before its password travelled.
     static func keyNotStoredAtSignIn(status: Int?) -> String {
