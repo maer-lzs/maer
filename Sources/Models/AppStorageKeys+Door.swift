@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 
 /// THE door to the settings and choices. Every read and write of a stored
 /// setting or choice goes through here (a fence keeps `UserDefaults.standard`
@@ -34,8 +35,16 @@ nonisolated extension AppStorageKeys {
         (UserDefaults.standard.object(forKey: key) as? NSNumber)?.floatValue
     }
 
+    /// A stored number as a whole number (`WholeNumber.of`); one the device
+    /// cannot count, written by another version or carried from another
+    /// device, reads as absent and says so, instead of being cut silently.
     static func int(_ key: String) -> Int? {
-        (UserDefaults.standard.object(forKey: key) as? NSNumber)?.intValue
+        guard let number = UserDefaults.standard.object(forKey: key) as? NSNumber else { return nil }
+        guard let whole = WholeNumber.of(number) else {
+            Logger.library.notice("SETTINGS a stored number is no whole number, read as absent")
+            return nil
+        }
+        return whole
     }
 
     static func stringArray(_ key: String) -> [String]? {
@@ -86,15 +95,17 @@ nonisolated extension AppStorageKeys {
 
     // MARK: Typed doors per setting, where a coercion or a default is the fact
 
-    /// Skip interval in seconds for the spoken word; 30 when never set.
+    /// Skip interval in seconds for the spoken word; 30 when never set. Only
+    /// an offered choice reads back (`PlaybackSkip.chosen`): the value travels
+    /// between devices, and the player draws and speaks it as a whole number.
     static var skipIntervalValue: Double {
-        get { double(skipInterval) ?? PlaybackSkip.standardInterval(for: .spokenWord) }
+        get { PlaybackSkip.chosen(double(skipInterval), for: .spokenWord) }
         set { set(newValue, for: skipInterval) }
     }
 
-    /// Skip interval in seconds for music; 10 when never set.
+    /// Skip interval in seconds for music; 10 when never set, the same door.
     static var musicSkipIntervalValue: Double {
-        get { double(musicSkipInterval) ?? PlaybackSkip.standardInterval(for: .music) }
+        get { PlaybackSkip.chosen(double(musicSkipInterval), for: .music) }
         set { set(newValue, for: musicSkipInterval) }
     }
 

@@ -87,8 +87,8 @@ nonisolated enum RadioLogoReport {
         for row in rows.sorted(by: { $0.name < $1.name }) {
             let age = row.ageSeconds.map { seconds -> String in
                 seconds < 600 ? "gerade eben"
-                    : (seconds < 86_400 ? "vor \(Int(seconds / 3600)) h"
-                       : "vor \(Int(seconds / 86_400)) Tagen")
+                    : (seconds < 86_400 ? "vor \(WholeNumber.of(seconds / 3600).map(String.init) ?? "?") h"
+                       : "vor \(WholeNumber.of(seconds / 86_400).map(String.init) ?? "?") Tagen")
             } ?? "—"
             let chain = row.chainResolved ? "Logo"
                 : (row.chainAttempted ? "kein Treffer"

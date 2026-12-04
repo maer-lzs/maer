@@ -77,9 +77,8 @@ struct SleepTimerMenu: View {
 
     private var label: String {
         guard let remaining = viewModel.sleepTimerRemaining else { return String(localized: "Sleep") }
-        let minutes = Int(remaining) / 60
-        let seconds = Int(remaining) % 60
-        return String(format: "%02d:%02d", minutes, seconds)
+        let whole = WholeNumber.of(remaining) ?? 0
+        return String(format: "%02d:%02d", whole / 60, whole % 60)
     }
 
     var body: some View {
@@ -89,8 +88,9 @@ struct SleepTimerMenu: View {
             // already the first row anyway.
             if !running,
                let last = AppStorageKeys.sleepTimerRemembered,
-               last != Self.options.first {
-                Button("Again: \(DurationText.length(minutes: Int(last)))") {
+               last != Self.options.first,
+               let lastMinutes = WholeNumber.of(last) {
+                Button("Again: \(DurationText.length(minutes: lastMinutes))") {
                     viewModel.startSleepTimer(minutes: last)
                 }
                 Divider()
@@ -129,7 +129,7 @@ struct SleepTimerMenu: View {
                 if columnCell {
                     // Only the number under the glyph; the spoken label
                     // keeps the unit.
-                    let minutes = viewModel.sleepTimerRemaining.map { Int(($0 / 60).rounded(.up)) }
+                    let minutes = viewModel.sleepTimerRemaining.flatMap { WholeNumber.of(($0 / 60).rounded(.up)) }
                     VStack(spacing: 1) {
                         Image(systemName: symbol)
                         if let minutes {

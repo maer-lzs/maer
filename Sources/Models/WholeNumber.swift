@@ -14,9 +14,14 @@ nonisolated enum WholeNumber {
         Int(exactly: value.rounded(.towardZero))
     }
 
-    /// A stored or carried number as a whole number.
-    static func of(_ number: NSNumber) -> Int? { number.intValue }
+    /// A stored or carried number as a whole number: an integer as it is, a
+    /// floating number by the rule above. `intValue` would cut either
+    /// silently.
+    static func of(_ number: NSNumber) -> Int? {
+        CFNumberIsFloatType(number) ? of(number.doubleValue) : Int(exactly: number.int64Value)
+    }
 
-    /// A number for a log line.
-    static func logged(_ value: Double) -> Int { 0 }
+    /// A number for a log line: -1 for one the device cannot count, so the
+    /// line still stands and says so.
+    static func logged(_ value: Double) -> Int { of(value) ?? -1 }
 }

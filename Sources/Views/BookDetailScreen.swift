@@ -1124,7 +1124,7 @@ private struct DetailChapterList: View {
     }
 
     private func durationText(_ chapter: ABSChapter) -> String {
-        DurationText.length(minutes: max(1, Int((chapter.end - chapter.start) / 60)))
+        DurationText.length(minutes: max(1, WholeNumber.of((chapter.end - chapter.start) / 60) ?? 1))
     }
 }
 

@@ -45,14 +45,14 @@ final class EstimatedPlace {
     /// seconds; the clock asks every five seconds, and a row per ask is a
     /// write per ask.
     func note(_ itemId: String, track: Int, offset: Double, atMs: Double) {
-        if let held = places[itemId], held.count >= 2, Int(held[0]) == track, abs(held[1] - offset) < 5 { return }
+        if let held = places[itemId], held.count >= 2, WholeNumber.of(held[0]) == track, abs(held[1] - offset) < 5 { return }
         places[itemId] = [Double(track), offset, atMs]
         save()
     }
 
     func place(_ itemId: String) -> Place? {
-        guard let row = places[itemId], row.count >= 2, row[0] >= 0 else { return nil }
-        return Place(track: Int(row[0]), offset: max(0, row[1]))
+        guard let row = places[itemId], row.count >= 2, row[0] >= 0, let track = WholeNumber.of(row[0]) else { return nil }
+        return Place(track: track, offset: max(0, row[1]))
     }
 
     func drop(_ itemId: String) {

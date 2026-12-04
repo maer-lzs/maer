@@ -716,8 +716,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let localWitness = ListeningStore.storedEntry(item.id)
         if let saved = localWitness, saved.count >= 2, saved[0] - startTime > 60 {
             let source = restoredFromLocal ? "local" : (restoredFromFlushed ? "flushed" : "server")
-            let detail = "start=\(Int(startTime))s server=\(Int(serverProgress))s@\(Int(serverUpdateMs))ms local=\(Int(saved[0]))s@\(Int(saved[1]))ms from=\(source)"
-            Logger.library.warning("PROGRESS backward jump \(Int(saved[0] - startTime))s on \(item.id, privacy: .public): \(detail, privacy: .public)")
+            let detail = "start=\(WholeNumber.logged(startTime))s server=\(WholeNumber.logged(serverProgress))s@\(WholeNumber.logged(serverUpdateMs))ms local=\(WholeNumber.logged(saved[0]))s@\(WholeNumber.logged(saved[1]))ms from=\(source)"
+            Logger.library.warning("PROGRESS backward jump \(WholeNumber.logged(saved[0] - startTime))s on \(item.id, privacy: .public): \(detail, privacy: .public)")
             // The log line alone is out of reach. System logs
             // are not practical to hand over. The diagnosis is the only
             // window, so the last five jumps live in a ring beside it.
@@ -743,7 +743,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             estimatedPlaces.drop(item.id)
         } else if !restart, let place = estimatedPlaces.place(item.id) {
             startTime = EstimatedPlace.position(of: place, tracks: sortedTracks)
-            Logger.player.notice("PLAY starts at the kept place track=\(place.track) offset=\(Int(place.offset))s")
+            Logger.player.notice("PLAY starts at the kept place track=\(place.track) offset=\(WholeNumber.logged(place.offset))s")
         }
         startSourceResolved = restoredFromLocal || restoredFromFlushed
             || item.userMediaProgress != nil
@@ -1390,7 +1390,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// log. Measured on two devices: playback stopped with no takeover
     /// line and no pause line, and nothing said who did it.
     func notePlayback(_ what: String, from caller: String) {
-        Logger.player.notice("PLAYER \(what, privacy: .public) from=\(caller, privacy: .public) item=\(self.item?.id ?? "-", privacy: .private(mask: .hash)) at=\(Int(self.currentTime))")
+        Logger.player.notice("PLAYER \(what, privacy: .public) from=\(caller, privacy: .public) item=\(self.item?.id ?? "-", privacy: .private(mask: .hash)) at=\(WholeNumber.logged(self.currentTime))")
         // Play, pause and stop are the events that create or move a
         // listening entry; the rows follow them on the next frame. A book's
         // moment is held by the library model, so it learns it first.
@@ -1497,7 +1497,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
                     receivedMs: claim.flatMap { PlaybackClaimSync.shared.arrivalMs(of: $0) }),
                (claim?.t ?? 0) >= (ListeningStore.mark(item.id)?.updatedAtMs ?? 0),
                abs(claimed - currentTime) > 2 {
-                Logger.player.notice("CLAIM start-at item=\(item.id, privacy: .private(mask: .hash)) position=\(Int(claimed))")
+                Logger.player.notice("CLAIM start-at item=\(item.id, privacy: .private(mask: .hash)) position=\(WholeNumber.logged(claimed))")
                 await seek(to: claimed, userInitiated: false)
             }
         }
@@ -1522,7 +1522,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let verdict = SyncRules.storedStand(position: mark.position, atMs: mark.updatedAtMs,
                                             ownStandMs: ownStandMs, currentTime: currentTime)
         guard verdict != .same else { return nil }
-        Logger.player.notice("RESUME stand item=\(item.id, privacy: .private(mask: .hash)) stand=\(Int(mark.position)) standMs=\(Int(mark.updatedAtMs)) local=\(Int(self.currentTime)) ownMs=\(Int(self.ownStandMs ?? -1)) moves=\(verdict == .newer)")
+        Logger.player.notice("RESUME stand item=\(item.id, privacy: .private(mask: .hash)) stand=\(WholeNumber.logged(mark.position)) standMs=\(WholeNumber.logged(mark.updatedAtMs)) local=\(WholeNumber.logged(self.currentTime)) ownMs=\(WholeNumber.logged(self.ownStandMs ?? -1)) moves=\(verdict == .newer)")
         guard verdict == .newer else { return nil }
         ownStandMs = mark.updatedAtMs
         return mark.position
@@ -1637,7 +1637,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     ///   server immediately and without confirmation. Also backwards.
     func seek(to time: Double, userInitiated: Bool = true) async {
         if isStopped {
-            Logger.player.notice("PLAYER seek on a stopped model, nothing moves to=\(Int(time))")
+            Logger.player.notice("PLAYER seek on a stopped model, nothing moves to=\(WholeNumber.logged(time))")
             return
         }
         guard !tracks.isEmpty else { return }

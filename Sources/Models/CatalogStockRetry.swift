@@ -55,12 +55,12 @@ nonisolated struct CatalogStockRetry: Equatable, Sendable {
     static func load(surface: String, defaults: UserDefaults = AppStorageKeys.store) -> CatalogStockRetry {
         guard let stored = defaults.object(forKey: key(surface: surface)) else { return .none }
         guard let record = stored as? [String: Double],
-              let failures = record["failures"], failures >= 1,
+              let failures = record["failures"].flatMap(WholeNumber.of), failures >= 1,
               let last = record["last"] else {
             Logger.library.notice("STOCK \(surface, privacy: .public) retry record unreadable; counted as no failure")
             return .none
         }
-        return CatalogStockRetry(failures: Int(failures), lastFailure: Date(timeIntervalSince1970: last))
+        return CatalogStockRetry(failures: failures, lastFailure: Date(timeIntervalSince1970: last))
     }
 
     /// Writes the record; a success (no failure) removes it.

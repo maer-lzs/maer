@@ -78,8 +78,9 @@ nonisolated enum FeedRefusal {
     static func all(defaults: UserDefaults = .standard) -> [String: Record] {
         var out: [String: Record] = [:]
         for (key, raw) in defaults.dictionary(forKey: AppStorageKeys.podcastFeedRefusals) ?? [:] {
-            guard let values = raw as? [Double], values.count == 4 else { continue }
-            out[key] = Record(count: Int(values[0]), firstAt: values[1], lastAt: values[2], status: Int(values[3]))
+            guard let values = raw as? [Double], values.count == 4,
+                  let count = WholeNumber.of(values[0]), let status = WholeNumber.of(values[3]) else { continue }
+            out[key] = Record(count: count, firstAt: values[1], lastAt: values[2], status: status)
         }
         return out
     }

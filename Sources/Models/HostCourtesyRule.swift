@@ -121,7 +121,8 @@ nonisolated enum HostCourtesyRule {
         formatter.timeZone = TimeZone(identifier: "GMT")
         formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
         guard let date = formatter.date(from: trimmed) else { return nil }
-        return Int(date.timeIntervalSince(now).rounded(.up))
+        // A year far beyond (99999) is a date; its seconds are none.
+        return WholeNumber.of(date.timeIntervalSince(now).rounded(.up))
     }
 
     /// A rest this long is waited out by the request that meets it; a

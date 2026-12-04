@@ -482,7 +482,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
               let pick = BookmarkProgressMath.resume(bookmarks: bookmarks, itemId: itemId,
                                                     songs: songs, stamp: Self.bookmarkStamp,
                                                     key: { Self.canonicalItemId($0) }) else { return nil }
-        Logger.music.notice("BOOKMARK read item=\(itemId, privacy: .private(mask: .hash)) bookmarks=\(bookmarks.count) time=\(Int(pick.time))s by=open")
+        Logger.music.notice("BOOKMARK read item=\(itemId, privacy: .private(mask: .hash)) bookmarks=\(bookmarks.count) time=\(WholeNumber.logged(pick.time))s by=open")
         return MediaProgress(
             currentTime: pick.time, duration: total,
             progress: min(max(pick.time / total, 0), 1),
@@ -1271,7 +1271,11 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             try? await client.deleteBookmark(songId: prev)
         }
         lastBookmarkedSong[itemId] = song.id
-        let positionMs = Int(max(0, currentTime - song.start) * 1000)
+        // A place the device cannot count is no bookmark.
+        guard let positionMs = WholeNumber.of(max(0, currentTime - song.start) * 1000) else {
+            Logger.music.notice("BOOKMARK write skipped: the place is no whole number")
+            return
+        }
         // The line says what happened: a refused write is no write. It is not
         // thrown on: the caller's queue replays through the book server's
         // door, which is not this server's. The next call (about 30 s) writes
@@ -1317,7 +1321,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
                   let pick = BookmarkProgressMath.resume(bookmarks: bms, itemId: itemId,
                                                         songs: songs, stamp: Self.bookmarkStamp,
                                                         key: { Self.canonicalItemId($0, canonical: canonical) }) else { continue }
-            Logger.music.notice("BOOKMARK read item=\(itemId, privacy: .private(mask: .hash)) bookmarks=\(bms.count) time=\(Int(pick.time))s by=library")
+            Logger.music.notice("BOOKMARK read item=\(itemId, privacy: .private(mask: .hash)) bookmarks=\(bms.count) time=\(WholeNumber.logged(pick.time))s by=library")
             result[itemId] = BookmarkProgressMath.progress(
                 currentTime: pick.time, duration: duration, lastUpdate: pick.stamp)
         }

@@ -324,8 +324,8 @@ private struct MiniPlayerLines: View {
     }
 
     private static func shortTimer(_ remaining: TimeInterval) -> String {
-        let m = Int(remaining) / 60, s = Int(remaining) % 60
-        return String(format: "%d:%02d", m, s)
+        let whole = WholeNumber.of(remaining) ?? 0
+        return String(format: "%d:%02d", whole / 60, whole % 60)
     }
 
     /// What is left of the span the full player's scrubber shows: the song
@@ -334,13 +334,9 @@ private struct MiniPlayerLines: View {
         DurationText.remaining(seconds: viewModel.playbackSpan.remaining(absolute: clock.time))
     }
 
+    /// The full player's clock, the one form of a time there (`PlayerView.clock`).
     private var timeText: String {
-        func fmt(_ s: Double) -> String {
-            guard s.isFinite, s >= 0 else { return "00:00" }
-            let t = Int(s); let h = t / 3600; let m = (t % 3600) / 60; let sec = t % 60
-            return h > 0 ? String(format: "%d:%02d:%02d", h, m, sec) : String(format: "%02d:%02d", m, sec)
-        }
-        return "\(fmt(clock.time)) / \(fmt(viewModel.duration))"
+        "\(PlayerView.clock(clock.time)) / \(PlayerView.clock(viewModel.duration))"
     }
 }
 

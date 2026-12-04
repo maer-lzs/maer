@@ -86,7 +86,7 @@ struct PlatformScrubber: View {
 
     /// Spoken position: minutes and seconds, never a raw number.
     private var accessibilityValueText: String {
-        let seconds = Int(value.rounded())
+        let seconds = WholeNumber.of(value.rounded()) ?? 0
         let minutes = seconds / 60
         return String(format: "%d:%02d", minutes, seconds % 60)
     }

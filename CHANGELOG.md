@@ -13,7 +13,11 @@ comment, which could hold a stream address with its key.
 whose year came as a number larger than the device can count stopped
 Mär on every load of the library; the year now stays empty and the book
 loads. The same holds for a song length in the lyrics lookup, the time
-in the player and a runtime from the free catalog.
+in the player and a runtime from the free catalog, and now for every
+other number from a server, a file or another device that the app makes
+whole: chapter lengths, bookmark times, sleep timers, positions sent to
+gpodder, Jellyfin and Subsonic, and the skip interval that syncs between
+devices. Each place shows its fallback or sends nothing instead.
 
 **A private feed's address no longer reaches Siri, Shortcuts or
 Spotlight.** An episode without its own id in the feed is named by its

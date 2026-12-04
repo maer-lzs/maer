@@ -25,7 +25,7 @@ extension PlayerViewModel {
                                                   position: mark.position, atMs: mark.updatedAtMs,
                                                   ownStandMs: ownStandMs, currentTime: currentTime) else { return }
         ownStandMs = mark.updatedAtMs
-        Logger.player.notice("STANDBY follows stand item=\(item.id, privacy: .private(mask: .hash)) to=\(Int(target)) from=\(Int(self.currentTime))")
+        Logger.player.notice("STANDBY follows stand item=\(item.id, privacy: .private(mask: .hash)) to=\(WholeNumber.logged(target)) from=\(WholeNumber.logged(self.currentTime))")
         Task { await seek(to: target, userInitiated: false) }
     }
 
@@ -208,7 +208,7 @@ extension PlayerViewModel {
                     // and the reconcile after the reconnect must not take
                     // this write for a foreign one: the echo guard holds it
                     // by position, not by this moment.
-                    Logger.player.notice("SYNC post-write refresh failed item=\(item.id, privacy: .private(mask: .hash)) knownMs kept=\(Int(self.lastKnownServerUpdate))")
+                    Logger.player.notice("SYNC post-write refresh failed item=\(item.id, privacy: .private(mask: .hash)) knownMs kept=\(WholeNumber.logged(self.lastKnownServerUpdate))")
                 }
             }
             // A queued stand newer than the one written stays for its own
@@ -348,7 +348,7 @@ extension PlayerViewModel {
             } else {
                 // The same case as after a flushed write: the echo guard
                 // holds by position, the known moment stays old.
-                Logger.player.notice("SYNC queue-drained refresh failed item=\(item.id, privacy: .private(mask: .hash)) knownMs kept=\(Int(self.lastKnownServerUpdate))")
+                Logger.player.notice("SYNC queue-drained refresh failed item=\(item.id, privacy: .private(mask: .hash)) knownMs kept=\(WholeNumber.logged(self.lastKnownServerUpdate))")
             }
         }
     }
@@ -579,7 +579,7 @@ extension PlayerViewModel {
             )
             // Every verdict leaves a line: a jump after a dead spot is
             // diagnosed from these numbers, not from the symptom.
-            Logger.player.notice("RECONCILE item=\(item.id, privacy: .private(mask: .hash)) server=\(Int(serverTime)) local=\(Int(self.currentTime)) lastSynced=\(Int(self.lastSyncedTime)) flushed=\(Int(flushedTime ?? -1)) queued=\(Int(queuedTime ?? -1)) serverMs=\(Int(serverUpdate)) knownMs=\(Int(self.lastKnownServerUpdate)) own=\(ownEcho) adopt=\(adopt)")
+            Logger.player.notice("RECONCILE item=\(item.id, privacy: .private(mask: .hash)) server=\(WholeNumber.logged(serverTime)) local=\(WholeNumber.logged(self.currentTime)) lastSynced=\(WholeNumber.logged(self.lastSyncedTime)) flushed=\(WholeNumber.logged(flushedTime ?? -1)) queued=\(WholeNumber.logged(queuedTime ?? -1)) serverMs=\(WholeNumber.logged(serverUpdate)) knownMs=\(WholeNumber.logged(self.lastKnownServerUpdate)) own=\(ownEcho) adopt=\(adopt)")
             if adopt {
                 await seek(to: serverTime, userInitiated: false)
                 lastSyncedTime = serverTime

@@ -204,7 +204,8 @@ nonisolated enum ChapterModel {
 
     /// Compact h:mm:ss / m:ss label for a position in seconds.
     static func timeLabel(_ seconds: Double) -> String {
-        let t = Int(max(0, seconds)); let h = t / 3600; let m = (t % 3600) / 60; let s = t % 60
+        // A time the device cannot count shows as the start.
+        let t = WholeNumber.of(max(0, seconds)) ?? 0; let h = t / 3600; let m = (t % 3600) / 60; let s = t % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 }

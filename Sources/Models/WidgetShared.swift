@@ -220,7 +220,10 @@ nonisolated struct WidgetSnapshot: Codable {
         guard isPlaying, let steps, !steps.isEmpty, let savedAt else {
             return Step(fraction: fraction, remainingText: remainingText)
         }
-        let minute = Int(max(date.timeIntervalSince1970 - savedAt, 0) / 60)
+        // A saved time the device cannot count shows the saved values.
+        guard let minute = WholeNumber.of(max(date.timeIntervalSince1970 - savedAt, 0) / 60) else {
+            return Step(fraction: fraction, remainingText: remainingText)
+        }
         return steps[min(minute, steps.count - 1)]
     }
 

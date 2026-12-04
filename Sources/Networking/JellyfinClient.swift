@@ -533,16 +533,23 @@ final class JellyfinClient {
     /// it the server's position has no moment, and a device's older backup
     /// of the position always won at its start.
     nonisolated struct UserDataWrite: Encodable {
-        let PlaybackPositionTicks: Int64
+        // `Int` is 64 bits on every device the app runs on; the JSON is the same.
+        let PlaybackPositionTicks: Int
         let Played: Bool
         let LastPlayedDate: String
     }
 
+    /// The body of a position write. A position whose ticks the device
+    /// cannot count is not written: the encoding fails, and the caller logs
+    /// the failure by its reason.
     nonisolated static func userDataBody(seconds: Double, isFinished: Bool, now: Date = Date()) throws -> Data {
         let stamp = ISO8601DateFormatter()
         stamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let ticks = WholeNumber.of(max(0, seconds) * 10_000_000) else {
+            throw EncodingError.invalidValue(seconds, .init(codingPath: [], debugDescription: "position is no whole number of ticks"))
+        }
         return try JSONEncoder().encode(UserDataWrite(
-            PlaybackPositionTicks: Int64(max(0, seconds) * 10_000_000),
+            PlaybackPositionTicks: ticks,
             Played: isFinished,
             LastPlayedDate: stamp.string(from: now)))
     }

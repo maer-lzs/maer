@@ -94,8 +94,8 @@ nonisolated enum PocketCastsAPI {
         var states: [EpisodeState] = []
         for row in rows {
             guard let uuid = row["uuid"] as? String, !uuid.isEmpty,
-                  let status = number(row["playingStatus"]) else { return nil }
-            states.append(EpisodeState(uuid: uuid, playingStatus: Int(status),
+                  let status = number(row["playingStatus"]).flatMap(WholeNumber.of) else { return nil }
+            states.append(EpisodeState(uuid: uuid, playingStatus: status,
                                        playedUpTo: number(row["playedUpTo"]) ?? 0,
                                        duration: number(row["duration"]).flatMap { $0 > 0 ? $0 : nil },
                                        isDeleted: (row["isDeleted"] as? Bool) ?? false))

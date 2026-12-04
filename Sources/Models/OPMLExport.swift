@@ -101,7 +101,9 @@ nonisolated enum OPMLExport {
                     if let title = state.episodeTitle { attrs.append(#"title="\#(escape(title))""#) }
                     if let enclosure = state.enclosureURL { attrs.append(#"enclosureUrl="\#(escape(enclosure))""#) }
                     if let link = state.episodeLink { attrs.append(#"url="\#(escape(link))""#) }
-                    attrs.append(#"progress="\#(Int(state.position.rounded()))""#)
+                    if let progress = WholeNumber.of(state.position.rounded()) {
+                        attrs.append(#"progress="\#(progress)""#)
+                    }
                     attrs.append(#"played="\#(state.finished ? "1" : "0")""#)
                     if state.archived { attrs.append(#"userDeleted="1""#) }
                     if let stamped = state.stampedAt {

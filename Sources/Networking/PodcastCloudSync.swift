@@ -408,7 +408,7 @@ final class PodcastCloudSync {
         let old = before?.first ?? -1
         let new = after.first ?? -1
         if onlyBackward, old <= new + 2 { return }
-        Logger.library.notice("STAND adopt item=\(id, privacy: .private(mask: .hash)) old=\(Int(old))@\(Int(ProgressMark.timestamp(before) ?? -1)) new=\(Int(new))@\(Int(ProgressMark.timestamp(after) ?? -1)) by=\(caller, privacy: .public)")
+        Logger.library.notice("STAND adopt item=\(id, privacy: .private(mask: .hash)) old=\(WholeNumber.logged(old))@\(WholeNumber.logged(ProgressMark.timestamp(before) ?? -1)) new=\(WholeNumber.logged(new))@\(WholeNumber.logged(ProgressMark.timestamp(after) ?? -1)) by=\(caller, privacy: .public)")
     }
 
     nonisolated static func mergeSingle(local: [Double]?, cloud: [Double]?) -> SingleMergeOutcome {

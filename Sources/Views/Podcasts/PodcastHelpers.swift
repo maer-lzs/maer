@@ -399,7 +399,7 @@ enum PodcastAutoDownload {
             // ("in order" chosen, the newest loaded) cannot tell which
             // direction the run had read.
             let fetchDates = plan.fetch.compactMap { byId[$0]?.episode.pubDate }
-            Logger.library.notice("AUTODOWNLOAD show=\(show.id, privacy: .public) direction=\(direction.rawValue, privacy: .public) keep=\(keep) since=\(Int(since(show.id))) own=\(own.count) fetch=\(onWiFi ? plan.fetch.count : 0) drop=\(plan.drop.count) oldest=\(Int(fetchDates.min() ?? 0)) newest=\(Int(fetchDates.max() ?? 0))")
+            Logger.library.notice("AUTODOWNLOAD show=\(show.id, privacy: .public) direction=\(direction.rawValue, privacy: .public) keep=\(keep) since=\(WholeNumber.logged(since(show.id))) own=\(own.count) fetch=\(onWiFi ? plan.fetch.count : 0) drop=\(plan.drop.count) oldest=\(WholeNumber.logged(fetchDates.min() ?? 0)) newest=\(WholeNumber.logged(fetchDates.max() ?? 0))")
             guard onWiFi else { continue }
             var failure: String?
             for item in plan.fetch.compactMap({ byId[$0]?.item }) where !dm.isDownloaded(itemId: item.id) {

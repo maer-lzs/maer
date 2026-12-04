@@ -37,13 +37,20 @@ final class BookmarkQueue {
 
     // MARK: - Pending-Ops
 
+    /// Two bookmark times name the same bookmark when their whole seconds
+    /// match; a time the device cannot count matches none.
+    nonisolated static func sameSecond(_ a: Double, _ b: Double) -> Bool {
+        guard let x = WholeNumber.of(a), let y = WholeNumber.of(b) else { return false }
+        return x == y
+    }
+
     func enqueue(_ op: Operation) {
         var ops = pendingOps()
         // A bookmark created offline and deleted again offline cancels out.
         // Drop both ops instead of sending them.
         if case .delete(let itemId, let time) = op,
            let idx = ops.lastIndex(where: {
-               if case .create(let cid, let ctime, _) = $0 { return cid == itemId && Int(ctime) == Int(time) }
+               if case .create(let cid, let ctime, _) = $0 { return cid == itemId && Self.sameSecond(ctime, time) }
                return false
            }) {
             ops.remove(at: idx)
@@ -147,7 +154,7 @@ final class BookmarkQueue {
             case .create(let id, let time, let title):
                 bookmarks.append(ABSBookmark(libraryItemId: id, title: title, time: time, createdAt: nil))
             case .delete(_, let time):
-                bookmarks.removeAll { Int($0.time) == Int(time) }
+                bookmarks.removeAll { Self.sameSecond($0.time, time) }
             }
         }
         return bookmarks.sorted { $0.time < $1.time }

@@ -237,7 +237,7 @@ final class PlayerCoordinator: ObservableObject {
         sync.onForeignClaim = { [weak self] claim in
             guard let self else { return }
             let nowMs = Date().timeIntervalSince1970 * 1000
-            let age = Int((nowMs - claim.t) / 1000)
+            let age = WholeNumber.logged((nowMs - claim.t) / 1000)
             let held = self.viewModel?.isPlaying == true ? self.activeItem?.id : nil
             // Second witness: the own fresh claim. Written only while
             // playing, so it says "this device plays X" even when the

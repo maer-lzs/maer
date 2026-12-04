@@ -633,8 +633,9 @@ final class GPodderSync {
         // position (rapid ticks/seeks). The periodic reconcile still catches any
         // dropped update via the last-push cursor, so nothing is lost.
         let nowMs = Date().timeIntervalSince1970 * 1000
-        let posInt = Int(position)
-        guard realtimeThrottle.shouldPush(rssId, position: posInt, nowMs: nowMs) else { return }
+        // A position the device cannot count is pushed by nobody.
+        guard let posInt = WholeNumber.of(position),
+              realtimeThrottle.shouldPush(rssId, position: posInt, nowMs: nowMs) else { return }
         realtimeThrottle.noteAttempt(rssId, position: posInt, nowMs: nowMs)
         Task { await pushSingle(rssItemId: rssId, position: position, duration: duration, attemptedAtMs: nowMs) }
     }
@@ -657,6 +658,7 @@ final class GPodderSync {
         // moments ago, so nothing changes there.
         let entryTs = ListeningStore.backup(rssItemId).flatMap { $0.count >= 2 ? $0[1] : nil }
             ?? Date().timeIntervalSince1970 * 1000
+        guard let wholePosition = WholeNumber.of(position) else { return }
         let action: [String: Any] = [
             "podcast": found.show.feedURL,
             "episode": found.episode.audioURL,
@@ -664,8 +666,9 @@ final class GPodderSync {
             "action": "play",
             "timestamp": Self.isoTimestamp(entryTs),
             "started": 0,
-            "position": Int(position),
-            "total": Int(total)
+            "position": wholePosition,
+            // A length the device cannot count is sent as unknown.
+            "total": WholeNumber.of(total) ?? 0
         ]
         do {
             _ = try await GPodderClient(config: config).uploadEpisodeActions([action])
@@ -676,7 +679,7 @@ final class GPodderSync {
             // is taken back, so the next tick is not held for a push that
             // never landed.
             Logger.library.notice("GPODDER realtime push failed reason=\(String(describing: error), privacy: .public); the batch carries it")
-            realtimeThrottle.noteFailure(rssItemId, position: Int(position), nowMs: attemptedAtMs)
+            realtimeThrottle.noteFailure(rssItemId, position: wholePosition, nowMs: attemptedAtMs)
         }
     }
 
@@ -836,6 +839,8 @@ final class GPodderSync {
         }.value
         var out: [[String: Any]] = []
         for entry in changed {
+            // A stored position the device cannot count goes to nobody.
+            guard let position = WholeNumber.of(entry.pos) else { continue }
             out.append([
                 "podcast": entry.feed,
                 "episode": entry.audioURL,
@@ -843,7 +848,7 @@ final class GPodderSync {
                 "action": "play",
                 "timestamp": Self.isoTimestamp(entry.tsMs),
                 "started": 0,
-                "position": Int(entry.pos),
+                "position": position,
                 "total": Int(entry.duration)
             ])
         }

@@ -99,7 +99,10 @@ struct StatsView: View {
         if !top.isEmpty {
             Section {
                 ForEach(top, id: \.id) { entry in
-                    rankedRow(entry.title, seconds: Int(entry.seconds))
+                    // A total the device cannot count shows no row.
+                    if let seconds = WholeNumber.of(entry.seconds) {
+                        rankedRow(entry.title, seconds: seconds)
+                    }
                 }
             } header: {
                 Text("Most Listened Shows")

@@ -197,7 +197,7 @@ nonisolated enum ProgressDiagnosis {
             } else {
                 lines.append("Start würde beim SERVER-Stand beginnen.")
                 if local - server > 60 {
-                    lines.append("⚠️ Das wirft \(Int(local - server)) s zurück — genau der gemeldete Rücksprung.")
+                    lines.append("⚠️ Das wirft \(whole(local - server)) s zurück — genau der gemeldete Rücksprung.")
                 }
             }
         } else if let flushed = sources.flushedPosition, let flushedAt = sources.flushedAtMs,
@@ -238,6 +238,12 @@ nonisolated enum ProgressDiagnosis {
         return lines.joined(separator: "\n")
     }
 
+    /// Seconds for the report as a whole number; "?" for a value the device
+    /// cannot count (a stand or a duration that came from a server or a file).
+    static func whole(_ seconds: Double) -> String {
+        WholeNumber.of(seconds).map(String.init) ?? "?"
+    }
+
     static func report(show: String,
                        entries: [Entry],
                        lastSync: Double?,
@@ -255,10 +261,10 @@ nonisolated enum ProgressDiagnosis {
         for entry in entries {
             lines.append("• \(entry.title)")
             lines.append("  guid: \(entry.guid)")
-            lines.append("  Position: \(Int(entry.position)) s · Feed-Dauer heute: \(Int(entry.feedDuration)) s")
+            lines.append("  Position: \(whole(entry.position)) s · Feed-Dauer heute: \(whole(entry.feedDuration)) s")
             if let marked = entry.markedDuration, marked > 0 {
-                let diff = Int(entry.feedDuration - marked)
-                lines.append("  Dauer beim Schreiben: \(Int(marked)) s · Differenz zu heute: \(diff) s")
+                let diff = whole(entry.feedDuration - marked)
+                lines.append("  Dauer beim Schreiben: \(whole(marked)) s · Differenz zu heute: \(diff) s")
             } else {
                 lines.append("  Dauer beim Schreiben: nicht gespeichert (alter Eintrag)")
             }
@@ -266,8 +272,8 @@ nonisolated enum ProgressDiagnosis {
             case .played:
                 lines.append("  Zustand: gilt als gehört")
             case .inProgress(let remaining):
-                lines.append("  Zustand: erscheint als in Arbeit, Rest \(Int(remaining)) s"
-                             + " — die Position entspricht einer Dauer von \(Int(entry.position)) s")
+                lines.append("  Zustand: erscheint als in Arbeit, Rest \(whole(remaining)) s"
+                             + " — die Position entspricht einer Dauer von \(whole(entry.position)) s")
             case .unplayed:
                 lines.append("  Zustand: ungehört")
             }

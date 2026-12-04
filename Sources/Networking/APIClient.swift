@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 
 enum APIError: LocalizedError, ReportedStatus {
     case invalidURL
@@ -272,16 +273,26 @@ final class APIClient {
 
     /// ABS stores bookmark times as whole seconds. They double as the key
     /// for deletion.
+    /// A time the device cannot count names no bookmark: nothing is sent,
+    /// and the line says so.
     func createBookmark(itemId: String, time: Double, title: String) async throws {
+        guard let seconds = WholeNumber.of(time) else {
+            Logger.library.notice("BOOKMARK create skipped: the time is no whole number")
+            return
+        }
         _ = try await send(
             method: "POST",
             path: "api/me/item/\(itemId)/bookmark",
-            body: ["time": Int(time), "title": title]
+            body: ["time": seconds, "title": title]
         )
     }
 
     func deleteBookmark(itemId: String, time: Double) async throws {
-        _ = try await send(method: "DELETE", path: "api/me/item/\(itemId)/bookmark/\(Int(time))")
+        guard let seconds = WholeNumber.of(time) else {
+            Logger.library.notice("BOOKMARK delete skipped: the time is no whole number")
+            return
+        }
+        _ = try await send(method: "DELETE", path: "api/me/item/\(itemId)/bookmark/\(seconds)")
     }
 
     func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {

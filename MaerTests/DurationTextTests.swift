@@ -81,16 +81,16 @@ struct DurationTextTests {
 
     /// The code side: only the rule writes an hour or minute unit. The
     /// drive mode's clock form ("1:05 h") is a format, not an interpolation
-    /// with a unit, and its minutes go through the rule; the logo report's
-    /// age line is German diagnosis text and an age, not a duration.
+    /// with a unit, and its minutes go through the rule. The logo report's
+    /// age line no longer interpolates a bare number since it asks
+    /// `WholeNumber`, so its exception fell.
     @Test("only the rule writes a duration; the named exception with its reason", .needsTheSources)
     func onlyTheRuleWritesADuration() throws {
         #expect(Self.handWritten(in: #"return "\(m) min""#) == 1, "the finder sees a minute form")
         #expect(Self.handWritten(in: #"String(localized: "\(total / 60) h \(total % 60) min")"#) == 2)
         #expect(Self.handWritten(in: #"Text("\(left) in chapter · ends \(time)")"#) == 0)
         let allowed: [String: (count: Int, reason: String)] = [
-            "DurationText.swift": (8, "the rule itself"),
-            "RadioLogoReport.swift": (1, "an age in German diagnosis text, not a duration")
+            "DurationText.swift": (8, "the rule itself")
         ]
         var found: [String: Int] = [:]
         for file in ProjectFileIntegrityTests.sourceFiles() {

@@ -500,8 +500,7 @@ struct MusicAlbumView: View {
     }
 
     static func duration(_ seconds: Double) -> String {
-        guard seconds > 0 else { return "" }
-        let s = Int(seconds.rounded())
+        guard seconds > 0, let s = WholeNumber.of(seconds.rounded()) else { return "" }
         return String(format: "%d:%02d", s / 60, s % 60)
     }
 }

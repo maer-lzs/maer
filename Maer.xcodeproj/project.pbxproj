@@ -82,6 +82,7 @@
 			membershipExceptions = (
 				Localizable.xcstrings,
 				Models/MediaType.swift,
+				Models/WholeNumber.swift,
 				Models/WidgetShared.swift,
 			);
 			target = CF68E64D3002599A00C97B74 /* MaerWidgetsExtension */;

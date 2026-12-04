@@ -36,4 +36,13 @@ nonisolated enum PlaybackSkip {
         case .music: return [5, 10, 15, 30]
         }
     }
+
+    /// A stored interval as the player takes it: an offered choice stays,
+    /// anything else (never set, written by another device, not finite)
+    /// is the standard. The choices were always the same, so no person's
+    /// choice is lost.
+    static func chosen(_ stored: Double?, for content: Content) -> Double {
+        guard let stored, options(for: content).contains(stored) else { return standardInterval(for: content) }
+        return stored
+    }
 }

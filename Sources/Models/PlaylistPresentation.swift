@@ -101,7 +101,7 @@ nonisolated enum PlaylistPresentation {
     /// count alone instead of "0:00".
     static func knownSeconds(_ duration: Double?) -> Int? {
         guard let duration, duration >= 1 else { return nil }
-        return Int(duration)
+        return WholeNumber.of(duration)
     }
 
     /// ISO-8601 `changed` timestamp → Date for the sort; nil when absent/unparsable.

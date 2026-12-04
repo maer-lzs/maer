@@ -2118,7 +2118,15 @@ nonisolated enum MaerSyncChoiceWire {
         switch first.key {
         case "s": return (first.value as? String).map(UserChoiceValue.string)
         case "b": return (first.value as? NSNumber).map { .bool($0.boolValue) }
-        case "i": return (first.value as? NSNumber).map { .int($0.intValue) }
+        case "i":
+            // Whole or dropped, and the drop is said: `intValue` cut a
+            // number from another device silently.
+            guard let number = first.value as? NSNumber else { return nil }
+            guard let whole = WholeNumber.of(number) else {
+                Logger.library.notice("MAERSYNC choice carries no whole number, dropped")
+                return nil
+            }
+            return .int(whole)
         case "d": return (first.value as? NSNumber).map { .double($0.doubleValue) }
         case "l": return (first.value as? [String]).map(UserChoiceValue.stringList)
         case "x": return (first.value as? String).flatMap { Data(base64Encoded: $0) }.map(UserChoiceValue.data)

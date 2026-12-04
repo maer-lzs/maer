@@ -20,7 +20,7 @@ nonisolated enum ChapterEntryRules {
     /// The milliseconds of a chapter's start, the form an entry carries.
     static func ms(_ seconds: Double) -> Int {
         guard seconds.isFinite, seconds >= 0 else { return -1 }
-        return Int((seconds * 1000).rounded())
+        return WholeNumber.of((seconds * 1000).rounded()) ?? -1
     }
 
     /// Where the entry starts: at the book's position when that lies inside
