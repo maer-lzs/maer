@@ -5,6 +5,7 @@
 
 import Foundation
 import OSLog
+import Security
 
 /// What the tunnel needs of the network: a request in, bytes and a response
 /// out. Injectable so a witness can stand in for the service with a real
@@ -57,9 +58,15 @@ actor MaerSyncTunnel {
     private var line: MaerSyncLine?
     private var chain: Task<Void, Never>?
 
-    init(base: URL, wire: @escaping MaerSyncWire = MaerSyncWires.guarded) {
+    /// The keychain's add for the pin at a first meeting, handed in so a
+    /// witness can let it refuse; the app passes nothing.
+    private let pinAdding: @Sendable (CFDictionary) -> OSStatus
+
+    init(base: URL, wire: @escaping MaerSyncWire = MaerSyncWires.guarded,
+         pinAdding: @escaping @Sendable (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) {
         self.base = base
         self.wire = wire
+        self.pinAdding = pinAdding
     }
 
     /// The meeting, then the handshake: a fresh line for a service.
@@ -67,7 +74,8 @@ actor MaerSyncTunnel {
     /// Used by the request tunnel and by the changes socket, which wants a
     /// line of its own: a stream of announcements interleaved with the
     /// replies of a request session would race its counter.
-    static func handshake(at base: URL, wire: MaerSyncWire) async throws -> MaerSyncLine {
+    static func handshake(at base: URL, wire: MaerSyncWire,
+                          pinAdding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) async throws -> MaerSyncLine {
         let (keyBytes, keyResponse) = try await wire(URLRequest(url: MaerSyncPaths.key(base)))
         guard let keyResponse else { throw MaerSyncFailure.unreadable }
         let offeredKey = try MaerSyncAnswer.serviceKey(MaerSyncReply(keyResponse, body: keyBytes))
@@ -87,7 +95,7 @@ actor MaerSyncTunnel {
             Logger.library.error("MAERSYNC the service at \(base.host ?? "-", privacy: .public) offers a different key than the one held, or the held one is damaged; nothing runs until somebody looks")
             throw MaerSyncFailure.serviceKeyChanged(held: held, offered: offeredKey)
         case .hold(let key):
-            ServiceKeyPin.hold(key, for: base)
+            _ = ServiceKeyPin.hold(key, for: base, adding: pinAdding)
         case .proceed:
             break
         }
@@ -155,7 +163,7 @@ actor MaerSyncTunnel {
 
     private func current() async throws -> MaerSyncLine {
         if let line { return line }
-        let fresh = try await Self.handshake(at: base, wire: wire)
+        let fresh = try await Self.handshake(at: base, wire: wire, pinAdding: pinAdding)
         line = fresh
         return fresh
     }

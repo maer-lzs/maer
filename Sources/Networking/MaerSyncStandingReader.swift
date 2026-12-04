@@ -26,6 +26,7 @@ enum MaerSyncStandingReader {
             tokenRefused: session.unauthorized,
             serviceOlder: session.serviceOlder,
             keyChangeOpen: session.keyChange != nil,
+            keyNotStored: session.keyNotStored,
             failing: session.failing)
         return Now(standing: standing, host: access?.baseURL.host())
     }

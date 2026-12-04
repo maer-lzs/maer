@@ -197,6 +197,9 @@ struct MaerSyncCarrierTests {
         /// The service offers a different key than the one held: every way
         /// that goes through the tunnel meets this before anything is sent.
         var keyChanged: (held: String, offered: String)?
+        /// The keychain did not take the key at a first meeting, with this
+        /// status: every way meets it before anything is sent.
+        var keyNotStored: OSStatus?
         /// The token was withdrawn by a password change on another device.
         var passwordWithdrawn = false
         /// The service is older than the app: every request is
@@ -211,6 +214,7 @@ struct MaerSyncCarrierTests {
             if unauthorized { throw MaerSyncFailure.unauthorized }
             if passwordWithdrawn { throw MaerSyncFailure.passwordChanged }
             if let keyChanged { throw MaerSyncFailure.serviceKeyChanged(held: keyChanged.held, offered: keyChanged.offered) }
+            if let keyNotStored { throw MaerSyncFailure.keyPinNotStored(status: keyNotStored) }
             if offline { throw MaerSyncFailure.status(503) }
             if let failStatus { throw MaerSyncFailure.status(failStatus) }
             if lineLost { throw URLError(.networkConnectionLost) }

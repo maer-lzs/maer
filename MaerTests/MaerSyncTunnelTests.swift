@@ -242,7 +242,7 @@ struct MaerSyncTunnelTests {
     func aDifferentKeyStopsBeforeAnyHandshake() async throws {
         let base = host()
         defer { KeychainStore.delete(forKey: ServiceKeyPin.account(for: base)!) }
-        ServiceKeyPin.hold("9ER6-Z3JE-79VH-BMG1-TNSX-1AJ2", for: base)
+        #expect(ServiceKeyPin.hold("9ER6-Z3JE-79VH-BMG1-TNSX-1AJ2", for: base))
         let service = FakeService()
         let tunnel = tunnel(service, at: base)
         let offered = await service.fingerprint

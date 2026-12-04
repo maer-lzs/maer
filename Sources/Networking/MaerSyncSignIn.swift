@@ -5,6 +5,7 @@
 
 import Foundation
 import OSLog
+import Security
 
 /// The sign-in to a Mär sync service. The address is checked for its
 /// shape before anything is sent, the service's key is met BEFORE the
@@ -57,6 +58,10 @@ enum MaerSyncSignIn {
         /// locked device, a keychain error): unknown, not absent. Nothing
         /// was sent and nothing held over it.
         case keyPinUnreadable
+        /// The first meeting of a key the keychain did not take, with the
+        /// status it reported. Nothing is held, so nothing of the password
+        /// was derived or sent and no token asked for.
+        case keyPinNotStored(status: OSStatus?)
         /// The service does not know the key path at all: it is older than
         /// this app. A named case, because "did not answer" would send the
         /// person to their network when the remedy is an update.
@@ -178,13 +183,14 @@ enum MaerSyncSignIn {
     static func perform(address: String, owner: String, password: String,
                         acceptingKey: String? = nil,
                         device: String = SyncHistoryStore.deviceIdForSignIn(),
-                        transport: any MaerSyncTransport = MaerSyncHTTP()) async -> Outcome {
+                        transport: any MaerSyncTransport = MaerSyncHTTP(),
+                        pinAdding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) async -> Outcome {
         let account = owner.trimmingCharacters(in: .whitespaces)
         guard !address.trimmingCharacters(in: .whitespaces).isEmpty, !account.isEmpty, !password.isEmpty else {
             return .missing
         }
         guard let base = MaerSyncPaths.normalized(address) else { return .badAddress }
-        if let stop = await meet(base, acceptingKey: acceptingKey, transport: transport) { return stop }
+        if let stop = await meet(base, acceptingKey: acceptingKey, transport: transport, pinAdding: pinAdding) { return stop }
         let salt: MaerSyncSalt
         do {
             salt = try await transport.salt(owner: account, at: base)
@@ -231,7 +237,8 @@ enum MaerSyncSignIn {
                                new newPassword: String, repeated: String, acceptingKey: String? = nil,
                                device: String = SyncHistoryStore.deviceIdForSignIn(),
                                transport: any MaerSyncTransport = MaerSyncHTTP(),
-                               freshSalt: () -> Data? = SignInDerivation.freshSalt) async -> Outcome {
+                               freshSalt: () -> Data? = SignInDerivation.freshSalt,
+                               pinAdding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) async -> Outcome {
         let account = owner.trimmingCharacters(in: .whitespaces)
         guard !address.trimmingCharacters(in: .whitespaces).isEmpty, !account.isEmpty,
               !currentPassword.isEmpty, !newPassword.isEmpty else { return .missing }
@@ -242,7 +249,7 @@ enum MaerSyncSignIn {
         case .acceptable: break
         }
         guard let base = MaerSyncPaths.normalized(address) else { return .badAddress }
-        if let stop = await meet(base, acceptingKey: acceptingKey, transport: transport) { return stop }
+        if let stop = await meet(base, acceptingKey: acceptingKey, transport: transport, pinAdding: pinAdding) { return stop }
         let salt: MaerSyncSalt
         do {
             salt = try await transport.salt(owner: account, at: base)
@@ -285,7 +292,8 @@ enum MaerSyncSignIn {
     /// derived or sent: a newer contract is said, a changed key stops as an
     /// event, a first key is held. nil when the sign-in may go on.
     private static func meet(_ base: URL, acceptingKey: String?,
-                             transport: any MaerSyncTransport) async -> Outcome? {
+                             transport: any MaerSyncTransport,
+                             pinAdding: (CFDictionary) -> OSStatus) async -> Outcome? {
         let offered: String
         do {
             // Computed from the BYTES here, whatever the transport says the
@@ -323,7 +331,7 @@ enum MaerSyncSignIn {
             // through the tunnel, and the tunnel opens only against a held key
             // that is this one. A refused password afterwards does not unhold
             // it; this device did meet the service it talked to.
-            ServiceKeyPin.hold(key, for: base)
+            _ = ServiceKeyPin.hold(key, for: base, adding: pinAdding)
         case .proceed:
             break
         }
@@ -458,9 +466,12 @@ enum MaerSyncSignIn {
     /// signed in: hold the offered key and let the rounds run again. The
     /// offered fingerprint comes from the event, so what is held is what
     /// was looked at.
-    static func acceptKey(_ offered: String, forAddress address: String) {
-        guard let base = MaerSyncPaths.normalized(address) else { return }
-        ServiceKeyPin.hold(offered, for: base)
+    ///
+    /// Says whether the key is held; `pinAdding` as at the sign-in.
+    static func acceptKey(_ offered: String, forAddress address: String,
+                          pinAdding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) -> Bool {
+        guard let base = MaerSyncPaths.normalized(address) else { return true }
+        _ = ServiceKeyPin.hold(offered, for: base, adding: pinAdding)
         // The same account under the service's new key: its state and the
         // runners' remembered account move along, nothing starts over.
         if let next = MaerSyncIdentity.stored() {
@@ -468,6 +479,7 @@ enum MaerSyncSignIn {
             AccessFollowers.carry(to: next)
         }
         MaerSyncCarriers.session.reloadAccess()
+        return true
     }
 
     /// The token leaves the keychain; the address and the account stay

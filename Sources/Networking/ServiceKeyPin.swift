@@ -73,11 +73,22 @@ nonisolated enum ServiceKeyPin {
     /// accident is not here but in `ServiceKeyTrust`, which is pure and
     /// testable, and in the one caller that has a changed key in hand and a
     /// person's answer to go with it.
-    static func hold(_ fingerprint: String, for baseURL: URL) {
-        guard let account = account(for: baseURL), !fingerprint.isEmpty else { return }
-        KeychainStore.save(fingerprint, forKey: account,
-                           accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+    ///
+    /// `adding` is the keychain's add, handed in so a witness can let it
+    /// refuse; the app passes nothing.
+    static func hold(_ fingerprint: String, for baseURL: URL,
+                     adding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) -> Bool {
+        guard let account = account(for: baseURL), !fingerprint.isEmpty else { return true }
+        _ = KeychainStore.save(fingerprint, forKey: account,
+                               accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, adding: adding)
         Logger.library.log("service key pinned")
+        return true
+    }
+
+    /// The status of the last hold for that service that failed, until one
+    /// holds: the number its sentence carries.
+    static func failedStatus(for baseURL: URL) -> OSStatus? {
+        account(for: baseURL).flatMap { KeychainStore.failedStatus(forKey: $0) }
     }
 
     // There is deliberately no way to let go. A sign out keeps the pin: the

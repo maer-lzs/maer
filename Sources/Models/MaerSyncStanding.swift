@@ -12,6 +12,12 @@ import Foundation
 /// (`AccessFollowers`), and every runner built later chooses from the same
 /// access. So the access and the way cannot drift apart, and the page reads
 /// the access, the switch and the session's refusals.
+/// A key of the service the keychain did not take at a first meeting of the
+/// rounds, with the status it reported, until a handshake holds one.
+nonisolated struct MaerSyncKeyNotStored: Equatable, Sendable {
+    let status: Int?
+}
+
 nonisolated enum MaerSyncStanding: Equatable {
     /// The one switch above every carrier is off. Nothing travels, no
     /// matter what is set up here.
@@ -40,12 +46,19 @@ nonisolated enum MaerSyncStanding: Equatable {
     /// switch on read as carrying while a way, or every way, failed.
     /// `everyWay`: nothing travels at all.
     case failing(status: Int, since: Date, everyWay: Bool)
+    /// **The keychain did not take the service's key at a first meeting**
+    /// of the rounds, with the status it reported. No handshake opens
+    /// against a key never held; the rounds keep running and ask again,
+    /// and the line stands until a handshake holds. Not a halt: nothing
+    /// waits for a person's decision.
+    case keyNotStored(status: Int?)
 
     static func standing(syncAcrossDevices: Bool,
                          signedIn: Bool,
                          tokenRefused: Bool = false,
                          serviceOlder: Bool = false,
                          keyChangeOpen: Bool = false,
+                         keyNotStored: MaerSyncKeyNotStored? = nil,
                          failing: MaerSyncFailing = MaerSyncFailing()) -> MaerSyncStanding {
         // The switch stands above everything, as everywhere else.
         guard syncAcrossDevices else { return .switchedOff }

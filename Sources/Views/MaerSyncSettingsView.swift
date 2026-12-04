@@ -33,6 +33,8 @@ struct MaerSyncSettingsView: View {
     @State private var passwordWithdrawn = false
     /// The rounds stopped because the service is older than this app.
     @State private var serviceOlder = false
+    /// The keychain did not take the service's key at a handshake.
+    @State private var keyNotStored: MaerSyncKeyNotStored?
     @State private var failing = MaerSyncFailing()
     @State private var statusMessage: String?
     @State private var statusIsError = false
@@ -115,6 +117,7 @@ struct MaerSyncSettingsView: View {
                                                  tokenRefused: tokenRefused,
                                                  serviceOlder: serviceOlder,
                                                  keyChangeOpen: keyChange != nil,
+                                                 keyNotStored: keyNotStored,
                                                  failing: failing) {
                 case .keyChangeOpen:
                     HintLine(systemImage: "key") {
@@ -145,6 +148,8 @@ struct MaerSyncSettingsView: View {
                         Text(ErrorSentence.with(String(localized: "The service has not answered properly since \(since.formatted(date: .abbreviated, time: .shortened))."), code: status))
                     }
                     .accessibilityIdentifier("maer-sync-failing")
+                case .keyNotStored:
+                    EmptyView()
                 case .carrying:
                     Label {
                         Text("Sync across devices is on, so what is set up here is in use.")
@@ -355,7 +360,7 @@ struct MaerSyncSettingsView: View {
                 // Already signed in: accepting holds the key and lets the
                 // rounds run again at the next occasion; no secret needed.
                 Button {
-                    MaerSyncSignIn.acceptKey(change.offered, forAddress: serverURL)
+                    _ = MaerSyncSignIn.acceptKey(change.offered, forAddress: serverURL)
                     keyChange = nil
                     heldKey = MaerSyncSignIn.heldKeyRead(forAddress: serverURL)
                     setStatus(String(localized: "The new key is held. Syncing goes on at the next occasion."), isError: false)
@@ -474,6 +479,8 @@ struct MaerSyncSettingsView: View {
             setStatus(String(localized: "The service has no key yet. Its operator starts it once so it makes one."), isError: true)
         case .keyPinUnreadable:
             setStatus(String(localized: "The stored key of this service cannot be read right now. Try again in a moment. Your password was not sent."), isError: true)
+        case .keyPinNotStored:
+            break
         case .serviceIsOlder:
             setStatus(String(localized: "The service does not offer a key, so it is older than this Mär. Update the service."), isError: true)
         case .serviceIsNewer:
@@ -546,6 +553,7 @@ struct MaerSyncSettingsView: View {
         tokenRefused = MaerSyncCarriers.session.unauthorized
         passwordWithdrawn = MaerSyncCarriers.session.passwordWithdrawn
         serviceOlder = MaerSyncCarriers.session.serviceOlder
+        keyNotStored = MaerSyncCarriers.session.keyNotStored
         failing = MaerSyncCarriers.session.failing
     }
 

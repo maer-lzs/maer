@@ -292,6 +292,13 @@ final class MaerSyncSession {
     /// nothing runs until the next sign-in, or the next start of the app,
     /// which asks once more; the settings page says it from here.
     private(set) var serviceOlder = false
+    /// The keychain did not take the service's key at a first meeting of a
+    /// handshake: no handshake opens, the rounds keep asking, and the page
+    /// says it until a way goes through. Not a halt. Rings
+    /// `onRefusalChange`, so an open page says it.
+    private(set) var keyNotStored: MaerSyncKeyNotStored? {
+        didSet { if oldValue != keyNotStored { onRefusalChange?() } }
+    }
     /// A status the service answers again and again on a way. Held only
     /// here, in memory: a start begins with nothing, and the next round
     /// asks again anyway. Its beginning and end ring `onRefusalChange`, so

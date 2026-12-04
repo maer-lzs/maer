@@ -80,7 +80,7 @@ struct ServiceKeyTrustTests {
         defer { KeychainStore.delete(forKey: account) }
         #expect(ServiceKeyPin.read(for: host).held == nil)
 
-        ServiceKeyPin.hold("AAAA-BBBB", for: host)
+        #expect(ServiceKeyPin.hold("AAAA-BBBB", for: host))
         #expect(ServiceKeyPin.read(for: host).held == "AAAA-BBBB")
         let attrs = try #require(attributes(ofAccount: account))
         // The two halves of "it does not travel": not in a backup, and not
@@ -90,9 +90,9 @@ struct ServiceKeyTrustTests {
                 == (kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String))
         #expect((attrs[kSecAttrSynchronizable as String] as? NSNumber)?.boolValue != true)
 
-        ServiceKeyPin.hold("CCCC-DDDD", for: host)
+        #expect(ServiceKeyPin.hold("CCCC-DDDD", for: host))
         #expect(ServiceKeyPin.read(for: host).held == "CCCC-DDDD", "holding is blunt; the guard is the rule, not the store")
-        ServiceKeyPin.hold("", for: host)
+        #expect(!ServiceKeyPin.hold("", for: host), "an empty fingerprint is not held, and the hold says so")
         #expect(ServiceKeyPin.read(for: host).held == "CCCC-DDDD", "an empty fingerprint is not held")
     }
 
@@ -103,9 +103,9 @@ struct ServiceKeyTrustTests {
             KeychainStore.delete(forKey: ServiceKeyPin.account(for: one)!)
             KeychainStore.delete(forKey: ServiceKeyPin.account(for: two)!)
         }
-        ServiceKeyPin.hold("AAAA", for: one)
+        #expect(ServiceKeyPin.hold("AAAA", for: one))
         #expect(ServiceKeyPin.read(for: two).held == nil)
-        ServiceKeyPin.hold("BBBB", for: two)
+        #expect(ServiceKeyPin.hold("BBBB", for: two))
         #expect(ServiceKeyPin.read(for: one).held == "AAAA")
     }
 

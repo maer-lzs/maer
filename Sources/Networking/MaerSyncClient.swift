@@ -153,6 +153,12 @@ nonisolated enum MaerSyncFailure: Error, Equatable, Sendable {
     /// device holds. Nothing was sent to it. The rounds stop until a person
     /// has looked at both fingerprints.
     case serviceKeyChanged(held: String, offered: String)
+    /// The first meeting of a key the keychain did not take: nothing is
+    /// held, so the handshake does not open; a key never held would let
+    /// every key count as the first one. `status` is what the keychain
+    /// reported. The rounds keep running and the page says it until a
+    /// handshake holds.
+    case keyPinNotStored(status: OSStatus?)
     /// A 401 with `X-Maer-Refusal: password-changed`: this token was
     /// withdrawn because the account's password changed on some device.
     /// It stops the rounds like `unauthorized`, and it can say why.
