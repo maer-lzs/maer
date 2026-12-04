@@ -1015,11 +1015,16 @@ final class DownloadManager {
     /// The failure travels the way every other download failure does, through
     /// `phase`, so every surface that already shows a download state shows
     /// this one too. No new channel for a case that has one.
+    ///
+    /// A button is the way by hand, so it ends a pause before the fetch, also
+    /// when the fetch then fails: the page offers „Download“ either way, and
+    /// a pause left standing would keep the automatic download from the title
+    /// for good. `provider` is the item's own source; nil asks `source(of:)`.
     func startDownload(itemId: String, kind: DownloadKind, provider: (any AudioProvider)? = nil) async {
         let provider = provider ?? source(of: itemId)
+        endPauseByHand(itemId)
         do {
             let detail = try await provider.fetchItemDetail(itemId: itemId)
-            // A button: the way by hand, which ends a pause.
             await downloadByHand(item: detail, provider: provider, kind: kind)
         } catch {
             phase[itemId] = .failed(Self.failureSentence(for: error))
@@ -1046,8 +1051,13 @@ final class DownloadManager {
     /// which leaves a pause by hand standing.
     @discardableResult
     func downloadByHand(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {
-        Self.pausedByHand.remove(item.id)
+        endPauseByHand(item.id)
         return await download(item: item, provider: provider, kind: kind)
+    }
+
+    /// The one place a start by hand ends a pause by hand.
+    func endPauseByHand(_ itemId: String) {
+        Self.pausedByHand.remove(itemId)
     }
 
     /// `kind` is the kind the surface that starts the download shows the
@@ -1327,7 +1337,7 @@ final class DownloadManager {
     }
 
     /// The sentence of a download that failed, on a track or on its details.
-    /// A status the server or the source answered (`ReportedCode`: the
+    /// A status the server or the source answered (`ReportedStatus`: the
     /// file's `DownloadStatusError`, a source's own error with a number)
     /// says only that it failed, with the number: right for a 404 and a 503
     /// alike. Every other failure, a system error among them, says its own

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**A paused download started again offline is fetched later.** When
+you start a download you had paused while the device is offline, the
+download now fails with its sentence and the pause ends. The automatic
+download fetches the episode later. Before, the pause stayed, and the
+automatic download left the episode alone for good.
+
 **A sign-in the keychain did not keep now says so.** When the keychain
 of the device could not store a password or token, the sign-in form of
 gpodder, Subsonic, Jellyfin, Mär Sync and Pinchflat now says „The
