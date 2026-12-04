@@ -23,6 +23,11 @@ struct ResumeMessageBanner: View {
 
     private var shape: Capsule { Capsule(style: .continuous) }
 
+    /// The catalog key of the pill's hint, for VoiceOver.
+    static func tapHint(leadsToDecision: Bool, canDecide: Bool) -> String {
+        "Shows all notices"
+    }
+
     var body: some View {
         Group {
             if let hint = notices.shown {
