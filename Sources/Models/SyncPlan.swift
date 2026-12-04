@@ -40,6 +40,10 @@ nonisolated struct SyncPlan: Equatable, Sendable {
         case estimatedDurations
         /// No source answered the start; not even a deliberate sync pushes.
         case unresolvedStart
+        /// No source answered this start yet: the stand the device heard
+        /// goes into the queue, not to the server. The queue's flush asks
+        /// the server first (`SyncRules.queuedFate`).
+        case queueOnly
         /// A tick, less than five seconds from the last written position.
         case belowThreshold
         /// A backward jump the user did not ask for is never written
@@ -96,6 +100,10 @@ nonisolated struct SyncPlan: Equatable, Sendable {
 }
 
 nonisolated extension SyncRules {
+    /// The wait before the next try of a start's reconcile that did not
+    /// answer, by the number of tries already made.
+    static func reconcileRetryDelay(attempt: Int) -> Double { 0 }
+
     /// The plan of one sync. A deliberate occasion passes the five-second
     /// threshold and sends the pot at once; an occasion that needs its own
     /// stand writes only on a device that owes one.

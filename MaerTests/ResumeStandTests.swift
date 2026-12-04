@@ -109,30 +109,44 @@ struct ResumeStandTests {
         #expect(!body.contains("abs(mark.position - currentTime)"), "playing on moves by distance alone")
     }
 
-    /// Every call of the player's `play` in the sources, by file: a call
-    /// on a model (`self`, `vm`, `viewModel`) anywhere, and a bare call
-    /// inside the player's own files. Comments are stripped first.
-    static func playCalls() -> [String: Int] {
-        let onModel = try! NSRegularExpression(pattern: #"(?:self|vm|viewModel)\??\.play\("#)
+    /// The calls of `play` in one text: on any receiver, whatever its name
+    /// (a model called otherwise used to pass), and a bare call inside the
+    /// player's own files. The text is stripped of comments first.
+    static func playCalls(in text: String, playerFile: Bool) -> Int {
+        let onAny = try! NSRegularExpression(pattern: #"[A-Za-z_][A-Za-z0-9_]*\??\.play\((?:caller:[^)]*)?\)"#)
         let bare = try! NSRegularExpression(pattern: #"(?<!func )(?<![A-Za-z0-9_.])play\((?:caller:[^)]*)?\)"#)
+        let range = NSRange(text.startIndex..., in: text)
+        var count = onAny.numberOfMatches(in: text, range: range)
+        if playerFile { count += bare.numberOfMatches(in: text, range: range) }
+        return count
+    }
+
+    /// Every call of `play` in the sources, by file.
+    static func playCalls() -> [String: Int] {
         var out: [String: Int] = [:]
         for file in ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]) {
-            let text = SyncContractFenceTests.stripped(file.text)
-            let range = NSRange(text.startIndex..., in: text)
-            var count = onModel.numberOfMatches(in: text, range: range)
-            if file.name.hasPrefix("PlayerViewModel") {
-                count += bare.numberOfMatches(in: text, range: range)
-            }
+            let count = playCalls(in: SyncContractFenceTests.stripped(file.text),
+                                  playerFile: file.name.hasPrefix("PlayerViewModel"))
             if count > 0 { out[file.name] = count }
         }
         return out
     }
 
+    /// The calls that may start at once, with the reason.
+    static let playStock: [String: (count: Int, reason: String)] = [
+        "PlayerViewModel.swift": (1, "the end of playWithServerCheck, after the check"),
+        "BookDetailScreen.swift": (2, "the deliberate jumps: from the start, and to a chapter"),
+        "BookmarkMeasure.swift": (1, "an AVAudioPlayer of a measuring surface, not the player"),
+    ]
+
     @Test("every path to resuming asks the sync first; only a deliberate jump (chapter, from the start) starts at once", .needsTheSources)
     func everyWayToPlayOnAsksFirst() throws {
         #expect(ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]).count > 100, "the fence did not read the sources")
-        #expect(Self.playCalls() == ["PlayerViewModel.swift": 1, "BookDetailScreen.swift": 2],
+        #expect(Self.playCalls() == Self.playStock.mapValues(\.count),
                 "a way to play on starts without the check: \(Self.playCalls())")
+        #expect(Self.playCalls(in: "model.play()", playerFile: false) == 1, "a model called otherwise is counted")
+        #expect(Self.playCalls(in: "started?.play(caller: \"x\")", playerFile: false) == 1)
+        #expect(Self.playCalls(in: "func play(caller: String) {", playerFile: true) == 0, "the declaration is no call")
         let text = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel.swift")
         #expect(text.contains("play(caller: caller) }"), "the one bare call is not the end of playWithServerCheck")
     }

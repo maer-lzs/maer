@@ -142,7 +142,7 @@ extension PlayerViewModel {
         case .estimatedDurations:
             Logger.player.notice("SYNC skipped: durations before the place are estimated")
             return false
-        case .unresolvedStart, .belowThreshold:
+        case .unresolvedStart, .belowThreshold, .queueOnly:
             // A start that no source answered may not push, not even
             // forced: at 00:00 in a fresh session this would overwrite a
             // server that is hours ahead, and the suspicious-drop guard has

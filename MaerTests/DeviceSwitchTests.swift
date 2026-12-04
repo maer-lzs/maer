@@ -1,0 +1,217 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+import AVFoundation
+import Foundation
+import Testing
+@testable import Maer
+
+/// The gate of every change to the reconcile: the device switch with two
+/// players on one progress server, as two devices share one. The tablet
+/// stood at 25 s, the phone listened on to 45 s and paused; the tablet
+/// presses play while the server answers at once, late, not at all or
+/// only on a second try. On no way does the server fall below the other
+/// device's stand, and once the server answers, the tablet stands at it or
+/// further. Serial: the cases share the offline queue.
+@Suite(.serialized)
+struct DeviceSwitchTests {
+    /// A progress server that can answer late, fail or be out of reach, and
+    /// writes down every write.
+    final class Server: AudioProvider {
+        let file: String
+        let duration: Double
+        var position: Double
+        var lastUpdate: Double
+        var delay: Double = 0
+        var offline = false
+        var failReads = 0
+        var writes: [Double] = []
+        init(file: String, duration: Double, position: Double) {
+            self.file = file
+            self.duration = duration
+            self.position = position
+            self.lastUpdate = Date().timeIntervalSince1970 * 1000 - 600_000
+        }
+        var providerId: String { "device-switch" }
+        var keepsMarksOnDevice: Bool { false }
+        var capabilities: ProviderCapabilities { [.progressSync] }
+        var streamAuthHeaders: [String: String] { [:] }
+        func fetchLibraries() async throws -> [ABSLibrary] { [] }
+        func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
+        private func reach() throws {
+            if offline { throw URLError(.notConnectedToInternet) }
+        }
+        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
+            try reach()
+            if failReads > 0 { failReads -= 1; throw URLError(.timedOut) }
+            // The state of the moment the request arrived; the answer travels.
+            let seen = (position, lastUpdate)
+            if delay > 0 { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            return LibraryItemDetail(
+                id: itemId,
+                media: LibraryItemMedia(metadata: nil, duration: duration, chapters: nil, tracks: [
+                    ABSAudioTrack(index: 0, startOffset: 0, duration: duration, contentUrl: file, metadata: nil),
+                ]),
+                userMediaProgress: MediaProgress(currentTime: seen.0, duration: duration, progress: nil,
+                                                 isFinished: false, lastUpdate: seen.1))
+        }
+        func coverURL(forItemId itemId: String) -> URL? { nil }
+        func streamURL(forContentPath contentPath: String) -> URL? { URL(fileURLWithPath: contentPath) }
+        func fetchAllProgress() async throws -> [String: BookProgress] {
+            try reach()
+            return [itemId: BookProgress(fraction: position / duration, isFinished: false,
+                                         lastUpdate: lastUpdate, currentTime: position)]
+        }
+        var itemId = ""
+        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {
+            try reach()
+            position = currentTime
+            lastUpdate = max(Date().timeIntervalSince1970 * 1000, lastUpdate + 1)
+            writes.append(currentTime)
+        }
+        func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
+        func createBookmark(itemId: String, time: Double, title: String) async throws {}
+        func deleteBookmark(itemId: String, time: Double) async throws {}
+    }
+
+    private static func device(_ server: Server, _ id: String) async throws -> PlayerViewModel {
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        await model.load(item: try await server.fetchItemDetail(itemId: id))
+        await model.reconcileWithServer()
+        #expect(model.startSourceResolved, "the precondition: the server answered the load")
+        return model
+    }
+
+    private static func playAndPause(_ model: PlayerViewModel, to position: Double, _ server: Server) async throws {
+        await model.seek(to: position, userInitiated: false)
+        let before = server.writes.count
+        model.isPlaying = true
+        model.pause()
+        for _ in 0..<100 where server.writes.count == before { try await Task.sleep(nanoseconds: 50_000_000) }
+        #expect(server.writes.count == before + 1, "the precondition: the pause wrote its stand")
+    }
+
+    /// How a case goes after the tablet presses play.
+    struct Case {
+        var delay: Double = 0
+        var offline = false
+        var failReads = 0
+        var otherDevice = true
+        /// Seconds the tablet plays on before its tick, from 25.
+        var playsOn: Double = 0
+        var tick = false
+        /// The network comes back after the tick.
+        var backOnline = false
+        var wait: Double = 4
+        var duration: Double = 60
+    }
+
+    struct Outcome {
+        let server: Double
+        let tablet: Double
+        let writesAfter: [Double]
+    }
+
+    private static func run(_ c: Case) async throws -> Outcome {
+        let file = try TickWorkTests().tone(seconds: c.duration)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let id = "device-switch-\(UUID().uuidString)"
+        let server = Server(file: file.path, duration: c.duration, position: 5)
+        server.itemId = id
+        let tablet = try await device(server, id)
+        let phone = try await device(server, id)
+        defer { tablet.stop(); phone.stop() }
+        try await playAndPause(tablet, to: 25, server)
+        if c.otherDevice { try await playAndPause(phone, to: 45, server) }
+        ListeningStore.noteFlushed(id, position: tablet.lastSyncedTime, atMs: Date().timeIntervalSince1970 * 1000)
+        let before = server.writes.count
+        server.delay = c.delay
+        server.offline = c.offline
+        server.failReads = c.failReads
+        await tablet.playWithServerCheck(caller: "device switch")
+        if c.playsOn > 0 { await tablet.seek(to: 25 + c.playsOn, userInitiated: false) }
+        if c.tick { await tablet.syncProgress(.tick) }
+        if c.backOnline { server.offline = false }
+        try await Task.sleep(nanoseconds: UInt64(c.wait * 1_000_000_000))
+        return Outcome(server: server.position, tablet: tablet.currentTime,
+                       writesAfter: Array(server.writes.dropFirst(before)))
+    }
+
+    /// The invariant of every case with the other device: nothing below 45.
+    private static func nothingBelowTheOther(_ o: Outcome, _ name: String) {
+        #expect(o.writesAfter.allSatisfy { $0 >= 45 }, "\(name): a write below the other device's stand: \(o.writesAfter)")
+        #expect(o.server >= 45, "\(name): the server fell to \(o.server)")
+    }
+
+    @Test("A: the server answers at once, the tablet starts at the other device's stand", .needsAudio)
+    func answersAtOnce() async throws {
+        let o = try await Self.run(Case())
+        Self.nothingBelowTheOther(o, "A")
+        #expect(o.tablet >= 45, "A: \(o.tablet)")
+    }
+
+    @Test("B: the answer comes late, a tick before it without moving", .needsAudio)
+    func lateAnswerTickWithoutMoving() async throws {
+        let o = try await Self.run(Case(delay: 3, tick: true, wait: 4))
+        Self.nothingBelowTheOther(o, "B")
+        #expect(o.tablet >= 45, "B: \(o.tablet)")
+    }
+
+    @Test("C: the answer comes late, no tick before it", .needsAudio)
+    func lateAnswerNoTick() async throws {
+        let o = try await Self.run(Case(delay: 3, wait: 4))
+        Self.nothingBelowTheOther(o, "C")
+        #expect(o.tablet >= 45, "C: \(o.tablet)")
+    }
+
+    @Test("D: no answer at all, the tablet plays on six seconds and ticks: nothing goes out", .needsAudio)
+    func noAnswerAtAll() async throws {
+        let o = try await Self.run(Case(offline: true, playsOn: 6, tick: true, wait: 3))
+        Self.nothingBelowTheOther(o, "D")
+        #expect(o.writesAfter.isEmpty, "D: \(o.writesAfter)")
+    }
+
+    @Test("D2: the first try fails, the next one answers while it plays: the tablet moves to the other stand", .needsAudio)
+    func firstTryFailsSecondAnswers() async throws {
+        let o = try await Self.run(Case(failReads: 1, playsOn: 6, tick: true, wait: 5))
+        Self.nothingBelowTheOther(o, "D2")
+        #expect(o.tablet >= 45, "D2: \(o.tablet)")
+    }
+
+    @Test("E: the answer comes late, the tablet played six seconds and ticked before it", .needsAudio)
+    func lateAnswerAfterMovingTick() async throws {
+        let o = try await Self.run(Case(delay: 3, playsOn: 6, tick: true, wait: 4))
+        Self.nothingBelowTheOther(o, "E")
+        #expect(o.tablet >= 45, "E: \(o.tablet)")
+    }
+
+    @Test("echo: offline from 25 to 50 while the server holds 45: no jump, 50 goes out", .needsAudio)
+    func theEchoBoundary() async throws {
+        let o = try await Self.run(Case(offline: true, playsOn: 25, tick: true, backOnline: true, wait: 5))
+        Self.nothingBelowTheOther(o, "echo")
+        #expect(o.tablet >= 50, "echo: the tablet jumped back to \(o.tablet)")
+        #expect(o.server >= 50, "echo: 50 did not go out, the server holds \(o.server)")
+    }
+
+    @Test("the queue drains at the answer: alone from 25 to 40 unanswered, then the server has 40", .needsAudio)
+    func theQueueDrainsAtTheAnswer() async throws {
+        let o = try await Self.run(Case(offline: true, otherDevice: false, playsOn: 15, tick: true, backOnline: true, wait: 5))
+        #expect(o.server >= 40, "the queued 40 did not go out: \(o.server)")
+    }
+
+    @Test("offline behind the other device: from 25 to 31, the server holds 45; with the network 31 is dropped and the tablet jumps", .needsAudio)
+    func offlineBehindTheOtherDevice() async throws {
+        let o = try await Self.run(Case(offline: true, playsOn: 6, tick: true, backOnline: true, wait: 5))
+        Self.nothingBelowTheOther(o, "behind")
+        #expect(o.tablet >= 45, "behind: \(o.tablet)")
+    }
+
+    @Test("offline alone loses nothing: from 25 to 300, then the network, the server has 300", .needsAudio)
+    func offlineAloneLosesNothing() async throws {
+        let o = try await Self.run(Case(offline: true, otherDevice: false, playsOn: 275, tick: true,
+                                        backOnline: true, wait: 5, duration: 320))
+        #expect(o.server >= 300, "offline alone lost its stand: \(o.server)")
+    }
+}

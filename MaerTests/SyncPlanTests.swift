@@ -73,16 +73,44 @@ struct SyncPlanTests {
         return eventSinceLoad ? .recordEpisode : .nothing
     }
 
-    @Test("every deliberate occasion has the same plan in every state, the tick the earlier one without force")
+    /// The same state with the start answered.
+    static func answered(_ s: SyncState) -> SyncState {
+        state(resolved: true, at: s.currentTime, last: s.lastSyncedTime, suppress: s.suppressConflict,
+              pending: s.conflictPending, progressSync: s.progressSync, podcast: s.podcastEpisode, pot: s.potCarries)
+    }
+
+    /// The plan of an occasion that queues until the start is answered: the
+    /// answered plan, a write turned into the queue.
+    static func queued(_ plan: SyncPlan) -> SyncPlan {
+        guard plan.gate == .write else { return plan }
+        return SyncPlan(gate: .queueOnly, logWrite: plan.logWrite, noteServerWrite: plan.noteServerWrite,
+                        noteLibrary: plan.noteLibrary, flushesBackup: plan.flushesBackup,
+                        gpodder: plan.gpodder, potDeliberate: plan.potDeliberate)
+    }
+
+    @Test("every deliberate occasion has the same plan in every answered state, the tick the earlier one without force; unanswered, the tick and the own stand queue")
     func theOccasionDecidesOnlyWhatForceDecided() {
         let states = Self.allStates
         #expect(states.count == 384)
-        for s in states {
+        for s in states where s.startSourceResolved {
             let plans = Self.deliberate.map { SyncRules.plan(origin: $0, state: s) }
             #expect(Set(plans.map { "\($0)" }).count == 1, "bewusste Anlaesse unterscheiden sich in \(s)")
             #expect(plans.first == Self.former(force: true, s), "bewusst weicht vom frueheren force ab in \(s)")
             #expect(SyncRules.plan(origin: .tick, state: s) == Self.former(force: false, s),
                     "der Tick weicht vom frueheren Plan ohne force ab in \(s)")
+        }
+        for s in states where !s.startSourceResolved {
+            for origin in SyncOrigin.allCases {
+                let plan = SyncRules.plan(origin: origin, state: s)
+                if origin.queuesUntilAnswered {
+                    #expect(plan == Self.queued(SyncRules.plan(origin: origin, state: Self.answered(s))),
+                            "\(origin) ohne Antwort legt nicht in die Warteschlange in \(s)")
+                } else {
+                    #expect(plan.gate == .unresolvedStart, "\(origin) ohne Antwort schreibt in \(s)")
+                }
+            }
+        }
+        for s in states {
             for event in [true, false] {
                 #expect(SyncRules.plan(origin: .pause, state: s).local(eventSinceLoad: event)
                         == Self.formerLocal(s, eventSinceLoad: event), "lokaler Schrieb weicht ab in \(s)")
@@ -93,9 +121,19 @@ struct SyncPlanTests {
     // Each branch of the plan, named once, so a probe on one branch tears
     // one line here.
 
-    @Test("a start without an answer does not write, not even deliberately")
+    @Test("a start without an answer writes nothing to the server: the tick and the pause queue, a jump waits")
     func anUnansweredStartDoesNotWrite() {
-        #expect(SyncRules.plan(origin: .pause, state: Self.state(resolved: false)).gate == .unresolvedStart)
+        #expect(SyncRules.plan(origin: .pause, state: Self.state(resolved: false)).gate == .queueOnly)
+        #expect(SyncRules.plan(origin: .tick, state: Self.state(resolved: false)).gate == .queueOnly)
+        #expect(SyncRules.plan(origin: .seek, state: Self.state(resolved: false)).gate == .unresolvedStart,
+                "a deliberate jump keeps today's gate")
+        #expect(SyncRules.plan(origin: .tick, state: Self.state(resolved: false, at: 102, last: 100)).gate == .belowThreshold,
+                "the tick still waits its five seconds")
+    }
+
+    @Test("the reconcile of an unanswered start tries again with growing waits")
+    func theRetryWaitsGrow() {
+        #expect((0..<7).map(SyncRules.reconcileRetryDelay(attempt:)) == [2, 4, 8, 16, 30, 30, 30])
     }
 
     @Test("the tick waits five seconds, a deliberate occasion does not")

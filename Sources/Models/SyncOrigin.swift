@@ -49,4 +49,10 @@ nonisolated enum SyncOrigin: String, CaseIterable, Sendable {
         default: return false
         }
     }
+
+    /// The occasions that carry what the device heard while no source has
+    /// answered its start yet: the tick and the occasions of its own stand.
+    /// They queue instead of writing (`SyncPlan.Gate.queueOnly`); the
+    /// person's own jumps keep their gate.
+    var queuesUntilAnswered: Bool { self == .tick || needsOwnStand }
 }
