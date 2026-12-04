@@ -51,8 +51,9 @@ nonisolated enum SyncOrigin: String, CaseIterable, Sendable {
     }
 
     /// The occasions that carry what the device heard while no source has
-    /// answered its start yet: the tick and the occasions of its own stand.
-    /// They queue instead of writing (`SyncPlan.Gate.queueOnly`); the
-    /// person's own jumps keep their gate.
-    var queuesUntilAnswered: Bool { self == .tick || needsOwnStand }
+    /// answered its start yet: the tick, the occasions of its own stand and
+    /// the end of the book, which carries finished. They queue instead of
+    /// writing (`SyncPlan.Gate.queueOnly`); the person's own jumps keep
+    /// their gate.
+    var queuesUntilAnswered: Bool { self == .tick || self == .bookEnd || needsOwnStand }
 }

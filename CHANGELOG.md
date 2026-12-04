@@ -28,7 +28,8 @@ over the newer one. Now every start asks the server first: until it
 answers, the device keeps what it plays only in its queue, asks again
 while it plays, and moves to the newer place once the answer comes. What
 you hear offline is sent when the server answers, unless another device
-is already further.
+is already further. A book you hear to its end before the server answers
+is sent as finished too, not only its last place.
 
 **A server address typed with a name and password no longer lands in the
 log when a request fails.** Three log lines (the progress sent to

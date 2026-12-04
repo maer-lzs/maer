@@ -111,8 +111,9 @@ nonisolated extension SyncRules {
     /// The plan of one sync. A deliberate occasion passes the five-second
     /// threshold and sends the pot at once; an occasion that needs its own
     /// stand writes only on a device that owes one. While no source has
-    /// answered the start, nothing goes to the server: the tick and the
-    /// occasions of the own stand go into the queue (`queueOnly`) where
+    /// answered the start, nothing goes to the server: the tick, the
+    /// occasions of the own stand and the end of the book go into the
+    /// queue (`queueOnly`) where
     /// they would write, the person's own jumps wait as before.
     static func plan(origin: SyncOrigin, state: SyncState) -> SyncPlan {
         let deliberate = origin.isDeliberate

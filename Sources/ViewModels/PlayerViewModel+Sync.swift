@@ -175,11 +175,9 @@ extension PlayerViewModel {
             break
         }
 
-        let inEntry = ChapterEntryRules.entryHoldsStand(playsEntry: entryKeepsBookOpen, endedAsEntry: bookEndedAsEntry,
-                                                        currentTime: currentTime, duration: duration,
-                                                        isFinished: isFinished)
-        let isFinishedNow = ChapterEntryRules.reportsFinished(currentTime: currentTime, duration: duration,
-                                                              inChapterEntry: inEntry)
+        // Read once, before the write: the position can move while it is
+        // on the way.
+        let reportsFinishedNow = self.reportsFinishedNow
         // One line per deliberate write, never per tick: a position on the
         // device can be traced back to the occasion that wrote it.
         if plan.logWrite {
@@ -193,7 +191,7 @@ extension PlayerViewModel {
                 itemId: item.id,
                 currentTime: currentTime,
                 duration: duration,
-                isFinished: isFinishedNow
+                isFinished: reportsFinishedNow
             )
             lastSyncedTime = currentTime
             suppressConflictForNextSync = false
@@ -237,7 +235,7 @@ extension PlayerViewModel {
             // rows rebuild on the next listening event, never per tick).
             if plan.noteLibrary {
                 AppSession.shared.libraryViewModel.noteLocalProgress(
-                    itemId: item.id, currentTime: currentTime, duration: duration, isFinished: isFinishedNow)
+                    itemId: item.id, currentTime: currentTime, duration: duration, isFinished: reportsFinishedNow)
             }
             // Podcasts (rss:/abspod:) keep `localPosition` as the iCloud
             // sync basis. Including ABS podcasts, so iCloud reconciles them
@@ -305,7 +303,7 @@ extension PlayerViewModel {
                 itemId: item.id,
                 currentTime: currentTime,
                 duration: duration,
-                isFinished: isFinishedNow
+                isFinished: reportsFinishedNow
             )
             if NetworkStatus.isOfflineError(error) {
                 // Expected, not a real error: no network right now, e.g. while
@@ -541,6 +539,16 @@ extension PlayerViewModel {
         return target
     }
 
+    /// Whether a stand written or queued now marks the title finished: at
+    /// its end, unless a chapter entry holds the book open. One rule for the
+    /// write and the queue, so an end heard without an answer keeps it.
+    var reportsFinishedNow: Bool {
+        let inEntry = ChapterEntryRules.entryHoldsStand(playsEntry: entryKeepsBookOpen, endedAsEntry: bookEndedAsEntry,
+                                                        currentTime: currentTime, duration: duration,
+                                                        isFinished: isFinished)
+        return ChapterEntryRules.reportsFinished(currentTime: currentTime, duration: duration, inChapterEntry: inEntry)
+    }
+
     /// The line of a write the plan held back: the occasion and the reason,
     /// never a value.
     func noteHeld(_ origin: SyncOrigin, _ itemId: String, because reason: String) {
@@ -552,7 +560,7 @@ extension PlayerViewModel {
     /// the server before it sends (`SyncRules.queuedFate`) and drains at the
     /// answer.
     func queueUntilAnswered(_ origin: SyncOrigin, _ itemId: String, in queue: SyncQueue) async {
-        await queue.enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: false)
+        await queue.enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: reportsFinishedNow)
         Logger.player.notice("SYNC queued origin=\(origin.rawValue, privacy: .public) item=\(itemId, privacy: .private(mask: .hash)): the start has no answer yet")
     }
 
