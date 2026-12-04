@@ -126,9 +126,14 @@ nonisolated enum ServerAddressSwitch {
         guard let parts = URLComponents(string: withScheme), let host = parts.host, !host.isEmpty else { return nil }
         var path = parts.path.lowercased()
         while path.hasSuffix("/") { path.removeLast() }
-        // Only the scheme's own default falls away: 80 at https is a port.
-        let own = ["http": 80, "https": 443][parts.scheme?.lowercased() ?? ""]
-        let port = parts.port.flatMap { $0 == own ? nil : $0 }
-        return Place(host: host.lowercased(), port: port, path: path)
+        return Place(host: host.lowercased(), port: foreignPort(scheme: parts.scheme, port: parts.port), path: path)
+    }
+
+    /// The port of an address unless it is the default of its own scheme:
+    /// 80 at https is a port, 443 at https is none. Also the Subsonic
+    /// client's key of a server (`SubsonicClient.serverKey`).
+    nonisolated static func foreignPort(scheme: String?, port: Int?) -> Int? {
+        let own = ["http": 80, "https": 443][scheme?.lowercased() ?? ""]
+        return port.flatMap { $0 == own ? nil : $0 }
     }
 }

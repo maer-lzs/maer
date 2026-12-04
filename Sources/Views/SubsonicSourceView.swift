@@ -32,6 +32,8 @@ struct SubsonicSourceView: View {
         return { await loadLibraries() }
     }
     @State private var isTesting = false
+    /// The person's choice of the key sign-in for the typed address.
+    @State private var keySignIn = Self.keySignInChosen(address: AppStorageKeys.subsonicServerURLValue)
     @State private var statusMessage: String?
     @State private var statusIsError = false
 
@@ -49,6 +51,18 @@ struct SubsonicSourceView: View {
                 Text("Subsonic Server")
             } footer: {
                 Text("Works with Navidrome, Gonic and Airsonic. Example: https://music.example.com")
+            }
+
+            // Asked, never switched on its own: the key travels in every
+            // address, and the field may hold the account password.
+            if Self.keySwitchShown(address: serverURL) {
+                Section {
+                    AppSwitch("Sign in with an API key", isOn: $keySignIn)
+                        .accessibilityIdentifier("subsonic-key-sign-in")
+                        .onChange(of: keySignIn) { _, on in Self.chooseKeySignIn(on, address: serverURL) }
+                } footer: {
+                    Text(SubsonicClient.SubsonicError.keySignInOffered.errorDescription ?? "")
+                }
             }
 
             CustomHeadersSection(address: serverURL, idPrefix: "subsonic")
@@ -176,8 +190,11 @@ struct SubsonicSourceView: View {
             if serverURL.isEmpty { serverURL = AppStorageKeys.subsonicServerURLValue }
             if username.isEmpty { username = AppStorageKeys.subsonicUsernameValue }
             if password.isEmpty { password = Self.storedPassword() }
+            keySignIn = Self.keySignInChosen(address: serverURL)
             sayNotStored()
         }
+        // The switch shows the choice kept for the typed server.
+        .onChange(of: serverURL) { _, address in keySignIn = Self.keySignInChosen(address: address) }
     }
 
     /// The stored password into the field the person edits: a secure field
@@ -186,11 +203,28 @@ struct SubsonicSourceView: View {
         AppStorageKeys.subsonicStoredPassword?.reveal() ?? ""
     }
 
-    /// Whether the form shows the switch for the key sign-in at this address.
-    static func keySwitchShown(address: String) -> Bool { false }
+    /// The key a typed address keeps its sign-in under, by the client's rule.
+    private static func signInServer(_ address: String) -> String? {
+        SubsonicProvider.serverAddress(address.trimmingCharacters(in: .whitespaces)).map(SubsonicClient.serverKey(for:))
+    }
 
-    /// The person's switch: the one way the key sign-in is chosen.
-    static func chooseKeySignIn(_ on: Bool, address: String) {}
+    /// Whether the form shows the switch for the key sign-in at this
+    /// address: the server offered it, or the key is already chosen there.
+    static func keySwitchShown(address: String) -> Bool {
+        guard let server = signInServer(address) else { return false }
+        return SubsonicClient.keyOffered(server: server) || keySignInChosen(address: address)
+    }
+
+    static func keySignInChosen(address: String) -> Bool {
+        signInServer(address).flatMap(SubsonicClient.negotiatedSignIn(server:)) == .apiKey
+    }
+
+    /// The person's switch: the one way the key sign-in is chosen. Only a
+    /// change is written, so following a typed address writes nothing.
+    static func chooseKeySignIn(_ on: Bool, address: String) {
+        guard let server = signInServer(address), on != keySignInChosen(address: address) else { return }
+        SubsonicClient.persistSignIn(on ? .apiKey : .token, server: server)
+    }
 
     private func save() {
         // A transiently EMPTY field must never erase the stored value. An

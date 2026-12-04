@@ -53,9 +53,9 @@ struct SubsonicClient {
         AppStorageKeys.set(version, for: "subsonicApiVersion.\(host)")
     }
 
-    /// The sign-in mode, negotiated like the version and kept per server
-    /// address (host and path: two servers can share a host). Only the mode
-    /// is stored here, never the key; the key is the password.
+    /// The sign-in mode, chosen by the person in the form and kept per
+    /// server address (host, port and path: two servers can share a host).
+    /// Only the mode is stored here, never the key; the key is the password.
     private var signInMode: SubsonicSignIn.Mode {
         // A stored key mode counts only where the key may travel: an
         // address that changed from https to http falls back to the token.
@@ -70,8 +70,13 @@ struct SubsonicClient {
     private var signInServer: String { Self.serverKey(for: baseURL) }
 
     /// The key under which a server's sign-in mode, type and version are
-    /// kept: host and path, so two services on one host stay two.
-    nonisolated static func serverKey(for url: URL) -> String { (url.host ?? "") + url.path }
+    /// kept: host, a port that is not the default of its scheme, and path,
+    /// so two services on one host stay two. At the default port the key
+    /// is the one kept before the port belonged to it.
+    nonisolated static func serverKey(for url: URL) -> String {
+        let port = ServerAddressSwitch.foreignPort(scheme: url.scheme, port: url.port).map { ":\($0)" } ?? ""
+        return (url.host ?? "") + port + url.path
+    }
 
     /// Every envelope names its server, an error envelope too. The first
     /// answer after a server update can be an error (Navidrome 0.64 answers
@@ -122,6 +127,10 @@ struct SubsonicClient {
     /// the fact is kept, so the form can show the person's switch.
     nonisolated static func keyOffered(server: String) -> Bool {
         AppStorageKeys.string("subsonicKeyOffered.\(server)") != nil
+    }
+
+    nonisolated static func noteKeyOffered(server: String) {
+        AppStorageKeys.set("1", for: "subsonicKeyOffered.\(server)")
     }
 
     /// The type the server last reported about itself, kept per server
@@ -204,8 +213,8 @@ struct SubsonicClient {
                     return String(localized: "The server does not accept this key. Enter the key from the server's music settings as the password.")
                 case .mechanismMismatch:
                     // A refused token reaches this sentence only from a
-                    // server that offers no key sign-in (else the client
-                    // switched): Airsonic Advanced with a password stored
+                    // server that offers no key sign-in (else the person
+                    // is asked): Airsonic Advanced with a password stored
                     // as bcrypt or argon2 is the measured case. A clear text
                     // password in the query is never the way out, it lands
                     // in server logs.
@@ -409,8 +418,8 @@ struct SubsonicClient {
                     Logger.music.notice("subsonic version negotiated down to \(Self.fallbackVersion) for \(self.baseURL.host ?? "?", privacy: .public)")
                     continue
                 }
-                // A refused sign-in mode: negotiate ONCE, persist per
-                // server, retry with the other mode.
+                // A refused sign-in mode: back to the token ONCE, persisted
+                // per server. The way to the key is the person's switch.
                 if !signInRetried {
                     switch try await signInDecision(afterCode: err.code) {
                     case .retry(let next):
@@ -421,7 +430,11 @@ struct SubsonicClient {
                     case .needsEncryption:
                         Logger.music.notice("subsonic key sign-in offered but the address is not https, token kept for \(self.baseURL.host ?? "?", privacy: .public)")
                         throw SubsonicError.keySignInNeedsEncryption
-                    case .offerKey, .stand:
+                    case .offerKey:
+                        Self.noteKeyOffered(server: signInServer)
+                        Logger.music.notice("subsonic key sign-in offered, the person decides, token kept for \(self.baseURL.host ?? "?", privacy: .public)")
+                        throw SubsonicError.keySignInOffered
+                    case .stand:
                         break
                     }
                 }

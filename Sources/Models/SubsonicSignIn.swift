@@ -62,17 +62,19 @@ nonisolated enum SubsonicSignIn {
         case stand
     }
 
-    /// A refused token (41) moves to the key only when the server offers
+    /// A refused token (41) asks the person only when the server offers
     /// key sign-in AND the key may travel there, so a server that never
     /// offered it keeps its sentence and a plain address never carries the
-    /// password in clear text. A key refused as a mechanism (42) goes back
-    /// to the token.
+    /// password in clear text. The key never goes out on its own: what is
+    /// in the password field may be the account password, and in the query
+    /// it lands in the logs of the server and of every proxy before it. A
+    /// key refused as a mechanism (42) goes back to the token.
     static func decision(afterCode code: Int, current: Mode, offersKeySignIn: Bool,
                          transportIsSafe: Bool) -> Decision {
         switch (code, current) {
         case (41, .token):
             guard offersKeySignIn else { return .stand }
-            return transportIsSafe ? .retry(.apiKey) : .needsEncryption
+            return transportIsSafe ? .offerKey : .needsEncryption
         case (42, .apiKey):
             return .retry(.token)
         default:

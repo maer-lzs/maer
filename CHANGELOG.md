@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**A Subsonic server that signs in with an API key asks first.** When a
+server such as Nextcloud Music refuses the usual sign-in and offers its
+API key, Mär no longer sends what is in the password field as that key
+on its own. The form says „This server signs in with an API key from its
+settings, not with the account password.“ and shows the switch „Sign in
+with an API key“; only after the switch does the key travel. The choice
+is kept per server, and a port other than the default now makes another
+server, so two services on one host no longer share it. A choice made
+before stays at the default port.
+
 **A stored sign-in no longer travels in clear text when an address goes
 from https to http.** Saving the same Jellyfin, Subsonic or gpodder
 server with an http address now removes what it handed out under https:
