@@ -5,9 +5,12 @@
 
 import Foundation
 
-/// A number from outside as a whole number.
+/// A number from outside as a whole number, cut toward zero. `Int(d)` stops
+/// the app for a number that is not finite or lies beyond what an `Int`
+/// holds, and a server can send such a number (a year of `1e30`); here it
+/// is none, and the caller says what stands instead.
 nonisolated enum WholeNumber {
     static func of(_ value: Double) -> Int? {
-        value.isNaN ? 0 : Int(min(max(value, -9.0e18), 9.0e18))
+        Int(exactly: value.rounded(.towardZero))
     }
 }

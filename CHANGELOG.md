@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**An oversized number from a server no longer stops the app.** A book
+whose year came as a number larger than the device can count stopped
+Mär on every load of the library; the year now stays empty and the book
+loads. The same holds for a song length in the lyrics lookup, the time
+in the player and a runtime from the free catalog.
+
 **A private feed's address no longer reaches Siri, Shortcuts or
 Spotlight.** An episode without its own id in the feed is named by its
 audio address inside Mär, and in a private feed that address often

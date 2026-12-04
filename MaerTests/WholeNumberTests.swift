@@ -31,6 +31,16 @@ struct WholeNumberTests {
         #expect(try year("2024.5") == "2024")
     }
 
+    @Test("a year beyond what the device counts decodes empty, and its book loads")
+    func aHugeYearDecodesEmpty() throws {
+        #expect(try JSONDecoder().decode(LenientString.self, from: Data("1e30".utf8)).value == "")
+        #expect(try JSONDecoder().decode(LenientString.self, from: Data("-1e30".utf8)).value == "")
+        let metadata = #"{"title":"Zauberberg","publishedYear":1e30}"#
+        let decoded = try JSONDecoder().decode(LibraryItemMetadata.self, from: Data(metadata.utf8))
+        #expect(decoded.title == "Zauberberg", "das Buch laedt mit")
+        #expect(decoded.publishedYear?.value == "")
+    }
+
     @Test("the lyrics lookup and the player ask the rule")
     func theSiblingsAskTheRule() {
         #expect(LyricsService.durationItem(1e30) == nil, "keine Dauer, die das Geraet nicht zaehlt")

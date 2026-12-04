@@ -324,7 +324,9 @@ nonisolated struct LenientString: Codable, Equatable {
         } else if let i = try? container.decode(Int.self) {
             value = String(i)
         } else if let d = try? container.decode(Double.self) {
-            value = String(Int(d))
+            // A number beyond what the device counts is no year: empty,
+            // like a value that does not read, never a stop of the app.
+            value = WholeNumber.of(d).map(String.init) ?? ""
         } else {
             value = ""
         }
