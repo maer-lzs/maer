@@ -100,5 +100,82 @@ struct SubsonicKeyDropTests {
         let write = try #require(form.range(of: "AppStorageKeys.subsonicServerURLValue = trimmedURL"))
         #expect(drop.lowerBound < write.lowerBound, "die Wahl geht vor dem Schreiben der Adresse")
     }
+
+    /// The stored address and password before a case that walks the form's
+    /// way, back after it.
+    static func keepingTheStoredAccount(_ body: () -> Void) {
+        let address = AppStorageKeys.subsonicServerURLValue
+        let password = AppStorageKeys.subsonicStoredPassword?.reveal()
+        defer {
+            AppStorageKeys.subsonicServerURLValue = address
+            if let password { _ = AppStorageKeys.setSubsonicPassword(password) }
+        }
+        body()
+    }
+
+    @Test("a stored address without a scheme, then the same server over http: the key chosen and offered under https go")
+    func aStoredAddressWithoutSchemeForgetsToo() {
+        Self.keepingTheStoredAccount {
+            let host = Self.fresh()
+            defer { Self.forget(host) }
+            // The values stand only from the time with https: the sign-in
+            // writes nothing for an address without a scheme.
+            AppStorageKeys.subsonicServerURLValue = "https://\(host)/sub"
+            SubsonicSourceView.chooseKeySignIn(true, address: "https://\(host)/sub")
+            SubsonicClient.noteKeyOffered(server: "\(host)/sub")
+            #expect(SubsonicClient.negotiatedSignIn(server: "\(host)/sub") == .apiKey, "the precondition: the switch chose the key")
+            // The person types the same server without a scheme: no drop.
+            let plain = SubsonicSourceView.storeAddress(serverURL: "\(host)/sub", username: "", password: "")
+            #expect(!plain.dropped)
+            #expect(AppStorageKeys.subsonicServerURLValue == "\(host)/sub")
+            #expect(SubsonicClient.negotiatedSignIn(server: "\(host)/sub") == .apiKey, "the same server without a scheme forgot the choice")
+            // Then over http: the drop is told, and the key goes with it.
+            let http = SubsonicSourceView.storeAddress(serverURL: "http://\(host)/sub", username: "", password: "")
+            #expect(http.dropped)
+            #expect(SubsonicClient.negotiatedSignIn(server: "\(host)/sub") == nil, "the choice stays behind an address without a scheme")
+            #expect(!SubsonicClient.keyOffered(server: "\(host)/sub"), "the offer stays behind an address without a scheme")
+        }
+    }
+
+    @Test("one reading of an address: without a scheme it is https, and its server key is the one of https")
+    func oneReadingOfAnAddress() throws {
+        #expect(ServerAddressSwitch.address(of: "h.example/sub")?.absoluteString == "https://h.example/sub")
+        #expect(ServerAddressSwitch.address(of: " h.example:8080/sub ")?.absoluteString == "https://h.example:8080/sub")
+        #expect(ServerAddressSwitch.address(of: "http://h.example/sub")?.absoluteString == "http://h.example/sub")
+        #expect(ServerAddressSwitch.address(of: "") == nil)
+        #expect(ServerAddressSwitch.address(of: "https://") == nil)
+        let https = try #require(URL(string: "https://h.example/sub"))
+        let read = try #require(ServerAddressSwitch.address(of: "h.example/sub"))
+        #expect(SubsonicClient.serverKey(for: read) == SubsonicClient.serverKey(for: https))
+    }
+
+    @Test("both sides of a drop read the address by the one rule, and the form writes it in one place", .needsTheSources)
+    func bothSidesReadTheSameAddress() throws {
+        let provider = try FetchAnswerTests.squeezedSource("Sources/Providers/SubsonicProvider.swift")
+        #expect(provider.contains("let server = ServerAddressSwitch.address(of: stored).map(SubsonicClient.serverKey(for:))"),
+                "the key of the stored server is read by the client, which takes no address without a scheme")
+        #expect(!provider.contains("let server = serverAddress(stored).map(SubsonicClient.serverKey(for:))"))
+        let rule = try FetchAnswerTests.squeezedSource("Sources/Models/ServerAddressSwitch.swift")
+        #expect(rule.contains("private static func scheme(of address: String) -> String { Self.address(of: address)?.scheme?.lowercased() ?? \"https\" }"))
+        #expect(rule.contains("private static func place(of address: String) -> Place? { guard let url = Self.address(of: address)"))
+        let form = try FetchAnswerTests.squeezedSource("Sources/Views/SubsonicSourceView.swift")
+        #expect(form.contains("private func save() { let stored = Self.storeAddress(serverURL: serverURL, username: username, password: password)"),
+                "save does not walk the address part")
+        #expect(form.ranges(of: "AppStorageKeys.subsonicServerURLValue =").count == 1, "the form writes the address in another place")
+    }
+
+    @Test("the way up and the same address without a scheme keep the choice")
+    func theWayUpKeepsTheChoice() {
+        Self.keepingTheStoredAccount {
+            let host = Self.fresh()
+            defer { Self.forget(host) }
+            AppStorageKeys.subsonicServerURLValue = "https://\(host)/sub"
+            SubsonicSourceView.chooseKeySignIn(true, address: "https://\(host)/sub")
+            AppStorageKeys.subsonicServerURLValue = "\(host)/sub"
+            #expect(!SubsonicProvider.forgetKeyChoiceOnDrop(to: "https://\(host)/sub"))
+            #expect(!SubsonicProvider.forgetKeyChoiceOnDrop(to: "\(host)/sub"))
+            #expect(SubsonicClient.negotiatedSignIn(server: "\(host)/sub") == .apiKey)
+        }
+    }
 }
 #endif

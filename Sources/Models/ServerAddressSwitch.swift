@@ -40,6 +40,14 @@ nonisolated enum ServerAddressSwitch {
         return scheme(of: before) == "https" && scheme(of: after) == "http"
     }
 
+    /// The reading of a stored or typed address that every side of a
+    /// switch and of a drop takes.
+    static func address(of typed: String) -> URL? {
+        let trimmed = typed.trimmingCharacters(in: .whitespaces)
+        guard let url = URL(string: trimmed), url.scheme != nil, url.host != nil else { return nil }
+        return url
+    }
+
     /// The scheme of an address, lowercased; https without one, the way
     /// `place` reads it.
     private static func scheme(of address: String) -> String {

@@ -253,7 +253,12 @@ struct SubsonicSourceView: View {
         SubsonicClient.persistSignIn(on ? .apiKey : .token, server: server)
     }
 
-    private func save() {
+    /// The address part of saving the form, from the fields as typed: the
+    /// rules of a switch and of a dropped encryption are asked before the
+    /// address is written. Gives the password the field keeps and whether
+    /// the encryption was dropped. Its own step so a witness walks the
+    /// form's one way without the view's state.
+    static func storeAddress(serverURL: String, username: String, password: String) -> (password: String, dropped: Bool) {
         // A transiently EMPTY field must never erase the stored value. An
         // unconditional save on disappear would clear the server URL, and
         // the Music tab reacts to that live and drops on the spot.
@@ -272,9 +277,17 @@ struct SubsonicSourceView: View {
         let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.subsonicServerURLValue, to: serverURL.trimmingCharacters(in: .whitespaces))
         // The same server, no longer encrypted: its key choice stays behind.
         SubsonicProvider.forgetKeyChoiceOnDrop(to: address)
+        var password = password
         password = SubsonicProvider.passwordAfterAddress(address, user: newUser, typed: password)
         SubsonicProvider.forgetAccessOnSwitch(to: address, user: newUser)
         if !trimmedURL.isEmpty { AppStorageKeys.subsonicServerURLValue = trimmedURL }
+        return (password, dropped)
+    }
+
+    private func save() {
+        let stored = Self.storeAddress(serverURL: serverURL, username: username, password: password)
+        password = stored.password
+        let dropped = stored.dropped
         let trimmedUser = username.trimmingCharacters(in: .whitespaces)
         if !trimmedUser.isEmpty {
             AppStorageKeys.subsonicUsernameValue = trimmedUser
