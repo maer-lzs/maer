@@ -28,6 +28,8 @@ struct DeviceSwitchTests {
         var offline = false
         var failReads = 0
         var writes: [Double] = []
+        /// Whether a write marked the title finished.
+        var finished = false
         init(file: String, duration: Double, position: Double) {
             self.file = file
             self.duration = duration
@@ -70,6 +72,7 @@ struct DeviceSwitchTests {
             position = currentTime
             lastUpdate = max(Date().timeIntervalSince1970 * 1000, lastUpdate + 1)
             writes.append(currentTime)
+            if isFinished { finished = true }
         }
         func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
         func createBookmark(itemId: String, time: Double, title: String) async throws {}
@@ -213,5 +216,31 @@ struct DeviceSwitchTests {
         let o = try await Self.run(Case(offline: true, otherDevice: false, playsOn: 275, tick: true,
                                         backOnline: true, wait: 5, duration: 320))
         #expect(o.server >= 300, "offline alone lost its stand: \(o.server)")
+    }
+
+    @Test("offline to the end loses nothing: unanswered from 25 to the end, then the network, the server has the end and finished", .needsAudio)
+    func offlineToTheEndLosesNothing() async throws {
+        let file = try TickWorkTests().tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let id = "device-switch-\(UUID().uuidString)"
+        let server = Server(file: file.path, duration: 60, position: 5)
+        server.itemId = id
+        let tablet = try await Self.device(server, id)
+        defer { tablet.stop() }
+        try await Self.playAndPause(tablet, to: 25, server)
+        ListeningStore.noteFlushed(id, position: tablet.lastSyncedTime, atMs: Date().timeIntervalSince1970 * 1000)
+        server.offline = true
+        await tablet.playWithServerCheck(caller: "device switch")
+        #expect(!tablet.startSourceResolved, "the precondition: the start has no answer")
+        await tablet.finishBook()
+        #expect(!server.finished, "the precondition: nothing reached the server offline")
+        server.offline = false
+        // The network is back; the next answer drains the queue, as on the
+        // return to the foreground.
+        await tablet.reconcileWithServer()
+        for _ in 0..<60 where !server.finished { try await Task.sleep(nanoseconds: 50_000_000) }
+        #expect(server.finished, "the end went out without finished")
+        #expect(server.position >= 59, "the end did not go out: \(server.position)")
+        #expect(tablet.pendingServerConflict == nil, "the device asks a question after the network")
     }
 }

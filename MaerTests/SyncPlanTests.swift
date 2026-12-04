@@ -217,5 +217,34 @@ struct SyncPlanTests {
                 "der Zaun sieht eine Entscheidung nach Art der Quelle")
         #expect(Self.ownDecisions(in: "        guard force || abs(currentTime - lastSyncedTime) >= 5 else { return }").count == 1)
     }
+
+    @Test("the end of a book without an answer waits in the queue like a pause")
+    func theEndWaitsForTheAnswer() {
+        #expect(SyncOrigin.bookEnd.queuesUntilAnswered)
+        #expect(!SyncOrigin.seek.queuesUntilAnswered, "a jump of the person still waits as before")
+        #expect(SyncRules.plan(origin: .bookEnd, state: Self.state(resolved: false, at: 60, last: 25)).gate == .queueOnly)
+        #expect(SyncRules.plan(origin: .bookEnd, state: Self.state(resolved: false, at: 60, last: 25, progressSync: false)).gate
+                == .unresolvedStart, "a source without a progress server has no queue to wait in")
+    }
+
+    @Test("the queue carries the end by the same rule as the write", .needsTheSources)
+    func theQueueCarriesTheEnd() throws {
+        let sync = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel+Sync.swift")
+        #expect(sync.contains("await queue.enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: reportsFinishedNow)"),
+                "the queue lays down a fixed false")
+        #expect(!sync.contains("duration: duration, isFinished: false)"))
+        #expect(sync.ranges(of: "isFinished: reportsFinishedNow").count >= 2,
+                "the write does not ask the same rule")
+    }
+
+    @Test("a queued finish always goes out, and an entry's end finishes nothing")
+    func theAnchorsOfTheQueuedEnd() {
+        #expect(SyncRules.queuedFate(queuedTime: 60, queuedIsFinished: true, duration: 60,
+                                     server: BookProgress(fraction: 1, isFinished: false, lastUpdate: 0, currentTime: 120)) == .send)
+        let inEntry = ChapterEntryRules.entryHoldsStand(playsEntry: false, endedAsEntry: true, currentTime: 60,
+                                                        duration: 60, isFinished: false)
+        #expect(inEntry)
+        #expect(!ChapterEntryRules.reportsFinished(currentTime: 60, duration: 60, inChapterEntry: inEntry))
+    }
 }
 #endif
