@@ -118,6 +118,12 @@ struct SubsonicClient {
         AppStorageKeys.set(mode.rawValue, for: "subsonicSignIn.\(server)")
     }
 
+    /// Whether this server refused the token and offered key sign-in. Only
+    /// the fact is kept, so the form can show the person's switch.
+    nonisolated static func keyOffered(server: String) -> Bool {
+        AppStorageKeys.string("subsonicKeyOffered.\(server)") != nil
+    }
+
     /// The type the server last reported about itself, kept per server
     /// address like the sign-in mode, so its name is known before the first
     /// answer after a launch.
@@ -177,6 +183,9 @@ struct SubsonicClient {
         /// The server refused the token and offers key sign-in, but the
         /// address is plain http: the key would travel in clear text.
         case keySignInNeedsEncryption
+        /// The server refused the token and offers key sign-in over an
+        /// encrypted address: the person decides with the switch in the form.
+        case keySignInOffered
         case decoding
 
         var errorDescription: String? {
@@ -208,6 +217,8 @@ struct SubsonicClient {
                 }
             case .keySignInNeedsEncryption:
                 return String(localized: "This server signs in with a key, which is only safe over an encrypted connection. Enter its https address.")
+            case .keySignInOffered:
+                return String(localized: "This server signs in with an API key from its settings, not with the account password.")
             case .decoding: return String(localized: "Unexpected server response.")
             }
         }
@@ -299,7 +310,7 @@ struct SubsonicClient {
         case .http(let code): return code == 404 || code == 410
         case .api(let code, _): return code == 70
         case .decoding: return true
-        case .badURL, .network, .blockedHere, .keySignInNeedsEncryption: return false
+        case .badURL, .network, .blockedHere, .keySignInNeedsEncryption, .keySignInOffered: return false
         }
     }
 
@@ -314,6 +325,7 @@ struct SubsonicClient {
         case .network: return "network"
         case .blockedHere: return "blockedHere"
         case .keySignInNeedsEncryption: return "keySignInNeedsEncryption"
+        case .keySignInOffered: return "keySignInOffered"
         case .decoding: return "decoding"
         }
     }
@@ -409,7 +421,7 @@ struct SubsonicClient {
                     case .needsEncryption:
                         Logger.music.notice("subsonic key sign-in offered but the address is not https, token kept for \(self.baseURL.host ?? "?", privacy: .public)")
                         throw SubsonicError.keySignInNeedsEncryption
-                    case .stand:
+                    case .offerKey, .stand:
                         break
                     }
                 }

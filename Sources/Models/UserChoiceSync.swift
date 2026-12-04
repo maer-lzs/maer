@@ -344,6 +344,7 @@ nonisolated enum UserChoiceCatalog {
         // version. Each device asks its server itself.
         "subsonicApiVersion.": .machine,
         "subsonicSignIn.": .machine,
+        "subsonicKeyOffered.": .machine,
         "subsonicType.": .machine,
         "subsonicServerVersion.": .machine,
         "navidromeRekeyed.": .machine,

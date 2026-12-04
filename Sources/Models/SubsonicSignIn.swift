@@ -53,6 +53,9 @@ nonisolated enum SubsonicSignIn {
     enum Decision: Equatable {
         /// Retry once with this mode.
         case retry(Mode)
+        /// The server wants the key and it may travel there: the person
+        /// is asked, the key goes out only after their switch.
+        case offerKey
         /// The server wants the key, but the address is not encrypted.
         case needsEncryption
         /// The error stands.

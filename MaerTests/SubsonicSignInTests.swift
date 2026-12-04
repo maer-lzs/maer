@@ -26,6 +26,12 @@ struct SubsonicSignInTests {
     /// another had just stored.
     static func freshPath() -> String { "/sub-\(UUID().uuidString.lowercased())" }
 
+    /// The key a loopback server's mode is kept under, by the client's own
+    /// rule: the port of the stand belongs to it.
+    static func loopbackKey(_ stand: Loopback, _ path: String) -> String {
+        URL(string: "http://127.0.0.1:\(stand.port)\(path)").map(SubsonicClient.serverKey(for:)) ?? ""
+    }
+
     static func names(_ url: URL?) -> [String] {
         (URLComponents(url: url ?? URL(fileURLWithPath: "/"), resolvingAgainstBaseURL: false)?
             .queryItems ?? []).map(\.name)
@@ -48,12 +54,12 @@ struct SubsonicSignInTests {
         #expect(!token.contains { $0.value == "k" }, "das Passwort reist beim Token nie im Klartext")
     }
 
-    @Test("after a code: 41 goes to the key only with an offer AND encrypted, 42 back to the token")
+    @Test("after a code: 41 asks the person only with an offer AND encrypted, 42 back to the token")
     func decisionTable() {
         func d(_ code: Int, _ mode: SubsonicSignIn.Mode, offers: Bool = true, safe: Bool = true) -> SubsonicSignIn.Decision {
             SubsonicSignIn.decision(afterCode: code, current: mode, offersKeySignIn: offers, transportIsSafe: safe)
         }
-        #expect(d(41, .token) == .retry(.apiKey))
+        #expect(d(41, .token) == .offerKey, "der Schluessel geht erst nach dem Schalter der Person")
         #expect(d(41, .token, safe: false) == .needsEncryption, "ueber http nie der Schluessel")
         #expect(d(41, .token, offers: false) == .stand)
         #expect(d(41, .token, offers: false, safe: false) == .stand, "ohne Angebot bleibt der Satz von 41")
@@ -132,30 +138,39 @@ struct SubsonicSignInTests {
 
     /// A loopback server that answers like Nextcloud Music as measured:
     /// token 41, extensions public, key alone ok, key plus user 43.
-    @Test("on the wire: token 41, extensions without sign-in, then the key alone")
+    @Test("on the wire: token 41, extensions without sign-in, the person is asked, after the switch the key alone")
     func theNegotiationOnTheWire() async throws {
         let stand = try await Loopback.start(offersKey: true, key: "geheim-42")
         defer { stand.stop() }
         let path = Self.freshPath()
         let base = "http://127.0.0.1:\(stand.port)\(path)"
-        defer { AppStorageKeys.set(nil, for: "subsonicSignIn.127.0.0.1\(path)") }
-        AppStorageKeys.set(nil, for: "subsonicSignIn.127.0.0.1\(path)")
+        let server = Self.loopbackKey(stand, path)
+        defer {
+            AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)")
+            AppStorageKeys.set(nil, for: "subsonicKeyOffered.\(server)")
+        }
+        AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)")
         // The loopback speaks plain http; the witness hands in a transport
         // check that trusts it, the app's own check is https only.
         let trustsLoopback: @Sendable (URL) -> Bool = { _ in true }
         let built = SubsonicClient(serverURL: base, username: "hoerer", password: "geheim-42",
                                    keyTransportIsSafe: trustsLoopback)
         let client = try #require(built)
-        try await client.ping()
+        var caught: SubsonicClient.SubsonicError?
+        do { try await client.ping() } catch let error as SubsonicClient.SubsonicError { caught = error }
+        #expect(caught == .keySignInOffered, "die Person wird gefragt: \(String(describing: caught))")
         let seen = stand.requests
-        #expect(seen.count == 3, "ping mit Token, Erweiterungen, ping mit Schluessel: \(seen.map(\.endpoint))")
-        #expect(seen.map(\.endpoint) == ["ping", "getOpenSubsonicExtensions", "ping"])
+        #expect(seen.map(\.endpoint) == ["ping", "getOpenSubsonicExtensions"],
+                "nach dem Angebot keine weitere Anfrage: \(seen.map(\.endpoint))")
         #expect(seen.first?.names.contains("t") == true, "zuerst der Token wie heute")
         #expect(seen.dropFirst().first.map { !$0.names.contains("u") && !$0.names.contains("apiKey") } == true,
                 "die Erweiterungen werden ohne jede Anmeldung gefragt")
-        #expect(seen.last?.names.prefix(1) == ["apiKey"])
-        #expect(seen.last.map { Set($0.names).isDisjoint(with: ["u", "t", "s", "p"]) } == true)
-        #expect(SubsonicClient.negotiatedSignIn(server: "127.0.0.1\(path)") == .apiKey)
+        #expect(SubsonicClient.negotiatedSignIn(server: server) == nil, "nichts von selbst gewechselt")
+        // The person's switch, then the key alone.
+        SubsonicSourceView.chooseKeySignIn(true, address: base)
+        try await client.ping()
+        #expect(stand.requests.count == 3 && stand.requests.last?.names.first == "apiKey")
+        #expect(stand.requests.last.map { Set($0.names).isDisjoint(with: ["u", "t", "s", "p"]) } == true)
         // The next request goes straight to the key, no second negotiation.
         try await client.ping()
         #expect(stand.requests.count == 4 && stand.requests.last?.names.first == "apiKey")
@@ -166,14 +181,16 @@ struct SubsonicSignInTests {
         let stand = try await Loopback.start(offersKey: false, key: "geheim-42")
         defer { stand.stop() }
         let path = Self.freshPath()
-        defer { AppStorageKeys.set(nil, for: "subsonicSignIn.127.0.0.1\(path)") }
-        AppStorageKeys.set(nil, for: "subsonicSignIn.127.0.0.1\(path)")
+        let server = Self.loopbackKey(stand, path)
+        defer { AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)") }
+        AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)")
         let client = try #require(SubsonicClient(serverURL: "http://127.0.0.1:\(stand.port)\(path)",
                                                  username: "hoerer", password: "geheim-42"))
         var caught: SubsonicClient.SubsonicError?
         do { try await client.ping() } catch let error as SubsonicClient.SubsonicError { caught = error }
         #expect(caught == .api(code: 41, message: "Token-based authentication not supported"))
-        #expect(SubsonicClient.negotiatedSignIn(server: "127.0.0.1\(path)") == nil, "nichts gewechselt")
+        #expect(SubsonicClient.negotiatedSignIn(server: server) == nil, "nichts gewechselt")
+        #expect(!SubsonicClient.keyOffered(server: server), "ohne Angebot kein Schalter")
         #expect(!stand.requests.contains { $0.names.contains("apiKey") }, "kein Schluessel ohne Angebot")
     }
 
@@ -182,8 +199,9 @@ struct SubsonicSignInTests {
         let stand = try await Loopback.start(offersKey: true, key: "geheim-42")
         defer { stand.stop() }
         let path = Self.freshPath()
-        defer { AppStorageKeys.set(nil, for: "subsonicSignIn.127.0.0.1\(path)") }
-        AppStorageKeys.set(nil, for: "subsonicSignIn.127.0.0.1\(path)")
+        let server = Self.loopbackKey(stand, path)
+        defer { AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)") }
+        AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)")
         let client = try #require(SubsonicClient(serverURL: "http://127.0.0.1:\(stand.port)\(path)",
                                                  username: "hoerer", password: "geheim-42"))
         var caught: SubsonicClient.SubsonicError?
@@ -192,7 +210,8 @@ struct SubsonicSignInTests {
         #expect(stand.requests.map(\.endpoint) == ["ping", "getOpenSubsonicExtensions"],
                 "nach dem Angebot keine weitere Anfrage: \(stand.requests.map(\.endpoint))")
         #expect(!stand.requests.contains { $0.names.contains("apiKey") }, "kein Schluessel ueber http")
-        #expect(SubsonicClient.negotiatedSignIn(server: "127.0.0.1\(path)") == nil, "nichts gemerkt")
+        #expect(SubsonicClient.negotiatedSignIn(server: server) == nil, "nichts gemerkt")
+        #expect(!SubsonicClient.keyOffered(server: server), "ueber http kein Schalter, der Satz zu https")
     }
 
     // MARK: A redirect to an unencrypted address
@@ -207,7 +226,7 @@ struct SubsonicSignInTests {
         let stand = try await Loopback.start(offersKey: true, key: "geheim-42")
         defer { stand.stop() }
         let path = Self.freshPath()
-        let server = "127.0.0.1\(path)"
+        let server = Self.loopbackKey(stand, path)
         defer { AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)") }
         SubsonicClient.persistSignIn(.apiKey, server: server)
         stand.redirectOnce(to: "localhost")
@@ -226,7 +245,7 @@ struct SubsonicSignInTests {
         let stand = try await Loopback.start(offersKey: true, key: "geheim-42")
         defer { stand.stop() }
         let path = Self.freshPath()
-        let server = "127.0.0.1\(path)"
+        let server = Self.loopbackKey(stand, path)
         defer { AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)") }
         SubsonicClient.persistSignIn(.apiKey, server: server)
         stand.redirectOnce(to: "localhost")
@@ -242,7 +261,7 @@ struct SubsonicSignInTests {
         defer { tokenStand.stop() }
         tokenStand.redirectOnce(to: "localhost")
         let tokenPath = Self.freshPath()
-        defer { AppStorageKeys.set(nil, for: "subsonicSignIn.127.0.0.1\(tokenPath)") }
+        defer { AppStorageKeys.set(nil, for: "subsonicSignIn.\(Self.loopbackKey(tokenStand, tokenPath))") }
         let token = try #require(SubsonicClient(serverURL: "http://127.0.0.1:\(tokenStand.port)\(tokenPath)",
                                                 username: "hoerer", password: "geheim-42"))
         // The stand answers the token with 41, so this ping ends in an

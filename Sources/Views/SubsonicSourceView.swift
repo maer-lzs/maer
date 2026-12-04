@@ -186,6 +186,12 @@ struct SubsonicSourceView: View {
         AppStorageKeys.subsonicStoredPassword?.reveal() ?? ""
     }
 
+    /// Whether the form shows the switch for the key sign-in at this address.
+    static func keySwitchShown(address: String) -> Bool { false }
+
+    /// The person's switch: the one way the key sign-in is chosen.
+    static func chooseKeySignIn(_ on: Bool, address: String) {}
+
     private func save() {
         // A transiently EMPTY field must never erase the stored value. An
         // unconditional save on disappear would clear the server URL, and
