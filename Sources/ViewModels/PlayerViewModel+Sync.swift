@@ -165,7 +165,7 @@ extension PlayerViewModel {
             // Core rule: a backward jump the user did NOT initiate is never
             // written silently.
             if raise {
-                pendingServerConflict = ServerConflict(serverTime: lastSyncedTime, localTime: currentTime)
+                pendingServerConflict = ServerConflict(itemId: item.id, serverTime: lastSyncedTime, localTime: currentTime)
                 showSourceHint(.conflict)
             }
             return false

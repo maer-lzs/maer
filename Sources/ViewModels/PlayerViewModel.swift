@@ -17,6 +17,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// than was last saved. This is the central safeguard against exactly the
     /// reset-to-0 problem.
     struct ServerConflict: Identifiable {
+        /// The title the conflict belongs to.
+        let itemId: String
         let serverTime: Double
         let localTime: Double
         var id: Double { localTime }

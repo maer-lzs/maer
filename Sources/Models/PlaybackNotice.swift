@@ -85,6 +85,9 @@ nonisolated enum PlaybackNotice: Equatable, Sendable {
         }
     }
 
+    /// Whether a tap on the pill leads to a decision instead of the log.
+    var leadsToDecision: Bool { false }
+
     /// The few words a held error says on the playback bar's second line,
     /// in place of the time, once its pill is gone. Nil for every notice
     /// that is no held error.
