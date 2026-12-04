@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Keep Listening at once without a server.** A free audiobook you start
+on a device without a server stands in Keep Listening right away, not
+only after the next start of the app.
+
 **The question about a lower position says what each answer does.** When
 this device stands behind the position saved on the server, the full
 player asks "You were further along", names the saved position and where

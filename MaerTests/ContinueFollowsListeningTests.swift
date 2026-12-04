@@ -64,11 +64,22 @@ struct ContinueFollowsListeningTests {
         provider.items = [ABSServerSwitchTests.Server.book(id)]
         ListeningRevision.shared.bump("witness: heard while the server library came")
         await model.loadLibrary()
-        #expect(model.entries.contains { $0.id == id }, "the server's book is missing after its load")
+        // The event's build from the empty library may still run; the load's
+        // build waits behind it as the pending one and comes after it.
+        #expect(try await stands(id, in: model), "the server's book is missing after its load")
         let loaded = model.entriesStamp
         ListeningRevision.shared.bump("witness: heard after the server library came")
         #expect(try await builds(after: loaded, in: model))
         #expect(model.entries.contains { $0.id == id }, "a listening event blanked the server's book")
+    }
+
+    /// Waits until the entries hold `id`, at most two seconds.
+    private func stands(_ id: String, in model: LibraryViewModel) async throws -> Bool {
+        for _ in 0..<40 {
+            if model.entries.contains(where: { $0.id == id }) { return true }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return false
     }
 
     @Test("the sink asks whether the rows were built, not whether a server answered", .needsTheSources)

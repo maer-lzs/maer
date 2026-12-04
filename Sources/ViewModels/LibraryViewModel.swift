@@ -273,19 +273,23 @@ final class LibraryViewModel: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 Task { @MainActor in
-                    // Nothing loaded yet (cold start, or a seeded harness
-                    // that fills the lists directly): a rebuild from an
-                    // empty cache would blank them, so the event is kept and
-                    // caught up after the first load.
-                    guard let self, self.catchUp.bump(loaded: !self.cachedItems.isEmpty) else { return }
+                    // Nothing built yet (cold start, or a seeded harness
+                    // that fills the lists directly): a rebuild before the
+                    // first would blank them, so the event is kept and
+                    // caught up after the first build. Once built, the rows
+                    // follow, also without a server, whose library stays
+                    // empty.
+                    guard let self, self.catchUp.bump(loaded: self.rebuiltOnce) else { return }
                     await self.refreshContinueRows()
                 }
             }
     }
 
     private var revisionCancellable: AnyCancellable?
-    /// A listening event before the first load, caught up after it.
+    /// A listening event before the first build, caught up after it.
     private var catchUp = RevisionCatchUp()
+    /// Whether the rows were built once in this run (`apply`).
+    private var rebuiltOnce = false
 
     // MARK: - Memoized derived lists
 
@@ -1422,7 +1426,7 @@ final class LibraryViewModel: ObservableObject {
             ScrollCalm.run { [self] in apply(output) }
         }
         rebuildRunning = false
-        if !cachedItems.isEmpty, catchUp.loaded() { await refreshContinueRows() }
+        if catchUp.loaded() { await refreshContinueRows() }
         if let pending = pendingRebuild {
             pendingRebuild = nil
             await rebuild(items: pending.items, progress: pending.progress)
@@ -1475,6 +1479,7 @@ final class LibraryViewModel: ObservableObject {
     }
 
     private func apply(_ output: RebuildOutput) {
+        rebuiltOnce = true
         entries = output.entries   // didSet bumps entriesStamp
         continueListening = output.continueListening
         continueAll = output.continueAll
