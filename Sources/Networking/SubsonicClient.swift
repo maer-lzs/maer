@@ -129,6 +129,12 @@ struct SubsonicClient {
         AppStorageKeys.string("subsonicKeyOffered.\(server)") != nil
     }
 
+    /// Forgets the key sign-in of a server: the mode chosen and the offer.
+    nonisolated static func forgetKeyChoice(server: String) {
+        AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)")
+        AppStorageKeys.set(nil, for: "subsonicKeyOffered.\(server)")
+    }
+
     nonisolated static func noteKeyOffered(server: String) {
         AppStorageKeys.set("1", for: "subsonicKeyOffered.\(server)")
     }

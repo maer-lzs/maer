@@ -63,6 +63,13 @@ struct SubsonicSourceView: View {
                 } footer: {
                     Text(SubsonicClient.SubsonicError.keySignInOffered.errorDescription ?? "")
                 }
+            } else if Self.keyNeedsEncryptionShown(address: serverURL) {
+                Section {
+                    Text(SubsonicClient.SubsonicError.keySignInNeedsEncryption.errorDescription ?? "")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("subsonic-key-needs-https")
+                }
             }
 
             CustomHeadersSection(address: serverURL, idPrefix: "subsonic")
@@ -208,15 +215,32 @@ struct SubsonicSourceView: View {
         SubsonicProvider.serverAddress(address.trimmingCharacters(in: .whitespaces)).map(SubsonicClient.serverKey(for:))
     }
 
-    /// Whether the form shows the switch for the key sign-in at this
-    /// address: the server offered it, or the key is already chosen there.
-    static func keySwitchShown(address: String) -> Bool {
-        guard let server = signInServer(address) else { return false }
-        return SubsonicClient.keyOffered(server: server) || keySignInChosen(address: address)
+    /// Whether the key may travel to a typed address, by the client's check.
+    private static func keyMayTravel(_ address: String) -> Bool {
+        SubsonicProvider.serverAddress(address.trimmingCharacters(in: .whitespaces)).map(SubsonicSignIn.keyTransportIsSafe) ?? false
     }
 
-    /// Whether the form says that the key needs an encrypted address.
-    static func keyNeedsEncryptionShown(address: String) -> Bool { false }
+    /// Whether the server offered the key or it is chosen at this address,
+    /// whatever the transport.
+    private static func keyInPlay(_ server: String) -> Bool {
+        SubsonicClient.keyOffered(server: server) || SubsonicClient.negotiatedSignIn(server: server) == .apiKey
+    }
+
+    /// Whether the form shows the switch for the key sign-in at this
+    /// address: the server offered it, or the key is already chosen there,
+    /// and the key may travel there. Over http the wire takes the token,
+    /// so a switch there would say what does not happen.
+    static func keySwitchShown(address: String) -> Bool {
+        guard let server = signInServer(address), keyMayTravel(address) else { return false }
+        return keyInPlay(server)
+    }
+
+    /// Whether the form says, in the switch's place, that the key needs an
+    /// encrypted address: the key is in play, but the address is plain.
+    static func keyNeedsEncryptionShown(address: String) -> Bool {
+        guard let server = signInServer(address), !keyMayTravel(address) else { return false }
+        return keyInPlay(server)
+    }
 
     static func keySignInChosen(address: String) -> Bool {
         signInServer(address).flatMap(SubsonicClient.negotiatedSignIn(server:)) == .apiKey
@@ -246,6 +270,8 @@ struct SubsonicSourceView: View {
         // filled with.
         let address = trimmedURL.isEmpty ? AppStorageKeys.subsonicServerURLValue : trimmedURL
         let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.subsonicServerURLValue, to: serverURL.trimmingCharacters(in: .whitespaces))
+        // The same server, no longer encrypted: its key choice stays behind.
+        SubsonicProvider.forgetKeyChoiceOnDrop(to: address)
         password = SubsonicProvider.passwordAfterAddress(address, user: newUser, typed: password)
         SubsonicProvider.forgetAccessOnSwitch(to: address, user: newUser)
         if !trimmedURL.isEmpty { AppStorageKeys.subsonicServerURLValue = trimmedURL }

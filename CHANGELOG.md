@@ -24,7 +24,10 @@ settings, not with the account password.“ and shows the switch „Sign in
 with an API key“; only after the switch does the key travel. The choice
 is kept per server, and a port other than the default now makes another
 server, so two services on one host no longer share it. A choice made
-before stays at the default port.
+before stays at the default port. Over an http address the switch does
+not show, since the key never travels there; the form says the server
+needs its https address instead. Saving the same server with http
+forgets the key choice made under https.
 
 **A stored sign-in no longer travels in clear text when an address goes
 from https to http.** Saving the same Jellyfin, Subsonic or gpodder

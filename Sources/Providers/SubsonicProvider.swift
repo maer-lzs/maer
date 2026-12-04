@@ -134,9 +134,18 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     }
 
     /// Before a new address is stored: the same server no longer encrypted
-    /// forgets the key sign-in chosen and offered there.
+    /// forgets the key sign-in chosen and offered there. The key of a
+    /// server carries no scheme, so the values would stand again the day
+    /// the address goes back to https, without the person's switch.
     @discardableResult
-    static func forgetKeyChoiceOnDrop(to newURL: String) -> Bool { false }
+    static func forgetKeyChoiceOnDrop(to newURL: String) -> Bool {
+        let stored = AppStorageKeys.subsonicServerURLValue
+        guard ServerAddressSwitch.dropsEncryption(from: stored, to: newURL),
+              let server = serverAddress(stored).map(SubsonicClient.serverKey(for:)) else { return false }
+        SubsonicClient.forgetKeyChoice(server: server)
+        Logger.music.notice("SUBSONIC address drops encryption: the key sign-in chosen there is forgotten")
+        return true
+    }
 
     /// Before a new address is stored: on a switch (`ServerAddressSwitch`)
     /// the stored password, or the key the stored server handed out, goes
