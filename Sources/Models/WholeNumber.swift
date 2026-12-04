@@ -13,4 +13,10 @@ nonisolated enum WholeNumber {
     static func of(_ value: Double) -> Int? {
         Int(exactly: value.rounded(.towardZero))
     }
+
+    /// A stored or carried number as a whole number.
+    static func of(_ number: NSNumber) -> Int? { number.intValue }
+
+    /// A number for a log line.
+    static func logged(_ value: Double) -> Int { 0 }
 }
