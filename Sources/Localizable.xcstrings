@@ -37829,34 +37829,6 @@
         }
       }
     },
-    "This address is plain http. Your sign-in and everything the app exchanges with the service travel sealed inside the session. Only the first fetch of the service's key and the reachability check are open on the wire; from then on the app holds that key." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Adresse ist unverschlüsseltes http. Die Anmeldung und alles, was die App mit dem Dienst austauscht, reist versiegelt in der Sitzung. Offen auf der Leitung sind nur der erste Abruf des Dienst-Schlüssels und die Erreichbarkeitsfrage; von da an hält die App diesen Schlüssel."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Esta dirección es http simple. Tu inicio de sesión y todo lo que la app intercambia con el servicio viajan sellados dentro de la sesión. Solo la primera obtención de la clave del servicio y la comprobación de disponibilidad van abiertas por la red; desde entonces la app conserva esa clave."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cette adresse est en http simple. Votre connexion et tout ce que l’app échange avec le service circulent scellés dans la session. Seuls la première récupération de la clé du service et le test d’accessibilité passent en clair sur le réseau ; ensuite, l’app détient cette clé."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Questo indirizzo usa http non cifrato. Il tuo accesso e tutto ciò che l'app scambia con il servizio viaggiano sigillati nella sessione. In chiaro passano solo il primo recupero della chiave del servizio e la verifica di raggiungibilità; da quel momento l'app conserva quella chiave."
-          }
-        }
-      }
-    },
     "This address is not encrypted, so the stored sign-in was removed. Enter the password again to sign in over it." : {
       "comment" : "Settings of a music source or gpodder after saving an http address of the same server that was stored with https: the token and password were forgotten so they do not travel in clear text.",
       "localizations" : {
@@ -37882,6 +37854,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Questo indirizzo non è cifrato, quindi l'accesso salvato è stato rimosso. Inserisci di nuovo la password per accedere tramite esso."
+          }
+        }
+      }
+    },
+    "This address is plain http. Your sign-in and everything the app exchanges with the service travel sealed inside the session. Only the first fetch of the service's key and the reachability check are open on the wire; from then on the app holds that key." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Adresse ist unverschlüsseltes http. Die Anmeldung und alles, was die App mit dem Dienst austauscht, reist versiegelt in der Sitzung. Offen auf der Leitung sind nur der erste Abruf des Dienst-Schlüssels und die Erreichbarkeitsfrage; von da an hält die App diesen Schlüssel."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta dirección es http simple. Tu inicio de sesión y todo lo que la app intercambia con el servicio viajan sellados dentro de la sesión. Solo la primera obtención de la clave del servicio y la comprobación de disponibilidad van abiertas por la red; desde entonces la app conserva esa clave."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette adresse est en http simple. Votre connexion et tout ce que l’app échange avec le service circulent scellés dans la session. Seuls la première récupération de la clé du service et le test d’accessibilité passent en clair sur le réseau ; ensuite, l’app détient cette clé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questo indirizzo usa http non cifrato. Il tuo accesso e tutto ciò che l'app scambia con il servizio viaggiano sigillati nella sessione. In chiaro passano solo il primo recupero della chiave del servizio e la verifica di raggiungibilità; da quel momento l'app conserva quella chiave."
           }
         }
       }
