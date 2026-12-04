@@ -77,8 +77,8 @@ nonisolated enum SourceMapSyncLine {
         case .switchedOff: return (String(localized: "Syncing between devices is off"), false)
         case .failing(let status, _, _):
             return (ErrorSentence.with(String(localized: "The service is not answering properly."), code: status), false)
-        case .keyNotStored:
-            return (String(localized: "Connected to \(name)"), true)
+        case .keyNotStored(let status):
+            return (ErrorSentence.keyNotStored(status: status), false)
         }
     }
 }

@@ -95,7 +95,13 @@ actor MaerSyncTunnel {
             Logger.library.error("MAERSYNC the service at \(base.host ?? "-", privacy: .public) offers a different key than the one held, or the held one is damaged; nothing runs until somebody looks")
             throw MaerSyncFailure.serviceKeyChanged(held: held, offered: offeredKey)
         case .hold(let key):
-            _ = ServiceKeyPin.hold(key, for: base, adding: pinAdding)
+            // A key the keychain did not take is not held: opening anyway
+            // would meet every key, a stranger's too, as the first one.
+            guard ServiceKeyPin.hold(key, for: base, adding: pinAdding) else {
+                let status = ServiceKeyPin.failedStatus(for: base)
+                Logger.library.error("MAERSYNC the key of \(base.host ?? "-", privacy: .public) could not be stored, status=\(status.map(String.init) ?? "-", privacy: .public); no handshake until it can")
+                throw MaerSyncFailure.keyPinNotStored(status: status)
+            }
         case .proceed:
             break
         }

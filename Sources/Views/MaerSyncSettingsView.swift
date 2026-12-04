@@ -148,8 +148,13 @@ struct MaerSyncSettingsView: View {
                         Text(ErrorSentence.with(String(localized: "The service has not answered properly since \(since.formatted(date: .abbreviated, time: .shortened))."), code: status))
                     }
                     .accessibilityIdentifier("maer-sync-failing")
-                case .keyNotStored:
-                    EmptyView()
+                case .keyNotStored(let status):
+                    // The rounds keep asking; the line stands until a
+                    // handshake holds the key.
+                    HintLine(systemImage: "key") {
+                        Text(ErrorSentence.keyNotStored(status: status))
+                    }
+                    .accessibilityIdentifier("maer-sync-key-not-stored")
                 case .carrying:
                     Label {
                         Text("Sync across devices is on, so what is set up here is in use.")
@@ -360,7 +365,13 @@ struct MaerSyncSettingsView: View {
                 // Already signed in: accepting holds the key and lets the
                 // rounds run again at the next occasion; no secret needed.
                 Button {
-                    _ = MaerSyncSignIn.acceptKey(change.offered, forAddress: serverURL)
+                    // A key the keychain did not take is not held: the
+                    // question stays, and the page says why.
+                    guard MaerSyncSignIn.acceptKey(change.offered, forAddress: serverURL) else {
+                        let status = MaerSyncSignIn.keyNotStoredStatus(forAddress: serverURL)
+                        setStatus(ErrorSentence.keyNotStored(status: status.map(Int.init)), isError: true)
+                        return
+                    }
                     keyChange = nil
                     heldKey = MaerSyncSignIn.heldKeyRead(forAddress: serverURL)
                     setStatus(String(localized: "The new key is held. Syncing goes on at the next occasion."), isError: false)
@@ -479,8 +490,9 @@ struct MaerSyncSettingsView: View {
             setStatus(String(localized: "The service has no key yet. Its operator starts it once so it makes one."), isError: true)
         case .keyPinUnreadable:
             setStatus(String(localized: "The stored key of this service cannot be read right now. Try again in a moment. Your password was not sent."), isError: true)
-        case .keyPinNotStored:
-            break
+        case .keyPinNotStored(let status):
+            heldKey = MaerSyncSignIn.heldKeyRead(forAddress: serverURL)
+            setStatus(ErrorSentence.keyNotStoredAtSignIn(status: status.map(Int.init)), isError: true)
         case .serviceIsOlder:
             setStatus(String(localized: "The service does not offer a key, so it is older than this Mär. Update the service."), isError: true)
         case .serviceIsNewer:

@@ -132,7 +132,7 @@ struct ServiceKeyPinHoldTests {
     func theAcceptanceCarriesOnlyAfterAHold() throws {
         let accept = try body(of: "static func acceptKey(", in: try source("Sources/Networking/MaerSyncSignIn.swift"))
         let hold = try #require(accept.range(of: "ServiceKeyPin.hold("))
-        let stop = try #require(accept.range(of: "return false"), "the acceptance goes on after a failed hold")
+        let stop = try #require(accept[hold.upperBound...].range(of: "return false"), "the acceptance goes on after a failed hold")
         let carry = try #require(accept.range(of: "carryIdentity("))
         let reload = try #require(accept.range(of: "reloadAccess()"))
         #expect(hold.upperBound <= stop.lowerBound && stop.upperBound <= carry.lowerBound && stop.upperBound <= reload.lowerBound)

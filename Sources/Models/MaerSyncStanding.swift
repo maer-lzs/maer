@@ -70,6 +70,9 @@ nonisolated enum MaerSyncStanding: Equatable {
         if tokenRefused { return .tokenRefused }
         if keyChangeOpen { return .keyChangeOpen }
         guard signedIn else { return .notInUse }
+        // Above a failing way: no way opens while the key is not held, and
+        // the sentence says why instead of a status.
+        if let keyNotStored { return .keyNotStored(status: keyNotStored.status) }
         if let failed = failing.failing {
             return .failing(status: failed.status, since: failed.since, everyWay: failing.everyWayFails)
         }

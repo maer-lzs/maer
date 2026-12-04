@@ -35410,6 +35410,64 @@
         }
       }
     },
+    "The key of this service could not be stored in the keychain." : {
+      "comment" : "Mär Sync: the keychain refused the service's key. Shown on the status line of the sync while no handshake opens, and on the page after accepting a new key. The code follows in brackets.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Schlüssel dieses Dienstes konnte nicht im Schlüsselbund gespeichert werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo guardar la clave de este servicio en el llavero."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La clé de ce service n'a pas pu être enregistrée dans le trousseau."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non è stato possibile salvare la chiave di questo servizio nel portachiavi."
+          }
+        }
+      }
+    },
+    "The key of this service could not be stored in the keychain. Your password was not sent." : {
+      "comment" : "Mär Sync sign-in: the keychain refused the service's key at the first meeting, so the sign-in stopped before the password. The code follows in brackets.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Schlüssel dieses Dienstes konnte nicht im Schlüsselbund gespeichert werden. Dein Passwort wurde nicht gesendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo guardar la clave de este servicio en el llavero. Tu contraseña no se ha enviado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La clé de ce service n'a pas pu être enregistrée dans le trousseau. Ton mot de passe n'a pas été envoyé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non è stato possibile salvare la chiave di questo servizio nel portachiavi. La tua password non è stata inviata."
+          }
+        }
+      }
+    },
     "The last thing you played, one tap away." : {
       "localizations" : {
         "de" : {

@@ -74,13 +74,22 @@ nonisolated enum ServiceKeyPin {
     /// testable, and in the one caller that has a changed key in hand and a
     /// person's answer to go with it.
     ///
+    /// Says whether it wrote. Nothing held is not held: an empty
+    /// fingerprint, an address without a host and a keychain that refuses
+    /// all say false, and every caller stops on it, because a key never
+    /// held lets every key count as the first one.
+    ///
     /// `adding` is the keychain's add, handed in so a witness can let it
     /// refuse; the app passes nothing.
     static func hold(_ fingerprint: String, for baseURL: URL,
                      adding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) -> Bool {
-        guard let account = account(for: baseURL), !fingerprint.isEmpty else { return true }
-        _ = KeychainStore.save(fingerprint, forKey: account,
-                               accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, adding: adding)
+        guard let account = account(for: baseURL), !fingerprint.isEmpty else { return false }
+        guard KeychainStore.save(fingerprint, forKey: account,
+                                 accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, adding: adding) else {
+            let code = failedStatus(for: baseURL)
+            Logger.library.error("service key not pinned status=\(code.map(String.init) ?? "-", privacy: .public)")
+            return false
+        }
         Logger.library.log("service key pinned")
         return true
     }

@@ -313,10 +313,12 @@ final class MaerSyncSession {
     /// The ways a round asked; at its end the rows of every other way go.
     private var askedThisRound: Set<String> = []
 
-    /// A way of the sync went through: its row of failures ends.
+    /// A way of the sync went through: its row of failures ends, and so
+    /// does a key not stored, since a way goes through only over a key held.
     private func answered(on what: String) {
         askedThisRound.insert(what)
         failing.record(.answered, on: what, at: Date(timeIntervalSince1970: clock()))
+        keyNotStored = nil
     }
 
     /// Everything that stops the rounds until a person or a new start acts.
@@ -787,6 +789,7 @@ final class MaerSyncSession {
         passwordWithdrawn = false
         keyChange = nil
         // The rows were met under the old access; the new one asks anew.
+        keyNotStored = nil
         failing = MaerSyncFailing()
         serviceOlder = false
         // A refusal belongs to the access it was given under; the page
@@ -1720,6 +1723,13 @@ final class MaerSyncSession {
             serviceOlder = true
             announcer.close()
             Logger.library.error("MAERSYNC stopped: the service is older than this app, on \(what, privacy: .public) by=\(caller, privacy: .public); nothing runs until the next sign-in or start")
+            return
+        }
+        if let failure = error as? MaerSyncFailure, case .keyPinNotStored(let status) = failure {
+            // Not a halt: nothing waits for a person, and the next round
+            // asks again. The page says it until a way goes through.
+            keyNotStored = MaerSyncKeyNotStored(status: status.map(Int.init))
+            Logger.library.error("MAERSYNC \(what, privacy: .public) did not open: the key could not be stored, status=\(status.map(String.init) ?? "-", privacy: .public) by=\(caller, privacy: .public); the next round asks again")
             return
         }
         guard !error.isCancellation else { return }

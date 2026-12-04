@@ -330,8 +330,14 @@ enum MaerSyncSignIn {
             // Held at the MEETING, before the secret travels: the token goes
             // through the tunnel, and the tunnel opens only against a held key
             // that is this one. A refused password afterwards does not unhold
-            // it; this device did meet the service it talked to.
-            _ = ServiceKeyPin.hold(key, for: base, adding: pinAdding)
+            // it; this device did meet the service it talked to. A key the
+            // keychain did not take is not held, and the sign-in stops here,
+            // before anything of the password is derived or sent.
+            guard ServiceKeyPin.hold(key, for: base, adding: pinAdding) else {
+                let code = ServiceKeyPin.failedStatus(for: base)
+                Logger.library.error("MAERSYNC sign-in stopped host=\(base.host ?? "-", privacy: .public) reason=the key could not be stored, status=\(code.map(String.init) ?? "-", privacy: .public); nothing was sent")
+                return .keyPinNotStored(status: code)
+            }
         case .proceed:
             break
         }
@@ -462,16 +468,28 @@ enum MaerSyncSignIn {
         return ServiceKeyPin.read(for: base)
     }
 
+    /// The status the keychain gave the last hold for the service at an
+    /// address that failed, for the sentence of the page; nil once one held.
+    static func keyNotStoredStatus(forAddress address: String) -> OSStatus? {
+        guard let base = MaerSyncPaths.normalized(address) else { return nil }
+        return ServiceKeyPin.failedStatus(for: base)
+    }
+
     /// The person's answer to a changed key on a device that is already
     /// signed in: hold the offered key and let the rounds run again. The
     /// offered fingerprint comes from the event, so what is held is what
     /// was looked at.
     ///
-    /// Says whether the key is held; `pinAdding` as at the sign-in.
+    /// Says whether the key is held; `pinAdding` as at the sign-in. A key
+    /// not held carries nothing over: the account, the runners and the
+    /// event stay as they are, and the next handshake asks again.
     static func acceptKey(_ offered: String, forAddress address: String,
                           pinAdding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) -> Bool {
-        guard let base = MaerSyncPaths.normalized(address) else { return true }
-        _ = ServiceKeyPin.hold(offered, for: base, adding: pinAdding)
+        guard let base = MaerSyncPaths.normalized(address) else { return false }
+        guard ServiceKeyPin.hold(offered, for: base, adding: pinAdding) else {
+            Logger.library.error("MAERSYNC the new key of \(base.host ?? "-", privacy: .public) could not be stored; nothing carried over")
+            return false
+        }
         // The same account under the service's new key: its state and the
         // runners' remembered account move along, nothing starts over.
         if let next = MaerSyncIdentity.stored() {

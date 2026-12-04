@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+**A service key the keychain did not keep is no longer taken as held.**
+When the keychain could not store the key of a Mär Sync service at the
+first meeting, the sign-in now stops before the password is sent and
+says „The key of this service could not be stored in the keychain. Your
+password was not sent.“ The sync opens no connection then, and its
+status line says „The key of this service could not be stored in the
+keychain.“ with the code until a connection holds the key; the rounds go
+on trying. Accepting a new key says the same instead of „The new key is
+held.“ and keeps the question open. Before, the key counted as held,
+every later connection counted as a first meeting, and a different key
+would not have been noticed.
+
 **A sign-in to Mär Sync the keychain did not keep leaves the former one
 standing.** When the keychain could not store the token of a new sign-in
 to Mär Sync, the address, the account and the former sign-in now stay as
