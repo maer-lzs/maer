@@ -1283,8 +1283,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let failedIndex = index
         let observation = item.observe(\.status, options: [.new]) { @Sendable [weak self] observedItem, _ in
             guard observedItem.status == .failed else { return }
-            let description = observedItem.error.map { FailureReason.of($0) }
-                ?? observedItem.errorLog()?.events.last?.errorComment
+            let last = observedItem.errorLog()?.events.last.map {
+                PlayerFailureLine.Event(domain: $0.errorDomain, status: $0.errorStatusCode, comment: $0.errorComment)
+            }
+            let description = PlayerFailureLine.reason(error: observedItem.error, lastEvent: last)
             // The cause as the error tells it; the network's state is
             // asked on the main actor.
             let cause = NoticeCause.of(observedItem.error, online: true)

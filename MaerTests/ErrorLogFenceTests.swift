@@ -22,7 +22,8 @@ import Foundation
 struct ErrorLogFenceTests {
     /// The free descriptions of an error in the log lines of a text.
     nonisolated static func freeDescriptions(in text: String) -> Int {
-        let call = #/Logger\.[A-Za-z]+\.[a-z]+\(/#
+        // The app's loggers, and the widget's own handle (`WidgetLog.logger`).
+        let call = #/(Logger\.[A-Za-z]+|WidgetLog\.logger)\.[a-z]+\(/#
         let free = #/\\\((String\(describing: *error\)|error\.localizedDescription|error)(, *privacy: *\.public)?\)/#
         return text.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { sum, line in
             let trimmed = line.trimmingCharacters(in: .whitespaces)
