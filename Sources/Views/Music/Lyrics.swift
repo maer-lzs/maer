@@ -196,15 +196,20 @@ final class LyricsService: ObservableObject {
         var outcome: LyricsCaching.Outcome
     }
 
+    /// The length of the song for the lyrics lookup, in whole seconds; none
+    /// for a length that is not one (zero, or beyond what the device counts).
+    nonisolated static func durationItem(_ duration: Double) -> URLQueryItem? {
+        guard duration > 0, let seconds = WholeNumber.of(duration) else { return nil }
+        return URLQueryItem(name: "duration", value: String(seconds))
+    }
+
     private nonisolated static func fetchLRCLIB(artist: String, title: String, duration: Double) async -> FallbackAnswer {
         var comps = URLComponents(string: "https://lrclib.net/api/get")
         var items = [
             URLQueryItem(name: "artist_name", value: artist),
             URLQueryItem(name: "track_name", value: title),
         ]
-        if duration > 0 {
-            items.append(URLQueryItem(name: "duration", value: String(Int(duration))))
-        }
+        if let item = durationItem(duration) { items.append(item) }
         comps?.setQuery(items)
         guard let url = comps?.url else { return .init(lyrics: nil, outcome: .failed) }
         let request = URLRequest(url: url)

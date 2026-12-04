@@ -91,7 +91,7 @@ actor ArchiveRuntimeService {
             let seconds = FreeCatalog.runtimeSeconds(fromFiles: files)
             cache[identifier] = seconds
             store.store(seconds.map { .found($0) } ?? .absent, for: identifier, defaults: defaults)
-            Logger.library.notice("FREECAT runtime \(identifier, privacy: .public) → \(seconds.map { String(Int($0)) } ?? "absent", privacy: .public)")
+            Logger.library.notice("FREECAT runtime \(identifier, privacy: .public) → \(seconds.map { WholeNumber.of($0).map(String.init) ?? "unreadable" } ?? "absent", privacy: .public)")
             return seconds
         } catch {
             // Ended before anything was asked (held back after a failure, or

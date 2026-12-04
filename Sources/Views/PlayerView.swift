@@ -1216,9 +1216,13 @@ struct PlayerView: View {
             : String(localized: "Chapter \(idx + 1) of \(count)")
     }
 
-    private func format(_ seconds: Double) -> String {
-        guard seconds.isFinite, seconds >= 0 else { return "00:00" }
-        let total = Int(seconds)
+    private func format(_ seconds: Double) -> String { Self.clock(seconds) }
+
+    /// A time as the player shows it. A time that is no whole number of
+    /// seconds the device can count (a length a server sent beyond it)
+    /// shows as nothing played, like a time that is not finite.
+    nonisolated static func clock(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0, let total = WholeNumber.of(seconds) else { return "00:00" }
         let h = total / 3600
         let m = (total % 3600) / 60
         let s = total % 60
