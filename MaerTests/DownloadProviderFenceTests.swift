@@ -120,10 +120,11 @@ struct DownloadProviderFenceTests {
     @Test("The one action reports a failed fetch", .needsTheSources)
     func theOneActionReportsAFailedFetch() throws {
         let code = try codeOf("Sources/Networking/DownloadManager.swift")
-        guard let action = code.range(of: "func startDownload(itemId: String, kind: DownloadKind) async") else {
+        guard let action = code.range(of: "func startDownload(itemId: String, kind: DownloadKind") else {
             Issue.record("die Handlung wurde umbenannt"); return
         }
-        let to = code.index(action.lowerBound, offsetBy: 700, limitedBy: code.endIndex) ?? code.endIndex
+        // To the end of the function, so a longer body keeps its catch inside.
+        let to = code[action.upperBound...].range(of: "\n    }\n")?.lowerBound ?? code.endIndex
         let body = String(code[action.lowerBound..<to])
         #expect(body.contains("} catch {"), "der Abruf faengt nichts mehr")
         #expect(body.contains("phase[itemId] = .failed("),

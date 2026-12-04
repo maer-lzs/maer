@@ -86,13 +86,36 @@ struct AlbumTimeAndStatusTests {
         }
     }
 
-    @Test("the button's start goes the way by hand, and the comment of kind stands at download(item:)", .needsTheSources)
+    /// The body of a function in the source: from its signature to the first
+    /// closing brace at its own indentation.
+    private func body(of signature: String, in text: String) throws -> Substring {
+        let start = try #require(text.range(of: signature))
+        let end = try #require(text[start.upperBound...].range(of: "\n    }\n"))
+        return text[start.upperBound..<end.lowerBound]
+    }
+
+    @Test("one place ends a pause for a start, the button calls it before the fetch, and the comments name what stands",
+          .needsTheSources)
     func oneWayByHand() throws {
         let manager = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"))
-        let start = try #require(manager.range(of: "    func startDownload(itemId: String, kind: DownloadKind) async {"))
-        let body = manager[start.upperBound...].prefix(700)
-        #expect(body.contains("downloadByHand(item:"), "the button's start does not go the way by hand")
-        #expect(!body.contains("Self.pausedByHand.remove"), "the button's start clears the pause on its own")
+        let start = try body(of: "    func startDownload(itemId: String, kind: DownloadKind, provider: (any AudioProvider)? = nil) async {",
+                             in: manager)
+        let ends = try #require(start.range(of: "endPauseByHand("), "the button's start does not end the pause")
+        let fetch = try #require(start.range(of: "fetchItemDetail("))
+        #expect(ends.lowerBound < fetch.lowerBound, "the button ends the pause only after the fetch")
+        #expect(start.contains("downloadByHand(item:"), "the button's start does not go the way by hand")
+        #expect(!start.contains("Self.pausedByHand.remove"), "the button's start clears the pause on its own")
+        let byHand = try body(of: "    func downloadByHand(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {",
+                              in: manager)
+        #expect(byHand.contains("endPauseByHand("), "the way by hand does not end the pause")
+        #expect(!byHand.contains("Self.pausedByHand.remove"), "the way by hand clears the pause on its own")
+        let ending = try body(of: "    func endPauseByHand(_ itemId: String) {", in: manager)
+        #expect(ending.contains("Self.pausedByHand.remove(itemId)"), "the one place does not end the pause")
+        #expect(manager.components(separatedBy: "func endPauseByHand(").count == 2, "more than one place ends a pause")
+        let sentence = try #require(manager.range(of: "    nonisolated static func failureSentence(for error: Error) -> String {"))
+        let comment = manager[..<sentence.lowerBound].suffix(500)
+        #expect(comment.contains("(`ReportedStatus`:"), "the comment of failureSentence does not name ReportedStatus")
+        #expect(!comment.contains("ReportedCode"), "the comment of failureSentence names ReportedCode")
         let download = try #require(manager.range(of: "    func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {"))
         #expect(manager[..<download.lowerBound].suffix(900).contains("/// `kind` is the kind the surface that starts the download shows"),
                 "the comment of kind does not stand at download(item:)")

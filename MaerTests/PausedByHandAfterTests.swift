@@ -65,6 +65,25 @@ struct PausedByHandAfterTests {
         #expect(DownloadManager.pausedByHand.contains(byRun), "an automatism's start took the pause away")
     }
 
+    @Test("a button's start ends the pause also when the fetch of the details fails, and says the failure")
+    func aButtonEndsThePauseWhenTheFetchFails() async throws {
+        let kept = DownloadManager.pausedByHand
+        defer { DownloadManager.pausedByHand = kept }
+        let directory = folder("paused-fetch-fails")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let manager = await Self.manager(in: directory)
+        let id = "paused-fetch-\(UUID().uuidString)"
+        DownloadManager.pausedByHand.insert(id)
+        // The fetch of this source throws, as offline does.
+        await manager.startDownload(itemId: id, kind: .podcasts,
+                                    provider: TrackFileSizeTests.SizedProvider(original: true))
+        #expect(!DownloadManager.pausedByHand.contains(id), "the button left the pause standing")
+        guard case .failed = manager.phase[id] else {
+            Issue.record("the failed fetch says nothing: \(String(describing: manager.phase[id]))")
+            return
+        }
+    }
+
     @Test("after a start by hand the run takes its own episode as it does today")
     func theRunAfterAStartByHand() {
         #expect(PodcastAutoDownloadRules.takes(hasPhase: true, partial: true, begunByRun: true, pausedByHand: false),
@@ -76,7 +95,7 @@ struct PausedByHandAfterTests {
     @Test("every button that starts a download goes the way by hand", .needsTheSources)
     func theButtonsStartByHand() throws {
         let manager = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"))
-        let start = try #require(manager.range(of: "    func startDownload(itemId: String, kind: DownloadKind) async {"))
+        let start = try #require(manager.range(of: "    func startDownload(itemId: String, kind: DownloadKind, provider: (any AudioProvider)? = nil) async {"))
         #expect(manager[start.upperBound...].prefix(500).contains("downloadByHand(item:"), "the button's start keeps the pause")
         for file in ["Sources/Views/BookDetailScreen.swift", "Sources/Views/Music/MusicAlbumView.swift"] {
             let text = try SourceTree.text(SourceTree.root.appendingPathComponent(file))

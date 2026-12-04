@@ -1015,8 +1015,8 @@ final class DownloadManager {
     /// The failure travels the way every other download failure does, through
     /// `phase`, so every surface that already shows a download state shows
     /// this one too. No new channel for a case that has one.
-    func startDownload(itemId: String, kind: DownloadKind) async {
-        let provider = source(of: itemId)
+    func startDownload(itemId: String, kind: DownloadKind, provider: (any AudioProvider)? = nil) async {
+        let provider = provider ?? source(of: itemId)
         do {
             let detail = try await provider.fetchItemDetail(itemId: itemId)
             // A button: the way by hand, which ends a pause.
