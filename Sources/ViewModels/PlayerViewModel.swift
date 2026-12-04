@@ -400,6 +400,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// must not push. At 00:00 it would overwrite a server that is hours
     /// ahead, and the suspicious-drop guard has no reference to stop it.
     var startSourceResolved = false
+    /// The further tries of a start's reconcile that did not answer in time
+    /// (`SyncRules.reconcileRetryDelay`); one at a time.
+    var reconcileRetry: Task<Void, Never>?
 
     /// Last write time of the local position backup (throttle).
     private var lastLocalSaveAt: TimeInterval = 0
@@ -1470,6 +1473,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // A pause, a stop or another title while this start waits wins
         // over it: remembered here, asked again before it plays.
         let before = waitWindow
+        // Every start asks anew: until its own reconcile answers, nothing
+        // this device hears goes to the server, only into the queue
+        // (`SyncPlan.Gate.queueOnly`). A title that stood in the mini
+        // player since an earlier load used to count as answered, and its
+        // old place went out over another device's newer one.
+        let asksTheServer = provider.capabilities.contains(.progressSync)
+        if asksTheServer { startSourceResolved = false }
         // Podcast/KVS half of the device switch: the freshest state of a
         // podcast episode lives in the iCloud blob, not behind
         // `reconcileWithServer`. One targeted pull, then adopt a newer mark
@@ -1512,6 +1522,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             return
         }
         play(caller: caller)
+        if asksTheServer { keepAskingUntilAnswered(after: reconcile) }
     }
 
     /// Where the stand in the store moves the player before it plays on, or

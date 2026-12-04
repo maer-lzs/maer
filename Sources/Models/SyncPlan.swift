@@ -102,15 +102,25 @@ nonisolated struct SyncPlan: Equatable, Sendable {
 nonisolated extension SyncRules {
     /// The wait before the next try of a start's reconcile that did not
     /// answer, by the number of tries already made.
-    static func reconcileRetryDelay(attempt: Int) -> Double { 0 }
+    /// 2, 4, 8 and 16 seconds, then every 30: soon after a dead spot, and
+    /// never a loop without a pause.
+    static func reconcileRetryDelay(attempt: Int) -> Double {
+        attempt < 4 ? Double(2 << max(attempt, 0)) : 30
+    }
 
     /// The plan of one sync. A deliberate occasion passes the five-second
     /// threshold and sends the pot at once; an occasion that needs its own
-    /// stand writes only on a device that owes one.
+    /// stand writes only on a device that owes one. While no source has
+    /// answered the start, nothing goes to the server: the tick and the
+    /// occasions of the own stand go into the queue (`queueOnly`) where
+    /// they would write, the person's own jumps wait as before.
     static func plan(origin: SyncOrigin, state: SyncState) -> SyncPlan {
         let deliberate = origin.isDeliberate
-        let gate: SyncPlan.Gate
-        if !mayPushProgress(startSourceResolved: state.startSourceResolved) {
+        let answered = mayPushProgress(startSourceResolved: state.startSourceResolved)
+        var gate: SyncPlan.Gate
+        // Only a source with a progress server has a queue to wait in; any
+        // other unanswered start writes nothing, as before.
+        if !answered, !(origin.queuesUntilAnswered && state.progressSync) {
             gate = .unresolvedStart
         } else if state.durationsEstimated {
             gate = .estimatedDurations
@@ -129,6 +139,7 @@ nonisolated extension SyncRules {
         } else {
             gate = .write
         }
+        if !answered, gate == .write { gate = .queueOnly }
         return SyncPlan(gate: gate,
                         logWrite: deliberate,
                         noteServerWrite: state.progressSync,

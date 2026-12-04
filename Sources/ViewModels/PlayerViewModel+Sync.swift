@@ -138,16 +138,26 @@ extension PlayerViewModel {
 
         guard let item else { return false }
         let plan = SyncRules.plan(origin: origin, state: syncState(for: item))
+        let queue = SyncQueue.shared
         switch plan.gate {
         case .estimatedDurations:
             Logger.player.notice("SYNC skipped: durations before the place are estimated")
             return false
-        case .unresolvedStart, .belowThreshold, .queueOnly:
+        case .unresolvedStart, .belowThreshold:
             // A start that no source answered may not push, not even
             // forced: at 00:00 in a fresh session this would overwrite a
             // server that is hours ahead, and the suspicious-drop guard has
             // no reference value to catch it.
             return false
+        case .queueOnly:
+            // This start has no answer yet, so the device does not know
+            // whether another one is further: what it heard waits in the
+            // queue, which asks the server before it sends
+            // (`SyncRules.queuedFate`) and drains at the answer.
+            await queue.enqueue(itemId: item.id, currentTime: currentTime,
+                                duration: duration, isFinished: false)
+            Logger.player.notice("SYNC queued origin=\(origin.rawValue, privacy: .public) item=\(item.id, privacy: .private(mask: .hash)): the start has no answer yet")
+            return true
         case .noOwnStand:
             Logger.player.notice("SYNC held origin=\(origin.rawValue, privacy: .public) item=\(item.id, privacy: .private(mask: .hash)): this device owes no stand")
             return false
@@ -175,7 +185,6 @@ extension PlayerViewModel {
         }
         // What waited in the queue before this write is what the write
         // supersedes; anything queued while it is on the way stays.
-        let queue = SyncQueue.shared
         let queuedBefore = queue.pendingUpdate(itemId: item.id)
         do {
             try await provider.updateProgress(
@@ -536,13 +545,36 @@ extension PlayerViewModel {
     /// only in the background (not killed). Adopts the server state ONLY if it is
     /// further ahead than the local position. Never the reverse, which would
     /// discard own progress.
+    /// After a start whose reconcile did not answer: it is asked again while
+    /// the title plays, with growing waits (`SyncRules.reconcileRetryDelay`),
+    /// until it answers; a pause, a stop or another title ends the tries.
+    /// The answer moves the player like any reconcile, and drains the queue.
+    func keepAskingUntilAnswered(after first: Task<Void, Never>) {
+        guard let id = item?.id else { return }
+        reconcileRetry?.cancel()
+        reconcileRetry = Task { [weak self] in
+            await first.value
+            var attempt = 0
+            while let self, !Task.isCancelled, !self.startSourceResolved, self.isPlaying, self.item?.id == id {
+                let wait = SyncRules.reconcileRetryDelay(attempt: attempt)
+                Logger.player.notice("RECONCILE again attempt=\(attempt + 1) in=\(WholeNumber.logged(wait))s item=\(id, privacy: .private(mask: .hash))")
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled, !self.startSourceResolved, self.isPlaying, self.item?.id == id else { break }
+                await self.reconcileWithServer()
+                attempt += 1
+            }
+        }
+    }
+
     func reconcileWithServer() async {
         guard let item else { return }
         do {
             let fresh = try await provider.fetchItemDetail(itemId: item.id)
             // The server has spoken. Whatever it said. That RESOLVES the
             // start: even "it knows nothing" is an answer, and a genuinely new
-            // book must be able to report progress.
+            // book must be able to report progress. An answer that closes an
+            // open start also drains what that start queued (below).
+            let closesAStart = !startSourceResolved
             startSourceResolved = true
             let serverTime = fresh.userMediaProgress?.currentTime ?? 0
             let serverUpdate = fresh.userMediaProgress?.lastUpdate ?? 0
@@ -568,7 +600,8 @@ extension PlayerViewModel {
             // device clock, and the known moment goes stale when the read
             // after a write fails in a dead spot).
             let flushedTime = ListeningStore.flushed(item.id)?.first
-            let queuedTime = SyncQueue.shared.pendingUpdate(itemId: item.id)?.currentTime
+            let queue = SyncQueue.shared
+            let queuedTime = queue.pendingUpdate(itemId: item.id)?.currentTime
             let ownEcho = SyncRules.isOwnServerEcho(serverTime: serverTime, lastSyncedTime: lastSyncedTime,
                                                     flushedTime: flushedTime, queuedTime: queuedTime)
             let adopt = !ownEcho && SyncRules.shouldAdoptServerState(
@@ -592,6 +625,20 @@ extension PlayerViewModel {
                 isFinished = serverFinished
             }
             lastKnownServerUpdate = max(lastKnownServerUpdate, serverUpdate)
+            // What waited for this answer goes now, through this player's
+            // own server, asked against it (`SyncRules.queuedFate`): a stand
+            // behind another device's is dropped, one ahead goes out and is
+            // then this device's last written stand.
+            if closesAStart, let queued = queue.pendingUpdate(itemId: item.id) {
+                let target = ProgressTarget(key: provider.providerId, client: provider)
+                await queue.flush(targetFor: { $0 == item.id ? target : nil })
+                if queue.pendingUpdate(itemId: item.id) == nil, queued.currentTime + 5 >= serverTime {
+                    lastSyncedTime = queued.currentTime
+                    if let ms = try? await provider.fetchItemDetail(itemId: item.id).userMediaProgress?.lastUpdate {
+                        lastKnownServerUpdate = max(lastKnownServerUpdate, ms)
+                    }
+                }
+            }
             syncStatus = .synced
         } catch {
             // No network etc.: just continue with the local state, no playback

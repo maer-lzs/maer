@@ -148,7 +148,8 @@ struct ResumeStandTests {
         #expect(Self.playCalls(in: "started?.play(caller: \"x\")", playerFile: false) == 1)
         #expect(Self.playCalls(in: "func play(caller: String) {", playerFile: true) == 0, "the declaration is no call")
         let text = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel.swift")
-        #expect(text.contains("play(caller: caller) }"), "the one bare call is not the end of playWithServerCheck")
+        #expect(text.contains("play(caller: caller) if asksTheServer { keepAskingUntilAnswered(after: reconcile) } }"),
+                "the one bare call is not the end of playWithServerCheck, before its further tries")
     }
 
     @Test("two devices: resuming through the sync starts at the later state of the other device", .needsAudio)

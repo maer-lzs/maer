@@ -102,7 +102,7 @@ struct SyncPlanTests {
         for s in states where !s.startSourceResolved {
             for origin in SyncOrigin.allCases {
                 let plan = SyncRules.plan(origin: origin, state: s)
-                if origin.queuesUntilAnswered {
+                if origin.queuesUntilAnswered && s.progressSync {
                     #expect(plan == Self.queued(SyncRules.plan(origin: origin, state: Self.answered(s))),
                             "\(origin) ohne Antwort legt nicht in die Warteschlange in \(s)")
                 } else {

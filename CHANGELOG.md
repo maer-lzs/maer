@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**Switching devices no longer writes the old place over the newer one.**
+When a book waited in the mini player on one device while you listened
+on another, pressing play there could start at the old place, and if the
+server did not answer in time, that old place was sent to Audiobookshelf
+over the newer one. Now every start asks the server first: until it
+answers, the device keeps what it plays only in its queue, asks again
+while it plays, and moves to the newer place once the answer comes. What
+you hear offline is sent when the server answers, unless another device
+is already further.
+
 **A server address typed with a name and password no longer lands in the
 log when a request fails.** Three log lines (the progress sent to
 Audiobookshelf, the LibriVox upload and one Jellyfin write) now name the
