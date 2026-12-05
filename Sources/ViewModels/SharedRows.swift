@@ -70,7 +70,10 @@ enum SharedRows {
     /// Whether an episode belongs to a show this device follows, in either
     /// home: its feed, from the subscriptions or the browsed halves, among
     /// the followed feeds. An episode whose feed is unknown counts as
-    /// followed, so it never stands twice.
+    /// followed and stays out, because this device cannot name it: its
+    /// title comes from the same three places as its feed
+    /// (`RSSProvider.libraryItem(forEpisodeId:)`), so it would stand in no
+    /// row either way.
     static func episodeIsFollowed(_ episodeId: String) -> Bool {
         guard let feed = PodcastSubscriptions.shared.feedURL(forEpisodeId: episodeId) else { return true }
         return PodcastShowSources.ownedFeedKeys().contains(PodcastIdentity.normalizeFeedURL(feed))
