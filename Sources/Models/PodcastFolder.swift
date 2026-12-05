@@ -105,4 +105,6 @@ nonisolated enum PodcastFolder {
     static func ruleIds(_ itemIds: [String]) -> [String] {
         itemIds.compactMap(feedKey(of:)).compactMap { RoutineRule(kind: .newest, feedKey: $0)?.id }
     }
+
+    static func fileable(_ stored: PodcastShow?) -> PodcastShow? { nil }
 }
