@@ -773,6 +773,8 @@ final class PlayerCoordinator: ObservableObject {
         context.replace(ids: items.dropFirst().map(\.id), source: contextSource, whole: items.map(\.id))
     }
 
+    nonisolated static func takesContext(opened: String, active: String?) -> Bool { true }
+
     /// The first item of a collection start begins from the beginning,
     /// unless it is one of `resuming`: an episode a routine's rule picked
     /// resumes where it stands, in order or shuffled. Every other first item
