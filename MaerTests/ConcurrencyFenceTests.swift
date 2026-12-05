@@ -42,7 +42,7 @@ struct ConcurrencyFenceTests {
         return count
     }
 
-    nonisolated static let uncheckedStock: [String: Int] = ["PlayerViewModel.swift": 1]
+    nonisolated static let uncheckedStock: [String: Int] = ["PlayerViewModel.swift": 1, "ListeningStore.swift": 1]
     // BESTAND OHNE EINZELGRUENDE: the reason is AT THE SITE ("queue because") and is enforced by
     // the case below; a copy here would be a second place to drift.
     nonisolated static let queueStock: [String: Int] = ["PlayerViewModel.swift": 1, "PlayerViewModel+NowPlaying.swift": 1, "NetworkStatus.swift": 1, "NetworkMonitor.swift": 1]
