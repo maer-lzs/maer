@@ -93,5 +93,26 @@ struct ContinueFollowsListeningTests {
                 "the first build does not mark itself")
         #expect(!model.contains("rebuildsOnListening"), "a second rule beside RevisionCatchUp")
     }
+
+    @Test("an episode whose feed is unknown stands in no row: this device cannot name it")
+    func anEpisodeOfUnknownFeedStandsNowhere() {
+        let id = "rss:unknown-feed-\(UUID().uuidString)"
+        ListeningStore.store(id, entry: [120, Date().timeIntervalSince1970 * 1000, 1800])
+        defer { ListeningStore.forgetUserDeleted(id) }
+        #expect(ListeningStore.positions()[id] != nil, "the precondition: the position stands")
+        #expect(PodcastSubscriptions.shared.feedURL(forEpisodeId: id) == nil)
+        #expect(SharedRows.episodeIsFollowed(id))
+        #expect(AppSession.shared.playableItem(forId: id) == nil, "the device names an episode it has no feed for")
+        #expect(!SharedRows.browsedEpisodes().contains { $0.id == id })
+    }
+
+    @Test("the comment of the unknown feed gives the reason that holds", .needsTheSources)
+    func theUnknownFeedSaysWhy() throws {
+        let rows = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/SharedRows.swift"),
+                              encoding: .utf8)
+        let squeezed = rows.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        #expect(!squeezed.contains("so it never stands twice"), "the comment names a double that cannot arise")
+        #expect(squeezed.contains("this device cannot name it"), "the comment does not say why the episode stays out")
+    }
 }
 #endif
