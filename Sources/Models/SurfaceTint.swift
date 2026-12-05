@@ -98,27 +98,6 @@ nonisolated enum SurfaceTint {
     /// The share of the tone in the pill behind a chosen tab.
     static let pillOpacity = 0.16
 
-    /// The colour of a chosen tab's word on its pill, the tone at
-    /// `pillOpacity` over the bar's ground: the tone where it reads 4.5:1
-    /// there (`TextContrast.readable`), else the tone moved toward black or
-    /// white, whichever reads further on the pill, by the smallest share
-    /// that reads. The pill keeps the tone; only the word moves.
-    static func pillWord(_ tone: [Double], ground: [Double]) -> [Double] {
-        guard tone.count >= 3, ground.count >= 3 else { return tone }
-        let pill = (0..<3).map { ground[$0] * (1 - pillOpacity) + tone[$0] * pillOpacity }
-        let readable = TextContrast.readable
-        guard contrast(tone, pill) < readable else { return tone }
-        let end: [Double] = contrast([0, 0, 0], pill) >= contrast([1, 1, 1], pill) ? [0, 0, 0] : [1, 1, 1]
-        func mixed(_ share: Double) -> [Double] { (0..<3).map { tone[$0] + (end[$0] - tone[$0]) * share } }
-        guard contrast(end, pill) >= readable else { return end }
-        var low = 0.0, high = 1.0
-        for _ in 0..<30 {
-            let mid = (low + high) / 2
-            if contrast(mixed(mid), pill) >= readable { high = mid } else { low = mid }
-        }
-        return mixed(high)
-    }
-
     /// What the word reaches on its pill: 4.5:1 with room, since the
     /// rendered ground is never exactly the one reckoned with.
     static let pillTarget = TextContrast.readable + 0.1
@@ -138,7 +117,8 @@ nonisolated enum SurfaceTint {
     /// The word of a chosen tab that reads `pillTarget` on the pill over
     /// every one of `grounds`: the tone where it does, else the tone moved
     /// toward black or white, whichever reads further on the first pill, by
-    /// the smallest share that reads on all of them.
+    /// the smallest share that reads on all of them. The pill keeps the
+    /// tone; only the word moves. The one form of the word.
     static func pillWord(_ tone: [Double], grounds: [[Double]]) -> [Double] {
         guard tone.count >= 3, let first = grounds.first, first.count >= 3 else { return tone }
         let pills = grounds.filter { $0.count >= 3 }.map { ground in

@@ -177,18 +177,18 @@ struct SurfaceTintTests {
         let white = [1.0, 1.0, 1.0], black = [0.0, 0.0, 0.0]
         for type in [MediaType.audiobooks, .podcasts, .music, .radio] {
             let tone = try #require(SurfaceTint.tone(type, dark: false))
-            let word = SurfaceTint.pillWord(tone, ground: white)
+            let word = SurfaceTint.pillWord(tone, grounds: [white])
             #expect(Self.contrast(word, Self.pill(tone, ground: white)) >= TextContrast.readable, "\(type) light")
         }
         // The system's tones of the dark appearance: orange, purple, red, cyan.
         let darkTones: [[Double]] = [[1.0, 0.624, 0.039], [0.749, 0.353, 0.949], [1.0, 0.271, 0.227], [0.392, 0.824, 1.0]]
         for tone in darkTones {
-            let word = SurfaceTint.pillWord(tone, ground: black)
+            let word = SurfaceTint.pillWord(tone, grounds: [black])
             #expect(Self.contrast(word, Self.pill(tone, ground: black)) >= TextContrast.readable, "\(tone) dark")
         }
         // A word that reads on its pill keeps its colour.
         let ink = [0.0, 0.0, 0.0]
-        #expect(SurfaceTint.pillWord(ink, ground: white) == ink)
+        #expect(SurfaceTint.pillWord(ink, grounds: [white]) == ink)
     }
 
     @Test("one way to the word of a chosen tab: the form over the grounds, the one the app calls", .needsTheSources)
