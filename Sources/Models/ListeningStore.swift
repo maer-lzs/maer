@@ -785,7 +785,7 @@ nonisolated enum ListeningStore {
         return true
     }
 
-    /// The defaults a kept write is done again in. Unchecked because
+    /// The defaults a kept write is done again in: unchecked because
     /// UserDefaults is safe to use from any thread and the box only carries
     /// it into the kept closure.
     private struct KeptDefaults: @unchecked Sendable {
