@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Playlists save with a broken duration.** A title whose source reports
+no usable length no longer stops your playlists from being saved; the
+entry is kept without a length.
+
 **The bar stays readable over light covers in the dark.** In the dark
 appearance the tab bar, the mini player and the search button lay a dark
 layer under their words, so the tabs and the title of what plays stay

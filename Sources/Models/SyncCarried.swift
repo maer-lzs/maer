@@ -18,8 +18,12 @@ nonisolated struct CarriedItem: Codable, Hashable, Sendable {
     var title: String
     /// Artist, author or show, whatever the source calls it.
     var subtitle: String?
-    /// Seconds, when the source states one.
-    var duration: Double?
+    /// Seconds, when the source states one. Only a finite number of seconds
+    /// from zero up is carried: the rows' encoder throws at NaN and infinity
+    /// before the transaction, and the whole write of the lists was lost.
+    var duration: Double? {
+        didSet { if let duration, !Self.isSeconds(duration) { self.duration = nil } }
+    }
     /// A public cover address, or nil.
     var coverURL: String?
     /// The namespace of the id (`lva:`, `sub:` …), or `library` for a
@@ -31,10 +35,13 @@ nonisolated struct CarriedItem: Codable, Hashable, Sendable {
         self.id = id
         self.title = title
         self.subtitle = subtitle
-        self.duration = duration
+        self.duration = duration.flatMap { Self.isSeconds($0) ? $0 : nil }
         self.coverURL = coverURL
         self.source = source ?? SyncCarried.source(of: id)
     }
+
+    /// Whether a value is a duration the rows can store: finite, not negative.
+    static func isSeconds(_ value: Double) -> Bool { value.isFinite && value >= 0 }
 }
 
 /// Why an entry cannot be played on THIS device. A reason, never silence:
