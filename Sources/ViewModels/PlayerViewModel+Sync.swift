@@ -594,6 +594,14 @@ extension PlayerViewModel {
         guard let item else { return }
         do {
             let fresh = try await provider.fetchItemDetail(itemId: item.id)
+            // The answer travelled. A model stopped meanwhile, or one that
+            // holds another title, takes nothing from it: on iOS a title
+            // change builds a new model and stops this one, and the answer
+            // belongs to neither.
+            guard !isStopped, self.item?.id == item.id else {
+                Logger.player.notice("RECONCILE stale answer dropped item=\(item.id, privacy: .private(mask: .hash)) stopped=\(self.isStopped)")
+                return
+            }
             // The server has spoken. Whatever it said. That RESOLVES the
             // start: even "it knows nothing" is an answer, and a genuinely new
             // book must be able to report progress. An answer that closes an
