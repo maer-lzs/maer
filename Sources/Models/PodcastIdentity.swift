@@ -151,7 +151,18 @@ nonisolated enum PodcastIdentity {
         stableHash(maskedFeedURL(normalizeFeedURL(feedURL)))
     }
 
-    nonisolated static func sameShow(_ a: PodcastShow, _ b: PodcastShow) -> Bool { true }
+    /// Whether two shows behind one masked address are one show: the same
+    /// title (trimmed, without case), or at least one episode in common by
+    /// its original guid. Two private shows whose addresses differ only in a
+    /// secret's value are two shows and stay two.
+    nonisolated static func sameShow(_ a: PodcastShow, _ b: PodcastShow) -> Bool {
+        func title(_ show: PodcastShow) -> String {
+            show.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }
+        if !title(a).isEmpty, title(a) == title(b) { return true }
+        let guids = Set(a.episodes.map { originalGuid($0.guid) })
+        return b.episodes.contains { guids.contains(originalGuid($0.guid)) }
+    }
 
     /// Pure migration core (testable): re-key ids/guids, report every progress
     /// move via `moveProgress(old, new)`, dedupe shows of the same feed.
@@ -210,6 +221,9 @@ nonisolated enum PodcastIdentity {
                 continue
             }
             guard var survivor = byKey[survivorKey], let loser = byKey[key] else { continue }
+            // Only twins of one show collapse: two private shows behind one
+            // masked address stay two (`sameShow`).
+            guard sameShow(survivor, loser) else { continue }
             // The fuller entry survives (its URL carries the current token).
             if loser.episodes.count > survivor.episodes.count {
                 var newSurvivor = loser

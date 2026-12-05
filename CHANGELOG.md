@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Two private shows from one provider stay two.** Two subscriptions whose
+private links differ only in their secret part are no longer folded into
+one at start when they are different shows; only a renewed link of the
+same show is.
+
 **CarPlay lists come up sooner.** CarPlay now loads the covers of a row,
 a playlist's picture and the shows' pictures together instead of one
 after another.
