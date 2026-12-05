@@ -22,8 +22,9 @@ struct ImportSummaryLineTests {
         result.paidSkipped = 5
         result.progressApplied = 7
         result.serverUnread = true
+        result.showsInSource = 20
         let line = result.summary(read: 15, states: 9)
-        #expect(line == "read=15 followed=3 already=2 onServer=1 notReached=4 paid=5 states=9 applied=7 serverUnread=true")
+        #expect(line == "read=15 followed=3 already=2 onServer=1 notReached=4 paid=5 states=9 applied=7 serverUnread=true inSource=20")
         #expect(!line.contains("http"))
     }
 

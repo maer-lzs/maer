@@ -200,6 +200,8 @@ nonisolated enum ForeignStateMatcher {
 /// What a foreign library holds, counted for the preview before anything
 /// is applied. Pure, so the surface shows measured numbers.
 nonisolated struct ForeignImportPreview: Sendable, Equatable {
+    static func namesNoFollowedShow(feeds: Int, inSource: Int?) -> Int? { nil }
+
     var shows = 0
     var alreadySubscribed = 0
     /// Shows subscribed on Audiobookshelf and not here.

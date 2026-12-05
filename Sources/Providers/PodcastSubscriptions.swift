@@ -1746,6 +1746,7 @@ final class PodcastSubscriptions: ObservableObject {
         var stoppedAt: Int?
         /// Feeds never asked because the run stopped first.
         var notAsked = 0
+        var showsInSource: Int?
 
         /// The import's one summary line: numbers only, no address.
         func summary(read: Int, states: Int) -> String {
