@@ -119,12 +119,38 @@ nonisolated enum SurfaceTint {
         return mixed(high)
     }
 
-    static let pillTarget = TextContrast.readable
+    /// What the word reaches on its pill: 4.5:1 with room, since the
+    /// rendered ground is never exactly the one reckoned with.
+    static let pillTarget = TextContrast.readable + 0.1
 
-    static func pillGrounds(dark: Bool) -> [[Double]] { dark ? [[0, 0, 0]] : [[1, 1, 1]] }
+    /// The grounds the bar can lay under a pill, by appearance. Measured in
+    /// the pictures of 05.12.2026: the light glass sat near 0.99, the dark
+    /// one (with its scrim) near 0.15; the word must read on the pure end
+    /// and on a ground a little further in.
+    static func pillGrounds(dark: Bool) -> [[Double]] {
+        dark ? [[0, 0, 0], [0.16, 0.16, 0.16]] : [[1, 1, 1], [0.96, 0.96, 0.96]]
+    }
 
+    /// The word of a chosen tab that reads `pillTarget` on the pill over
+    /// every one of `grounds`: the tone where it does, else the tone moved
+    /// toward black or white, whichever reads further on the first pill, by
+    /// the smallest share that reads on all of them.
     static func pillWord(_ tone: [Double], grounds: [[Double]]) -> [Double] {
-        pillWord(tone, ground: grounds.first ?? [1, 1, 1])
+        guard tone.count >= 3, let first = grounds.first, first.count >= 3 else { return tone }
+        let pills = grounds.filter { $0.count >= 3 }.map { ground in
+            (0..<3).map { ground[$0] * (1 - pillOpacity) + tone[$0] * pillOpacity }
+        }
+        func reads(_ word: [Double]) -> Bool { pills.allSatisfy { contrast(word, $0) >= pillTarget } }
+        guard !reads(tone) else { return tone }
+        let end: [Double] = contrast([0, 0, 0], pills[0]) >= contrast([1, 1, 1], pills[0]) ? [0, 0, 0] : [1, 1, 1]
+        func mixed(_ share: Double) -> [Double] { (0..<3).map { tone[$0] + (end[$0] - tone[$0]) * share } }
+        guard reads(end) else { return end }
+        var low = 0.0, high = 1.0
+        for _ in 0..<30 {
+            let mid = (low + high) / 2
+            if reads(mixed(mid)) { high = mid } else { low = mid }
+        }
+        return mixed(high)
     }
 
     /// The WCAG contrast of two colours, lighter over darker.

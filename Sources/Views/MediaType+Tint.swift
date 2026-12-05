@@ -57,7 +57,7 @@ extension MediaType {
                 return UIColor(red: own[0], green: own[1], blue: own[2], alpha: 1)
             }
             let tone = own ?? components(system.resolvedColor(with: traits))
-            let word = SurfaceTint.pillWord(tone, ground: dark ? [0, 0, 0] : [1, 1, 1])
+            let word = SurfaceTint.pillWord(tone, grounds: SurfaceTint.pillGrounds(dark: dark))
             return UIColor(red: word[0], green: word[1], blue: word[2], alpha: 1)
         }
     }
