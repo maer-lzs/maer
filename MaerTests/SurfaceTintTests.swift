@@ -166,5 +166,63 @@ struct SurfaceTintTests {
         let player = try FetchAnswerTests.squeezedSource("Sources/Views/PlayerView.swift")
         #expect(player.contains("} message: { words in Text(words.message) } .tint(Self.decisionText(dark: colorScheme == .dark))"))
     }
+
+    static func contrast(_ a: [Double], _ b: [Double]) -> Double {
+        let la = TextContrast.luminance(red: a[0], green: a[1], blue: a[2])
+        let lb = TextContrast.luminance(red: b[0], green: b[1], blue: b[2])
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    /// The pill of a chosen tab: its tone at the pill's opacity over the
+    /// bar's ground.
+    static func pill(_ tone: [Double], ground: [Double]) -> [Double] {
+        (0..<3).map { ground[$0] * (1 - SurfaceTint.pillOpacity) + tone[$0] * SurfaceTint.pillOpacity }
+    }
+
+    @Test("the word of a chosen tab reads 4.5:1 on its own pill, light and dark, and a word that reads stays")
+    func theTabWordReadsOnItsPill() throws {
+        let white = [1.0, 1.0, 1.0], black = [0.0, 0.0, 0.0]
+        for type in [MediaType.audiobooks, .podcasts, .music, .radio] {
+            let tone = try #require(SurfaceTint.tone(type, dark: false))
+            let word = SurfaceTint.pillWord(tone, ground: white)
+            #expect(Self.contrast(word, Self.pill(tone, ground: white)) >= TextContrast.readable, "\(type) light")
+        }
+        // The system's tones of the dark appearance: orange, purple, red, cyan.
+        let darkTones: [[Double]] = [[1.0, 0.624, 0.039], [0.749, 0.353, 0.949], [1.0, 0.271, 0.227], [0.392, 0.824, 1.0]]
+        for tone in darkTones {
+            let word = SurfaceTint.pillWord(tone, ground: black)
+            #expect(Self.contrast(word, Self.pill(tone, ground: black)) >= TextContrast.readable, "\(tone) dark")
+        }
+        // A word that reads on its pill keeps its colour.
+        let ink = [0.0, 0.0, 0.0]
+        #expect(SurfaceTint.pillWord(ink, ground: white) == ink)
+    }
+
+    @Test("the podcasts take the violet in the light appearance, and no switch for it is left", .needsTheSources)
+    func thePodcastsTakeTheViolet() throws {
+        #expect(SurfaceTint.tone(.podcasts, dark: false) == Self.rgb(0xA64AD8))
+        let tints = try FetchAnswerTests.squeezedSource("Sources/Views/MediaType+Tint.swift")
+        #expect(!tints.contains("colourPreviewViolet"))
+        #expect(!tints.contains("violet:"))
+    }
+
+    @Test("the bar draws the chosen word in its own colour and the pill in the tone", .needsTheSources)
+    func theBarDrawsTheWordInItsOwnColour() throws {
+        let bar = try FetchAnswerTests.squeezedSource("Sources/Views/MediaTabBar.swift")
+        #expect(bar.contains(".foregroundStyle(selected == cell.id ? cell.wordTint : Color.primary)"))
+        #expect(bar.contains(".fill(cell.tint.opacity(SurfaceTint.pillOpacity))"))
+        #expect(bar.contains("wordTint: SurfaceTint.wordColor(.tab(type), neutral: .primary)"))
+        let library = try FetchAnswerTests.squeezedSource("Sources/Views/LibraryView.swift")
+        #expect(library.contains("wordTint: SurfaceTint.wordColor(.tab(scope.tab), neutral: .primary)"))
+    }
+
+    @Test("the inventory row of the type colours says what was chosen and names the word on the pill", .needsTheSources)
+    func theInventoryNamesTheChoice() throws {
+        let rows = try String(contentsOf: SourceTree.root.appendingPathComponent("docs/components.md"), encoding: .utf8)
+            .split(separator: "\n").map(String.init)
+        let row = try #require(rows.first { $0.hasPrefix("| **Typfarben") })
+        #expect(row.contains("`SurfaceTint.pillWord`"))
+        #expect(row.contains("#A64AD8"))
+    }
 }
 #endif

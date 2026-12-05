@@ -95,6 +95,10 @@ nonisolated enum SurfaceTint {
         }
     }
 
+    static let pillOpacity = 0.16
+
+    static func pillWord(_ tone: [Double], ground: [Double]) -> [Double] { tone }
+
     /// The WCAG contrast of two colours, lighter over darker.
     private static func contrast(_ a: [Double], _ b: [Double]) -> Double {
         let la = TextContrast.luminance(red: a[0], green: a[1], blue: a[2])
