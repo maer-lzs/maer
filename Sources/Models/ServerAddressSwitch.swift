@@ -150,4 +150,13 @@ nonisolated enum ServerAddressSwitch {
         let own = ["http": 80, "https": 443][scheme?.lowercased() ?? ""]
         return port.flatMap { $0 == own ? nil : $0 }
     }
+
+    /// The key under which the Subsonic client keeps a server's values
+    /// (`SubsonicClient.serverKey`): host, a foreign port and path as the
+    /// address spells them. Without the port it is the key kept before the
+    /// port belonged to it (`SubsonicKeyMove`).
+    nonisolated static func subsonicKey(of url: URL, withPort: Bool = true) -> String {
+        let port = withPort ? foreignPort(scheme: url.scheme, port: url.port).map { ":\($0)" } ?? "" : ""
+        return (url.host ?? "") + port + url.path
+    }
 }

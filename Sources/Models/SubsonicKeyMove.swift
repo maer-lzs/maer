@@ -4,19 +4,51 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 
 /// The values a Subsonic server keeps under its key, taken from the key
-/// without the port to the key with it.
+/// without the port to the key with it. Since the port belongs to the key
+/// (`ServerAddressSwitch.subsonicKey`), a server at a port that is not the default
+/// of its scheme found its sign-in mode, the key offer, its type, its
+/// version and the rekey marker under the old key and started without
+/// them. The start takes them over once, before the first client is built.
 nonisolated enum SubsonicKeyMove {
+    /// Every value kept per server key. `subsonicApiVersion.` is kept per
+    /// host alone and is not one of them.
+    static let prefixes = ["subsonicSignIn.", "subsonicKeyOffered.", "subsonicType.",
+                           "subsonicServerVersion.", "navidromeRekeyed."]
+
     /// One value's way from its old key to its new one.
     struct Move: Equatable, Sendable {
         let from: String
         let to: String
     }
 
-    static func moves(address: String) -> [Move] { [] }
+    /// The moves for a stored address: none at the default port of its
+    /// scheme, where the key stayed the same, and none for an address that
+    /// does not read.
+    static func moves(address: String) -> [Move] {
+        guard let url = ServerAddressSwitch.address(of: address),
+              ServerAddressSwitch.foreignPort(scheme: url.scheme, port: url.port) != nil else { return [] }
+        let old = ServerAddressSwitch.subsonicKey(of: url, withPort: false)
+        let new = ServerAddressSwitch.subsonicKey(of: url)
+        return prefixes.map { Move(from: $0 + old, to: $0 + new) }
+    }
 
+    /// Copies each value whose new key is empty; the old key stays, it is
+    /// also the key of the same host at its default port. A second run
+    /// finds every new key set and changes nothing.
     @discardableResult
     static func run(address: String = AppStorageKeys.subsonicServerURLValue,
-                    defaults: UserDefaults = AppStorageKeys.store) -> [Move] { [] }
+                    defaults: UserDefaults = AppStorageKeys.store) -> [Move] {
+        var done: [Move] = []
+        for move in moves(address: address) {
+            guard defaults.object(forKey: move.to) == nil,
+                  let kept = defaults.object(forKey: move.from) else { continue }
+            defaults.set(kept, forKey: move.to)
+            Logger.music.notice("SUBSONIC key moved \(move.from, privacy: .private(mask: .hash)) to \(move.to, privacy: .private(mask: .hash))")
+            done.append(move)
+        }
+        return done
+    }
 }

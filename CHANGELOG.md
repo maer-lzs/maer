@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**A Subsonic server at its own port keeps its settings.** A server reached
+at a port that is not the default, such as Navidrome at :4533, keeps its
+chosen sign in, its type and its version after the update that put the
+port into the server's key. Before, it started as if it were new: a key
+sign in fell back to the token until it was chosen again.
+
 **The station name instead of itself as a song.** When a radio station
 sends its own name as the song title, the player, the lock screen and the
 car show the station name as when no song is playing, not the name twice,

@@ -74,8 +74,7 @@ struct SubsonicClient {
     /// so two services on one host stay two. At the default port the key
     /// is the one kept before the port belonged to it.
     nonisolated static func serverKey(for url: URL) -> String {
-        let port = ServerAddressSwitch.foreignPort(scheme: url.scheme, port: url.port).map { ":\($0)" } ?? ""
-        return (url.host ?? "") + port + url.path
+        ServerAddressSwitch.subsonicKey(of: url)
     }
 
     /// Every envelope names its server, an error envelope too. The first

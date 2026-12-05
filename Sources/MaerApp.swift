@@ -255,6 +255,9 @@ struct MaerApp: App {
         UITestSeed.applySourcesOnIfRequested()
         FrameProbe.shared.startIfRequested()
         #endif
+        // A Subsonic server at a foreign port finds what it kept under the
+        // key without the port, before the first client reads it.
+        SubsonicKeyMove.run()
         // The widget's play command runs in this process, also when the
         // system starts it in the background for the command alone.
         ResumeListeningIntent.handler = { itemId in
