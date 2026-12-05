@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**The bar stays readable over light covers in the dark.** In the dark
+appearance the tab bar, the mini player and the search button lay a dark
+layer under their words, so the tabs and the title of what plays stay
+readable when a light cover lies behind the glass.
+
 **Each tab in its own colour.** Audiobooks, Podcasts, Music and Radio
 carry their colour on buttons, switches, progress and the chosen tab:
 orange, violet, red and cyan, in the light appearance darker tones that

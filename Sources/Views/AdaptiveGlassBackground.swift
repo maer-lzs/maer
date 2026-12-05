@@ -98,13 +98,18 @@ struct AdaptiveGlassBackground<S: Shape>: ViewModifier {
         // expensive glass rendering. Without it every subview contributes its
         // own layer to the effect's input and the morph multiplies offscreen
         // passes (measured 8 → 116+ with 256–328 ms single render frames).
+        // In the dark appearance a scrim lies between the glass and what it
+        // carries (`GlassScrim`): over light content the glass alone left
+        // white words below 4.5:1. It is part of the one flattened layer.
         if let morphID, let morphNamespace {
             content
+                .background(shape.fill(Color.black.opacity(GlassScrim.opacity(dark: isDark))))
                 .compositingGroup()
                 .glassEffect(.regular, in: shape)
                 .glassEffectID(morphID, in: morphNamespace)
         } else {
             content
+                .background(shape.fill(Color.black.opacity(GlassScrim.opacity(dark: isDark))))
                 .compositingGroup()
                 .glassEffect(.regular, in: shape)
         }
