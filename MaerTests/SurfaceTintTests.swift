@@ -191,6 +191,13 @@ struct SurfaceTintTests {
         #expect(SurfaceTint.pillWord(ink, ground: white) == ink)
     }
 
+    @Test("one way to the word of a chosen tab: the form over the grounds, the one the app calls", .needsTheSources)
+    func oneWayToTheWord() throws {
+        let tint = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Models/SurfaceTint.swift"))
+        #expect(tint.components(separatedBy: "static func pillWord(").count - 1 == 1, "a second form of the word without a caller")
+        #expect(tint.contains("static func pillWord(_ tone: [Double], grounds: [[Double]]) -> [Double]"))
+    }
+
     /// Measured in the pictures: the bar's ground is not pure white or
     /// black. The light ground sat near 0.99, the dark one near 0.15, and a
     /// word made exactly 4.5:1 against a pure ground fell to 4.42 (light,
