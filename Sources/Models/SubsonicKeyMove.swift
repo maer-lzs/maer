@@ -18,5 +18,5 @@ nonisolated enum SubsonicKeyMove {
 
     @discardableResult
     static func run(address: String = AppStorageKeys.subsonicServerURLValue,
-                    defaults: UserDefaults = .standard) -> [Move] { [] }
+                    defaults: UserDefaults = AppStorageKeys.store) -> [Move] { [] }
 }
