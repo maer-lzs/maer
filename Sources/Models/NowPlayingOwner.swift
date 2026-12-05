@@ -5,7 +5,12 @@
 
 import Foundation
 
-/// Which player model may clear the lock screen when it stops.
+/// Which player model may clear the lock screen when it stops: the one that
+/// wrote it last, or any while nobody claims it. An older model that stops
+/// later, as the player an overtaken open built, leaves the newer session's
+/// lock screen standing.
 nonisolated enum NowPlayingOwner {
-    static func clears(stopping: ObjectIdentifier, lastWriter: ObjectIdentifier?) -> Bool { true }
+    static func clears(stopping: ObjectIdentifier, lastWriter: ObjectIdentifier?) -> Bool {
+        lastWriter == nil || lastWriter == stopping
+    }
 }

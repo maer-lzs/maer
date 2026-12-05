@@ -301,6 +301,7 @@ extension PlayerViewModel {
                                                    elapsed: playbackSpan.elapsed(absolute: currentTime),
                                                    at: Date().timeIntervalSince1970)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        Self.nowPlayingWriter = ObjectIdentifier(self)
         PerfSignpost.nowPlaying(newArtwork: builtArtwork)
     }
 

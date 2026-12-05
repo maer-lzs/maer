@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**The lock screen keeps what plays after quick taps.** Tapping one title
+after another in quick succession no longer leaves the lock screen and
+the car empty while the last title plays.
+
 **No endless loading after a quick second tap.** When you tap a second
 title while the first one still loads, and the second cannot play
 offline, the player no longer keeps showing that it loads.

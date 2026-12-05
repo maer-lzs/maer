@@ -2524,8 +2524,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
         syncTask?.cancel()
         sleepTask?.cancel()
         endChapterEntry()
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        // The lock screen is cleared only by the model that wrote it last
+        // (`NowPlayingOwner`): an older model stopping later leaves the
+        // newer session's lock screen standing.
+        if NowPlayingOwner.clears(stopping: ObjectIdentifier(self), lastWriter: Self.nowPlayingWriter) {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            Self.nowPlayingWriter = nil
+        }
     }
+
+    /// The model that wrote the lock screen last.
+    static var nowPlayingWriter: ObjectIdentifier?
 }
 
 extension PlayerViewModel {
