@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**An AntennaPod file with a broken number no longer closes Mär.** A
+position or length in the file that is not a real number is now read as
+missing, and the rest of the file is imported as usual.
+
 **An import that subscribes nothing says why.** When a podcast file names
 shows but follows none of them, the import no longer just shows 0: it
 says that none is followed there, and that listening progress is applied
