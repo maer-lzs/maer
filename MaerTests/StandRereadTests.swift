@@ -18,7 +18,7 @@ import Synchronization
 struct StandRereadTests {
     /// A table whose first `failing` reads fail, then answers `rows`;
     /// nil for `rows` answers no database.
-    final class FlakyTable: Sendable {
+    nonisolated final class FlakyTable: Sendable {
         let reads = Mutex(0)
         let failing: Int
         let rows: ListeningStore.Stock?
@@ -30,7 +30,7 @@ struct StandRereadTests {
         }
     }
 
-    final class Heard: Sendable {
+    nonisolated final class Heard: Sendable {
         let wrote = Mutex<[String]>([])
     }
 
