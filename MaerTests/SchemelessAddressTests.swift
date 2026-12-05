@@ -91,6 +91,57 @@ struct SchemelessAddressTests {
                 "the config reads the address on its own")
         let readiness = try FetchAnswerTests.squeezedSource("Sources/Models/SourceReadiness.swift")
         #expect(readiness.contains("if ServerAddressSwitch.address(of: address) == nil { return .unreadableAddress }"))
+        let pinchflat = try FetchAnswerTests.squeezedSource("Sources/Networking/PinchflatClient.swift")
+        #expect(pinchflat.contains("nonisolated static func normalizedServerURL(from raw: String) -> URL? { ServerAddressSwitch.address(of: raw) }"),
+                "Pinchflat reads by the one rule")
+    }
+
+    @Test("gpodder names an unreadable address with the sentence of SourceReadiness, an empty one as before")
+    func gpodderNamesAnUnreadableAddress() {
+        let unreadable = SourceReadiness.unreadableAddress.sentence
+        #expect(GPodderSync.notReadySentence(address: "https://", username: "u") == unreadable)
+        #expect(GPodderSync.notReadySentence(address: "://x", username: "u") == unreadable)
+        let before = String(localized: "Please fill in server, username and password.")
+        #expect(GPodderSync.notReadySentence(address: "", username: "u") == before)
+        #expect(GPodderSync.notReadySentence(address: "  ", username: "u") == before)
+        #expect(GPodderSync.notReadySentence(address: "gpodder.example", username: "") == before,
+                "a readable address without a config is the old case")
+    }
+
+    @Test("the three requests of gpodder without a config ask the one sentence", .needsTheSources)
+    func gpodderAsksTheRuleEverywhere() throws {
+        let gpodder = try FetchAnswerTests.squeezedSource("Sources/Networking/GPodderSync.swift")
+        let asked = "guard let config else { return Self.notReadySentence(address: AppStorageKeys.gpodderServerURLValue, username: AppStorageKeys.gpodderUsernameValue) }"
+        #expect(gpodder.components(separatedBy: asked).count - 1 == 3, "test, conflict resolution and continuing ask the rule")
+        #expect(gpodder.components(separatedBy: "String(localized: \"Please fill in server, username and password.\")").count - 1 == 1,
+                "the sentence stands once, in the rule")
+    }
+
+    @Test("Pinchflat reads an address as the one rule does, an empty scheme too")
+    func pinchflatReadsByTheOneRule() {
+        for typed in ["tube.x.y", "  tube.x.y/a ", "http://h:8945", "https://h/", "h:8945", "https://", "   ", "://x"] {
+            #expect(PinchflatClient.normalizedServerURL(from: typed) == ServerAddressSwitch.address(of: typed), "\(typed) reads otherwise")
+        }
+        #expect(PinchflatClient.normalizedServerURL(from: "://x") == nil, "an empty scheme names no server")
+    }
+
+    @Test("Pinchflat says the sentence of SourceReadiness, its own left the catalog", .needsTheSources)
+    func pinchflatSaysTheOneSentence() throws {
+        let page = try FetchAnswerTests.squeezedSource("Sources/Views/PodcastSourceView.swift")
+        #expect(page.contains("pinchflatStatus = SourceReadiness.unreadableAddress.sentence"))
+        let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"), encoding: .utf8)
+        #expect(!catalog.contains("\"That does not look like a server address.\""), "the old sentence stands nowhere and left the catalog")
+    }
+
+    @Test("the inventory names the unreadable address and writes the counterpart in German", .needsTheSources)
+    func theInventoryNamesTheRest() throws {
+        let inventory = try String(contentsOf: SourceTree.root.appendingPathComponent("docs/components.md"), encoding: .utf8)
+        let rows = inventory.split(separator: "\n").map(String.init)
+        let readiness = try #require(rows.first { $0.contains("Die Bereitschaft einer Quelle: `SourceReadiness`") })
+        #expect(readiness.contains("`.address`/`.unreadableAddress`/`.account`"))
+        let radio = try #require(rows.first { $0.hasPrefix("| `RadioMapping` · `ICYMetadata`") })
+        #expect(radio.contains("Android und Desktop: Sammelpunkt, ohne Gegenstueck bisher"))
+        #expect(!radio.contains("collection point"))
     }
 
     @Test("the sentence of an unreadable address stands in all five languages")

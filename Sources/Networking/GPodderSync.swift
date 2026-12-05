@@ -83,6 +83,11 @@ final class GPodderSync {
     /// the one reading of the forms, without a scheme as https.
     nonisolated static func baseURL(from stored: String) -> URL? { ServerAddressSwitch.address(of: stored) }
 
+    /// What a request says when no config can be built.
+    nonisolated static func notReadySentence(address: String, username: String) -> String {
+        String(localized: "Please fill in server, username and password.")
+    }
+
     /// Build the config from the stored credentials (nil if incomplete).
     private var config: GPodderConfig? {
         guard AppStorageKeys.gpodderConfigured,
