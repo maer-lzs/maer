@@ -106,11 +106,29 @@ struct PodcastServerSyncTests {
         #expect((off?.t ?? 0) > on.t, "the turn-off carries no newer stamp")
     }
 
+    @Test("the sources hear the turn-off: the last announcement after a settling sees the losing side off")
+    func theSourcesHearTheTurnOff() {
+        let cloud = UserChoiceFakeCloud()
+        let a = device(cloud, now: 1000)
+        let b = device(cloud, now: 2000)
+        defer { cleanup(a.suite); cleanup(b.suite) }
+        switchOn(AppStorageKeys.gpodderEnabled, on: a)
+        a.sync.reconcile()
+        switchOn(AppStorageKeys.absPodcastsEnabled, on: b)
+        b.sync.reconcile()
+        var heard: [Bool] = []
+        let defaults = a.defaults
+        a.sync.sourcesAdopted = { heard.append(defaults.bool(forKey: AppStorageKeys.gpodderEnabled)) }
+        a.sync.reconcile()
+        #expect(!a.defaults.bool(forKey: AppStorageKeys.gpodderEnabled), "the precondition: A settled")
+        #expect(heard.last == false, "the sources were last told with gpodder still on: \(heard)")
+    }
+
     @Test("both ways of adopting ask the rule after the adoption ended, and the turn-off says so in a line", .needsTheSources)
     func theSyncAsksTheRule() throws {
         let sync = try FetchAnswerTests.squeezedSource("Sources/Networking/UserChoiceCloudSync.swift")
-        #expect(sync.components(separatedBy: "isAdopting = false settlePodcastServers()").count - 1 == 2,
-                "the rule runs while the adoption still drops every statement")
+        #expect(sync.components(separatedBy: "isAdopting = false if settlePodcastServers() { sourcesAdopted() }").count - 1 == 2,
+                "the rule runs while the adoption still drops every statement, or a turn-off is not announced to the sources")
         #expect(sync.components(separatedBy: "settlePodcastServers() if UserChoiceCatalog.touchesSources(keys)").count - 1 == 0)
         #expect(sync.contains("CHOICE podcast servers settled"))
     }
