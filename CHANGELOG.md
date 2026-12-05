@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Mär Sync no longer overwrites newer playlists or choices.** When the
+answer to a save was lost on a bad connection and another device saved
+in the meantime, the next sync could put the older state back. Mär now
+merges again before it saves.
+
 **A title with an impossible length no longer hangs Mär.** When a server
 reports a length that is not a real number, the player shows only the
 real chapters. Very long titles keep their jump marks, spaced wider.
