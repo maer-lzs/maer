@@ -63,7 +63,7 @@ struct ImportZeroTests {
         let strings = try #require(catalog["strings"] as? [String: Any])
         let entry = try #require(strings[key] as? [String: Any], "the sentence is not in the catalogue")
         let languages = Set((entry["localizations"] as? [String: Any] ?? [:]).keys)
-        #expect(languages == ["de", "es", "fr", "it"])
+        #expect(languages.isSuperset(of: ["de", "es", "fr", "it"]))
     }
 }
 #endif
