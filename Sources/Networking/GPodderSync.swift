@@ -269,14 +269,19 @@ final class GPodderSync {
         cleared.save()
     }
 
-    /// Where the settings offer to disconnect gpodder. Empty shell.
+    /// Where the settings offer to disconnect gpodder: in the section of the
+    /// rest while gpodder rests after an account switch, signed in or not,
+    /// as before; signed in without that rest, in a section of its own at the
+    /// end of the page; else nowhere. Never twice.
     nonisolated static func disconnectPlace(signedIn: Bool, rest: GPodderRest) -> GPodderDisconnectPlace? {
-        nil
+        if rest == .restsAfterSwitch { return .inRest }
+        return signedIn ? .atBottom : nil
     }
 
-    /// Whether this device is signed in to gpodder. Empty shell.
+    /// Whether this device is signed in to gpodder: address and name are
+    /// stored. The caller passes the stored values, not the typed fields.
     nonisolated static func isSignedIn(address: String, name: String) -> Bool {
-        false
+        !address.isEmpty && !name.isEmpty
     }
 
     /// Whether gpodder may run (`GPodderRest.runs`).

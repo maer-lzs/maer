@@ -28,9 +28,17 @@ struct GPodderSettingsView: View {
     @State private var confirmsContinue = false
     @State private var confirmsDisconnect = false
 
+    /// Where the page offers to disconnect, read from what is stored, not
+    /// from the typed fields; read again with every state the page changes.
+    private var disconnectPlace: GPodderDisconnectPlace? {
+        GPodderSync.disconnectPlace(
+            signedIn: GPodderSync.isSignedIn(address: AppStorageKeys.gpodderServerURLValue, name: AppStorageKeys.gpodderUsernameValue),
+            rest: rest)
+    }
+
     var body: some View {
         Form {
-            if rest == .restsAfterSwitch, let sentence = rest.sentence {
+            if disconnectPlace == .inRest, let sentence = rest.sentence {
                 Section {
                     HintLine(systemImage: "pause.circle") { Text(sentence) }
                     Button("Continue with this account…") { confirmsContinue = true }
@@ -151,6 +159,16 @@ struct GPodderSettingsView: View {
                     if stored.warning != nil {
                         Text("The subscription guard blocked an implausible mass removal. This warning stays until the next clean sync.")
                     }
+                }
+            }
+
+            // Signed in without a rest: the way out at the end of the page,
+            // the same question and action as in the rest.
+            if disconnectPlace == .atBottom {
+                Section {
+                    Button("Disconnect gpodder", role: .destructive) { confirmsDisconnect = true }
+                        .disabled(isSyncing)
+                        .accessibilityIdentifier("gpodder-disconnect")
                 }
             }
         }
