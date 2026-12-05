@@ -1746,6 +1746,8 @@ final class PodcastSubscriptions: ObservableObject {
         var stoppedAt: Int?
         /// Feeds never asked because the run stopped first.
         var notAsked = 0
+
+        func summary(read: Int, states: Int) -> String { "" }
     }
 
     struct Unreached: Identifiable, Equatable {
