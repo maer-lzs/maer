@@ -5,7 +5,9 @@
 
 #if canImport(Testing)
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 @testable import Maer
 
 /// Which colour a surface carries, for the view of the type colours: a
@@ -77,6 +79,17 @@ struct SurfaceTintTests {
         #expect(TextContrast.againstWhite(red: violet[0], green: violet[1], blue: violet[2]) >= TextContrast.readable)
         #expect(SurfaceTint.tone(.audiobooks, dark: false, violet: true) == Self.rgb(0xB2621C), "violet only moves the podcasts")
         #expect(SurfaceTint.tone(.home, dark: false) == nil, "Start has no colour of its own")
+    }
+
+    @Test("a type colour resolves off the main actor, as SwiftUI resolves it while drawing")
+    func theTypeColourResolvesAnywhere() async {
+        let tint = await MainActor.run { UIColor(MediaType.podcasts.tint) }
+        let rgb = await Task.detached { () -> [Double] in
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            tint.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)).getRed(&r, green: &g, blue: &b, alpha: &a)
+            return [r, g, b].map(Double.init)
+        }.value
+        #expect(zip(rgb, Self.rgb(0xC22ED6)).allSatisfy { abs($0 - $1) < 0.01 }, "the light tone of the podcasts")
     }
 
     @Test("in the dark appearance every type keeps the system's light tone")
