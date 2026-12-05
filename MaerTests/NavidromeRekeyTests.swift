@@ -660,12 +660,20 @@ struct NavidromeRekeyTests {
     func oneReadingOfTheServerAddress() {
         let previous = AppStorageKeys.subsonicServerURLValue
         defer { AppStorageKeys.subsonicServerURLValue = previous }
-        for setting in ["//music.example/rest", "music.example/rest", "  "] {
+        for setting in ["//music.example/rest", "  "] {
             AppStorageKeys.subsonicServerURLValue = setting
             #expect(SubsonicClient(serverURL: setting, username: "hoerer", password: "geheim-42") == nil)
             #expect(SubsonicProvider.serverAddress(setting) == nil)
             #expect(SubsonicProvider.configuredServerKey == nil, "a key without a client for \(setting)")
         }
+        // Without a scheme the one reading takes https (G-SCHEMELESS-FORM):
+        // client, server key and list address still agree.
+        let plain = "music.example/rest"
+        AppStorageKeys.subsonicServerURLValue = plain
+        let plainClient = SubsonicClient(serverURL: plain, username: "hoerer", password: "geheim-42")
+        #expect(plainClient?.baseURL.absoluteString == "https://music.example/rest")
+        #expect(plainClient?.baseURL == SubsonicProvider.serverAddress(plain))
+        #expect(SubsonicProvider.configuredServerKey == "music.example/rest")
         let setting = " https://music.example/rest "
         AppStorageKeys.subsonicServerURLValue = setting
         let client = SubsonicClient(serverURL: setting, username: "hoerer", password: "geheim-42")
@@ -791,7 +799,9 @@ struct NavidromeRekeyTests {
         let address = try #require(SubsonicProvider.serverAddress(setting))
         #expect(SubsonicProvider.songCatalogName(forAddress: address) == SubsonicProvider.songCatalogName(for: client),
                 "without a client the pass looks for another file than the client wrote")
-        #expect(SubsonicProvider.serverAddress("music") == nil, "an address without a scheme names no list")
+        #expect(SubsonicProvider.serverAddress("music")?.absoluteString == "https://music",
+                "an address without a scheme names the list of its https server")
+        #expect(SubsonicProvider.serverAddress("https://") == nil, "an address without a host names no list")
     }
 
     /// An interrupted download (a folder without a mark, kept for resume)
