@@ -533,6 +533,13 @@ final class PlayerCoordinator: ObservableObject {
         // (pure, tested): the same title already on its way answers nil.
         guard let generation = openGate.begin(itemId: item.id, restart: restart, autoplay: autoplay) else { return }
         defer { openGate.finish(generation) }
+        // Only the CURRENT open ends the loading, at every way out: an open
+        // it overtook may have set it and finds itself stale. A stale open
+        // returning while a newer one still loads would otherwise leave the
+        // player with no session, no load and no error; a newer open that
+        // returns before its own load (offline, a title not on the device)
+        // ended nothing and left the older open's loading standing.
+        defer { if openGate.isCurrent(generation) { isLoading = false } }
         // A restart must reload (start at 0) even if it's the active item. Don't
         // take the "already open, just resume" shortcut.
         if !restart, activeItem?.id == item.id, viewModel != nil {
@@ -586,11 +593,6 @@ final class PlayerCoordinator: ObservableObject {
         beginOwnSession(item, origin: origin)
         loadError = nil
         isLoading = true
-        // Only the CURRENT open ends the loading. A stale one returning
-        // while a newer one still loads left the player with no session,
-        // no load and no error, which is "nothing", and the player closes
-        // on nothing.
-        defer { if openGate.isCurrent(generation) { isLoading = false } }
 
         // Determine the item's source (server vs. local files): the session's
         // router (`route`), which a witness replaces with its own source.

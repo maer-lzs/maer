@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**No endless loading after a quick second tap.** When you tap a second
+title while the first one still loads, and the second cannot play
+offline, the player no longer keeps showing that it loads.
+
 **Playlists save with a broken duration.** A title whose source reports
 no usable length no longer stops your playlists from being saved; the
 entry is kept without a length.
