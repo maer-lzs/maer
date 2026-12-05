@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**CarPlay lists come up sooner.** CarPlay now loads the covers of a row,
+a playlist's picture and the shows' pictures together instead of one
+after another.
+
 **Play counts on Subsonic count each song once.** Opening Start while a
 song plays no longer adds another play of that song on your Subsonic or
 Navidrome server.

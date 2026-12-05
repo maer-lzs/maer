@@ -351,9 +351,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     /// The covers of playable titles; a tap plays the title.
     private func tiles(_ items: [LibraryItem]) async -> [Tile] {
+        let shown = Array(items.prefix(Int(CPMaximumNumberOfGridImages)))
+        // The covers side by side, in the order of the titles.
+        let images = await InOrderLoads.all(shown.map(\.id)) { [weak self] id in await self?.cover(forItemId: id) }
         var tiles: [Tile] = []
-        for item in items.prefix(Int(CPMaximumNumberOfGridImages)) {
-            tiles.append(Tile(image: await cover(forItemId: item.id) ?? Self.noCover, title: item.title,
+        for (item, image) in zip(shown, images) {
+            tiles.append(Tile(image: image ?? Self.noCover, title: item.title,
                               subtitle: item.media?.metadata?.authorName) { [weak self] in
                 await self?.openTitle(item)
             })
@@ -384,10 +387,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// A list's picture from the covers of its titles, as its card shows
     /// them: four as a square of four, fewer as the first alone.
     private func mosaic(_ addresses: [URL]) async -> UIImage? {
-        var covers: [UIImage] = []
-        for address in addresses.prefix(4) {
-            if let cover = await thumbnail(address) { covers.append(cover) }
-        }
+        // The four covers side by side; the ones that load keep their order.
+        let loaded = await InOrderLoads.all(Array(addresses.prefix(4))) { [weak self] address in await self?.thumbnail(address) }
+        let covers = loaded.compactMap { $0 }
         guard let first = covers.first else { return nil }
         guard covers.count == 4 else { return first }
         let side = Self.coverSide
@@ -642,9 +644,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     private func pushShows() async {
         let shows = PodcastShowSources.active().prefix(Int(CPListTemplate.maximumItemCount))
+        // The shows' pictures side by side, in the order of the shows.
+        let images = await InOrderLoads.all(shows.map(\.artworkURL)) { [weak self] address in await self?.artwork(address) }
         var rows: [CPListItem] = []
-        for show in shows {
-            let image = await artwork(show.artworkURL)
+        for (show, image) in zip(shows, images) {
             let row = CPListItem(text: show.title, detailText: show.author, image: image)
             row.accessoryType = .disclosureIndicator
             row.handler = { [weak self] _, completion in
