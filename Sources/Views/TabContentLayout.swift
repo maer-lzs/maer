@@ -234,6 +234,8 @@ enum CardMetrics {
     /// two never drift apart (235 → 211, ×0.9).
     static let featuredCardWidth: CGFloat = 211
 
+    static let cornerInset: CGFloat = 12
+
     // containerRelativeFrame column counts for the HORIZONTAL card rows. The
     // responsive replacement of fixed pt widths (screen-relative slots + a
     // natural peek of the next card). Design dial: the counts are tuned on

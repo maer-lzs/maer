@@ -101,6 +101,8 @@ struct CardMarks: View {
         self.lock = lock
     }
 
+    static let edgePadding: CGFloat = 0
+
     var body: some View {
         let downloaded = downloads.isDownloaded(itemId: itemId)
         let availability = CoverAvailability.of(
