@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Each tab in its own colour.** Audiobooks, Podcasts, Music and Radio
+carry their colour on buttons, switches, progress and the chosen tab:
+orange, violet, red and cyan, in the light appearance darker tones that
+read on white. Start, search and settings stay neutral. The mini player
+and its ring take the colour of what plays, the large player stays white.
+The word of the chosen tab reads clearly on its tinted pill.
+
 **The large card names the chapter you hear.** The Keep Listening card of
 an audiobook now names the same chapter as the player and the mini player,
 also while the book plays and right after you switch to another book.

@@ -166,18 +166,24 @@ nonisolated struct TabBarCell: Identifiable, Equatable {
     let id: String
     let systemImage: String
     let label: String
+    /// The tone of the pill behind the chosen cell.
     let tint: Color
+    /// The chosen cell's word and symbol on that pill, 4.5:1 against it
+    /// (`SurfaceTint.pillWord`); the tint where none is given.
+    let wordTint: Color
 
-    init(id: String, systemImage: String, label: String, tint: Color) {
+    init(id: String, systemImage: String, label: String, tint: Color, wordTint: Color? = nil) {
         self.id = id
         self.systemImage = systemImage
         self.label = label
         self.tint = tint
+        self.wordTint = wordTint ?? tint
     }
 
     @MainActor init(mediaType type: MediaType) {
         self.init(id: "tab-\(type.rawValue)", systemImage: type.systemImage,
-                  label: type.label, tint: SurfaceTint.color(.tab(type), neutral: .primary))
+                  label: type.label, tint: SurfaceTint.color(.tab(type), neutral: .primary),
+                  wordTint: SurfaceTint.wordColor(.tab(type), neutral: .primary))
     }
 }
 
@@ -234,7 +240,7 @@ nonisolated private struct TabRowCandidate: View {
                     }
                     // Selected → the type's own tint; unselected → neutral. The
                     // colour appears only on the active selector, never always.
-                    .foregroundStyle(selected == cell.id ? cell.tint : Color.primary)
+                    .foregroundStyle(selected == cell.id ? cell.wordTint : Color.primary)
                     // The ONE capsule metric. Horizontal stays (that
                     // width is exactly the room the longest title needs),
                     // vertical is what grew.
@@ -251,7 +257,7 @@ nonisolated private struct TabRowCandidate: View {
                         // bar's end padding provides the same gap at the ends.
                         if !probing, selected == cell.id {
                             Capsule()
-                                .fill(cell.tint.opacity(0.16))
+                                .fill(cell.tint.opacity(SurfaceTint.pillOpacity))
                                 .matchedGeometryEffect(id: "activeTabPill", in: namespace)
                                 .padding(upright ? .horizontal : .vertical, Self.pillGap)
                         }

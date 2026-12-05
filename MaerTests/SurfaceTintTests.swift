@@ -67,17 +67,12 @@ struct SurfaceTintTests {
 
     @Test("in the light appearance each type tone carries white text and stands on white with 4.5:1")
     func lightTonesReachFourAndAHalf() throws {
-        let tones: [(MediaType, Int)] = [(.audiobooks, 0xB2621C), (.music, 0xE03135), (.podcasts, 0xC22ED6), (.radio, 0x00819C)]
+        let tones: [(MediaType, Int)] = [(.audiobooks, 0xB2621C), (.music, 0xE03135), (.podcasts, 0xA64AD8), (.radio, 0x00819C)]
         for (type, hex) in tones {
             let tone = try #require(SurfaceTint.tone(type, dark: false), "\(type) has a light tone")
             #expect(tone == Self.rgb(hex))
             #expect(TextContrast.againstWhite(red: tone[0], green: tone[1], blue: tone[2]) >= TextContrast.readable)
         }
-        // The violet of the view instead of the magenta, as a second picture.
-        let violet = try #require(SurfaceTint.tone(.podcasts, dark: false, violet: true))
-        #expect(violet == Self.rgb(0xA64AD8))
-        #expect(TextContrast.againstWhite(red: violet[0], green: violet[1], blue: violet[2]) >= TextContrast.readable)
-        #expect(SurfaceTint.tone(.audiobooks, dark: false, violet: true) == Self.rgb(0xB2621C), "violet only moves the podcasts")
         #expect(SurfaceTint.tone(.home, dark: false) == nil, "Start has no colour of its own")
     }
 
@@ -89,14 +84,13 @@ struct SurfaceTintTests {
             tint.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)).getRed(&r, green: &g, blue: &b, alpha: &a)
             return [r, g, b].map(Double.init)
         }.value
-        #expect(zip(rgb, Self.rgb(0xC22ED6)).allSatisfy { abs($0 - $1) < 0.01 }, "the light tone of the podcasts")
+        #expect(zip(rgb, Self.rgb(0xA64AD8)).allSatisfy { abs($0 - $1) < 0.01 }, "the light tone of the podcasts")
     }
 
     @Test("in the dark appearance every type keeps the system's light tone")
     func darkKeepsTheLightTone() {
         for type in MediaType.allCases {
             #expect(SurfaceTint.tone(type, dark: true) == nil)
-            #expect(SurfaceTint.tone(type, dark: true, violet: true) == nil)
         }
     }
 

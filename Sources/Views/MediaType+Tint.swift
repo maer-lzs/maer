@@ -27,29 +27,45 @@ extension MediaType {
         }
     }
 
+    /// The word of a chosen tab on its pill: the tint, moved where it does
+    /// not read 4.5:1 on the pill (`SurfaceTint.pillWord`). Start keeps the
+    /// primary colour, which reads on its grey pill.
+    var tabWord: Color {
+        switch self {
+        case .home: return .primary
+        case .audiobooks: return Color(uiColor: Self.dynamic(self, system: .systemOrange, onPill: true))
+        case .podcasts: return Color(uiColor: Self.dynamic(self, system: .systemPurple, onPill: true))
+        case .music: return Color(uiColor: Self.dynamic(self, system: .systemRed, onPill: true))
+        case .radio: return Color(uiColor: Self.dynamic(self, system: .systemCyan, onPill: true))
+        }
+    }
+
     private func toned(_ system: UIColor) -> Color {
-        Color(uiColor: Self.dynamic(self, system: system, violet: Self.previewsViolet))
+        Color(uiColor: Self.dynamic(self, system: system, onPill: false))
     }
 
     /// Built outside the main actor: SwiftUI resolves a dynamic colour on
     /// its render thread, and a closure isolated to the main actor traps there.
-    private nonisolated static func dynamic(_ type: MediaType, system: UIColor, violet: Bool) -> UIColor {
+    /// On the pill the colour is the word's, against the tone's pill over
+    /// the bar's ground: white in the light appearance, black in the dark.
+    private nonisolated static func dynamic(_ type: MediaType, system: UIColor, onPill: Bool) -> UIColor {
         UIColor { traits in
-            guard let tone = SurfaceTint.tone(type, dark: traits.userInterfaceStyle == .dark, violet: violet) else {
-                return system
+            let dark = traits.userInterfaceStyle == .dark
+            let own = SurfaceTint.tone(type, dark: dark)
+            guard onPill else {
+                guard let own else { return system }
+                return UIColor(red: own[0], green: own[1], blue: own[2], alpha: 1)
             }
-            return UIColor(red: tone[0], green: tone[1], blue: tone[2], alpha: 1)
+            let tone = own ?? components(system.resolvedColor(with: traits))
+            let word = SurfaceTint.pillWord(tone, ground: dark ? [0, 0, 0] : [1, 1, 1])
+            return UIColor(red: word[0], green: word[1], blue: word[2], alpha: 1)
         }
     }
 
-    /// The violet of the view of the type colours for the podcasts, by the
-    /// launch argument `-colourPreviewViolet`; debug builds only.
-    private static var previewsViolet: Bool {
-        #if DEBUG
-        ProcessInfo.processInfo.arguments.contains("-colourPreviewViolet")
-        #else
-        false
-        #endif
+    private nonisolated static func components(_ colour: UIColor) -> [Double] {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        colour.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return [r, g, b].map(Double.init)
     }
 }
 
@@ -59,6 +75,12 @@ extension SurfaceTint {
     static func color(_ surface: Surface, neutral: Color, colourfulStart: Bool = false,
                       heading: HeadingVariant = .neutral) -> Color {
         type(of: surface, colourfulStart: colourfulStart, heading: heading)?.tint ?? neutral
+    }
+
+    /// The colour of a chosen tab's word on its pill, by the same rule of
+    /// which surface carries which colour.
+    static func wordColor(_ surface: Surface, neutral: Color) -> Color {
+        type(of: surface)?.tabWord ?? neutral
     }
 }
 

@@ -1303,7 +1303,8 @@ struct LibraryView: View {
         return MediaTabBar(
             cells: scopes.map { scope in
                 TabBarCell(id: "scope-\(scope.rawValue)", systemImage: scope.tab.systemImage,
-                           label: SearchScreen.scopeLabel(scope), tint: SurfaceTint.color(.tab(scope.tab), neutral: .primary))
+                           label: SearchScreen.scopeLabel(scope), tint: SurfaceTint.color(.tab(scope.tab), neutral: .primary),
+                           wordTint: SurfaceTint.wordColor(.tab(scope.tab), neutral: .primary))
             },
             selectedID: "scope-\(searchScope.rawValue)",
             onSelectID: { id in
