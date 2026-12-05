@@ -531,7 +531,7 @@ struct PodcastSourceView: View {
             // a visible form error on unusable input. The existing
             // configuration stays untouched either way.
             guard let url = PinchflatClient.normalizedServerURL(from: pinchflatURL) else {
-                pinchflatStatus = String(localized: "That does not look like a server address.")
+                pinchflatStatus = SourceReadiness.unreadableAddress.sentence
                 return
             }
             pinchflatURL = url.absoluteString

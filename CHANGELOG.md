@@ -8,8 +8,8 @@ car show the station name as when no song is playing, not the name twice,
 and the song before does not stay. A song or a show that only mentions
 the station stays as it is.
 
-**A server address without https:// in front works.** Subsonic, Jellyfin
-and gpodder read an address typed as „music.example.org/sub“ as
+**A server address without https:// in front works.** Subsonic, Jellyfin,
+gpodder and Pinchflat read an address typed as „music.example.org/sub“ as
 https://music.example.org/sub. Before, Subsonic built no connection and
 its test said „Enter the server address.“ although an address stood in
 the field, Jellyfin asked an address without a server, and gpodder did

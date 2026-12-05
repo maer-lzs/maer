@@ -83,9 +83,15 @@ final class GPodderSync {
     /// the one reading of the forms, without a scheme as https.
     nonisolated static func baseURL(from stored: String) -> URL? { ServerAddressSwitch.address(of: stored) }
 
-    /// What a request says when no config can be built.
+    /// What a request says when no config can be built: an address that
+    /// stands but names no server gets the sentence of `SourceReadiness`,
+    /// as on the Subsonic and Jellyfin pages; anything else asks for the
+    /// fields as before.
     nonisolated static func notReadySentence(address: String, username: String) -> String {
-        String(localized: "Please fill in server, username and password.")
+        let missing = SourceReadiness.missing(active: true, sourceEnabled: true, servesAnything: true,
+                                              address: address, username: username)
+        if missing == .unreadableAddress { return SourceReadiness.unreadableAddress.sentence }
+        return String(localized: "Please fill in server, username and password.")
     }
 
     /// Build the config from the stored credentials (nil if incomplete).
@@ -103,7 +109,9 @@ final class GPodderSync {
 
     /// Check credentials only (login). Returns `nil` on success, else an error text.
     func testConnection() async -> String? {
-        guard let config else { return String(localized: "Please fill in server, username and password.") }
+        guard let config else {
+            return Self.notReadySentence(address: AppStorageKeys.gpodderServerURLValue, username: AppStorageKeys.gpodderUsernameValue)
+        }
         do { try await GPodderClient(config: config).login(); return nil }
         catch { return ErrorSentence.of(error) }
     }
@@ -189,7 +197,9 @@ final class GPodderSync {
     /// user just resolved. Returns an error text or nil.
     func applyConflictResolution(_ actions: GPodderConflictResolution.Actions,
                                  snapshot: ConflictSnapshot) async -> String? {
-        guard let config else { return String(localized: "Please fill in server, username and password.") }
+        guard let config else {
+            return Self.notReadySentence(address: AppStorageKeys.gpodderServerURLValue, username: AppStorageKeys.gpodderUsernameValue)
+        }
         return await applyConflictResolution(actions, snapshot: snapshot) { add, remove in
             let client = GPodderClient(config: config)
             try await client.login()
@@ -316,7 +326,9 @@ final class GPodderSync {
     /// feeds go to the server on the next round. gpodder follows the holder
     /// only once that is written; an error leaves the rest standing.
     func continueWithThisAccount() async -> String? {
-        guard let config else { return String(localized: "Please fill in server, username and password.") }
+        guard let config else {
+            return Self.notReadySentence(address: AppStorageKeys.gpodderServerURLValue, username: AppStorageKeys.gpodderUsernameValue)
+        }
         let client = GPodderClient(config: config)
         do {
             try await client.login()

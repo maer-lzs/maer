@@ -666,8 +666,8 @@ struct NavidromeRekeyTests {
             #expect(SubsonicProvider.serverAddress(setting) == nil)
             #expect(SubsonicProvider.configuredServerKey == nil, "a key without a client for \(setting)")
         }
-        // Without a scheme the one reading takes https (G-SCHEMELESS-FORM):
-        // client, server key and list address still agree.
+        // Without a scheme the one reading takes https: client, server key
+        // and list address still agree.
         let plain = "music.example/rest"
         AppStorageKeys.subsonicServerURLValue = plain
         let plainClient = SubsonicClient(serverURL: plain, username: "hoerer", password: "geheim-42")

@@ -37,17 +37,11 @@ enum PinchflatClient {
 
     nonisolated static func isConfigured(_ url: URL?) -> Bool { url?.host != nil }
 
-    /// Normalize a typed address. Trim, and prepend `https://`
-    /// when no scheme is given (`tube.x.y` parses host-less in Foundation,
-    /// which used to make saving a silent no-op). Returns nil only for input
-    /// that has no host even after normalization.
-    nonisolated static func normalizedServerURL(from raw: String) -> URL? {
-        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        if !trimmed.contains("://") { trimmed = "https://" + trimmed }
-        guard let url = URL(string: trimmed), url.host != nil else { return nil }
-        return url
-    }
+    /// A typed address by the one reading of the forms
+    /// (`ServerAddressSwitch.address(of:)`): trimmed, without a scheme as
+    /// https (`tube.x.y` parses host-less in Foundation, which used to make
+    /// saving a silent no-op); nil without a host or with an empty scheme.
+    nonisolated static func normalizedServerURL(from raw: String) -> URL? { ServerAddressSwitch.address(of: raw) }
 
     /// Saving and removing are TWO paths. A bad NEW entry can
     /// never land in a delete branch and destroy the existing configuration.

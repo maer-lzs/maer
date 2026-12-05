@@ -34665,34 +34665,6 @@
         }
       }
     },
-    "That does not look like a server address." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das sieht nicht nach einer Server-Adresse aus."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Eso no parece una dirección de servidor."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cela ne ressemble pas à une adresse de serveur."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Non sembra un indirizzo di server."
-          }
-        }
-      }
-    },
     "The action was cancelled." : {
       "localizations" : {
         "de" : {
