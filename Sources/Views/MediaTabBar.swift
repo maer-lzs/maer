@@ -255,9 +255,13 @@ nonisolated private struct TabRowCandidate: View {
                         // ONE pill gap → concentric to the bar capsule (see
                         // `pillGap`); no horizontal inset within the cell, the
                         // bar's end padding provides the same gap at the ends.
+                        // The wash lies on an opaque neutral base: on the
+                        // glass alone it took the colour of the content
+                        // under the bar, and the word fell below 4.5:1.
                         if !probing, selected == cell.id {
                             Capsule()
-                                .fill(cell.tint.opacity(SurfaceTint.pillOpacity))
+                                .fill(SurfaceTint.pillBaseColor)
+                                .overlay(Capsule().fill(cell.tint.opacity(SurfaceTint.pillOpacity)))
                                 .matchedGeometryEffect(id: "activeTabPill", in: namespace)
                                 .padding(upright ? .horizontal : .vertical, Self.pillGap)
                         }

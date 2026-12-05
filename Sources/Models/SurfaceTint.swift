@@ -123,15 +123,17 @@ nonisolated enum SurfaceTint {
     /// rendered ground is never exactly the one reckoned with.
     static let pillTarget = TextContrast.readable + 0.1
 
-    /// The grounds the bar can lay under a pill, by appearance. Measured in
-    /// the pictures of 05.12.2026: the light glass sat near 0.99, the dark
-    /// one (with its scrim) near 0.15; the word must read on the pure end
-    /// and on a ground a little further in.
-    static func pillGrounds(dark: Bool) -> [[Double]] {
-        dark ? [[0, 0, 0], [0.16, 0.16, 0.16]] : [[1, 1, 1], [0.96, 0.96, 0.96]]
-    }
+    /// The grounds the word is reckoned on: the pill's own base. Measured in
+    /// the pictures of 05.12.2026, the pill on the glass alone took the
+    /// colour of what lay under the bar, and over a violet cover the word
+    /// of the podcasts fell to 2.75:1; on the opaque base the ground is the
+    /// same over any content.
+    static func pillGrounds(dark: Bool) -> [[Double]] { [pillBase(dark: dark)] }
 
-    static func pillBase(dark: Bool) -> [Double] { [] }
+    /// The opaque neutral base under the chosen pill's tint, by appearance.
+    static func pillBase(dark: Bool) -> [Double] {
+        dark ? [0.11, 0.11, 0.11] : [0.97, 0.97, 0.97]
+    }
 
     /// The word of a chosen tab that reads `pillTarget` on the pill over
     /// every one of `grounds`: the tone where it does, else the tone moved

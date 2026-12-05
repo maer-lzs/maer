@@ -77,6 +77,17 @@ extension SurfaceTint {
         type(of: surface, colourfulStart: colourfulStart, heading: heading)?.tint ?? neutral
     }
 
+    /// The opaque base under the chosen pill (`pillBase`), per appearance;
+    /// built outside the main actor like every dynamic colour here.
+    static var pillBaseColor: Color { Color(uiColor: pillBaseUIColor()) }
+
+    private nonisolated static func pillBaseUIColor() -> UIColor {
+        UIColor { traits in
+            let base = pillBase(dark: traits.userInterfaceStyle == .dark)
+            return UIColor(red: base[0], green: base[1], blue: base[2], alpha: 1)
+        }
+    }
+
     /// The colour of a chosen tab's word on its pill, by the same rule of
     /// which surface carries which colour.
     static func wordColor(_ surface: Surface, neutral: Color) -> Color {
