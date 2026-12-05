@@ -241,11 +241,7 @@ struct ForeignImportSheet: View {
         Section {
             LabeledContent("Shows", value: "\(p.shows)")
             // A file that names shows but follows none: why nothing comes.
-            if let named = ForeignImportPreview.namesNoFollowedShow(feeds: library?.feedURLs.count ?? 0,
-                                                                     inSource: library?.showsInSource) {
-                Text("The file names \(named) shows, but none of them is followed there. Nothing was subscribed; listening progress is applied once you follow a show.")
-                    .accessibilityIdentifier("foreign-import-none-followed")
-            }
+            NoneFollowedLine(feeds: library?.feedURLs.count ?? 0, inSource: library?.showsInSource)
             if p.alreadySubscribed > 0 {
                 LabeledContent("Already subscribed", value: "\(p.alreadySubscribed)")
             }
@@ -355,11 +351,7 @@ struct ForeignImportSheet: View {
         }
         Section {
             LabeledContent("Subscriptions imported", value: "\(r.subscribed)")
-            if let named = ForeignImportPreview.namesNoFollowedShow(feeds: library?.feedURLs.count ?? 0,
-                                                                     inSource: r.showsInSource) {
-                Text("The file names \(named) shows, but none of them is followed there. Nothing was subscribed; listening progress is applied once you follow a show.")
-                    .accessibilityIdentifier("foreign-import-none-followed")
-            }
+            NoneFollowedLine(feeds: library?.feedURLs.count ?? 0, inSource: r.showsInSource)
             if r.alreadySubscribed > 0 {
                 LabeledContent("Already subscribed", value: "\(r.alreadySubscribed)")
             }
@@ -516,6 +508,21 @@ struct ForeignImportSheet: View {
                 ImportGuidesDone.mark(pending.source)
             }
             isApplying = false
+        }
+    }
+}
+
+/// Why nothing comes from a file that names shows but follows none, the one
+/// sentence of the preview and the result. Empty when the rule says nothing
+/// (`ForeignImportPreview.namesNoFollowedShow`).
+private struct NoneFollowedLine: View {
+    let feeds: Int
+    let inSource: Int?
+
+    var body: some View {
+        if let named = ForeignImportPreview.namesNoFollowedShow(feeds: feeds, inSource: inSource) {
+            Text("The file names \(named) shows, but none of them is followed there. Nothing was subscribed; listening progress is applied once you follow a show.")
+                .accessibilityIdentifier("foreign-import-none-followed")
         }
     }
 }
