@@ -131,8 +131,7 @@ struct SurfaceTintTests {
         var unasked: [String] = []
         for folder in ["Sources", "LiveActivityWidget"] {
             let root = SourceTree.root.appendingPathComponent(folder)
-            let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?
-                .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" } ?? []
+            let files = SourceTree.files(under: root).filter { $0.pathExtension == "swift" }
             for file in files where file.lastPathComponent != "MediaType+Tint.swift" {
                 let text = try String(contentsOf: file, encoding: .utf8)
                 for (number, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
