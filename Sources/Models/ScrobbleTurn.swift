@@ -53,5 +53,14 @@ final class ScrobbleBook {
     /// The item was loaded anew: its next song counts again.
     func forget(_ itemId: String) { last[itemId] = nil }
 
-    func keeping<T>(_ itemId: String, _ body: () async -> T) async -> T { await body() }
+    /// Runs a read of the item that is no load for playing (the progress of
+    /// Start fetches the detail of each bookmarked album) and keeps the song
+    /// counted last as it was: the detail forgets it, and the running song
+    /// would be counted again at the next write.
+    func keeping<T>(_ itemId: String, _ body: () async -> T) async -> T {
+        let kept = last[itemId]
+        let result = await body()
+        last[itemId] = kept
+        return result
+    }
 }

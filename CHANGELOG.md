@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Play counts on Subsonic count each song once.** Opening Start while a
+song plays no longer adds another play of that song on your Subsonic or
+Navidrome server.
+
 **A collection that does not start leaves what plays alone.** When you
 start an album, a playlist or a folder and its first title cannot open,
 the title that was playing keeps going on as before instead of continuing

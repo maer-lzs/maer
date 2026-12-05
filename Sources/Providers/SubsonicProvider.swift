@@ -1317,7 +1317,9 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         }
         var result: [String: BookProgress] = [:]
         for (itemId, bms) in byItem {
-            guard let detail = try? await fetchItemDetail(itemId: itemId),
+            // A read for the progress, not a load for playing: the song
+            // counted last stays counted (`ScrobbleBook.keeping`).
+            guard let detail = await scrobbles.keeping(itemId, { try? await fetchItemDetail(itemId: itemId) }),
                   let songs = songsByItemId[itemId],
                   let duration = detail.media.duration, duration > 0,
                   let pick = BookmarkProgressMath.resume(bookmarks: bms, itemId: itemId,
