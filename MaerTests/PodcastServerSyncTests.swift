@@ -93,17 +93,21 @@ struct PodcastServerSyncTests {
         defer { cleanup(a.suite); cleanup(b.suite) }
         switchOn(AppStorageKeys.gpodderEnabled, on: a)
         a.sync.reconcile()
-        switchOn(AppStorageKeys.absPodcastsEnabled, on: b)
-        b.sync.reconcile()
         let before = cloud.storage[UserChoiceCloudSync.blobKey] as? [String: Any] ?? [:]
         let on = try #require(UserChoiceEntry.from(plist: before[AppStorageKeys.gpodderEnabled]), "the precondition: gpodder on travelled")
         #expect(on.value == .bool(true))
-        a.sync.reconcile()
-        #expect(!a.defaults.bool(forKey: AppStorageKeys.gpodderEnabled), "the precondition: A settled")
+        // B turned the other side on later: adopting A's gpodder it holds
+        // both, settles itself, and its turn-off is what travels.
+        switchOn(AppStorageKeys.absPodcastsEnabled, on: b)
+        b.sync.reconcile()
+        #expect(!b.defaults.bool(forKey: AppStorageKeys.gpodderEnabled), "the precondition: B settled")
         let after = cloud.storage[UserChoiceCloudSync.blobKey] as? [String: Any] ?? [:]
         let off = UserChoiceEntry.from(plist: after[AppStorageKeys.gpodderEnabled])
-        #expect(off?.value == .bool(false), "the turn-off stayed on this device")
+        #expect(off?.value == .bool(false), "the turn-off stayed on the device that decided")
         #expect((off?.t ?? 0) > on.t, "the turn-off carries no newer stamp")
+        // A then adopts the turn-off instead of deciding again.
+        a.sync.reconcile()
+        #expect(!a.defaults.bool(forKey: AppStorageKeys.gpodderEnabled), "A still holds both servers on")
     }
 
     @Test("the sources hear the turn-off: the last announcement after a settling sees the losing side off")
