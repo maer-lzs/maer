@@ -20,6 +20,9 @@ import Foundation
 /// switch sits above them.
 nonisolated enum SourceReadiness: Equatable {
     case address
+    /// An address stands in the field, but no server can be read from it:
+    /// no host, not even read as https (`ServerAddressSwitch.address(of:)`).
+    case unreadableAddress
     case account
     /// The source's OWN switch, the one on this page.
     case switchedOff
@@ -69,6 +72,7 @@ nonisolated enum SourceReadiness: Equatable {
     var sentence: String {
         switch self {
         case .address: return String(localized: "Enter the server address.")
+        case .unreadableAddress: return String(localized: "This address cannot be read. Enter it like https://music.example.org.")
         case .account: return String(localized: "Enter your username and password.")
         case .switchedOff: return String(localized: "Turn this source on first: the switch above is off.")
         case .noAreaOn:
