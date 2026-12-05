@@ -610,6 +610,8 @@ final class SyncQueue {
             deviceId: SyncHistoryStore.entryDeviceId, startedAt: flushStarted), moved: sent > 0)
     }
 
+    nonisolated static func reachedServer(answered: Int) -> Bool { true }
+
     /// The HTTP status a progress write failed with, from any of the three
     /// server clients; nil for every other failure (offline, decoding).
     nonisolated static func httpStatus(of error: Error) -> Int? {
