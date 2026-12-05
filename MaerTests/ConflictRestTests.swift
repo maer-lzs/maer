@@ -80,6 +80,8 @@ struct ConflictRestTests {
         #expect(row.contains("Android und Desktop: betroffen"))
         #expect(row.contains("A-CONFLICT-TEXT"))
         #expect(row.contains("D-CONFLICT-TEXT"))
+        #expect(row.contains("im grossen Player, wo die Frage steht, oeffnet auch sie das Protokoll"),
+                "the inventory says where the pill leads in the full player, as the features pages do")
     }
 
     @Test("an open question holds its writes with one line, and belongs to its title", .needsTheSources)

@@ -212,6 +212,27 @@ struct RadioModelsTests {
         #expect(player.contains("self.icyStreamTitle = shown"))
     }
 
+    @Test("a dropped title after a song clears the song, and the next song shows again")
+    @MainActor
+    func aDroppedTitleClearsTheSong() {
+        let model = PlayerViewModel(provider: MockProvider())
+        model.item = LibraryItemDetail(
+            id: "radio:rb:maer-witness-icy",
+            media: LibraryItemMedia(
+                metadata: LibraryItemMetadata(title: "Deutschlandfunk", authorName: nil, narratorName: nil,
+                                              seriesName: nil, genres: nil, publishedYear: nil, description: nil),
+                duration: nil, chapters: nil, tracks: nil),
+            userMediaProgress: nil)
+        // Titles without an artist, so no cover is sought from the network.
+        model.receiveStreamTitle("Der Tag")
+        #expect(model.icyStreamTitle == "Der Tag")
+        model.receiveStreamTitle("DEUTSCHLANDFUNK")
+        #expect(model.icyStreamTitle == nil, "the song before does not stay when the station only says its name")
+        #expect(model.icyNowPlaying == nil, "the station name stands")
+        model.receiveStreamTitle("Nachrichten")
+        #expect(model.icyStreamTitle == "Nachrichten", "the next real title shows again")
+    }
+
     @Test("store round-trips favorites, manual list and the capped recents ring")
     func storeRoundTrip() {
         let name = "radio-tests-\(UUID().uuidString)"

@@ -1268,13 +1268,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if isRadio {
             let output = AVPlayerItemMetadataOutput(identifiers: nil)
             let collector = ICYMetadataCollector { [weak self] value in
-                Task { @MainActor in
-                    guard let self, self.icyStreamTitle != value else { return }
-                    self.icyStreamTitle = value
-                    self.updateNowPlayingInfo()
-                    // Try to resolve now-playing cover art for the song.
-                    self.refreshICYArtwork()
-                }
+                Task { @MainActor in self?.receiveStreamTitle(value) }
             }
             icyCollector = collector
             // queue because AVPlayerItemMetadataOutput hands its delegate a DispatchQueue; the value hops into a Task at once.
@@ -2534,6 +2528,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
     }
 }
 
+extension PlayerViewModel {
+    /// A stream title as it arrives from the station: kept for the player
+    /// and the lock screen, then the cover of the song is sought.
+    func receiveStreamTitle(_ value: String) {
+        guard self.icyStreamTitle != value else { return }
+        self.icyStreamTitle = value
+        self.updateNowPlayingInfo()
+        // Try to resolve now-playing cover art for the song.
+        self.refreshICYArtwork()
+    }
+}
 
 /// ICY timed-metadata tap for live radio. AVFoundation calls the delegate
 /// on OUR serial queue. Nonisolated by construction (a closure called off
