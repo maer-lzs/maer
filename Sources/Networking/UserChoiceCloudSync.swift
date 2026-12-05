@@ -523,16 +523,20 @@ final class UserChoiceCloudSync {
         NotificationCenter.default.post(name: PlayedTail.didChange, object: nil)
         NotificationCenter.default.post(name: .continueHiddenChanged, object: nil)
         NotificationCenter.default.post(name: .userChoicesAdopted, object: nil, userInfo: ["keys": keys])
-        settlePodcastServers()
         if UserChoiceCatalog.touchesSources(keys) { sourcesAdopted() }
         isAdopting = false
+        // After the adoption: during it every statement is dropped, and the
+        // turn-off must travel.
+        settlePodcastServers()
     }
 
     /// After an adoption: the two podcast servers travel one by one, so two
     /// devices that each turned one side on hold both on, and both would
     /// write progress for the same show. The side with the older stamp goes
-    /// off and travels so (`PodcastServerExclusivity.afterSync`). Over stamps
-    /// that could not be read nothing is decided.
+    /// off (`PodcastServerExclusivity.afterSync`), and the turn-off travels as
+    /// a statement of its own with a new stamp: it runs after the adoption
+    /// ended, since `note` drops every statement during it. Over stamps that
+    /// could not be read nothing is decided.
     private func settlePodcastServers() {
         let gpodder = defaults.bool(forKey: AppStorageKeys.gpodderEnabled)
         let abs = defaults.bool(forKey: AppStorageKeys.absPodcastsEnabled)
@@ -760,9 +764,11 @@ final class UserChoiceCloudSync {
             }
             NotificationCenter.default.post(name: .userChoicesAdopted, object: nil,
                                             userInfo: ["keys": keys])
-            settlePodcastServers()
             if UserChoiceCatalog.touchesSources(keys) { sourcesAdopted() }
             isAdopting = false
+            // After the adoption, so the turn-off travels (`note` drops
+            // every statement while `isAdopting` holds).
+            settlePodcastServers()
         }
     }
 
