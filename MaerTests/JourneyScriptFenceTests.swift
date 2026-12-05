@@ -33,5 +33,16 @@ struct JourneyScriptFenceTests {
         #expect(code.contains("[[ -e \"$bundle\" ]] && bundles+=(\"$bundle\")"), "the summary names a bundle the run never wrote")
         #expect(code.contains("Ergebnis: ${(j: · :)bundles}"), "the summary names a bundle of its own")
     }
+
+    @Test("Journeys: the journeys on request stay out of the small suite and run only when asked, on the erased template", .needsTheSources)
+    func theJourneysOnRequestRunOnlyWhenAsked() throws {
+        let script = try String(contentsOf: SourceTree.root.appendingPathComponent("scripts/journeys.sh"), encoding: .utf8)
+        let code = script.split(separator: "\n").map(String.init)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("#") }.joined(separator: "\n")
+        #expect(code.contains("skip=(-skip-testing:MaerUITests/ServerJourneys -skip-testing:MaerUITests/OnRequestJourneys)"),
+                "a run without asking takes the journeys on request")
+        #expect(code.contains("if [[ \"${MAER_JOURNEY_ON_REQUEST:-0}\" == 1 ]]; then"))
+        #expect(code.contains("only=(\"-only-testing:MaerUITests/OnRequestJourneys\")"))
+    }
 }
 #endif
