@@ -28,14 +28,18 @@ extension MediaType {
     }
 
     private func toned(_ system: UIColor) -> Color {
-        let type = self
-        let violet = Self.previewsViolet
-        return Color(uiColor: UIColor { traits in
+        Color(uiColor: Self.dynamic(self, system: system, violet: Self.previewsViolet))
+    }
+
+    /// Built outside the main actor: SwiftUI resolves a dynamic colour on
+    /// its render thread, and a closure isolated to the main actor traps there.
+    private nonisolated static func dynamic(_ type: MediaType, system: UIColor, violet: Bool) -> UIColor {
+        UIColor { traits in
             guard let tone = SurfaceTint.tone(type, dark: traits.userInterfaceStyle == .dark, violet: violet) else {
                 return system
             }
             return UIColor(red: tone[0], green: tone[1], blue: tone[2], alpha: 1)
-        })
+        }
     }
 
     /// The violet of the view of the type colours for the podcasts, by the
