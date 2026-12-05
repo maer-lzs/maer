@@ -22,4 +22,6 @@ nonisolated enum PodcastServerExclusivity {
         case .abs:     return (abs ? false : gpodder, abs)
         }
     }
+
+    static func afterSync(gpodder: Bool, abs: Bool, gpodderStamp: Double?, absStamp: Double?) -> Source? { nil }
 }
