@@ -25,6 +25,23 @@ struct ConflictRestTests {
                 "the page says every pill opens the log")
     }
 
+    @Test("both features pages name where the pill of a lower position leads", .needsTheSources)
+    func theFeaturesNameWhereThePillLeads() throws {
+        func pillRow(_ page: String, _ marker: String) throws -> String {
+            let text = try String(contentsOf: SourceTree.root.appendingPathComponent(page), encoding: .utf8)
+            return try #require(text.split(separator: "\n").first { $0.contains(marker) }.map(String.init),
+                                "the row of the pill left \(page)")
+        }
+        let english = try pillRow("docs/features.md", "Glass pill for playback")
+        #expect(english.contains("the pill of a lower position above the mini player, which opens the player with the question"))
+        #expect(english.contains("in the full player, where the question stands, it opens the log too"),
+                "the English page says the pill opens the question in the full player too")
+        let german = try pillRow("docs/features.de.md", "Glas-Pille für Wiedergabe")
+        #expect(german.contains("der Pille eines niedrigeren Stands über der Mini-Leiste, die öffnet den Player mit der Frage"))
+        #expect(german.contains("im vollen Player, wo die Frage steht, öffnet auch sie das Protokoll"),
+                "the German page says the pill opens the question in the full player too")
+    }
+
     @Test("the foreground comment stands at its function", .needsTheSources)
     func theForegroundCommentStandsAtItsFunction() throws {
         let sync = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel+Sync.swift"),
