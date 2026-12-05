@@ -471,7 +471,7 @@ nonisolated enum ListeningStore {
         // A playback that began under the account before writes nothing
         // into the stock of the account now (`ownerEpoch`).
         if let epoch, epoch != ownerEpoch(in: defaults) { return }
-        keepWhileUnread(defaults) {
+        keepWhileUnread(defaults, .init(kind: .record, titles: [itemId])) {
             record(itemId, position: position, duration: duration, atMs: atMs, epoch: epoch, in: $0)
         }
         // A position only comes into being while listening, so this is where a
@@ -512,7 +512,7 @@ nonisolated enum ListeningStore {
     /// backup after a successful sync. A deleted witness is not a fact.
     static func noteFlushed(_ itemId: String, position: Double, atMs: Double,
                             in defaults: UserDefaults = .standard) {
-        keepWhileUnread(defaults) { noteFlushed(itemId, position: position, atMs: atMs, in: $0) }
+        keepWhileUnread(defaults, .init(kind: .flushed, titles: [itemId])) { noteFlushed(itemId, position: position, atMs: atMs, in: $0) }
         withStock(defaults) { stock in
             stock.flushed[itemId] = [position, atMs]
         }
@@ -528,7 +528,7 @@ nonisolated enum ListeningStore {
     static func store(_ itemId: String, entry: [Double], epoch: Int? = nil,
                       in defaults: UserDefaults = .standard) {
         guard ListeningClasses.keepsPosition(itemId), entry.count >= 2 else { return }
-        keepWhileUnread(defaults) { store(itemId, entry: entry, epoch: epoch, in: $0) }
+        keepWhileUnread(defaults, .init(kind: .other, titles: [itemId])) { store(itemId, entry: entry, epoch: epoch, in: $0) }
         let wrote = withStock(defaults) { stock -> Bool in
             guard holds(epoch, in: defaults) else { return false }
             stock.backups[itemId] = entry
@@ -599,7 +599,7 @@ nonisolated enum ListeningStore {
         // Playback start is the earliest moment at which "this was listened to"
         // is true. Same rule as in `record`.
         BrowsedEpisodes.shared.keepListened(guid: itemId, defaults: defaults)
-        keepWhileUnread(defaults) { noteStartedForm(itemId, form: form, atMs: atMs, in: $0) }
+        keepWhileUnread(defaults, .init(kind: .other, titles: [itemId])) { noteStartedForm(itemId, form: form, atMs: atMs, in: $0) }
         let entry = withStock(defaults) { stock in
             let existing = stock.backups[itemId]
             let entry = ProgressMark.entry(position: existing?.first ?? 0,
@@ -629,7 +629,7 @@ nonisolated enum ListeningStore {
     }
 
     static func clearBackup(_ itemId: String, in defaults: UserDefaults = .standard) {
-        keepWhileUnread(defaults) { clearBackup(itemId, in: $0) }
+        keepWhileUnread(defaults, .init(kind: .other, titles: [itemId])) { clearBackup(itemId, in: $0) }
         withStock(defaults) { stock in
             stock.backups[itemId] = nil
         }
@@ -647,7 +647,7 @@ nonisolated enum ListeningStore {
         // A move onto itself changes nothing and says nothing: the body below
         // would write the stand and then clear the same key.
         guard old != new else { return }
-        keepWhileUnread(defaults) { move(from: old, to: new, in: $0) }
+        keepWhileUnread(defaults, .init(kind: .other, titles: [old, new])) { move(from: old, to: new, in: $0) }
         let winner: [Double]? = withStock(defaults) { stock in
             guard let arriving = stock.backups[old] else { return nil }
             let winner = newer(arriving, stock.backups[new])
@@ -747,7 +747,7 @@ nonisolated enum ListeningStore {
         if rows.skippedRows > 0 { rowsMissed.withLock { _ = $0.insert(id) } }
         readFailures.withLock { _ = $0.remove(id) }
         let kept = heldWrites.withLock { $0.removeValue(forKey: id) ?? [] }
-        for write in kept { write(defaults) }
+        for held in kept { held.write(defaults) }
         Logger.library.notice("STAND read again after a failed read, replayed=\(kept.count)")
         return true
     }
@@ -761,23 +761,37 @@ nonisolated enum ListeningStore {
     /// their order: done again on the stock the table gives once it reads.
     /// A kept write holds no defaults; the read that succeeds hands in its
     /// own, so nothing unchecked carries them.
-    private static let heldWrites = Mutex<[ObjectIdentifier: [@Sendable (UserDefaults) -> Void]]>([:])
+    private static let heldWrites = Mutex<[ObjectIdentifier: [HeldWrite]]>([:])
+
+    /// A kept write with what `HeldWrites` asks of it: its kind and titles.
+    private struct HeldWrite: Sendable {
+        var mark: HeldWrites.Mark
+        var write: @Sendable (UserDefaults) -> Void
+    }
 
     /// Before a write: while the stock stands on a failed read, the table is
     /// read again; if it still fails, the write is kept to be done again and
     /// true says so. The caller then applies it to the stock of this run
-    /// only; `announce` sends nothing to the table meanwhile.
+    /// only; `announce` sends nothing to the table meanwhile. A tick or a
+    /// flush replaces the one of its title kept before it (`HeldWrites`), so
+    /// a lasting failure keeps a bounded number per title; the line comes
+    /// only when the count grew.
     @discardableResult
-    private static func keepWhileUnread(_ defaults: UserDefaults, _ again: @escaping @Sendable (UserDefaults) -> Void) -> Bool {
+    private static func keepWhileUnread(_ defaults: UserDefaults, _ mark: HeldWrites.Mark,
+                                        _ again: @escaping @Sendable (UserDefaults) -> Void) -> Bool {
         _ = withStock(defaults) { _ in 0 }
         let id = ObjectIdentifier(defaults)
         guard readFailures.withLock({ $0.contains(id) }) else { return false }
         if readAgainAfterFailure(in: defaults) { return false }
-        let count = heldWrites.withLock { held -> Int in
-            held[id, default: []].append(again)
-            return held[id]?.count ?? 0
+        let (count, grew) = heldWrites.withLock { held -> (Int, Bool) in
+            var list = held[id, default: []]
+            let replaced = HeldWrites.replaced(by: mark, in: list.map(\.mark))
+            if let replaced { list.remove(at: replaced) }
+            list.append(HeldWrite(mark: mark, write: again))
+            held[id] = list
+            return (list.count, replaced == nil)
         }
-        Logger.library.notice("STAND write kept after a failed read, kept=\(count)")
+        if grew { Logger.library.notice("STAND write kept after a failed read, kept=\(count)") }
         return true
     }
 
