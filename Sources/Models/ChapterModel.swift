@@ -166,12 +166,19 @@ nonisolated enum ChapterModel {
     /// Step width of the jump marks. 15 minutes.
     static let step = 900.0
 
-    /// At most this many jump marks.
+    /// At most this many jump marks: 500 hours at the usual step. Chosen,
+    /// not measured against a stock.
     static let markLimit = 2000
 
-    /// The width of the jump marks from `start` to `duration`. Empty shell.
+    /// The width of the jump marks from `start` to `duration`: the usual
+    /// 15 minutes, wider where that would make more than `markLimit` marks,
+    /// so a very long title keeps its navigation. Nil for a duration that is
+    /// no finite number: the server's duration comes unchecked, and an
+    /// infinite one never ended the loop.
     static func markStep(from start: Double, duration: Double) -> Double? {
-        nil
+        guard start.isFinite, duration.isFinite else { return nil }
+        let span = max(duration - start, 0)
+        return max(step, span / Double(markLimit))
     }
 
     static func withTimeMarks(_ valid: [ABSChapter], duration: Double) -> [ABSChapter] {

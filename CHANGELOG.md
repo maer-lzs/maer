@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**A title with an impossible length no longer hangs Mär.** When a server
+reports a length that is not a real number, the player shows only the
+real chapters. Very long titles keep their jump marks, spaced wider.
+
 **Reordering a playlist that just changed no longer closes Mär.** When a
 playlist was updated from another device while you were moving its
 entries, the move could point past the end of the list. Such a move is
