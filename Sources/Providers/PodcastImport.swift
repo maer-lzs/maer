@@ -117,7 +117,7 @@ enum PodcastImport {
         let itemCols = columns(db, table: "FeedItems")
         let mediaCols = columns(db, table: "FeedMedia")
 
-        func int(_ s: String?) -> Int64 { s.flatMap(Int64.init) ?? s.flatMap(Double.init).map(Int64.init) ?? 0 }
+        func int(_ s: String?) -> Int64 { AntennaPodDatabase.integer(s) }
         var feeds: [AntennaPodDatabase.Feed] = []
         let stateSelect = feedCols.contains("state") ? "state" : "NULL"
         guard let feedRows = readAll(db, "SELECT id, title, download_url, \(stateSelect) FROM Feeds", table: "Feeds") else {

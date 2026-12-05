@@ -18,6 +18,11 @@ import Foundation
 /// `last_played_time`; its state then carries no moment and may only
 /// fill.
 nonisolated enum AntennaPodDatabase {
+    /// A whole number from a text field of the file. Empty shell.
+    static func integer(_ text: String?) -> Int64 {
+        0
+    }
+
     struct Feed: Sendable, Equatable {
         var id: Int64
         var title: String?
