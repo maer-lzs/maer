@@ -105,4 +105,13 @@ nonisolated enum PodcastFolder {
     static func ruleIds(_ itemIds: [String]) -> [String] {
         itemIds.compactMap(feedKey(of:)).compactMap { RoutineRule(kind: .newest, feedKey: $0)?.id }
     }
+
+    /// The show that may go into a folder: a stored show from a feed. A
+    /// server's show is not among the shows a folder finds, and a show not
+    /// stored has nothing to file. The page and the context menu of a show
+    /// both ask this.
+    static func fileable(_ stored: PodcastShow?) -> PodcastShow? {
+        guard let stored, !ItemNamespace.isABSPodcast(stored.id) else { return nil }
+        return stored
+    }
 }

@@ -113,12 +113,27 @@ extension View {
         }
     }
 
-    /// Unified show context menu (subscribed): mark all played, unsubscribe.
-    @ViewBuilder
+    /// Unified show context menu (subscribed): mark all played, add to a
+    /// folder, the premium marking, unsubscribe.
     func podcastShowMenu(_ show: PodcastShow) -> some View {
-        contextMenu {
-            PodcastShowMenuItems(show: show)
-        }
+        modifier(PodcastShowMenu(show: show))
+    }
+}
+
+/// The show context menu with the folder sheet it opens. A context menu
+/// cannot hold a sheet, so the sheet's state lives on the menu's target.
+private struct PodcastShowMenu: ViewModifier {
+    let show: PodcastShow
+    @State private var addingToFolder = false
+
+    func body(content: Content) -> some View {
+        content
+            .contextMenu {
+                PodcastShowMenuItems(show: show) { addingToFolder = true }
+            }
+            .sheet(isPresented: $addingToFolder) {
+                AddShowToFolderSheet(show: show).followsAppearanceChoice()
+            }
     }
 }
 
@@ -129,6 +144,8 @@ extension View {
 private struct PodcastShowMenuItems: View {
     @ObservedObject private var subs = PodcastSubscriptions.shared
     let show: PodcastShow
+    /// Opens the folder sheet held by the menu's target.
+    let addToFolder: () -> Void
 
     var body: some View {
         Button {
@@ -136,6 +153,13 @@ private struct PodcastShowMenuItems: View {
                 podcastSetPlayed(podcastLibraryItem(show: show, episode: ep), true)
             }
         } label: { Label("Mark All as Played", systemImage: "checkmark.circle") }
+        // The same entry as on the show's page, under the same rule.
+        if PodcastFolder.fileable(show) != nil {
+            Button { addToFolder() } label: {
+                Label("Add to Folder", systemImage: "folder.badge.plus")
+            }
+            .accessibilityIdentifier("add-to-folder")
+        }
         // The manual premium marking right at the show. The
         // escape hatch for unknown URL patterns, same truth as the
         // management section.

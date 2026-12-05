@@ -357,7 +357,7 @@ struct RoutinePlaybackTests {
     @Test("the page of a followed show offers the rules through the one action, and only the answer switches on the auto-download", .needsTheSources)
     func theShowPageOffersTheRules() throws {
         let page = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/PodcastShowView.swift")
-        #expect(page.contains("private var routineShow: PodcastShow? { isServerShow ? nil : storedShow }"))
+        #expect(page.contains("private var routineShow: PodcastShow? { PodcastFolder.fileable(storedShow) }"))
         #expect(page.contains("if let show = routineShow { Menu { ForEach(RoutineRule.offered(feedKey:"))
         #expect(page.contains("AddToPlaylistButton(itemId: rule.id, knownTitles: [rule.id: show.title], label: RoutineWords.rule(rule.kind))"))
         let sheet = try FetchAnswerTests.squeezedSource("Sources/Views/Music/AddToPlaylistSheet.swift")
