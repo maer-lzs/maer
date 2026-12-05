@@ -44,7 +44,24 @@ nonisolated enum SurfaceTint {
         type == .home ? nil : type
     }
 
-    static func tone(_ type: MediaType, dark: Bool, violet: Bool = false) -> [Double]? { nil }
+    /// A type colour as red, green and blue from 0 to 1, where the app
+    /// draws its own: in the light appearance a darker tone that carries
+    /// white text and stands as text on white with at least 4.5:1
+    /// (`TextContrast`); in the dark appearance nil, the system's light tone
+    /// stays. Start has none. `violet` takes a violet for the podcasts
+    /// instead of the magenta, as the second picture of the view.
+    static func tone(_ type: MediaType, dark: Bool, violet: Bool = false) -> [Double]? {
+        guard !dark else { return nil }
+        let hex: Int
+        switch type {
+        case .home: return nil
+        case .audiobooks: hex = 0xB2621C
+        case .music: hex = 0xE03135
+        case .podcasts: hex = violet ? 0xA64AD8 : 0xC22ED6
+        case .radio: hex = 0x00819C
+        }
+        return [Double((hex >> 16) & 0xFF) / 255, Double((hex >> 8) & 0xFF) / 255, Double(hex & 0xFF) / 255]
+    }
 
     /// What the always dark player does with the colour of what plays, for
     /// the view of the type colours: keep its white, take the tone lifted
@@ -53,5 +70,35 @@ nonisolated enum SurfaceTint {
         case white, toneOnGround, plain
     }
 
-    static func playerTone(_ tone: [Double]?, ground: [Double], variant: PlayerVariant) -> [Double]? { nil }
+    /// The colour the player draws its controls in, nil for its white.
+    /// Lifted against the ground: a tone that reads on the ground (4.5:1,
+    /// `TextContrast.readable`) stays, one that does not is mixed toward
+    /// white by the smallest share that reads, and where not even white
+    /// reads the player keeps its white.
+    static func playerTone(_ tone: [Double]?, ground: [Double], variant: PlayerVariant) -> [Double]? {
+        guard let tone, tone.count >= 3, ground.count >= 3 else { return nil }
+        switch variant {
+        case .white: return nil
+        case .plain: return tone
+        case .toneOnGround:
+            let readable = TextContrast.readable
+            guard contrast(tone, ground) < readable else { return tone }
+            guard contrast([1, 1, 1], ground) >= readable else { return nil }
+            func mixed(_ share: Double) -> [Double] { (0..<3).map { tone[$0] + (1 - tone[$0]) * share } }
+            // White reads, so the upper end always does; halve toward the least.
+            var low = 0.0, high = 1.0
+            for _ in 0..<30 {
+                let mid = (low + high) / 2
+                if contrast(mixed(mid), ground) >= readable { high = mid } else { low = mid }
+            }
+            return mixed(high)
+        }
+    }
+
+    /// The WCAG contrast of two colours, lighter over darker.
+    private static func contrast(_ a: [Double], _ b: [Double]) -> Double {
+        let la = TextContrast.luminance(red: a[0], green: a[1], blue: a[2])
+        let lb = TextContrast.luminance(red: b[0], green: b[1], blue: b[2])
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
 }

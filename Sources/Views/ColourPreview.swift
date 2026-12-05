@@ -21,6 +21,17 @@ enum ColourPreview {
         #endif
     }
 
+    /// What the player does with the colour of what plays, by the launch
+    /// argument `-colourPreviewPlayer white|toneOnGround|plain`; white
+    /// without it and in a release build.
+    static var playerVariant: SurfaceTint.PlayerVariant {
+        #if DEBUG
+        AppStorageKeys.string("colourPreviewPlayer").flatMap(SurfaceTint.PlayerVariant.init(rawValue:)) ?? .white
+        #else
+        .white
+        #endif
+    }
+
     /// The widget's heading variant from a launch argument
     /// (`-colourPreviewWidgetHeading firstEntry`), written where the widget
     /// reads it; debug builds only.

@@ -13,17 +13,39 @@ import SwiftUI
 /// cross-type aggregation tab, so it stays neutral (adapts black/white per
 /// scheme). Radio is reserved for the future tab.
 ///
-/// System colors are used deliberately. They carry Apple's light/dark
-/// adaptation, so the tint stays legible in both schemes without hand-tuning.
+/// In the dark appearance the system's tone; in the light appearance the
+/// darker tone of `SurfaceTint.tone`, which carries white text and stands
+/// as text on white with 4.5:1, where the system's light tones do not.
 extension MediaType {
     var tint: Color {
         switch self {
         case .home: return .primary        // neutral: cross-type aggregation
-        case .audiobooks: return .orange
-        case .podcasts: return .purple
-        case .music: return .red
-        case .radio: return .cyan          // radio's type color (blue/cyan)
+        case .audiobooks: return toned(.systemOrange)
+        case .podcasts: return toned(.systemPurple)
+        case .music: return toned(.systemRed)
+        case .radio: return toned(.systemCyan)   // radio's type color (blue/cyan)
         }
+    }
+
+    private func toned(_ system: UIColor) -> Color {
+        let type = self
+        let violet = Self.previewsViolet
+        return Color(uiColor: UIColor { traits in
+            guard let tone = SurfaceTint.tone(type, dark: traits.userInterfaceStyle == .dark, violet: violet) else {
+                return system
+            }
+            return UIColor(red: tone[0], green: tone[1], blue: tone[2], alpha: 1)
+        })
+    }
+
+    /// The violet of the view of the type colours for the podcasts, by the
+    /// launch argument `-colourPreviewViolet`; debug builds only.
+    private static var previewsViolet: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-colourPreviewViolet")
+        #else
+        false
+        #endif
     }
 }
 

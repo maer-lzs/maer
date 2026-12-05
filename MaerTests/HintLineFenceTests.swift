@@ -22,7 +22,8 @@ import Foundation
         "ShowAccessRefusedBanner.swift": (1, "the symbol of a banner title, not a sentence"),
         "CoverGlyphStack.swift": (1, "the one alert tone of the marks (GlyphTone.alert): a failed download and a refused feed, no sentence"),
         "AbsSessionStateBanner.swift": (2, "the symbol of a banner title, orange only while a sign-in is asked for, and the key of a sign-in the keychain did not keep: both warn that the next start asks again"),
-        "MediaType+Tint.swift": (1, "the audiobooks' type colour, no hint"),
+        // MediaType+Tint.swift left: the audiobooks' type colour is the
+        // system's orange in the dark and SurfaceTint.tone in the light.
     ]
 
     /// Every `.orange` of a line that is no comment, each occurrence once:

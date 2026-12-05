@@ -83,6 +83,7 @@
 				Localizable.xcstrings,
 				Models/MediaType.swift,
 				Models/SurfaceTint.swift,
+				Models/TextContrast.swift,
 				Models/WholeNumber.swift,
 				Models/WidgetShared.swift,
 				"Views/MediaType+Tint.swift",

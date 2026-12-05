@@ -177,7 +177,7 @@ nonisolated struct TabBarCell: Identifiable, Equatable {
 
     @MainActor init(mediaType type: MediaType) {
         self.init(id: "tab-\(type.rawValue)", systemImage: type.systemImage,
-                  label: type.label, tint: type.tint)
+                  label: type.label, tint: SurfaceTint.color(.tab(type), neutral: .primary))
     }
 }
 

@@ -58,6 +58,16 @@ struct PlayerView: View {
     /// The ground's colour: in the dark appearance the cover's own average,
     /// in the light one lifted to show its tone (`PlayerGround`).
     private var groundColor: Color { colorScheme == .dark ? colorLoader.accent : Self.lifted(colorLoader.accent) }
+    /// The controls' colour: white, or the colour of what plays in its dark
+    /// tone as the view's variant takes it against the ground
+    /// (`SurfaceTint.playerTone`).
+    private var playerTint: Color {
+        guard let playingTint else { return .white }
+        let tone = Self.components(UIColor(playingTint).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)))
+        guard let shown = SurfaceTint.playerTone(tone, ground: Self.components(UIColor(groundColor)),
+                                                 variant: ColourPreview.playerVariant) else { return .white }
+        return Color(red: shown[0], green: shown[1], blue: shown[2])
+    }
     private var isAccessibilitySize: Bool { dynamicTypeSize.isAccessibilitySize }
     /// The tabs stand at the side (`FullPlayerOverlay` hands it in): the
     /// glyph tools, the sleep timer and AirPlay stand in the player's own
@@ -202,8 +212,8 @@ struct PlayerView: View {
         }
         .foregroundStyle(.white)
         // White on the dark surface, or the colour of what plays when the
-        // screen names it (`SurfaceTint`).
-        .tint(playingTint ?? .white)
+        // screen names it, as the view's variant takes it (`SurfaceTint`).
+        .tint(playerTint)
         // The question names both places and where each choice goes
         // (`ServerConflictWords`); only a conflict of the title on screen.
         .alert(
@@ -823,7 +833,7 @@ struct PlayerView: View {
                     }
                 },
                 // White, or the colour of what plays (`SurfaceTint`).
-                color: playingTint ?? .white
+                color: playerTint
             )
             // A new item starts the bar afresh, its range with it, so no
             // drag carries the previous title's duration into the next.
@@ -1261,6 +1271,13 @@ extension PlayerView {
     /// and its open corners both fill with it.
     static let groundHold: Double = 0.45
     static let groundOpacity: Double = 0.95
+
+    /// Red, green and blue of a colour, 0 to 1.
+    static func components(_ color: UIColor) -> [Double] {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return [r, g, b].map(Double.init)
+    }
 
     /// The cover's colour as the ground takes it (`PlayerGround.lifted`).
     static func lifted(_ accent: Color) -> Color {
