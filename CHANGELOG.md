@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**One podcast server across your devices.** When one device turns on
+gpodder and another the podcasts of Audiobookshelf, the sync now keeps
+the one switched on last on every device, instead of leaving both on and
+writing your progress twice.
+
 **Listening positions survive a storage hiccup.** When Mär cannot read its
 store of listening positions at start, what you listen to meanwhile no
 longer overwrites positions saved before; it is applied on top of them as

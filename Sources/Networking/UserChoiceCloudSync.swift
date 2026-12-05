@@ -523,8 +523,32 @@ final class UserChoiceCloudSync {
         NotificationCenter.default.post(name: PlayedTail.didChange, object: nil)
         NotificationCenter.default.post(name: .continueHiddenChanged, object: nil)
         NotificationCenter.default.post(name: .userChoicesAdopted, object: nil, userInfo: ["keys": keys])
+        settlePodcastServers()
         if UserChoiceCatalog.touchesSources(keys) { sourcesAdopted() }
         isAdopting = false
+    }
+
+    /// After an adoption: the two podcast servers travel one by one, so two
+    /// devices that each turned one side on hold both on, and both would
+    /// write progress for the same show. The side with the older stamp goes
+    /// off and travels so (`PodcastServerExclusivity.afterSync`). Over stamps
+    /// that could not be read nothing is decided.
+    private func settlePodcastServers() {
+        let gpodder = defaults.bool(forKey: AppStorageKeys.gpodderEnabled)
+        let abs = defaults.bool(forKey: AppStorageKeys.absPodcastsEnabled)
+        guard gpodder, abs else { return }
+        guard let stamps = localStamps() else {
+            Logger.library.notice("CHOICE podcast servers both on, stamps unread: nothing decided")
+            return
+        }
+        guard let off = PodcastServerExclusivity.afterSync(
+            gpodder: gpodder, abs: abs,
+            gpodderStamp: stamps[AppStorageKeys.gpodderEnabled],
+            absStamp: stamps[AppStorageKeys.absPodcastsEnabled]) else { return }
+        let key = off == .gpodder ? AppStorageKeys.gpodderEnabled : AppStorageKeys.absPodcastsEnabled
+        defaults.set(false, forKey: key)
+        noteScalar(key: key, value: false)
+        Logger.library.notice("CHOICE podcast servers settled: \(key, privacy: .public) off, the other side was turned on later")
     }
 
     // MARK: - Reconcile
@@ -736,6 +760,7 @@ final class UserChoiceCloudSync {
             }
             NotificationCenter.default.post(name: .userChoicesAdopted, object: nil,
                                             userInfo: ["keys": keys])
+            settlePodcastServers()
             if UserChoiceCatalog.touchesSources(keys) { sourcesAdopted() }
             isAdopting = false
         }
