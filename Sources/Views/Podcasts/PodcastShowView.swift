@@ -134,9 +134,10 @@ struct PodcastShowView: View {
     }
 
     private var isServerShow: Bool { liveShow.map { ItemNamespace.isABSPodcast($0.id) } == true }
-    /// The show a routine's rule may name: a followed feed. A server's show
-    /// is not among the shows a routine finds (`RoutinePlayback.show`).
-    private var routineShow: PodcastShow? { isServerShow ? nil : storedShow }
+    /// The show a routine's rule may name and a folder may hold: a followed
+    /// feed. A server's show is not among the shows a routine finds
+    /// (`RoutinePlayback.show`); the context menu of a show asks the same rule.
+    private var routineShow: PodcastShow? { PodcastFolder.fileable(storedShow) }
     private var title: String { liveShow?.title ?? catalogSeed?.title ?? "" }
 
     // MARK: - Episodes

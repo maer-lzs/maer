@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Add to Folder from a show's menu.** A long press on a followed show in
+the Podcasts tab offers „Add to Folder“, as the show's own page does, and
+opens the same sheet. Shows of the Audiobookshelf server do not offer it,
+there or on their page.
+
 **A Subsonic server at its own port keeps its settings.** A server reached
 at a port that is not the default, such as Navidrome at :4533, keeps its
 chosen sign in, its type and its version after the update that put the
