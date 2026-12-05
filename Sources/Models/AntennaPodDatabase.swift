@@ -83,6 +83,7 @@ nonisolated enum AntennaPodDatabase {
                 finished: finished,
                 stampedAt: stamp > 0 ? Double(stamp) : nil))
         }
-        return ForeignLibrary(feedURLs: feedURLs, states: states, feedTitles: feedTitles)
+        return ForeignLibrary(feedURLs: feedURLs, states: states, feedTitles: feedTitles,
+                              showsInSource: feeds.count)
     }
 }

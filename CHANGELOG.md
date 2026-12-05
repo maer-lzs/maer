@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**An import that subscribes nothing says why.** When a podcast file names
+shows but follows none of them, the import no longer just shows 0: it
+says that none is followed there, and that listening progress is applied
+once you follow a show.
+
 **One podcast server across your devices.** When one device turns on
 gpodder and another the podcasts of Audiobookshelf, the sync now keeps
 the one switched on last on every device, instead of leaving both on and

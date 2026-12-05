@@ -240,6 +240,12 @@ struct ForeignImportSheet: View {
         let p = preview ?? ForeignImportPreview()
         Section {
             LabeledContent("Shows", value: "\(p.shows)")
+            // A file that names shows but follows none: why nothing comes.
+            if let named = ForeignImportPreview.namesNoFollowedShow(feeds: library?.feedURLs.count ?? 0,
+                                                                     inSource: library?.showsInSource) {
+                Text("The file names \(named) shows, but none of them is followed there. Nothing was subscribed; listening progress is applied once you follow a show.")
+                    .accessibilityIdentifier("foreign-import-none-followed")
+            }
             if p.alreadySubscribed > 0 {
                 LabeledContent("Already subscribed", value: "\(p.alreadySubscribed)")
             }
@@ -349,6 +355,11 @@ struct ForeignImportSheet: View {
         }
         Section {
             LabeledContent("Subscriptions imported", value: "\(r.subscribed)")
+            if let named = ForeignImportPreview.namesNoFollowedShow(feeds: library?.feedURLs.count ?? 0,
+                                                                     inSource: r.showsInSource) {
+                Text("The file names \(named) shows, but none of them is followed there. Nothing was subscribed; listening progress is applied once you follow a show.")
+                    .accessibilityIdentifier("foreign-import-none-followed")
+            }
             if r.alreadySubscribed > 0 {
                 LabeledContent("Already subscribed", value: "\(r.alreadySubscribed)")
             }
