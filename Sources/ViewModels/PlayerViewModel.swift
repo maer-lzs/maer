@@ -2530,10 +2530,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
 extension PlayerViewModel {
     /// A stream title as it arrives from the station: kept for the player
-    /// and the lock screen, then the cover of the song is sought.
+    /// and the lock screen, then the cover of the song is sought. A title
+    /// that only repeats the station name is none: it clears the song
+    /// before, and the station name stands.
     func receiveStreamTitle(_ value: String) {
-        guard self.icyStreamTitle != value else { return }
-        self.icyStreamTitle = value
+        let shown = ICYMetadata.shownStreamTitle(value, station: self.item?.media.metadata?.title)
+        guard self.icyStreamTitle != shown else { return }
+        self.icyStreamTitle = shown
         self.updateNowPlayingInfo()
         // Try to resolve now-playing cover art for the song.
         self.refreshICYArtwork()

@@ -386,7 +386,26 @@ nonisolated enum ICYMetadata {
         return (trimmed, nil)
     }
 
-    static func shownStreamTitle(_ raw: String?, station: String?) -> String? { raw }
+    /// The stream title the player shows: nil when it only repeats the
+    /// station's name, as it stands or as the catalog shows it
+    /// (`RadioMapping.displayName`), so the station name stands instead.
+    /// Equal means equal letters and digits of any script once case and
+    /// accents are set aside; a title that only contains the name, a song
+    /// or a show, stays. A side without letters or digits never matches.
+    static func shownStreamTitle(_ raw: String?, station: String?) -> String? {
+        guard let raw else { return nil }
+        guard let station else { return raw }
+        let key = letters(raw)
+        guard !key.isEmpty else { return raw }
+        let names = [station, RadioMapping.displayName(station)].map(letters).filter { !$0.isEmpty }
+        return names.contains(key) ? nil : raw
+    }
+
+    private static func letters(_ text: String) -> String {
+        String(text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }
+            .map(Character.init))
+    }
 }
 
 /// Local station lists. Favorites and manual stations (persisted), plus

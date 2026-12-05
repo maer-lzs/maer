@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**The station name instead of itself as a song.** When a radio station
+sends its own name as the song title, the player, the lock screen and the
+car show the station name as when no song is playing, not the name twice,
+and the song before does not stay. A song or a show that only mentions
+the station stays as it is.
+
 **A server address without https:// in front works.** Subsonic, Jellyfin
 and gpodder read an address typed as „music.example.org/sub“ as
 https://music.example.org/sub. Before, Subsonic built no connection and
