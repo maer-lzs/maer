@@ -22,12 +22,10 @@ struct BookFeaturedCard: View {
     @ObservedObject var playerCoordinator: PlayerCoordinator
     let libraryViewModel: LibraryViewModel
     @StateObject private var colorLoader = CoverColorLoader()
-    /// Chapters are loaded lazily from the item detail. The library list comes
-    /// "minified" and contains no chapters (see loadChapters).
-    @State private var loadedChapters: [ABSChapter]?
-    /// Memoized current-chapter title. Recomputed ONLY when the loaded
-    /// chapters or the playback position change, never per body eval.
-    @State private var currentChapterTitle: String?
+    /// The chapter of a book the player does not hold, memoized: recomputed
+    /// only when the chapters are learned, the stand changes or the player
+    /// takes another book, never per body eval.
+    @State private var restingChapter: String?
     private let width = CardMetrics.featuredCardWidth
     // Pill reserve and line heights scale with Dynamic Type. At AX
     // sizes the overlay pill used to grow into the text block.
@@ -51,10 +49,15 @@ struct BookFeaturedCard: View {
         // legible instead of exploding (content surfaces scale fully).
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .task(id: coverURL) { await colorLoader.load(from: coverURL) }
-        .task(id: entry.id) { await loadChapters(); recomputeChapter() }
-        // Recompute the chapter title on a position change (the ONLY other
-        // input). Not on every redraw, and never on a download tick.
+        .task(id: entry.id) {
+            await AppSession.shared.bookChapters.learn(entry.id)
+            recomputeChapter()
+        }
+        // Recompute the chapter on a change of the row's stand and when the
+        // player takes another book: the book it left names the stand the
+        // player wrote at the switch. Not on every redraw, never on a tick.
         .onChange(of: entry.progress?.currentTime) { recomputeChapter() }
+        .onChange(of: playerCoordinator.activeItem?.id) { recomputeChapter() }
         .overlay(alignment: .bottomLeading) { infoPill.padding(CardMetrics.cornerInset) }
         // The marks at the top right of the cover: kind in a mixed row,
         // downloaded or not available offline. They lay the card's corner
@@ -108,9 +111,13 @@ struct BookFeaturedCard: View {
                 Text(entry.item.author ?? " ")
                     .font(.subheadline).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
                     .frame(maxWidth: .infinity, minHeight: authorMinHeight, alignment: .topLeading)
-                Text(currentChapterTitle ?? " ")
-                    .font(.caption2).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
-                    .frame(maxWidth: .infinity, minHeight: 6, alignment: .topLeading)
+                // The line that watches the player is built only for the
+                // book it holds; every other card shows its memoized chapter.
+                if let model = playerCoordinator.viewModel, model.item?.id == entry.id {
+                    PlayingChapterLine(model: model)
+                } else {
+                    ChapterLineText(title: restingChapter)
+                }
             }
             .padding(14)
             .padding(.bottom, pillReserve)   // room for the overlay pill
@@ -126,55 +133,42 @@ struct BookFeaturedCard: View {
 
     // MARK: - Rich card content
 
-    /// Recompute the memoized chapter title from the current inputs. Called
-    /// only when the chapters load or the position changes (see the modifiers),
-    /// never per body eval. The validation over the whole chapter list used to
-    /// run per card per download tick.
+    /// The chapter of a book the player does not hold, from the one chapter
+    /// source the player's chapter entries ask: the list the player would
+    /// show, and the stand the player left before the row's own. The
+    /// player's chapter is the playing line's, never computed here.
     private func recomputeChapter() {
-        currentChapterTitle = Self.chapterTitle(
-            raw: loadedChapters ?? entry.item.media?.chapters,
-            currentTime: entry.progress?.currentTime,
-            duration: entry.item.media?.duration)
-    }
-
-    /// Current-chapter title (pure, tested). Derived from the VALIDATED list,
-    /// never the raw server chapters. `last(where: t >= start)` on raw chapters
-    /// names a phantom chapter for a coverage-fallback book once the position is
-    /// past the last real chapter; `current` returns nil there → no wrong label.
-    nonisolated static func chapterTitle(raw: [ABSChapter]?, currentTime: Double?,
-                                         duration: Double?) -> String? {
-        guard let raw, !raw.isEmpty, let t = currentTime else { return nil }
-        let validated = ChapterModel.validated(raw, duration: duration ?? 0)
-        return ChapterModel.current(at: t, in: validated)?.title
-    }
-
-    /// Fetch the book's chapters once from the detail (the list is "minified",
-    /// without chapters). Result cached process-wide so scrolling/redrawing
-    /// triggers no new request.
-    private func loadChapters() async {
-        if let existing = entry.item.media?.chapters, !existing.isEmpty { return }
-        if let cached = FeaturedChapterCache.shared.chapters(for: entry.id) {
-            loadedChapters = cached
-            return
-        }
-        let provider = router.provider(entry.id)
-        // The card appearing is an automatic question.
-        guard let detail = try? await LookupOccasion.automatic({
-            try await provider.fetchItemDetail(itemId: entry.id)
-        }) else { return }
-        let chapters = detail.media.chapters ?? []
-        FeaturedChapterCache.shared.store(chapters, for: entry.id)
-        loadedChapters = chapters
+        let source = AppSession.shared.bookChapters
+        restingChapter = FeaturedChapter.title(heldChapter: nil, isHeld: false,
+                                               chapters: source.chapters(of: entry.id),
+                                               position: source.position(of: entry.id))
     }
 }
 
-/// Process-wide chapter cache for the "Continue" cards. Fetch the detail once
-/// per book, then from memory.
-@MainActor
-final class FeaturedChapterCache {
-    static let shared = FeaturedChapterCache()
-    private var cache: [String: [ABSChapter]] = [:]
-    func chapters(for id: String) -> [ABSChapter]? { cache[id] }
-    func store(_ chapters: [ABSChapter], for id: String) { cache[id] = chapters }
+/// The chapter line of a large card, one look for both lines.
+private struct ChapterLineText: View {
+    let title: String?
+
+    var body: some View {
+        Text(title ?? " ")
+            .font(.caption2).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: 6, alignment: .topLeading)
+    }
+}
+
+/// The chapter line of the card whose book the player holds: the player's
+/// own chapter, the one the mini player names. It hears the chapter and not
+/// the time, so a tick does not evaluate it; only a change of chapter does.
+private struct PlayingChapterLine: View {
+    let model: PlayerViewModel
+    @State private var title: String?
+
+    var body: some View {
+        ChapterLineText(title: title)
+            .onReceive(model.$currentChapter) { chapter in
+                title = FeaturedChapter.title(heldChapter: chapter, isHeld: true,
+                                              chapters: nil, position: nil)
+            }
+    }
 }
 

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**The large card names the chapter you hear.** The Keep Listening card of
+an audiobook now names the same chapter as the player and the mini player,
+also while the book plays and right after you switch to another book.
+Before, it could stand two chapters behind, and on a book whose chapters
+do not cover the whole length it counted differently.
+
 **The marks on a large card keep the same distance as its buttons.** On
 the large cards of Keep Listening the marks at the top right, such as the
 downloaded mark or the kind, now stand as far from the corner as the

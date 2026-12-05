@@ -368,7 +368,9 @@ final class AppSession: ObservableObject {
             return (id, model.chapters, model.currentTime)
         },
         listed: { [unowned self] in libraryItem(forId: $0) },
-        listedPosition: { [unowned self] in libraryViewModel.shelvedEntry(id: $0)?.progress?.currentTime },
+        // The stand the player left first: a switch to another book writes
+        // it at once, the rows show it only after their next rebuild.
+        listedPosition: { [unowned self] in libraryViewModel.knownStand(of: $0) ?? libraryViewModel.shelvedEntry(id: $0)?.progress?.currentTime },
         storedPosition: { ListeningStore.position($0) },
         fetch: { [unowned self] in try await chapterDetail($0) },
         changed: {

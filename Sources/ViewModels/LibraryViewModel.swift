@@ -1132,7 +1132,10 @@ final class LibraryViewModel: ObservableObject {
         await rebuild(items: cachedItems, progress: lastProgress)
     }
 
-    func knownStand(of itemId: String) -> Double? { nil }
+    /// The stand this device holds for a book now: what the player wrote at
+    /// its last play, pause or stop (a switch to another book stops it), or
+    /// the server's answer. The rows show it only after their next rebuild.
+    func knownStand(of itemId: String) -> Double? { lastProgress[itemId]?.currentTime }
 
     /// A position this device just wrote (to the server or into the queue):
     /// the Continue rows learn the moment NOW, not at the next server
