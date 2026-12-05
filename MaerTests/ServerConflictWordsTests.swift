@@ -81,9 +81,10 @@ struct ServerConflictWordsTests {
         let player = try FetchAnswerTests.squeezedSource("Sources/Views/PlayerView.swift")
         #expect(player.contains("Button(words.keep, role: .cancel) { viewModel.cancelAndRestoreServerPosition() } .keyboardShortcut(.defaultAction) Button(words.setBack, role: .destructive)"),
                 "the saved place is not the default action")
-        // The question sits between two tints: the inner white one for the
-        // player, the outer one for the question. The sheets follow outside.
-        #expect(player.contains(".tint(.white) .alert( Text(conflictWords?.title ?? \"\")"))
+        // The question sits between two tints: the inner one of the player
+        // (white, `playerTint`), the outer one for the question. The sheets
+        // follow outside.
+        #expect(player.contains(".tint(playerTint) .alert( Text(conflictWords?.title ?? \"\")"))
         #expect(player.contains("Text(words.message) } .tint(Self.decisionText(dark: colorScheme == .dark)) .task(id: shownCoverURL)"),
                 "the question takes the app's grey accent on its blue fill")
         // The fills as measured on iOS 27: (0, 112, 224) light, (39, 184, 255) dark.
