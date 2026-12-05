@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Reordering a playlist that just changed no longer closes Mär.** When a
+playlist was updated from another device while you were moving its
+entries, the move could point past the end of the list. Such a move is
+now left out, and the list stays as it is.
+
 **A broken statistics entry from another device no longer closes Mär.**
 Listening time that another device reports is now held to what a day
 can hold before it is added, so one impossible number cannot stop the
