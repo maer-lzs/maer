@@ -52,6 +52,9 @@ nonisolated enum SourceReadiness: Equatable {
     static func missing(active: Bool, sourceEnabled: Bool, servesAnything: Bool,
                         address: String, username: String) -> SourceReadiness? {
         if address.trimmingCharacters(in: .whitespaces).isEmpty { return .address }
+        // An address stands, but no server reads from it: named, so the
+        // page does not ask for an address the field already holds.
+        if ServerAddressSwitch.address(of: address) == nil { return .unreadableAddress }
         if username.trimmingCharacters(in: .whitespaces).isEmpty { return .account }
         if !sourceEnabled { return .switchedOff }
         if !servesAnything { return .servesNothing }
@@ -63,9 +66,12 @@ nonisolated enum SourceReadiness: Equatable {
     /// deliberately NOT part of this: a button that refuses without saying
     /// why is worse than one that answers with the reason, so the switch is
     /// answered by a sentence and not by a grey button.
+    /// An unreadable address counts as filled for the same reason: the
+    /// press answers with its sentence.
     static func fieldsFilled(address: String, username: String) -> Bool {
-        missing(active: true, sourceEnabled: true, servesAnything: true,
-                address: address, username: username) == nil
+        let missing = missing(active: true, sourceEnabled: true, servesAnything: true,
+                              address: address, username: username)
+        return missing == nil || missing == .unreadableAddress
     }
 
     /// One sentence per cause, each naming what is really missing.

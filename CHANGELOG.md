@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**A server address without https:// in front works.** Subsonic, Jellyfin
+and gpodder read an address typed as „music.example.org/sub“ as
+https://music.example.org/sub. Before, Subsonic built no connection and
+its test said „Enter the server address.“ although an address stood in
+the field, Jellyfin asked an address without a server, and gpodder did
+not sync. An address with http:// or https:// is read as before. An
+address that names no server at all now says „This address cannot be
+read. Enter it like https://music.example.org.“
+
 **Keep Listening at once without a server.** A free audiobook you start
 on a device without a server stands in Keep Listening right away, not
 only after the next start of the app. An episode you began of a show you

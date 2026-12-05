@@ -37925,6 +37925,34 @@
         }
       }
     },
+    "This address cannot be read. Enter it like https://music.example.org." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Adresse lässt sich nicht lesen. Gib sie so ein: https://music.example.org."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se puede leer esta dirección. Escríbela así: https://music.example.org."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cette adresse est illisible. Saisissez-la ainsi : https://music.example.org."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questo indirizzo non è leggibile. Inseriscilo così: https://music.example.org."
+          }
+        }
+      }
+    },
     "This address counts in Mär as the same feed as “%@”, which you already follow. No second subscription was made." : {
       "localizations" : {
         "de" : {

@@ -153,10 +153,14 @@ final class JellyfinClient {
         path.range(of: #"/Items/[^/]+/Images/[^/]+(/[0-9]+)?$"#, options: .regularExpression) != nil
     }
 
+    /// The server, by the one reading of the forms: without a scheme as
+    /// https, nil without a host, so no request goes to a relative address.
     private func base() throws -> URL {
         var raw = serverURL.trimmingCharacters(in: .whitespaces)
-        while raw.hasSuffix("/") { raw = String(raw.dropLast()) }
-        guard !raw.isEmpty, let url = URL(string: raw) else { throw JellyfinError.badURL }
+        // The slashes of the path end, never those of the scheme: "https://"
+        // must not turn into the host "https".
+        while raw.hasSuffix("/"), !raw.hasSuffix("://") { raw = String(raw.dropLast()) }
+        guard let url = ServerAddressSwitch.address(of: raw) else { throw JellyfinError.badURL }
         return url
     }
 

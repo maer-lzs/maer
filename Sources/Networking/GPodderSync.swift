@@ -79,17 +79,14 @@ final class GPodderSync {
         stored.save()
     }
 
-    /// The server of a stored gpodder address, or nil when none can be read.
-    nonisolated static func baseURL(from stored: String) -> URL? {
-        guard let url = URL(string: stored.trimmingCharacters(in: .whitespaces)), url.scheme != nil else { return nil }
-        return url
-    }
+    /// The server of a stored gpodder address, or nil when none can be read:
+    /// the one reading of the forms, without a scheme as https.
+    nonisolated static func baseURL(from stored: String) -> URL? { ServerAddressSwitch.address(of: stored) }
 
     /// Build the config from the stored credentials (nil if incomplete).
     private var config: GPodderConfig? {
         guard AppStorageKeys.gpodderConfigured,
-              let url = URL(string: AppStorageKeys.gpodderServerURLValue.trimmingCharacters(in: .whitespaces)),
-              url.scheme != nil,
+              let url = Self.baseURL(from: AppStorageKeys.gpodderServerURLValue),
               let password = AppStorageKeys.gpodderStoredPassword else { return nil }
         return GPodderConfig(
             baseURL: url,

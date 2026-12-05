@@ -44,12 +44,14 @@ nonisolated enum ServerAddressSwitch {
     /// switch and of a drop takes: trimmed, read as https without a scheme,
     /// with a host. So the key of a server stored without a scheme is the
     /// key its values were written under in the time with https, and a drop
-    /// from there forgets them. Nil for an address without a host.
+    /// from there forgets them. Nil for an address without a host, or with
+    /// an empty scheme ("://host"), where no request can go.
     static func address(of typed: String) -> URL? {
         let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let withScheme = trimmed.contains("://") ? trimmed : "https://" + trimmed
-        guard let url = URL(string: withScheme), let host = url.host, !host.isEmpty else { return nil }
+        guard let url = URL(string: withScheme), let scheme = url.scheme, !scheme.isEmpty,
+              let host = url.host, !host.isEmpty else { return nil }
         return url
     }
 
