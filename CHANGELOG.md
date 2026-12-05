@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A broken statistics entry from another device no longer closes Mär.**
+Listening time that another device reports is now held to what a day
+can hold before it is added, so one impossible number cannot stop the
+app on every device.
+
 **An AntennaPod file with a broken number no longer closes Mär.** A
 position or length in the file that is not a real number is now read as
 missing, and the rest of the file is imported as usual.

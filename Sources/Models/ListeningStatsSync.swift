@@ -252,14 +252,25 @@ nonisolated enum ListeningStatsSync {
         return ListeningStatsData(secondsPerDay: days, secondsPerItem: items)
     }
 
-    /// A foreign pot held to what can be true. Empty shell.
+    /// A day holds no more seconds than this.
+    static let secondsPerDayLimit = 86_400
+
+    /// A foreign pot held to what can be true: a day between 0 and a whole
+    /// day, a title between 0 and the seconds of the pot's days (the item
+    /// pot is a dimension of the day pot, never more). It comes from the
+    /// cloud as another device wrote it, and one value near Int.max made
+    /// every sum overflow and stop the app on every device that read it.
     static func plausible(_ pot: ListeningStatsData) -> ListeningStatsData {
-        ListeningStatsData()
+        let days = pot.secondsPerDay.mapValues { min(max($0, 0), secondsPerDayLimit) }
+        let dayTotal = days.values.reduce(0, adding)
+        let items = pot.secondsPerItem.mapValues { min(max($0, 0), dayTotal) }
+        return ListeningStatsData(secondsPerDay: days, secondsPerItem: items)
     }
 
-    /// A sum of seconds that saturates. Empty shell.
+    /// A sum of seconds that stops at Int.max instead of overflowing.
     static func adding(_ a: Int, _ b: Int) -> Int {
-        a &+ b
+        let (sum, overflow) = a.addingReportingOverflow(b)
+        return overflow ? (b > 0 ? Int.max : Int.min) : sum
     }
 
     /// The item pot keeps the top entries by seconds. Same shape as the radio
