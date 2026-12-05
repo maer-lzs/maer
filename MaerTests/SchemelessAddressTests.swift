@@ -32,6 +32,9 @@ struct SchemelessAddressTests {
         #expect(missing("") == .address)
         #expect(missing("   ") == .address)
         #expect(SourceReadiness.unreadableAddress.sentence != SourceReadiness.address.sentence)
+        // Anchor: the test button stays pressable, so the press says the sentence.
+        #expect(SourceReadiness.fieldsFilled(address: "https://", username: "u"))
+        #expect(!SourceReadiness.fieldsFilled(address: "", username: "u"))
     }
 
     @Test("a Subsonic client takes an address without a scheme as https, and one with a scheme as before")
