@@ -36,7 +36,7 @@ struct InOrderLoadsTests {
     func carPlayLoadsSideBySide() throws {
         let car = try FetchAnswerTests.squeezedSource("Sources/CarPlay/CarPlaySceneDelegate.swift")
         #expect(car.contains("let images = await InOrderLoads.all(shown.map(\\.id)) { [weak self] id in await self?.cover(forItemId: id) }"))
-        #expect(car.contains("let covers = await InOrderLoads.all(Array(addresses.prefix(4))) { [weak self] address in await self?.thumbnail(address) }"))
+        #expect(car.contains("let loaded = await InOrderLoads.all(Array(addresses.prefix(4))) { [weak self] address in await self?.thumbnail(address) }"))
         #expect(car.contains("let images = await InOrderLoads.all(shows.map(\\.artworkURL)) { [weak self] address in await self?.artwork(address) }"))
     }
 }
