@@ -31,7 +31,7 @@ struct ShowFolderMenuTests {
         #expect(PodcastFolder.fileable(nil) == nil)
     }
 
-    @Test("the page and the menu ask the one rule, and the menu opens the one sheet")
+    @Test("the page and the menu ask the one rule, and the menu opens the one sheet", .needsTheSources)
     func thePageAndTheMenuAskTheOneRule() throws {
         let page = try Self.source(Self.page)
         let menu = try Self.source(Self.menu)
@@ -42,7 +42,7 @@ struct ShowFolderMenuTests {
         #expect(!menu.contains("AddShowToFolderSheet(show: nil"))
     }
 
-    @Test("the menu entry reads as on the page: words, symbol and identifier")
+    @Test("the menu entry reads as on the page: words, symbol and identifier", .needsTheSources)
     func theMenuEntryReadsAsOnThePage() throws {
         for path in [Self.page, Self.menu] {
             let text = try Self.source(path)
@@ -51,7 +51,7 @@ struct ShowFolderMenuTests {
         }
     }
 
-    @Test("the inventory row of the folders names the context menu as the third way in")
+    @Test("the inventory row of the folders names the context menu as the third way in", .needsTheSources)
     func theInventoryNamesTheMenu() throws {
         let rows = try Self.source("docs/components.md").split(separator: "\n").map(String.init)
         let row = try #require(rows.first { $0.hasPrefix("| **Ordner fuer Podcast-Abos**") })
