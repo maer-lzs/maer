@@ -83,6 +83,23 @@ struct ConcurrencyFenceTests {
         return out
     }
 
+    /// Every stock of this fence says above itself why it carries no reason
+    /// per entry, the same for all: a stock of one entry too, since it
+    /// grows into one of two without anyone writing the comment then.
+    @Test("every stock of this fence stands under its marker", .needsTheTests)
+    func everyStockStandsUnderItsMarker() throws {
+        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("MaerTests/ConcurrencyFenceTests.swift"))
+        let lines = text.components(separatedBy: "\n")
+        var bare: [String] = []
+        for (index, line) in lines.enumerated() where line.contains("nonisolated static let ") && line.contains("Stock: [String: Int]") {
+            let above = lines[max(0, index - 4)..<index]
+            if !above.contains(where: { $0.contains(StockReasonFenceTests.marker) }) {
+                bare.append(line.trimmingCharacters(in: .whitespaces).components(separatedBy: ":").first ?? line)
+            }
+        }
+        #expect(bare.isEmpty, "a stock without its marker: \(bare)")
+    }
+
     /// The tests keep stand-ins of their own (counters, clocks, wires), so
     /// there is no stock there; each one still says why it is unchecked,
     /// on its line or in the four above, the sentence may start a comment.
