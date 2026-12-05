@@ -89,7 +89,7 @@ struct SubsonicKeyMoveTests {
         #expect(!NavidromeRekeyRun.isPending(server: server, applies: true, defaults: .standard))
     }
 
-    @Test("the start runs the move before the first client, and its log line names keys, never a value")
+    @Test("the start runs the move before the first client, and its log line names keys, never a value", .needsTheSources)
     func theMoveRunsBeforeTheFirstClient() throws {
         let app = try Self.source("Sources/MaerApp.swift")
         let start = try #require(app.range(of: "    init() {"))
@@ -108,7 +108,7 @@ struct SubsonicKeyMoveTests {
         }
     }
 
-    @Test("the inventory row of the Subsonic sign-in names the move")
+    @Test("the inventory row of the Subsonic sign-in names the move", .needsTheSources)
     func theInventoryNamesTheMove() throws {
         let rows = try Self.source("docs/components.md").split(separator: "\n").map(String.init)
         let row = try #require(rows.first { $0.contains("**Subsonic-Anmeldung: Token oder Schluessel") })
