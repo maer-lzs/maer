@@ -192,6 +192,31 @@ struct SurfaceTintTests {
         #expect(SurfaceTint.pillWord(ink, ground: white) == ink)
     }
 
+    /// Measured in the pictures: the bar's ground is not pure white or
+    /// black. The light ground sat near 0.99, the dark one near 0.15, and a
+    /// word made exactly 4.5:1 against a pure ground fell to 4.42 (light,
+    /// audiobooks) and 3.73 (dark, music).
+    @Test("the word reads past 4.5:1 with room on every ground of its appearance")
+    func theWordReadsOnEveryGround() throws {
+        let light = SurfaceTint.pillGrounds(dark: false), dark = SurfaceTint.pillGrounds(dark: true)
+        #expect(light.contains([0.96, 0.96, 0.96]) && dark.contains([0.16, 0.16, 0.16]))
+        for type in [MediaType.audiobooks, .podcasts, .music, .radio] {
+            let tone = try #require(SurfaceTint.tone(type, dark: false))
+            let word = SurfaceTint.pillWord(tone, grounds: light)
+            for ground in light {
+                #expect(Self.contrast(word, Self.pill(tone, ground: ground)) >= SurfaceTint.pillTarget, "\(type) light on \(ground)")
+            }
+        }
+        let darkTones: [[Double]] = [[1.0, 0.624, 0.039], [0.749, 0.353, 0.949], [1.0, 0.271, 0.227], [0.392, 0.824, 1.0]]
+        for tone in darkTones {
+            let word = SurfaceTint.pillWord(tone, grounds: dark)
+            for ground in dark {
+                #expect(Self.contrast(word, Self.pill(tone, ground: ground)) >= SurfaceTint.pillTarget, "\(tone) dark on \(ground)")
+            }
+        }
+        #expect(SurfaceTint.pillTarget > TextContrast.readable)
+    }
+
     @Test("the podcasts take the violet in the light appearance, and no switch for it is left", .needsTheSources)
     func thePodcastsTakeTheViolet() throws {
         #expect(SurfaceTint.tone(.podcasts, dark: false) == Self.rgb(0xA64AD8))

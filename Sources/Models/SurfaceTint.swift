@@ -119,6 +119,14 @@ nonisolated enum SurfaceTint {
         return mixed(high)
     }
 
+    static let pillTarget = TextContrast.readable
+
+    static func pillGrounds(dark: Bool) -> [[Double]] { dark ? [[0, 0, 0]] : [[1, 1, 1]] }
+
+    static func pillWord(_ tone: [Double], grounds: [[Double]]) -> [Double] {
+        pillWord(tone, ground: grounds.first ?? [1, 1, 1])
+    }
+
     /// The WCAG contrast of two colours, lighter over darker.
     private static func contrast(_ a: [Double], _ b: [Double]) -> Double {
         let la = TextContrast.luminance(red: a[0], green: a[1], blue: a[2])
