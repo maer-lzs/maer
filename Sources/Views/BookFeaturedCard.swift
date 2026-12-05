@@ -55,16 +55,17 @@ struct BookFeaturedCard: View {
         // Recompute the chapter title on a position change (the ONLY other
         // input). Not on every redraw, and never on a download tick.
         .onChange(of: entry.progress?.currentTime) { recomputeChapter() }
-        .overlay(alignment: .bottomLeading) { infoPill.padding(12) }
+        .overlay(alignment: .bottomLeading) { infoPill.padding(CardMetrics.cornerInset) }
         // The marks at the top right of the cover: kind in a mixed row,
-        // downloaded or not available offline.
+        // downloaded or not available offline. They lay the card's corner
+        // inset themselves (`CardMarks.edgePadding`).
         .overlay(alignment: .topTrailing) { CardMarks(itemId: entry.id, lock: nil) }
         // The download ring at the CARD's bottom-right corner. A tap on the
         // running ring cancels instead of triggering the card's play action
         // underneath; downloading is an entry of the long-press menu below.
         .overlay(alignment: .bottomTrailing) {
             CardDownloadBadge(itemId: entry.id)
-            .padding(12)
+            .padding(CardMetrics.cornerInset)
         }
         .modifier(BookCellContextMenu(
             entry: entry,

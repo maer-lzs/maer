@@ -60,7 +60,7 @@ struct PodcastFeaturedCard: View {
         // Fixed-width eye-catcher card: cap the type size at AX4/AX5.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .task(id: coverURL) { await colorLoader.load(from: coverURL) }
-        .overlay(alignment: .bottomLeading) { infoPill.padding(12) }
+        .overlay(alignment: .bottomLeading) { infoPill.padding(CardMetrics.cornerInset) }
         // The marks at the top right of the cover, as on the book card:
         // kind in a mixed row, the lock (a free and a premium copy of the
         // SAME show can sit next to each other here, and the mark tells them
@@ -76,7 +76,7 @@ struct PodcastFeaturedCard: View {
         .overlay(alignment: .bottomTrailing) {
             // Downloading is an entry of the long-press menu below.
             CardDownloadBadge(itemId: item.id)
-            .padding(12)
+            .padding(CardMetrics.cornerInset)
         }
         .podcastEpisodeMenu(item: item, playerCoordinator: playerCoordinator,
                             showsContinueHide: true)

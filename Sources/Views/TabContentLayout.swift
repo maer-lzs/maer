@@ -234,6 +234,8 @@ enum CardMetrics {
     /// two never drift apart (235 → 211, ×0.9).
     static let featuredCardWidth: CGFloat = 211
 
+    /// The distance of every corner of a large card from its edges: the
+    /// pill, the ring and the marks of both cards.
     static let cornerInset: CGFloat = 12
 
     // containerRelativeFrame column counts for the HORIZONTAL card rows. The

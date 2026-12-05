@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**The marks on a large card keep the same distance as its buttons.** On
+the large cards of Keep Listening the marks at the top right, such as the
+downloaded mark or the kind, now stand as far from the corner as the
+Details pill and the download ring at the bottom. Before, they sat close
+to the edge.
+
 **A Subsonic server at its own port keeps its settings.** A server reached
 at a port that is not the default, such as Navidrome at :4533, keeps its
 chosen sign in, its type and its version after the update that put the

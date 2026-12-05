@@ -101,7 +101,10 @@ struct CardMarks: View {
         self.lock = lock
     }
 
-    static let edgePadding: CGFloat = 0
+    /// The padding around the stack: with the inset every mark carries, the
+    /// top mark stands `CardMetrics.cornerInset` from the card's edges, as
+    /// far as the pill and the ring at the bottom.
+    static let edgePadding: CGFloat = CardMetrics.cornerInset - CoverMarkSize.inset(.tile)
 
     var body: some View {
         let downloaded = downloads.isDownloaded(itemId: itemId)
@@ -109,5 +112,6 @@ struct CardMarks: View {
             failed: false, downloaded: downloaded,
             unavailable: MediaAvailability.offlineUnavailable(isConnected: isOnline, isDownloaded: downloaded))
         StandardCoverMarks(kind: kind, lock: lock, availability: availability, coverSide: nil)
+            .padding(Self.edgePadding)
     }
 }
