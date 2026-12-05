@@ -106,7 +106,6 @@ struct FetchHoldbackTests {
     nonisolated static let automaticSites: [String: (count: Int, reason: String)] = [
         "CatalogTrackCell.swift": (1, "a catalogue cell resolves its name when it appears"),
         "PlayQueueView.swift": (1, "a queue row resolves its name when it appears"),
-        "BookFeaturedCard.swift": (1, "the featured card loads its chapters when it appears"),
         "ArchiveRuntimeService.swift": (1, "a tile asks for its runtime when it appears"),
         "MaerPlaylists.swift": (1, "a playlist heals missing titles in the background"),
         "CarPlaySceneDelegate.swift": (1, "the car's Recently Played resolves a catalogue title's name when it rebuilds"),
