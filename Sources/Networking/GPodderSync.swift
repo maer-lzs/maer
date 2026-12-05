@@ -269,6 +269,16 @@ final class GPodderSync {
         cleared.save()
     }
 
+    /// Where the settings offer to disconnect gpodder. Empty shell.
+    nonisolated static func disconnectPlace(signedIn: Bool, rest: GPodderRest) -> GPodderDisconnectPlace? {
+        nil
+    }
+
+    /// Whether this device is signed in to gpodder. Empty shell.
+    nonisolated static func isSignedIn(address: String, name: String) -> Bool {
+        false
+    }
+
     /// Whether gpodder may run (`GPodderRest.runs`).
     static func followsTheSubscriptions(on shelf: RestingShelf?, quietly: Bool = false) -> Bool {
         rest(on: shelf, quietly: quietly) == .runs
@@ -952,6 +962,14 @@ nonisolated enum GPodderMergePath: Equatable, Sendable {
         if let local, let healed = ProgressMark.supplementing(local, duration: serverTotal) { return .supplement(healed) }
         return nil
     }
+}
+
+/// Where the settings of gpodder offer to disconnect it.
+nonisolated enum GPodderDisconnectPlace: Equatable, Sendable {
+    /// In the section of the rest after an account switch.
+    case inRest
+    /// In a section of its own at the end of the page.
+    case atBottom
 }
 
 /// Whether gpodder runs, and if not, why. Read at one place
