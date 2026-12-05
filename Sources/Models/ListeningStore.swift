@@ -139,6 +139,9 @@ nonisolated enum ListeningStore {
         guard moved || table.resumes else { return loadFromDefaults(defaults) }
         do {
             guard let rows = try table.read() else {
+                // After the move no database is a failed read as well: the
+                // old keys are empty, and nothing may be written from them.
+                if moved { readFailures.withLock { _ = $0.insert(ObjectIdentifier(defaults)) } }
                 Logger.library.error("STAND load: no database; the old keys answer")
                 return loadFromDefaults(defaults)
             }
@@ -468,6 +471,10 @@ nonisolated enum ListeningStore {
         // A playback that began under the account before writes nothing
         // into the stock of the account now (`ownerEpoch`).
         if let epoch, epoch != ownerEpoch(in: defaults) { return }
+        let box = KeptDefaults(defaults: defaults)
+        keepWhileUnread(defaults) {
+            record(itemId, position: position, duration: duration, atMs: atMs, epoch: epoch, in: box.defaults)
+        }
         // A position only comes into being while listening, so this is where a
         // not-subscribed episode is written down. Listened ones only, never
         // browsed ones: otherwise the position would outlive its resolution and
@@ -506,6 +513,8 @@ nonisolated enum ListeningStore {
     /// backup after a successful sync. A deleted witness is not a fact.
     static func noteFlushed(_ itemId: String, position: Double, atMs: Double,
                             in defaults: UserDefaults = .standard) {
+        let box = KeptDefaults(defaults: defaults)
+        keepWhileUnread(defaults) { noteFlushed(itemId, position: position, atMs: atMs, in: box.defaults) }
         withStock(defaults) { stock in
             stock.flushed[itemId] = [position, atMs]
         }
@@ -521,6 +530,8 @@ nonisolated enum ListeningStore {
     static func store(_ itemId: String, entry: [Double], epoch: Int? = nil,
                       in defaults: UserDefaults = .standard) {
         guard ListeningClasses.keepsPosition(itemId), entry.count >= 2 else { return }
+        let box = KeptDefaults(defaults: defaults)
+        keepWhileUnread(defaults) { store(itemId, entry: entry, epoch: epoch, in: box.defaults) }
         let wrote = withStock(defaults) { stock -> Bool in
             guard holds(epoch, in: defaults) else { return false }
             stock.backups[itemId] = entry
@@ -541,6 +552,14 @@ nonisolated enum ListeningStore {
     static func merge(_ itemId: String, epoch: Int?, in defaults: UserDefaults = .standard,
                       _ rule: ([Double]?) -> [Double]?) -> [Double]? {
         guard ListeningClasses.keepsPosition(itemId) else { return nil }
+        // A rule decides from the entry as it stands; on a stock from a
+        // failed read that entry is not known, so nothing is decided or
+        // written, and the caller asks again at its next round.
+        _ = withStock(defaults) { _ in 0 }
+        if readStandsFailed(defaults), !readAgainAfterFailure(in: defaults) {
+            Logger.library.notice("STAND merge set out: the table did not read")
+            return nil
+        }
         let entry = withStock(defaults) { stock -> [Double]? in
             guard holds(epoch, in: defaults),
                   let entry = rule(stock.backups[itemId]), entry.count >= 2 else { return nil }
@@ -583,6 +602,8 @@ nonisolated enum ListeningStore {
         // Playback start is the earliest moment at which "this was listened to"
         // is true. Same rule as in `record`.
         BrowsedEpisodes.shared.keepListened(guid: itemId, defaults: defaults)
+        let box = KeptDefaults(defaults: defaults)
+        keepWhileUnread(defaults) { noteStartedForm(itemId, form: form, atMs: atMs, in: box.defaults) }
         let entry = withStock(defaults) { stock in
             let existing = stock.backups[itemId]
             let entry = ProgressMark.entry(position: existing?.first ?? 0,
@@ -592,6 +613,10 @@ nonisolated enum ListeningStore {
             stock.backups[itemId] = entry
             return entry
         }
+        // Built on the entry as it stands: on a stock from a failed read
+        // that entry is not known, and a position 0 of now would win over
+        // the table's real row. It waits for the read (`keepWhileUnread`).
+        guard !readStandsFailed(defaults) else { return }
         announce(itemId, entry, in: defaults)
     }
 
@@ -608,6 +633,8 @@ nonisolated enum ListeningStore {
     }
 
     static func clearBackup(_ itemId: String, in defaults: UserDefaults = .standard) {
+        let box = KeptDefaults(defaults: defaults)
+        keepWhileUnread(defaults) { clearBackup(itemId, in: box.defaults) }
         withStock(defaults) { stock in
             stock.backups[itemId] = nil
         }
@@ -625,6 +652,8 @@ nonisolated enum ListeningStore {
         // A move onto itself changes nothing and says nothing: the body below
         // would write the stand and then clear the same key.
         guard old != new else { return }
+        let box = KeptDefaults(defaults: defaults)
+        keepWhileUnread(defaults) { move(from: old, to: new, in: box.defaults) }
         let winner: [Double]? = withStock(defaults) { stock in
             guard let arriving = stock.backups[old] else { return nil }
             let winner = newer(arriving, stock.backups[new])
@@ -633,6 +662,9 @@ nonisolated enum ListeningStore {
             return winner
         }
         guard let winner else { return }
+        // Decided between two entries the stock may not know after a failed
+        // read: it waits for the read (`keepWhileUnread`).
+        guard !readStandsFailed(defaults) else { return }
         announce(new, winner, in: defaults)
         announce(old, nil, in: defaults)
     }
@@ -698,9 +730,70 @@ nonisolated enum ListeningStore {
         return readFailures.withLock { $0.contains(id) } || rowsMissed.withLock { $0.contains(id) }
     }
 
-    static func readAgainAfterFailure(in defaults: UserDefaults = .standard) -> Bool { false }
+    /// Reads the table again after a failed read. On success the stock is
+    /// the table's, and every write kept meanwhile is done again on it, in
+    /// its order, so each builds on the title's real entry and only then
+    /// reaches the table. False while the read still fails or there is no
+    /// table.
+    @discardableResult
+    static func readAgainAfterFailure(in defaults: UserDefaults = .standard) -> Bool {
+        let id = ObjectIdentifier(defaults)
+        guard readFailures.withLock({ $0.contains(id) }),
+              let table = tables.withLock({ $0[id] }) else { return false }
+        let rows: Stock
+        do {
+            guard let read = try table.read() else { return false }
+            rows = read
+        } catch {
+            return false
+        }
+        let moved = defaults.bool(forKey: movedKey)
+        let stock = moved ? rows : merged(loadFromDefaults(defaults), rows)
+        stocks.withLock { $0[id] = stock }
+        if rows.skippedRows > 0 { rowsMissed.withLock { _ = $0.insert(id) } }
+        readFailures.withLock { _ = $0.remove(id) }
+        let kept = heldWrites.withLock { $0.removeValue(forKey: id) ?? [] }
+        for write in kept { write() }
+        Logger.library.notice("STAND read again after a failed read, replayed=\(kept.count)")
+        return true
+    }
 
-    static func heldWriteCount(in defaults: UserDefaults = .standard) -> Int { 0 }
+    /// How many writes wait for a read of the table that succeeds.
+    static func heldWriteCount(in defaults: UserDefaults = .standard) -> Int {
+        heldWrites.withLock { $0[ObjectIdentifier(defaults)]?.count ?? 0 }
+    }
+
+    /// Writes made while the stock stands on a failed read, per stock, in
+    /// their order: done again on the stock the table gives once it reads.
+    private static let heldWrites = Mutex<[ObjectIdentifier: [@Sendable () -> Void]]>([:])
+
+    /// Before a write: while the stock stands on a failed read, the table is
+    /// read again; if it still fails, the write is kept to be done again and
+    /// true says so. The caller then applies it to the stock of this run
+    /// only; `announce` sends nothing to the table meanwhile.
+    @discardableResult
+    private static func keepWhileUnread(_ defaults: UserDefaults, _ again: @escaping @Sendable () -> Void) -> Bool {
+        _ = withStock(defaults) { _ in 0 }
+        let id = ObjectIdentifier(defaults)
+        guard readFailures.withLock({ $0.contains(id) }) else { return false }
+        if readAgainAfterFailure(in: defaults) { return false }
+        let count = heldWrites.withLock { held -> Int in
+            held[id, default: []].append(again)
+            return held[id]?.count ?? 0
+        }
+        Logger.library.notice("STAND write kept after a failed read, kept=\(count)")
+        return true
+    }
+
+    /// The defaults a kept write is done again in. UserDefaults is safe to
+    /// use from any thread; the box only carries it into the kept closure.
+    private struct KeptDefaults: @unchecked Sendable {
+        let defaults: UserDefaults
+    }
+
+    private static func readStandsFailed(_ defaults: UserDefaults) -> Bool {
+        readFailures.withLock { $0.contains(ObjectIdentifier(defaults)) }
+    }
 
     /// Whether the stock answered from the old keys after a failed table
     /// read: then it is not whole, and nothing of it may rest or go.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Listening positions survive a storage hiccup.** When Mär cannot read its
+store of listening positions at start, what you listen to meanwhile no
+longer overwrites positions saved before; it is applied on top of them as
+soon as the store reads again.
+
 **Two private shows from one provider stay two.** Two subscriptions whose
 private links differ only in their secret part are no longer folded into
 one at start when they are different shows; only a renewed link of the
