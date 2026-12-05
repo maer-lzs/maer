@@ -650,11 +650,13 @@ final class MaerPlaylists: ObservableObject {
 
     func move(playlistId: String, from source: IndexSet, to destination: Int) {
         guard let index = playlists.firstIndex(where: { $0.id == playlistId }) else { return }
-        var ids = playlists[index].itemIds
-        let moved = source.map { ids[$0] }
-        for i in source.sorted(by: >) { ids.remove(at: i) }
-        let insertAt = min(max(0, destination - source.filter { $0 < destination }.count), ids.count)
-        ids.insert(contentsOf: moved, at: insertAt)
+        // The page names places in the list it drew; a sync may have
+        // shortened the list here meanwhile, and a place past its end moves
+        // nothing.
+        guard let ids = PlaylistMove.reordered(playlists[index].itemIds, from: source, to: destination) else {
+            Logger.library.notice("PLAYLIST move refused: a place is not in the list")
+            return
+        }
         playlists[index].itemIds = ids
         playlists[index].updatedAt = Date().timeIntervalSince1970
         save(emptying: .refused)
