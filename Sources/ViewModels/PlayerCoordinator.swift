@@ -770,10 +770,17 @@ final class PlayerCoordinator: ObservableObject {
     func playInOrder(items: [LibraryItem], contextSource: String? = nil, resuming: Set<String> = []) async {
         guard let first = items.first else { return }
         await open(item: first, restart: Self.restartsFirst(items, resuming: resuming), preservesContext: true)
+        guard Self.takesContext(opened: first.id, active: activeItem?.id) else {
+            Logger.player.notice("CONTEXT kept: the collection's open did not stand, item=\(first.id, privacy: .private(mask: .hash))")
+            return
+        }
         context.replace(ids: items.dropFirst().map(\.id), source: contextSource, whole: items.map(\.id))
     }
 
-    nonisolated static func takesContext(opened: String, active: String?) -> Bool { true }
+    /// Whether a collection start takes its context: only when its open
+    /// stood, the opened title being the active one afterwards. An open
+    /// turned away or overtaken leaves the running title's context as it was.
+    nonisolated static func takesContext(opened: String, active: String?) -> Bool { active == opened }
 
     /// The first item of a collection start begins from the beginning,
     /// unless it is one of `resuming`: an episode a routine's rule picked

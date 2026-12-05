@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A collection that does not start leaves what plays alone.** When you
+start an album, a playlist or a folder and its first title cannot open,
+the title that was playing keeps going on as before instead of continuing
+into the collection afterwards.
+
 **The lock screen keeps what plays after quick taps.** Tapping one title
 after another in quick succession no longer leaves the lock screen and
 the car empty while the last title plays.
