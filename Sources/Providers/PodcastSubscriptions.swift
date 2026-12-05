@@ -1747,7 +1747,11 @@ final class PodcastSubscriptions: ObservableObject {
         /// Feeds never asked because the run stopped first.
         var notAsked = 0
 
-        func summary(read: Int, states: Int) -> String { "" }
+        /// The import's one summary line: numbers only, no address.
+        func summary(read: Int, states: Int) -> String {
+            "read=\(read) followed=\(subscribed) already=\(alreadySubscribed) onServer=\(onServer) notReached=\(failed) "
+                + "paid=\(paidSkipped) states=\(states) applied=\(progressApplied) serverUnread=\(serverUnread)"
+        }
     }
 
     struct Unreached: Identifiable, Equatable {
@@ -2102,6 +2106,8 @@ final class PodcastSubscriptions: ObservableObject {
         var result = ImportResult()
         twinEnclosureBridge = [:]
         let feeds = library.feedURLs
+        // One line at every way out: what was read and what was taken.
+        defer { Logger.rss.notice("FOREIGN import summary \(result.summary(read: feeds.count, states: library.states.count), privacy: .public)") }
         var statesByFeed: [String: [Int]] = [:]
         for (index, state) in library.states.enumerated() {
             if let feed = state.feedURL { statesByFeed[PodcastIdentity.feedKey(feed), default: []].append(index) }
