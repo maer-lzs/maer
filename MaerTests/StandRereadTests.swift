@@ -62,8 +62,9 @@ struct StandRereadTests {
         #expect(ListeningStore.readFailed(in: defaults), "the precondition: the first read failed")
         ListeningStore.store("rss:y", entry: [50, 2_000], in: defaults)
         ListeningStore.store("rss:z", entry: [70, 2_100], in: defaults)
-        #expect(heard.wrote.withLock { $0 }.isEmpty, "a write from the empty stock reached the table")
+        #expect(!heard.wrote.withLock { $0 }.contains("rss:x"), "the table's own title was written from the empty stock")
         #expect(ListeningStore.heldWriteCount(in: defaults) == 2)
+        heard.wrote.withLock { $0 = [] }
         #expect(ListeningStore.readAgainAfterFailure(in: defaults))
         #expect(ListeningStore.backup("rss:x", in: defaults)?.first == 500, "the table's stand was lost")
         #expect(ListeningStore.backup("rss:y", in: defaults)?.first == 50)
@@ -96,16 +97,16 @@ struct StandRereadTests {
         #expect(ListeningStore.backup("rss:x", in: defaults)?.first == 700)
     }
 
-    @Test("a read that keeps failing keeps every write from the table and counts them")
-    func aLastingFailureWritesNothing() {
+    @Test("a read that keeps failing sends nothing built from the empty stock, and counts the kept writes")
+    func aLastingFailureWritesNothingFromEmpty() {
         let table = FlakyTable(failing: .max, rows: Self.tableRows)
         let (defaults, name, heard) = Self.setUp(table)
         defer { Self.tearDown(defaults, name) }
         _ = ListeningStore.readFailed(in: defaults)
-        ListeningStore.record("rss:x", position: 10, duration: 3_600, atMs: 2_000, in: defaults)
-        ListeningStore.clearBackup("rss:x", in: defaults)
+        ListeningStore.noteStartedForm("rss:x", form: .work, atMs: 9_000, in: defaults)
+        ListeningStore.move(from: "rss:x", to: "rss:x2", in: defaults)
         #expect(!ListeningStore.readAgainAfterFailure(in: defaults))
-        #expect(heard.wrote.withLock { $0 }.isEmpty)
+        #expect(heard.wrote.withLock { $0 }.isEmpty, "a started form or a move from the empty stock reached the table")
         #expect(ListeningStore.heldWriteCount(in: defaults) == 2)
     }
 
