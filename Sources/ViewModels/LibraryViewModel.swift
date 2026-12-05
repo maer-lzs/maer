@@ -1132,6 +1132,8 @@ final class LibraryViewModel: ObservableObject {
         await rebuild(items: cachedItems, progress: lastProgress)
     }
 
+    func knownStand(of itemId: String) -> Double? { nil }
+
     /// A position this device just wrote (to the server or into the queue):
     /// the Continue rows learn the moment NOW, not at the next server
     /// refresh. Only the held state changes here; the rebuild follows the
