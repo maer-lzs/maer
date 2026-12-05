@@ -196,6 +196,12 @@ struct RadioModelsTests {
                 == "Deutschlandfunk Nachrichten")
         #expect(ICYMetadata.shownStreamTitle("Nachrichten", station: nil) == "Nachrichten")
         #expect(ICYMetadata.shownStreamTitle(nil, station: "FM4") == nil)
+        // Letters of every script count: a name in Arabic or Chinese is a
+        // name, and two different ones are not the same.
+        #expect(ICYMetadata.shownStreamTitle("怀集音乐之声", station: "怀集音乐之声") == nil)
+        #expect(ICYMetadata.shownStreamTitle("كوكب الشرق", station: "إذاعة القرآن الكريم") == "كوكب الشرق")
+        // A title without a letter or digit never equals a name.
+        #expect(ICYMetadata.shownStreamTitle("***", station: "+++") == "***")
     }
 
     @Test("the player keeps only the stream title the rule shows", .needsTheSources)
