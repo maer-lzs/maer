@@ -144,7 +144,7 @@ struct SchemelessAddressTests {
         #expect(!radio.contains("collection point"))
     }
 
-    @Test("the sentence of an unreadable address stands in all five languages")
+    @Test("the sentence of an unreadable address stands in all five languages", .needsTheSources)
     func theSentenceStandsInEveryLanguage() throws {
         let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]

@@ -19,7 +19,7 @@ struct ImportGuideAndStatsTests {
     /// The titles that are names of apps and stay as they are.
     static let brands: Set<String> = ["Apple Podcasts", "Overcast", "AntennaPod", "Pocket Casts"]
 
-    @Test("a title that is a word comes from the catalog, translated; the others are brands")
+    @Test("a title that is a word comes from the catalog, translated; the others are brands", .needsTheSources)
     func titlesAreTranslated() throws {
         for guide in ImportGuide.allCases where guide != .otherOPML {
             #expect(Self.brands.contains(guide.title), "\(guide.title) is no brand and not translated")
@@ -67,7 +67,7 @@ struct ImportGuideAndStatsTests {
         #expect(Set(Self.bareTitles(in: probe)).subtracting(Self.brands) == ["Other apps (OPML)"])
     }
 
-    @Test("Spotify is no guide: five sources, and its sentence left the catalog")
+    @Test("Spotify is no guide: five sources, and its sentence left the catalog", .needsTheSources)
     func spotifyIsGone() throws {
         #expect(ImportGuide.allCases.map(\.rawValue) == ["applePodcasts", "overcast", "antennaPod", "pocketCasts", "otherOPML"])
         let entries = try StringCatalogOrderTests.entries()

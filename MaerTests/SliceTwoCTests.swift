@@ -52,7 +52,7 @@ struct SliceTwoCTests {
 
     // MARK: Unreadable is not empty
 
-    @Test("a history whose rows cannot be read says so; the page does not call it empty")
+    @Test("a history whose rows cannot be read says so; the page does not call it empty", .needsTheSources)
     func unreadableHistory() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hist-unread-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -73,7 +73,7 @@ struct SliceTwoCTests {
 
     // MARK: A stamp register of the wrong form
 
-    @Test("a stamp register of the wrong form is not overwritten by the next stamp; one of the right form stamps as before")
+    @Test("a stamp register of the wrong form is not overwritten by the next stamp; one of the right form stamps as before", .needsTheSources)
     func wrongFormStays() throws {
         let suite = "stamps-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -97,7 +97,7 @@ struct SliceTwoCTests {
 
     // MARK: The lock not readable
 
-    @Test("an unreadable keychain entry is said once per run and key, not at every read")
+    @Test("an unreadable keychain entry is said once per run and key, not at every read", .needsTheSources)
     func onceAKey() throws {
         var once = FailureOnce()
         let first = once.first("premium.a")
