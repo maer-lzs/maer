@@ -24,6 +24,9 @@
 #                          `<name>.pass=` or `<name>.token=`; copied for the run
 #                          into a file only this user reads, removed after it.
 #                          Its values never reach an argument or the log.
+#   MAER_JOURNEY_ON_REQUEST  1 runs the journeys on request (OnRequestJourneys)
+#                          alone, on the erased template; without it they
+#                          are left out, the small suite holds at most ten ways
 set -u
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
@@ -54,7 +57,12 @@ done
 # Against the test instances, or on the fixed test data. A server that does
 # not answer is its own outcome: the journey skips and names it, the run is
 # not red for the code. Reached means any HTTP answer at the address.
-skip=(-skip-testing:MaerUITests/ServerJourneys)
+skip=(-skip-testing:MaerUITests/ServerJourneys -skip-testing:MaerUITests/OnRequestJourneys)
+if [[ "${MAER_JOURNEY_ON_REQUEST:-0}" == 1 ]]; then
+    only=("-only-testing:MaerUITests/OnRequestJourneys")
+    skip=()
+    echo "journeys on request"
+fi
 REACH=""
 if [[ "${MAER_JOURNEY_SERVERS:-0}" == 1 ]]; then
     [[ -r "${MAER_SERVER_ACCESS_FILE:-}" ]] || { echo "server run without a readable MAER_SERVER_ACCESS_FILE" >&2; exit 2; }
