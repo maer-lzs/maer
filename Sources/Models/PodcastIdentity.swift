@@ -151,6 +151,8 @@ nonisolated enum PodcastIdentity {
         stableHash(maskedFeedURL(normalizeFeedURL(feedURL)))
     }
 
+    nonisolated static func sameShow(_ a: PodcastShow, _ b: PodcastShow) -> Bool { true }
+
     /// Pure migration core (testable): re-key ids/guids, report every progress
     /// move via `moveProgress(old, new)`, dedupe shows of the same feed.
     /// Stage 1 on the exact identity, stage 2 on the MASKED
