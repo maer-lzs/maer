@@ -230,10 +230,11 @@ nonisolated enum ListeningStatsSync {
     static func overview(pots: [String: ListeningStatsData], ownDeviceId: String)
         -> [(device: String, daySeconds: Int, radioSeconds: Int)] {
         pots.filter { $0.key != ownDeviceId }.map { entry in
-            (device: entry.key,
-             daySeconds: entry.value.secondsPerDay.values.reduce(0, +),
-             radioSeconds: entry.value.secondsPerItem
-                 .filter { ListeningClasses.isLive($0.key) }.values.reduce(0, +))
+            let pot = plausible(entry.value)
+            return (device: entry.key,
+                    daySeconds: pot.secondsPerDay.values.reduce(0, adding),
+                    radioSeconds: pot.secondsPerItem
+                        .filter { ListeningClasses.isLive($0.key) }.values.reduce(0, adding))
         }
         .sorted { $0.device < $1.device }
     }
@@ -243,11 +244,22 @@ nonisolated enum ListeningStatsSync {
                        foreign: [String: ListeningStatsData]) -> ListeningStatsData {
         var days = local.secondsPerDay
         var items = local.secondsPerItem
-        for (deviceId, pot) in foreign where deviceId != ownDeviceId {
-            for (day, seconds) in pot.secondsPerDay { days[day, default: 0] += seconds }
-            for (item, seconds) in pot.secondsPerItem { items[item, default: 0] += seconds }
+        for (deviceId, raw) in foreign where deviceId != ownDeviceId {
+            let pot = plausible(raw)
+            for (day, seconds) in pot.secondsPerDay { days[day] = adding(days[day] ?? 0, seconds) }
+            for (item, seconds) in pot.secondsPerItem { items[item] = adding(items[item] ?? 0, seconds) }
         }
         return ListeningStatsData(secondsPerDay: days, secondsPerItem: items)
+    }
+
+    /// A foreign pot held to what can be true. Empty shell.
+    static func plausible(_ pot: ListeningStatsData) -> ListeningStatsData {
+        ListeningStatsData()
+    }
+
+    /// A sum of seconds that saturates. Empty shell.
+    static func adding(_ a: Int, _ b: Int) -> Int {
+        a &+ b
     }
 
     /// The item pot keeps the top entries by seconds. Same shape as the radio
