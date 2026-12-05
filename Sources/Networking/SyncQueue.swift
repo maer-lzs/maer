@@ -600,6 +600,12 @@ final class SyncQueue {
                 Logger.library.notice("SYNCQUEUE send stays queued\(switched, privacy: .public): \(FailureReason.of(error), privacy: .public)")
             }
         }
+        // Only a pass that reached a server stands in the history: a pass
+        // whose every fetch failed sent nothing and asked nothing.
+        guard Self.reachedServer(answered: serverProgressPerTarget.count) else {
+            Logger.library.notice("SYNCQUEUE pass reached no server, not in the history")
+            return
+        }
         // The flush reached the server (the fetch succeeded): a write is a
         // ring entry, a clean pass only the service's stamp, so ABS progress
         // sync is visible in the history either way.
@@ -610,7 +616,9 @@ final class SyncQueue {
             deviceId: SyncHistoryStore.entryDeviceId, startedAt: flushStarted), moved: sent > 0)
     }
 
-    nonisolated static func reachedServer(answered: Int) -> Bool { true }
+    /// Whether a pass of the queue reached a server: at least one server
+    /// answered its fetch. Only such a pass stands in the history.
+    nonisolated static func reachedServer(answered: Int) -> Bool { answered > 0 }
 
     /// The HTTP status a progress write failed with, from any of the three
     /// server clients; nil for every other failure (offline, decoding).
