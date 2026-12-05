@@ -43,4 +43,15 @@ nonisolated enum SurfaceTint {
     private static func medium(_ type: MediaType?) -> MediaType? {
         type == .home ? nil : type
     }
+
+    static func tone(_ type: MediaType, dark: Bool, violet: Bool = false) -> [Double]? { nil }
+
+    /// What the always dark player does with the colour of what plays, for
+    /// the view of the type colours: keep its white, take the tone lifted
+    /// against its ground, or take the tone as it is.
+    enum PlayerVariant: String, CaseIterable, Sendable {
+        case white, toneOnGround, plain
+    }
+
+    static func playerTone(_ tone: [Double]?, ground: [Double], variant: PlayerVariant) -> [Double]? { nil }
 }

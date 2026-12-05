@@ -50,5 +50,108 @@ struct SurfaceTintTests {
         #expect(SurfaceTint.type(of: .widgetHeading(first: .podcasts), heading: .firstEntry) == .podcasts)
         #expect(SurfaceTint.type(of: .widgetHeading(first: nil), heading: .firstEntry) == nil)
     }
+
+    /// Red, green and blue of a hex colour, 0 to 1.
+    static func rgb(_ hex: Int) -> [Double] {
+        [Double((hex >> 16) & 0xFF) / 255, Double((hex >> 8) & 0xFF) / 255, Double(hex & 0xFF) / 255]
+    }
+
+    /// The WCAG contrast of two colours, lighter over darker.
+    static func ratio(_ a: [Double], _ b: [Double]) -> Double {
+        let la = TextContrast.luminance(red: a[0], green: a[1], blue: a[2])
+        let lb = TextContrast.luminance(red: b[0], green: b[1], blue: b[2])
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    @Test("in the light appearance each type tone carries white text and stands on white with 4.5:1")
+    func lightTonesReachFourAndAHalf() throws {
+        let tones: [(MediaType, Int)] = [(.audiobooks, 0xB2621C), (.music, 0xE03135), (.podcasts, 0xC22ED6), (.radio, 0x00819C)]
+        for (type, hex) in tones {
+            let tone = try #require(SurfaceTint.tone(type, dark: false), "\(type) has a light tone")
+            #expect(tone == Self.rgb(hex))
+            #expect(TextContrast.againstWhite(red: tone[0], green: tone[1], blue: tone[2]) >= TextContrast.readable)
+        }
+        // The violet of the view instead of the magenta, as a second picture.
+        let violet = try #require(SurfaceTint.tone(.podcasts, dark: false, violet: true))
+        #expect(violet == Self.rgb(0xA64AD8))
+        #expect(TextContrast.againstWhite(red: violet[0], green: violet[1], blue: violet[2]) >= TextContrast.readable)
+        #expect(SurfaceTint.tone(.audiobooks, dark: false, violet: true) == Self.rgb(0xB2621C), "violet only moves the podcasts")
+        #expect(SurfaceTint.tone(.home, dark: false) == nil, "Start has no colour of its own")
+    }
+
+    @Test("in the dark appearance every type keeps the system's light tone")
+    func darkKeepsTheLightTone() {
+        for type in MediaType.allCases {
+            #expect(SurfaceTint.tone(type, dark: true) == nil)
+            #expect(SurfaceTint.tone(type, dark: true, violet: true) == nil)
+        }
+    }
+
+    @Test("Start stays grey: no element of Start and no Start tab carries a type colour")
+    func startStaysGrey() {
+        for kind in MediaType.allCases.map(Optional.some) + [nil] {
+            #expect(SurfaceTint.type(of: .startElement(kind)) == nil)
+        }
+        #expect(SurfaceTint.type(of: .tab(.home)) == nil)
+        #expect(SurfaceTint.type(of: .player(playing: .home)) == nil)
+    }
+
+    @Test("the player keeps its white, takes the tone lifted against its ground, or the tone as it is")
+    func thePlayerVariants() {
+        let orange = [1.0, 0.57, 0.19]
+        let brown = [0.40, 0.26, 0.12]
+        #expect(SurfaceTint.playerTone(orange, ground: brown, variant: .white) == nil, "white stays")
+        #expect(SurfaceTint.playerTone(nil, ground: brown, variant: .toneOnGround) == nil, "nothing typed plays")
+        #expect(SurfaceTint.playerTone(orange, ground: brown, variant: .plain) == orange)
+        // On brown the orange falls short and is lifted until it reads.
+        #expect(Self.ratio(orange, brown) < TextContrast.readable)
+        let lifted = SurfaceTint.playerTone(orange, ground: brown, variant: .toneOnGround)
+        #expect(lifted.map { Self.ratio($0, brown) >= TextContrast.readable } == true)
+        // On a very dark ground it reads already and stays.
+        let night = [0.05, 0.05, 0.08]
+        #expect(SurfaceTint.playerTone(orange, ground: night, variant: .toneOnGround) == orange)
+        // On a ground where not even white reaches it, white.
+        let pale = [0.75, 0.72, 0.68]
+        #expect(SurfaceTint.playerTone(orange, ground: pale, variant: .toneOnGround) == nil)
+    }
+
+    @Test("a type colour on a surface asks SurfaceTint, and a light tone asks the rule", .needsTheSources)
+    func noTypeColourWithoutSurfaceTint() throws {
+        // A type's colour read in the app or the widget: `type.tint`,
+        // `tab.tint`, `kind.tint` or an optional `)?.tint`. Each line that
+        // reads one names SurfaceTint; the colour's own file is the source.
+        let pattern = try Regex(#"\b(type|tab|kind)\??\.tint\b|\)\?\.tint\b"#)
+        var unasked: [String] = []
+        for folder in ["Sources", "LiveActivityWidget"] {
+            let root = SourceTree.root.appendingPathComponent(folder)
+            let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?
+                .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" } ?? []
+            for file in files where file.lastPathComponent != "MediaType+Tint.swift" {
+                let text = try String(contentsOf: file, encoding: .utf8)
+                for (number, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+                    let code = line.trimmingCharacters(in: .whitespaces)
+                    guard !code.hasPrefix("//"), code.contains(pattern), !code.contains("SurfaceTint") else { continue }
+                    unasked.append("\(file.lastPathComponent):\(number + 1)")
+                }
+            }
+        }
+        #expect(unasked.isEmpty, "a type colour without SurfaceTint: \(unasked)")
+        let tint = try FetchAnswerTests.squeezedSource("Sources/Views/MediaType+Tint.swift")
+        #expect(tint.contains("SurfaceTint.tone("), "the type colour asks the rule for its light tone")
+    }
+
+    @Test("the mini player draws its ring and its sleep timer in the bar's tint", .needsTheSources)
+    func theMiniPlayerTakesTheBarsTint() throws {
+        let bar = try FetchAnswerTests.squeezedSource("Sources/Views/MiniPlayerBar.swift")
+        #expect(bar.contains(".stroke(.tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))"))
+        #expect(bar.contains(".labelStyle(.titleAndIcon) .foregroundStyle(.tint)"))
+        #expect(!bar.contains("AppTheme.accent"), "no fixed accent left in the bar")
+    }
+
+    @Test("the question in the player keeps its own tint in every variant", .needsTheSources)
+    func theQuestionKeepsItsTint() throws {
+        let player = try FetchAnswerTests.squeezedSource("Sources/Views/PlayerView.swift")
+        #expect(player.contains("} message: { words in Text(words.message) } .tint(Self.decisionText(dark: colorScheme == .dark))"))
+    }
 }
 #endif
