@@ -199,7 +199,7 @@ struct SurfaceTintTests {
     @Test("the word reads past 4.5:1 with room on every ground of its appearance")
     func theWordReadsOnEveryGround() throws {
         let light = SurfaceTint.pillGrounds(dark: false), dark = SurfaceTint.pillGrounds(dark: true)
-        #expect(light.contains([0.96, 0.96, 0.96]) && dark.contains([0.16, 0.16, 0.16]))
+        #expect(!light.isEmpty && !dark.isEmpty)
         for type in [MediaType.audiobooks, .podcasts, .music, .radio] {
             let tone = try #require(SurfaceTint.tone(type, dark: false))
             let word = SurfaceTint.pillWord(tone, grounds: light)
@@ -217,6 +217,24 @@ struct SurfaceTintTests {
         #expect(SurfaceTint.pillTarget > TextContrast.readable)
     }
 
+    /// Measured over coloured content: the pill took the colour of what lay
+    /// under the glass, and „Podcasts“ in the light over a violet cover
+    /// stood at 2.75:1. An opaque neutral base under the pill's tint makes
+    /// its ground the same over any content.
+    @Test("the pill stands on an opaque neutral base, and the word is reckoned on exactly that base")
+    func thePillStandsOnItsOwnBase() {
+        #expect(SurfaceTint.pillBase(dark: false) == [0.97, 0.97, 0.97])
+        #expect(SurfaceTint.pillBase(dark: true) == [0.11, 0.11, 0.11])
+        #expect(SurfaceTint.pillGrounds(dark: false) == [SurfaceTint.pillBase(dark: false)])
+        #expect(SurfaceTint.pillGrounds(dark: true) == [SurfaceTint.pillBase(dark: true)])
+    }
+
+    @Test("the bar lays the base under the tint of the chosen pill", .needsTheSources)
+    func theBarLaysTheBase() throws {
+        let bar = try FetchAnswerTests.squeezedSource("Sources/Views/MediaTabBar.swift")
+        #expect(bar.contains("Capsule() .fill(SurfaceTint.pillBaseColor) .overlay(Capsule().fill(cell.tint.opacity(SurfaceTint.pillOpacity)))"))
+    }
+
     @Test("the podcasts take the violet in the light appearance, and no switch for it is left", .needsTheSources)
     func thePodcastsTakeTheViolet() throws {
         #expect(SurfaceTint.tone(.podcasts, dark: false) == Self.rgb(0xA64AD8))
@@ -229,7 +247,7 @@ struct SurfaceTintTests {
     func theBarDrawsTheWordInItsOwnColour() throws {
         let bar = try FetchAnswerTests.squeezedSource("Sources/Views/MediaTabBar.swift")
         #expect(bar.contains(".foregroundStyle(selected == cell.id ? cell.wordTint : Color.primary)"))
-        #expect(bar.contains(".fill(cell.tint.opacity(SurfaceTint.pillOpacity))"))
+        #expect(bar.contains("Capsule().fill(cell.tint.opacity(SurfaceTint.pillOpacity))"))
         #expect(bar.contains("wordTint: SurfaceTint.wordColor(.tab(type), neutral: .primary)"))
         let library = try FetchAnswerTests.squeezedSource("Sources/Views/LibraryView.swift")
         #expect(library.contains("wordTint: SurfaceTint.wordColor(.tab(scope.tab), neutral: .primary)"))

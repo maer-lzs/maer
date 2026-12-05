@@ -131,6 +131,8 @@ nonisolated enum SurfaceTint {
         dark ? [[0, 0, 0], [0.16, 0.16, 0.16]] : [[1, 1, 1], [0.96, 0.96, 0.96]]
     }
 
+    static func pillBase(dark: Bool) -> [Double] { [] }
+
     /// The word of a chosen tab that reads `pillTarget` on the pill over
     /// every one of `grounds`: the tone where it does, else the tone moved
     /// toward black or white, whichever reads further on the first pill, by
