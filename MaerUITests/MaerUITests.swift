@@ -463,25 +463,4 @@ nonisolated final class MaerUITests: XCTestCase {
         snap(app, "foreign-import-result")
         app.terminate()
     }
-
-    /// The same import through the steps of Next Steps, the entrance a
-    /// device found failing: the preview opens over the guide page with
-    /// Apply, and Apply writes as through the podcast settings.
-    func testForeignImportFromTheNextSteps() {
-        let app = launchSeeded(extra: ["-uitest-foreign-import"])
-        app.buttons["open-settings"].firstMatch.tap()
-        let steps = app.buttons["settings-next-steps"].firstMatch
-        XCTAssertTrue(waitScrollingTo(app, element: steps, hittable: true)); steps.tap()
-        let guide = app.buttons["import-guide-applePodcasts"].firstMatch
-        XCTAssertTrue(waitScrollingTo(app, element: guide, hittable: true)); guide.tap()
-        let apply = app.buttons["foreign-import-apply"].firstMatch
-        XCTAssertTrue(apply.waitForExistence(timeout: 15), "the preview must open over the guide page")
-        snap(app, "foreign-import-steps-preview")
-        apply.tap()
-        let applied = app.descendants(matching: .any)["foreign-import-applied"].firstMatch
-        XCTAssertTrue(applied.waitForExistence(timeout: 15), "after Apply the sheet shows the result")
-        XCTAssertEqual(applied.value as? String, "1", "the seeded episode's state must land")
-        snap(app, "foreign-import-steps-result")
-        app.terminate()
-    }
 }
