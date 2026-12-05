@@ -698,6 +698,10 @@ nonisolated enum ListeningStore {
         return readFailures.withLock { $0.contains(id) } || rowsMissed.withLock { $0.contains(id) }
     }
 
+    static func readAgainAfterFailure(in defaults: UserDefaults = .standard) -> Bool { false }
+
+    static func heldWriteCount(in defaults: UserDefaults = .standard) -> Int { 0 }
+
     /// Whether the stock answered from the old keys after a failed table
     /// read: then it is not whole, and nothing of it may rest or go.
     static func readFailed(in defaults: UserDefaults = .standard) -> Bool {
