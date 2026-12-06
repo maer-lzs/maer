@@ -207,6 +207,13 @@ final class CatalogStockService: ObservableObject {
             // per SESSION and per collection, never a standing permission
             // that nobody can see afterwards.
             guard cellularAllowed.contains(surface) else {
+                // A kept stock without a resume cursor is a top-up; one with a
+                // cursor is a first download that stopped, and still asks.
+                if let kept, kept.fetchCursor == nil, !Self.asksAboutCellular(hasKeptStock: true) {
+                    states[surface] = .ready(kept.entries.count)
+                    Logger.library.notice("STOCK \(surface, privacy: .public) top-up waits for Wi-Fi, the kept stock stands")
+                    return
+                }
                 if let megabytes = CatalogStockFetch.transferMegabytes(surface: surface) {
                     states[surface] = .asksForCellular(megabytes: megabytes)
                 } else {
@@ -421,6 +428,9 @@ final class CatalogStockService: ObservableObject {
     /// Serial on purpose. The cold pages are the service COMPUTING, and
     /// thirty-six at once is the shape that had another endpoint refuse the
     /// connection.
+    /// Whether a run on cellular asks with the size of the whole stock.
+    nonisolated static func asksAboutCellular(hasKeptStock: Bool) -> Bool { true }
+
     /// Whether a kept stock at the start resumes the gathering of popularity:
     /// Gutenberg without its whole ranking. It ran only right after a fresh
     /// dump, so a gathering that stopped was never taken up again while the
