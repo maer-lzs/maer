@@ -445,7 +445,9 @@ final class LibraryViewModel: ObservableObject {
         switch (aSeries, bSeries) {
         case let (x?, y?):
             let baseX = baseSeriesName(x) ?? x, baseY = baseSeriesName(y) ?? y
-            let byName = baseX.localizedStandardCompare(baseY)
+            // Case does not part a series: „Saga“ and „saga“ are one, and
+            // their volumes stay in order.
+            let byName = baseX.compare(baseY, options: [.caseInsensitive, .numeric], range: nil, locale: .current)
             if byName != .orderedSame { return (byName == .orderedAscending) == ascending }
             return x.localizedStandardCompare(y) == .orderedAscending
         case (_?, nil): return true
