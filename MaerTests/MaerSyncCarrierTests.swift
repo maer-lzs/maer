@@ -73,9 +73,14 @@ struct MaerSyncCarrierTests {
 
         nonisolated static func key(_ kind: String, _ scope: String) -> String { "\(kind)|\(scope)" }
 
+        /// A fetch of one of these keys fails as the line does, the
+        /// listing and every other way still answer.
+        var failFetchOf: Set<String> = []
+
         func fetch(kind: String, scope: String, access: MaerSyncAccess) async throws -> MaerSyncDocument? {
             try gate()
             fetches.append(Self.key(kind, scope))
+            if failFetchOf.contains(Self.key(kind, scope)) { throw URLError(.networkConnectionLost) }
             let answer = documents[Self.key(kind, scope)]
                 .map { MaerSyncDocument(body: $0.body, format: $0.format, etag: String($0.version)) }
             if let held = answerHeld, held.kind == kind {
@@ -626,6 +631,31 @@ struct MaerSyncCarrierTests {
         await session.refresh(by: "tick")
         #expect(carrier.claims().isEmpty, "a scope no longer listed is gone")
         #expect(woken == 2)
+    }
+
+    @Test("a listing whose fetch failed is no listing: the statistics stay held until a round reads every scope")
+    func aFailedFetchKeepsTheFamilyUnlisted() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        let session = session(transport, FakeAnnouncer(), defaults: defaults)
+        let own = FakeTransport.key(MaerSyncSession.statsKind, "dev-a")
+        let foreign = FakeTransport.key(MaerSyncSession.statsKind, "dev-b")
+        transport.foreignWrite(kind: MaerSyncSession.statsKind, scope: "dev-a", body: Data("{}".utf8))
+        transport.foreignWrite(kind: MaerSyncSession.statsKind, scope: "dev-b", body: Data("{}".utf8))
+
+        transport.failFetchOf = [own, foreign]
+        await session.refresh(by: "witness")
+        #expect(!session.statsListed, "the own pot was not read: the first stand must wait for it")
+
+        transport.failFetchOf = [foreign]
+        await session.refresh(by: "witness")
+        #expect(!session.statsListed, "the own pot is read now, a foreign one still not")
+
+        transport.failFetchOf = []
+        await session.refresh(by: "witness")
+        #expect(session.statsListed, "a round that read every scope lists the family")
+        #expect(session.statsBodies["dev-b"] != nil)
     }
 
     @Test("a message for another device's scope fetches it; the own one is skipped")
