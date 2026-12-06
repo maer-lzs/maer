@@ -24,8 +24,9 @@ struct BookmarkQueueTests {
 
     final class RecordingHistory: SyncHistoryStoring {
         var entries: [SyncHistoryEntry] = []
+        var lastChecked: [String: Date] = [:]
         func append(_ entry: SyncHistoryEntry) { entries.append(entry) }
-        func noteChecked(_ service: SyncHistoryEntry.Service, at date: Date) {}
+        func noteChecked(_ service: SyncHistoryEntry.Service, at date: Date) { lastChecked[service.rawValue] = date }
     }
 
     @Test("a bookmark the server refuses for good stays on the device, is not sent again, holds no other, and is said once in the sync history")
