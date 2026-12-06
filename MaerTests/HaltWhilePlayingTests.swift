@@ -49,7 +49,7 @@ struct HaltWhilePlayingTests {
     @Test("each of the five halts calls it before it stops playing", .needsTheSources)
     func everyHaltCallsIt() throws {
         let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"))
-        for head in ["private func observeMediaServicesReset()", "private func stopWaitingForPlan(", "private func handleItemLoadFailure(",
+        for head in ["func handleMediaServicesReset()", "private func stopWaitingForPlan(", "private func handleItemLoadFailure(",
                      "private func stopAtHeld(index:", "private func stopAfterFailedRebuild()"] {
             let parts = text.components(separatedBy: head)
             #expect(parts.count == 2, "\(head) not found once")
@@ -59,6 +59,31 @@ struct HaltWhilePlayingTests {
             #expect(call != nil, "\(head) does not call haltedWhilePlaying")
             if let call, let stop { #expect(call.lowerBound < stop.lowerBound, "\(head) calls it after it stopped playing") }
         }
+    }
+
+    /// The stop by the system itself, on one model: the notification
+    /// reaches every live model, so the witness calls its handler.
+    @Test("a stop by the system while playing owes the stand and stops playing")
+    func theSystemStopOwesTheStand() async throws {
+        let id = "halt-system-\(UUID().uuidString)"
+        let model = try await model(id)
+        defer { model.stop(); ListeningStore.clearBackup(id) }
+        model.isPlaying = true
+        model.currentTime = 31
+        model.pauseRecordPending = false
+        model.handleMediaServicesReset()
+        #expect(!model.isPlaying)
+        #expect(model.pauseRecordPending, "the system stop owes no stand")
+        #expect(ListeningStore.backup(id)?.first == 31, "the system stop recorded no stand on the device")
+    }
+
+    @Test("the notification of the system stop runs the one handler", .needsTheSources)
+    func theNotificationRunsTheHandler() throws {
+        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"))
+        let observer = text.components(separatedBy: "private func observeMediaServicesReset() {").dropFirst().first?
+            .components(separatedBy: "\n    }\n").first ?? ""
+        #expect(observer.contains("AVAudioSession.mediaServicesWereResetNotification"))
+        #expect(observer.contains("self?.handleMediaServicesReset()"))
     }
 }
 #endif

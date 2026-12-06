@@ -500,23 +500,28 @@ final class PlayerViewModel: NSObject, ObservableObject {
             object: AVAudioSession.sharedInstance(),
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.item != nil else { return }
-                self.configureAudioSession()
-                // Playback WAS stopped by the system: anchor Smart Rewind
-                // and owe the stand like any other pause.
-                self.haltedWhilePlaying()
-                self.notePlayback("stopped", from: "system stop notification")
-                self.isPlaying = false
-                let position = self.currentTime
-                let index = self.trackIndex(for: position)
-                self.buildQueue(
-                    startingAtTrackIndex: index,
-                    seekWithin: max(0, position - self.trackAbsoluteStart(index))
-                )
-                self.updateNowPlayingInfo()
-            }
+            Task { @MainActor [weak self] in self?.handleMediaServicesReset() }
         }
+    }
+
+    /// The system stopped the audio (media services were reset). Its own
+    /// function, so a witness can stop one model without the notification,
+    /// which every live model hears.
+    func handleMediaServicesReset() {
+        guard item != nil else { return }
+        configureAudioSession()
+        // Playback WAS stopped by the system: anchor Smart Rewind and owe
+        // the stand like any other pause.
+        haltedWhilePlaying()
+        notePlayback("stopped", from: "system stop notification")
+        isPlaying = false
+        let position = currentTime
+        let index = trackIndex(for: position)
+        buildQueue(
+            startingAtTrackIndex: index,
+            seekWithin: max(0, position - trackAbsoluteStart(index))
+        )
+        updateNowPlayingInfo()
     }
 
     /// Siri/navigation prompts/calls interrupt the audio session: the system
