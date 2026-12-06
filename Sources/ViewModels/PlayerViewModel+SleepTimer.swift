@@ -39,9 +39,10 @@ extension PlayerViewModel {
     }
 
     func startSleepTimer(minutes: Double, remember: Bool = true) {
-        // Remembered HERE, at the one place a clock duration is started, so
-        // every caller feeds it and none has to think of it.
-        AppStorageKeys.rememberSleepTimer(minutes: minutes)
+        // Remembered here for every choice of the person; a rest carried to
+        // a new title and an extension are no choice of minutes and pass
+        // `remember: false`, or the offer became 7.4 or 45 minutes.
+        if remember { AppStorageKeys.rememberSleepTimer(minutes: minutes) }
         sleepTask?.cancel()
         player?.volume = 1
         sleepUntilChapterEnd = false
@@ -89,7 +90,7 @@ extension PlayerViewModel {
     /// modes are converted into a fixed countdown (current remaining + extra).
     func extendSleepTimer(byMinutes minutes: Double) {
         guard let remaining = sleepTimerRemaining else { return }
-        startSleepTimer(minutes: (remaining + minutes * 60) / 60)
+        startSleepTimer(minutes: (remaining + minutes * 60) / 60, remember: false)
     }
 
     /// Sleep until the end of the CURRENT track (multi-file books). Same

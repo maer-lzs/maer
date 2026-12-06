@@ -727,7 +727,7 @@ final class PlayerCoordinator: ObservableObject {
         confirmOwnSession()
         // The pointer and its note went out at `beginOwnSession`, for a
         // gesture only; nothing is re-noted here.
-        if let carriedSleep { newViewModel.startSleepTimer(minutes: carriedSleep / 60) }
+        if let carriedSleep { newViewModel.startSleepTimer(minutes: carriedSleep / 60, remember: false) }
         // A play asked while this open ran (a tap, the widget's command)
         // plays it too, also when the open itself began without playing.
         if autoplay || openGate.playWasAsked(generation) {

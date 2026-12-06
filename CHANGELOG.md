@@ -15,7 +15,9 @@ an alarm, playback started again when it ended. It now stays paused.
 
 **The sleep timer no longer leaves the sound quiet.** With the timer set
 to the end of a chapter or track, jumping back during the fade left the
-volume low. It now comes back to full.
+volume low. It now comes back to full. The timer also offers the minutes
+you chose last again, not the rest it carried to the next title or the
+sum of an extension.
 
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
