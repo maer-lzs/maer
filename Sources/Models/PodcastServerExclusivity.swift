@@ -22,4 +22,14 @@ nonisolated enum PodcastServerExclusivity {
         case .abs:     return (abs ? false : gpodder, abs)
         }
     }
+
+    /// After the sync adopted the choices: both switches travel one by one,
+    /// so two devices that each turned one side on hold both on. The side to
+    /// turn off: the one with the older stamp, the side turned on last
+    /// stays as the setters keep it; on a tie gpodder stays. Nil when at
+    /// most one is on.
+    static func afterSync(gpodder: Bool, abs: Bool, gpodderStamp: Double?, absStamp: Double?) -> Source? {
+        guard gpodder, abs else { return nil }
+        return (absStamp ?? 0) > (gpodderStamp ?? 0) ? .gpodder : .abs
+    }
 }

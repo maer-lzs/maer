@@ -1746,11 +1746,14 @@ final class PodcastSubscriptions: ObservableObject {
         var stoppedAt: Int?
         /// Feeds never asked because the run stopped first.
         var notAsked = 0
+        /// How many shows the source names, followed or not (`ForeignLibrary.showsInSource`).
+        var showsInSource: Int?
 
         /// The import's one summary line: numbers only, no address.
         func summary(read: Int, states: Int) -> String {
             "read=\(read) followed=\(subscribed) already=\(alreadySubscribed) onServer=\(onServer) notReached=\(failed) "
-                + "paid=\(paidSkipped) states=\(states) applied=\(progressApplied) serverUnread=\(serverUnread)"
+                + "paid=\(paidSkipped) states=\(states) applied=\(progressApplied) serverUnread=\(serverUnread) "
+                + "inSource=\(showsInSource.map(String.init) ?? "-")"
         }
     }
 
@@ -2104,6 +2107,7 @@ final class PodcastSubscriptions: ObservableObject {
     func importForeignLibrary(_ library: ForeignLibrary,
                               progress: @escaping @MainActor (ImportProgress) -> Void = { _ in }) async -> ImportResult {
         var result = ImportResult()
+        result.showsInSource = library.showsInSource
         twinEnclosureBridge = [:]
         let feeds = library.feedURLs
         // One line at every way out: what was read and what was taken.

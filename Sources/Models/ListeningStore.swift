@@ -82,6 +82,20 @@ nonisolated enum ListeningStore {
         /// Rows of the table that did not read (no id, no position, no
         /// moment); zero for the old keys.
         var skippedRows = 0
+        /// The stand rows among them that carry their id, as they lie: no
+        /// account is written in a row, so at a change of account they rest
+        /// with the account they came from (`Resting.rawRows`).
+        var rawRows: [RawStand] = []
+    }
+
+    /// A stand row that does not read, as text, by its id: what the table
+    /// holds, so it can go back as it lay.
+    struct RawStand: Codable, Equatable, Sendable {
+        var itemId: String
+        var position: String?
+        var updatedAtMs: String?
+        var duration: String?
+        var form: String?
     }
 
     /// Set in the defaults once the table holds the whole stock.
@@ -165,6 +179,7 @@ nonisolated enum ListeningStore {
             if let old = first.flushed[id], old.count >= 2, old[1] >= entry[1] { continue }
             out.flushed[id] = entry
         }
+        out.rawRows = first.rawRows + second.rawRows
         return out
     }
 
@@ -510,12 +525,17 @@ nonisolated enum ListeningStore {
 
     /// What this device pushed, and when. Written INSTEAD of removing the
     /// backup after a successful sync. A deleted witness is not a fact.
-    static func noteFlushed(_ itemId: String, position: Double, atMs: Double,
+    /// `epoch` as in `record`: a round that took it before its waits writes
+    /// nothing once the account changed meanwhile.
+    static func noteFlushed(_ itemId: String, position: Double, atMs: Double, epoch: Int? = nil,
                             in defaults: UserDefaults = .standard) {
-        keepWhileUnread(defaults, .init(kind: .flushed, titles: [itemId])) { noteFlushed(itemId, position: position, atMs: atMs, in: $0) }
-        withStock(defaults) { stock in
+        keepWhileUnread(defaults, .init(kind: .flushed, titles: [itemId])) { noteFlushed(itemId, position: position, atMs: atMs, epoch: epoch, in: $0) }
+        let wrote = withStock(defaults) { stock -> Bool in
+            guard holds(epoch, in: defaults) else { return false }
             stock.flushed[itemId] = [position, atMs]
+            return true
         }
+        guard wrote else { return }
         announceFlushed(itemId, [position, atMs], in: defaults)
     }
 
@@ -628,11 +648,16 @@ nonisolated enum ListeningStore {
         backup(itemId, in: defaults) != nil
     }
 
-    static func clearBackup(_ itemId: String, in defaults: UserDefaults = .standard) {
-        keepWhileUnread(defaults, .init(kind: .other, titles: [itemId])) { clearBackup(itemId, in: $0) }
-        withStock(defaults) { stock in
+    /// `epoch` as in `record`: the backup of the account now is not the one
+    /// a round of the account before may clear.
+    static func clearBackup(_ itemId: String, epoch: Int? = nil, in defaults: UserDefaults = .standard) {
+        keepWhileUnread(defaults, .init(kind: .other, titles: [itemId])) { clearBackup(itemId, epoch: epoch, in: $0) }
+        let cleared = withStock(defaults) { stock -> Bool in
+            guard holds(epoch, in: defaults) else { return false }
             stock.backups[itemId] = nil
+            return true
         }
+        guard cleared else { return }
         announce(itemId, nil, in: defaults)
     }
 
@@ -705,6 +730,23 @@ nonisolated enum ListeningStore {
     struct Resting: Codable, Equatable, Sendable {
         var backups: [String: [Double]] = [:]
         var flushed: [String: [Double]] = [:]
+        /// Stand rows that did not read, resting with this account. A rest
+        /// of the older form has none; a raw part this build cannot read is
+        /// skipped, never the whole rest.
+        var rawRows: [RawStand] = []
+
+        init(backups: [String: [Double]] = [:], flushed: [String: [Double]] = [:], rawRows: [RawStand] = []) {
+            self.backups = backups
+            self.flushed = flushed
+            self.rawRows = rawRows
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            backups = try container.decodeIfPresent([String: [Double]].self, forKey: .backups) ?? [:]
+            flushed = try container.decodeIfPresent([String: [Double]].self, forKey: .flushed) ?? [:]
+            rawRows = (try? container.decodeIfPresent([RawStand].self, forKey: .rawRows)) ?? []
+        }
     }
 
     /// Counts the hand-overs of the stock to another account. A playback
@@ -813,7 +855,8 @@ nonisolated enum ListeningStore {
         stocks.withLock { all in
             all[owner].map { stock in
                 Resting(backups: stock.backups.filter { travels($0.key) },
-                        flushed: stock.flushed.filter { travels($0.key) })
+                        flushed: stock.flushed.filter { travels($0.key) },
+                        rawRows: stock.rawRows.filter { travels($0.itemId) })
             }
         }
     }
@@ -821,7 +864,8 @@ nonisolated enum ListeningStore {
     static func resting(where travels: (String) -> Bool, in defaults: UserDefaults = .standard) -> Resting {
         withStock(defaults) { stock in
             Resting(backups: stock.backups.filter { travels($0.key) },
-                    flushed: stock.flushed.filter { travels($0.key) })
+                    flushed: stock.flushed.filter { travels($0.key) },
+                    rawRows: stock.rawRows.filter { travels($0.itemId) })
         }
     }
 
@@ -863,6 +907,10 @@ nonisolated enum ListeningStore {
                 stock.flushed[id] = entry
                 flushed.append((id, entry))
             }
+            // The raw rows go with the account they came from, and those of
+            // the account that comes return, never over an entry it holds.
+            stock.rawRows = stock.rawRows.filter { !travels($0.itemId) }
+                + (incoming?.rawRows ?? []).filter { travels($0.itemId) && stock.backups[$0.itemId] == nil }
             // The epoch moves in the same lock as the swap: a write that asks
             // for the epoch under this lock sees either both or neither.
             ownerEpochs.withLock { $0[ObjectIdentifier(defaults), default: 0] += 1 }

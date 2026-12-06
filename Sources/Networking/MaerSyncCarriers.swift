@@ -1334,6 +1334,14 @@ final class MaerSyncSession {
         guard fetched.etag != playlistsVersion else { return false }
         playlistsBody = fetched.body
         playlistsVersion = fetched.etag
+        // A body still waiting was built on the version before; sent under
+        // this one it would overwrite what another device just wrote (its
+        // own answer may have been lost on the way). It goes; the runner,
+        // told of the change, merges and writes again.
+        if playlistsPending != nil {
+            playlistsPending = nil
+            Logger.library.notice("MAERSYNC playlists pending dropped: the version moved, the runner merges again")
+        }
         persist()
         Logger.library.notice("MAERSYNC playlists fetched bytes=\(fetched.body.count) version=\(fetched.etag, privacy: .public) by=\(caller, privacy: .public)")
         return true
@@ -1452,6 +1460,12 @@ final class MaerSyncSession {
         guard fetched.etag != choicesVersion else { return false }
         choicesBody = fetched.body
         choicesVersion = fetched.etag
+        // As for the playlists: a waiting body built on the version before
+        // goes, and the runner merges again.
+        if choicesPending != nil {
+            choicesPending = nil
+            Logger.library.notice("MAERSYNC choices pending dropped: the version moved, the runner merges again")
+        }
         persist()
         Logger.library.notice("MAERSYNC choices fetched bytes=\(fetched.body.count) version=\(fetched.etag, privacy: .public) by=\(caller, privacy: .public)")
         return true

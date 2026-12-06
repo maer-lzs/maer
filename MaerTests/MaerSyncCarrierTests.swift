@@ -67,6 +67,9 @@ struct MaerSyncCarrierTests {
         /// Runs once inside the next write, before it answers: a newer body
         /// is queued while the one on its way is still out.
         var duringWrite: (() -> Void)?
+        /// The next write lands at the service, but its answer is lost on
+        /// the way back: the device learns nothing.
+        var loseNextAnswer = false
 
         nonisolated static func key(_ kind: String, _ scope: String) -> String { "\(kind)|\(scope)" }
 
@@ -112,6 +115,11 @@ struct MaerSyncCarrierTests {
             }
             let version = (held?.version ?? 0) + 1
             documents[Self.key(kind, scope)] = Stored(body: body, format: format, version: version)
+            if loseNextAnswer {
+                // The write landed; its answer never reaches the device.
+                loseNextAnswer = false
+                throw URLError(.networkConnectionLost)
+            }
             return .written(etag: String(version))
         }
 
@@ -799,6 +807,70 @@ struct MaerSyncCarrierTests {
         await session.refresh(by: "settle")
         #expect(transport.documents[FakeTransport.key("choices", "")]?.body == Data("newer".utf8),
                 "the body queued during the stale write was dropped with it")
+    }
+
+    /// Waits until `done` holds, at most a second, for the session's own tasks.
+    private func settle(_ done: () -> Bool) async throws {
+        for _ in 0..<50 where !done() { try await Task.sleep(nanoseconds: 20_000_000) }
+    }
+
+    /// A write that landed without an answer, then a newer version from
+    /// another device that this device reads through an announcement: the
+    /// next round must not send the old body under the new version.
+    private func lostAnswerThenNewer(kind: String, format: Int,
+                                     write: (MaerSyncSession, Data) -> Void) async throws -> Data? {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport(), announcer = FakeAnnouncer()
+        let key = FakeTransport.key(kind, "")
+        transport.documents[key] = .init(body: Data("cloud".utf8), format: format, version: 1)
+        let session = session(transport, announcer, defaults: defaults)
+        await session.refresh(by: "test")
+        transport.loseNextAnswer = true
+        let before = transport.writes.count
+        write(session, Data("own body".utf8))
+        try await settle { transport.writes.count > before }
+        try await settle { !transport.loseNextAnswer }
+        try #require(transport.documents[key]?.body == Data("own body".utf8), "the precondition: the write landed")
+        transport.documents[key] = .init(body: Data("another device".utf8), format: format, version: 3)
+        let fetched = transport.fetches.count
+        announcer.announce(MaerSyncAnnouncement(kind: kind, scope: "", version: "3"))
+        try await settle { transport.fetches.count > fetched }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        await session.refresh(by: "next round")
+        return transport.documents[key]?.body
+    }
+
+    @Test("a playlist body whose answer was lost does not overwrite a newer version read since")
+    func aLostPlaylistAnswerDoesNotOverwriteNewer() async throws {
+        let held = try await lostAnswerThenNewer(kind: "playlists", format: MaerSyncPlaylistWire.format) {
+            $0.writePlaylists($1, by: "test")
+        }
+        #expect(held == Data("another device".utf8), "the old body went out under the new version")
+    }
+
+    @Test("a choices body whose answer was lost does not overwrite a newer version read since")
+    func aLostChoicesAnswerDoesNotOverwriteNewer() async throws {
+        let held = try await lostAnswerThenNewer(kind: "choices", format: MaerSyncChoiceWire.format) {
+            $0.writeChoices($1, by: "test")
+        }
+        #expect(held == Data("another device".utf8), "the old body went out under the new version")
+    }
+
+    @Test("a body whose answer was lost, with nothing newer since, stands at the service")
+    func aLostAnswerWithNothingNewerStands() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport(), announcer = FakeAnnouncer()
+        let key = FakeTransport.key("playlists", "")
+        transport.documents[key] = .init(body: Data("cloud".utf8), format: MaerSyncPlaylistWire.format, version: 1)
+        let session = session(transport, announcer, defaults: defaults)
+        await session.refresh(by: "test")
+        transport.loseNextAnswer = true
+        session.writePlaylists(Data("own body".utf8), by: "test")
+        try await settle { !transport.loseNextAnswer }
+        await session.refresh(by: "next round")
+        #expect(transport.documents[key]?.body == Data("own body".utf8))
     }
 
     @Test("a rejected playlist write is repeated even if the re-read reports nothing new")

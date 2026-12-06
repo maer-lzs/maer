@@ -35113,6 +35113,100 @@
         }
       }
     },
+    "The file names %lld shows, but none of them is followed there. Nothing was subscribed; listening progress is applied once you follow a show." : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Die Datei nennt %lld Sendung, aber sie ist dort nicht abonniert. Nichts wurde abonniert; Hörstände werden übernommen, sobald du einer Sendung folgst."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Die Datei nennt %lld Sendungen, aber keine davon ist dort abonniert. Nichts wurde abonniert; Hörstände werden übernommen, sobald du einer Sendung folgst."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The file names %lld show, but it is not followed there. Nothing was subscribed; listening progress is applied once you follow a show."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The file names %lld shows, but none of them is followed there. Nothing was subscribed; listening progress is applied once you follow a show."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "El archivo nombra %lld programa, pero no está seguido allí. No se suscribió nada; el progreso de escucha se aplica en cuanto sigas un programa."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "El archivo nombra %lld programas, pero ninguno está seguido allí. No se suscribió nada; el progreso de escucha se aplica en cuanto sigas un programa."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Le fichier nomme %lld émission, mais elle n’y est pas suivie. Rien n’a été abonné ; la progression d’écoute s’applique dès que vous suivez une émission."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Le fichier nomme %lld émissions, mais aucune n’y est suivie. Rien n’a été abonné ; la progression d’écoute s’applique dès que vous suivez une émission."
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Il file nomina %lld programma, ma non è seguito lì. Non è stato aggiunto nessun abbonamento; i progressi di ascolto si applicano appena segui un programma."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Il file nomina %lld programmi, ma nessuno è seguito lì. Non è stato aggiunto nessun abbonamento; i progressi di ascolto si applicano appena segui un programma."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "The free feed could not be followed" : {
       "localizations" : {
         "de" : {

@@ -250,10 +250,12 @@ extension PlayerViewModel {
                 // a downloaded book has no local source at all (the cached
                 // detail keeps the download-time state forever) and starts
                 // at 0 whenever the server is missing, late or empty.
+                // Under the account it was played in: a switch during the
+                // round's waits leaves the new account's stock alone.
                 ListeningStore.noteFlushed(
                     item.id, position: currentTime,
-                    atMs: ownStampMs(item.id))
-                ListeningStore.clearBackup(item.id)
+                    atMs: ownStampMs(item.id), epoch: standEpoch)
+                ListeningStore.clearBackup(item.id, epoch: standEpoch)
             case .recordEpisode:
                 // This branch is gated on an EVENT since load. The
                 // restore flush used to run through here and re-stamped the
