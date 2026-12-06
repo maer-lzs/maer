@@ -13,6 +13,17 @@ import Foundation
 /// read the mirror's total and let a channel the server had deleted vanish
 /// from the hidden list as long as any other channel stood.
 struct PinchflatReadmitTests {
+    @Test("a changed server login reaches every feed of the group on its host, the ones mirrored before too")
+    func theLoginReachesTheWholeGroup() {
+        let own = "https://pinchflat.home.example"
+        let server = ["\(own)/a.xml", "\(own)/b.xml", "\(own)/c.xml", "https://elsewhere.example/d.xml"]
+        let diff = PinchflatMirror.diff(serverFeeds: server, mirrored: ["\(own)/a.xml", "\(own)/b.xml", "\(own)/gone.xml"],
+                                        hidden: ["\(own)/b.xml"])
+        let taking = PinchflatMirror.feedsTakingLogin(serverFeeds: server, diff: diff) { $0.hasPrefix(own + "/") }
+        #expect(taking == ["\(own)/a.xml", "\(own)/b.xml", "\(own)/c.xml"],
+                "mirrored and new on the own host, not another host, not a feed that leaves the group")
+    }
+
     @Test("a channel the server no longer carries is in no set after the mirror")
     func aDeletedChannelIsInNeitherSet() {
         // Server lists A and B, the group mirrors A and B, X was just

@@ -34,6 +34,12 @@ nonisolated enum PinchflatMirror {
         return result
     }
 
+    /// The feeds that carry the server's login after a pass. Stub until
+    /// the rule is written: only the new ones.
+    static func feedsTakingLogin(serverFeeds: [String], diff: Diff, mayCarry: (String) -> Bool) -> [String] {
+        diff.toSubscribe.filter(mayCarry)
+    }
+
     /// The origin tag a mirrored feed carries (host-scoped, so two Pinchflat
     /// servers stay two groups).
     static func originTag(host: String) -> String { "pinchflat:\(host)" }
