@@ -599,7 +599,7 @@ final class AuthViewModel: ObservableObject {
         AppSession.shared.libraryViewModel.forgetHeldUnfinished()
     }
 
-    private static func normalizedURL(from raw: String) -> URL? {
+    static func normalizedURL(from raw: String) -> URL? {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         while trimmed.hasSuffix("/") { trimmed.removeLast() }
         guard !trimmed.isEmpty else { return nil }
