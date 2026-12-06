@@ -1904,8 +1904,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     private func addTimeObserver() {
         guard let player else { return }
         let interval = CMTime(seconds: 1, preferredTimescale: 1)
-        timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            let seconds = time.seconds
+        timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 // Never derive book time from an item that is not ready to
@@ -1914,6 +1913,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 // the phantom "conflict detected" right after session restore.
                 guard let currentItem = self.player?.currentItem,
                       currentItem.status == .readyToPlay else { return }
+                // The time now, on the main actor: the one the observer was
+                // called with is older than a jump made in between, and
+                // pulled the new place back.
+                let seconds = currentItem.currentTime().seconds
                 let signpost = PerfSignpost.tick(playing: self.isPlaying)
                 defer { signpost.end() }
                 if let idx = self.itemTrackIndex[ObjectIdentifier(currentItem)], idx != self.currentTrackIndex {

@@ -89,6 +89,10 @@ library. It is now dropped.
 restart, before the first unlock, Mär could not read its sign-in and
 showed an empty library. It now shows the books it knew.
 
+**A jump no longer snaps back for a moment.** Right after a jump the
+position could briefly show the place from before. It now stays where
+you jumped.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.
