@@ -1143,8 +1143,9 @@ final class ImageCache {
     }
 
     /// The write half, with the bytes in hand. Separate so a test can
-    /// hand in a picture without a network.
-    func makePersistent(coverURL: URL, data: Data) async {
+    /// hand in a picture without a network. `startedAt` is the address's
+    /// invalidation count when its fetch left; not read yet.
+    func makePersistent(coverURL: URL, data: Data, startedAt: Int? = nil) async {
         let target = persistentDirectory.appendingPathComponent(key(for: coverURL))
         if let stamp = Self.coverStamp(key(for: coverURL)) { MusicServerStampBook.stamp(stamp, kind: .download) }
         let maxSize = maxPixelSize

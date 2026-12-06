@@ -42,6 +42,22 @@ struct ImageCachePersistentTests {
         #expect(await ImageCache.shared.image(for: url) != nil)
     }
 
+    @Test("an invalidation during the fetch keeps the old picture out of the persistent folder")
+    func anInvalidationDuringTheFetchWritesNothing() async {
+        let url = coverURL(UUID().uuidString)
+        defer { ImageCache.shared.removePersistent(coverURL: url) }
+        let startedAt = ImageCache.shared.invalidationCount(for: url)
+        ImageCache.shared.invalidate(url: url)
+        await ImageCache.shared.makePersistent(coverURL: url, data: png(64), startedAt: startedAt)
+        #expect(await ImageCache.shared.thumbnail(for: url) == nil, "the answer from before the invalidation was kept for good")
+    }
+
+    @Test("the fetch of the persistent way hands its invalidation count to the write", .needsTheSources)
+    func thePersistentFetchHandsItsCount() throws {
+        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/ImageCache.swift"))
+        #expect(text.contains("await makePersistent(coverURL: coverURL, data: data, startedAt: startedAt)"))
+    }
+
     /// Red probe: a different name is NOT found. The preview path
     /// reads only the disk, so nil here is a real absence.
     @Test("a different name is not found")
