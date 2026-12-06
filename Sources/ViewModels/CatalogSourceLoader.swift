@@ -171,7 +171,9 @@ enum CatalogSourceLoader {
             for await finished in group {
                 switch finished {
                 case .librivoxNew(let books, let reason):
-                    book(reason, .librivox, into: &rows.failures)
+                    // Its own failure: under the source's key it marked
+                    // LibriVox as failed while the popular row had come.
+                    if let reason { rows.librivoxNewFailure = reason }
                     guard let books else { continue }
                     let filtered = FreeCatalog.filterByLanguages(books, codes: codes)
                     // Only readings with a cover, then the preview's cut (`CatalogCoverRule`).
