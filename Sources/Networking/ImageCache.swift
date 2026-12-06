@@ -1139,15 +1139,22 @@ final class ImageCache {
                 Logger.library.error("COVERCACHE persist move failed: \(FailureReason.of(error), privacy: .public)")
             }
         }
+        let startedAt = invalidationCount(for: coverURL)
         guard let (fetched, response) = try? await Artwork.bytes(from: coverURL),
               let data = Artwork.accepted(data: fetched, response: response, url: coverURL) else { return }
-        await makePersistent(coverURL: coverURL, data: data)
+        await makePersistent(coverURL: coverURL, data: data, startedAt: startedAt)
     }
 
     /// The write half, with the bytes in hand. Separate so a test can
     /// hand in a picture without a network. `startedAt` is the address's
-    /// invalidation count when its fetch left; not read yet.
+    /// invalidation count when its fetch left: an invalidation since makes
+    /// the answer the old picture, which is not kept for good (as `set`
+    /// keeps nothing older than its invalidation).
     func makePersistent(coverURL: URL, data: Data, startedAt: Int? = nil) async {
+        if let startedAt, invalidationCount(for: coverURL) != startedAt {
+            Logger.library.notice("COVERCACHE persist answer older than its invalidation, not kept")
+            return
+        }
         let target = persistentDirectory.appendingPathComponent(key(for: coverURL))
         if let stamp = Self.coverStamp(key(for: coverURL)) { MusicServerStampBook.stamp(stamp, kind: .download) }
         let maxSize = maxPixelSize
