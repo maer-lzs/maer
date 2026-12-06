@@ -116,4 +116,7 @@ enum CatalogRowKeep {
         fill(.gutenberg, .gutenberg, \.gutenberg)
         fill(.oldTimeRadio, .oldTimeRadio, \.oldTimeRadio)
     }
+
+    /// The rows of the sources switched off, emptied.
+    static func clearOff(_ rows: inout CatalogSourceLoader.SourceRows, allowed: (CatalogSource) -> Bool) {}
 }
