@@ -14,6 +14,27 @@ import Foundation
 /// server.
 @MainActor
 struct PodcastServerSaveTests {
+    @Test("two server episodes of one title: the stand goes to the one the download made, not the first of the title")
+    func theStandFindsTheEpisodeTheDownloadMade() {
+        func episode(_ guid: String, _ pubDate: Double) -> PodcastEpisode {
+            PodcastEpisode(guid: guid, title: "Trailer", audioURL: "https://abs.example/\(guid).mp3", pubDate: pubDate, duration: 60)
+        }
+        let old = episode("abspod:s:old", 1_000), new = episode("abspod:s:new", 2_000)
+        #expect(ABSPodcastProvider.serverEpisodeId(in: [old, new], title: "Trailer", publishedAt: 2_000, before: [old.guid])
+                == new.guid, "the episode that stood on the server before took the stand")
+        #expect(ABSPodcastProvider.serverEpisodeId(in: [old, new], title: "Trailer", publishedAt: 2_000, before: [])
+                == new.guid, "both new: the publication date decides")
+        #expect(ABSPodcastProvider.serverEpisodeId(in: [old], title: "Trailer", publishedAt: 2_000, before: [old.guid]) == nil,
+                "only the old one: the new one is not there yet, the poll asks again")
+    }
+
+    @Test("the save to the server notes the episodes before the download and asks the rule", .needsTheSources)
+    func theSaveAsksTheRule() throws {
+        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/PodcastServerSave.swift"))
+        #expect(text.contains("ABSPodcastProvider.serverEpisodeId(in:"))
+        #expect(!text.contains("abs.serverEpisodeId(showId:"), "the lookup by title alone is still asked")
+    }
+
     private func suite() -> UserDefaults {
         UserDefaults(suiteName: "server-save-\(UUID().uuidString)")!
     }

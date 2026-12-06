@@ -679,6 +679,13 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             .episodes.first { $0.title == title }?.guid
     }
 
+    /// Which of a show's server episodes the download made. Stub until the
+    /// rule is written: the first of the title.
+    nonisolated static func serverEpisodeId(in episodes: [PodcastEpisode], title: String,
+                                            publishedAt: Double, before: Set<String>) -> String? {
+        episodes.first { $0.title == title }?.guid
+    }
+
     /// DELETE a show on the server (removes everything server-side incl.
     /// history. Only for the explicit "delete permanently" action, not archive).
     /// Nil when the server took it; otherwise the error, so the page can stay
