@@ -19,5 +19,13 @@ struct ListenedSecondsRateTests {
         #expect(PlayerViewModel.listenedSecondsPerTick(rate: 0.5) == 2)
         #expect(PlayerViewModel.listenedSecondsPerTick(rate: 0) == 1, "no rate counts as normal speed")
     }
+
+    @Test("the statistics count whole seconds: shares are carried until they make one")
+    func theCarry() {
+        #expect(PlayerViewModel.listenedWhole(carry: 0, adding: 1) == (1, 0))
+        #expect(PlayerViewModel.listenedWhole(carry: 0, adding: 0.5) == (0, 0.5))
+        #expect(PlayerViewModel.listenedWhole(carry: 0.5, adding: 0.5) == (1, 0))
+        #expect(PlayerViewModel.listenedWhole(carry: 0.25, adding: 2) == (2, 0.25))
+    }
 }
 #endif

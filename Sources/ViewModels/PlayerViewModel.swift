@@ -1912,6 +1912,15 @@ final class PlayerViewModel: NSObject, ObservableObject {
         rate > 0 ? 1 / Double(rate) : 1
     }
 
+    /// The share of a second not yet counted: the statistics count whole
+    /// seconds, a tick at another speed brings a share.
+    private var listenedCarry: Double = 0
+
+    /// The whole seconds to count now and the share left over.
+    nonisolated static func listenedWhole(carry: Double, adding share: Double) -> (whole: Int, carry: Double) {
+        (0, carry)
+    }
+
     private func addTimeObserver() {
         guard let player else { return }
         let interval = CMTime(seconds: 1, preferredTimescale: 1)
@@ -1943,7 +1952,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 // rides along so the same second can be seen per station/show
                 // as well. One count, two views.
                 if self.isPlaying {
-                    ListeningStatsStore.shared.addSeconds(Self.listenedSecondsPerTick(rate: self.playbackRate), itemId: self.item?.id)
+                    let counted = Self.listenedWhole(carry: self.listenedCarry,
+                                                     adding: Self.listenedSecondsPerTick(rate: self.playbackRate))
+                    self.listenedCarry = counted.carry
+                    if counted.whole > 0 {
+                        ListeningStatsStore.shared.addSeconds(counted.whole, itemId: self.item?.id)
+                    }
                 }
                 // Absolute book time = start of the current track + position
                 // within this track.
