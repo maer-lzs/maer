@@ -504,8 +504,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 guard let self, self.item != nil else { return }
                 self.configureAudioSession()
                 // Playback WAS stopped by the system: anchor Smart Rewind
-                // like any other pause.
-                if self.isPlaying { self.pausedAt = Date() }
+                // and owe the stand like any other pause.
+                self.haltedWhilePlaying()
                 self.notePlayback("stopped", from: "system stop notification")
                 self.isPlaying = false
                 let position = self.currentTime
@@ -1039,6 +1039,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         notePlayback("stopped", from: unanswered ? "the end of the next track's stream could not be asked"
                                                   : "the next track cannot be asked now")
         player?.pause()
+        haltedWhilePlaying()
         isPlaying = false
         updateNowPlayingInfo()
         if unanswered {
@@ -1575,8 +1576,19 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if isPlaying { pause(caller: "account switch") } else { recordHaltStand() }
     }
 
-    /// A halt while playing that no pause made.
-    func haltedWhilePlaying() {}
+    /// A halt while playing that no pause made: the system stopped the
+    /// audio, or a load failed. The same bookkeeping as an interruption:
+    /// the Smart-Rewind anchor, the stand recorded on the device and owed
+    /// to the server, a prompt sync. Without it a following stop or
+    /// background met the gate without an own stand (`noOwnStand`), and the
+    /// server kept the last tick. Called before playing goes false.
+    func haltedWhilePlaying() {
+        guard isPlaying else { return }
+        pausedAt = Date()
+        recordHaltStand()
+        pauseRecordPending = true
+        Task { await syncProgress(.interruption) }
+    }
 
     /// A hold of a running piece (pause, stop) records its stand on the
     /// device before any write to the server is tried: the local stand and
@@ -2246,6 +2258,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // The state a failure seen ahead of the track leaves: otherwise the
         // files behind it wait in the queue. A station has none behind.
         if !isRadio { cutQueue(from: index) }
+        haltedWhilePlaying()
         isPlaying = false
         updateNowPlayingInfo()
         showSourceHint(isRadio ? .streamFailed : Self.loadHint(fallback, cause: cause))
@@ -2327,6 +2340,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         currentTime = trackAbsoluteStart(index)
         notePlayback("stopped", from: "later item failed to load")
         player?.pause()
+        haltedWhilePlaying()
         isPlaying = false
         updateNowPlayingInfo()
         showSourceHint(Self.loadHint(then, cause: isOnline() ? cause : .network))
@@ -2421,6 +2435,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         loadFailureNoted = true
         notePlayback("stopped", from: "queue rebuild failed")
         player?.pause()
+        haltedWhilePlaying()
         isPlaying = false
         updateNowPlayingInfo()
         if queueWaitedForSignIn {

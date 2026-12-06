@@ -33,6 +33,11 @@ When you changed both the sort and its direction on one device, the
 other device took the sort but put the direction back to its default.
 It now takes both.
 
+**Your place is saved when playback stops on its own.** When the system
+stopped the audio or a file failed to load, the place where it stopped
+was not sent to the server, and other devices kept an older one. It is
+now saved like a pause.
+
 **gpodder can be disconnected while signed in.** The gpodder settings now
 end with a Disconnect gpodder button whenever this device is signed in.
 Before, it only appeared while gpodder was paused after an account switch.
