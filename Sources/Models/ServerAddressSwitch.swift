@@ -19,6 +19,9 @@ import Foundation
 /// server to forget. The same server no longer encrypted is no switch
 /// either, but what it handed out goes all the same (`dropsEncryption`).
 nonisolated enum ServerAddressSwitch {
+    /// The address a client stands on before the first sign-in.
+    static let placeholder = "https://example.invalid"
+
     static func isSwitch(from stored: String, to new: String) -> Bool {
         let before = stored.trimmingCharacters(in: .whitespacesAndNewlines)
         let after = new.trimmingCharacters(in: .whitespacesAndNewlines)
