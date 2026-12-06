@@ -77,6 +77,10 @@ nonisolated enum UserChoiceCatalog {
         "musicRepeatMode": .device,
         // What this device heard to its end, for its own idle mini player.
         "heardLastItemId": .device,
+        // The rating prompt: its mark and the date of its last showing
+        // belong to the device it was shown on.
+        "reviewPromptDue": .device,
+        "reviewPromptLastShown": .device,
         // The words of the tab bar fit one screen and not another.
         "tabBarWords": .device,
         // What this device did when podcast lists became folders: its own

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Mär asks for a rating, at most once a year.** After you hear a book or a
+podcast episode to its end, Mär may ask you to rate it in the App Store.
+It asks later, when you are back on Home or in the library, never in the
+player or in the car, only after you have listened on at least 7 of the
+last 30 days, and never again for a year. Whether the request appears is
+up to iOS, and you can turn such requests off in the App Store settings.
+
 **Smoother scrolling while a catalogue downloads.** While a free
 catalogue was being downloaded, Mär saved the whole catalogue in the
 foreground after every part, and scrolling could stutter. It now saves

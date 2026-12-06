@@ -30,29 +30,42 @@ nonisolated enum ReviewPromptRules {
     /// podcast episode heard to its natural end does; the end of a chapter
     /// played as an entry ends no book.
     static func marksDue(family: MediaFamily, endedAsEntry: Bool) -> Bool {
-        false
+        guard !endedAsEntry else { return false }
+        return family == .book || family == .podcast
     }
 
     /// The place of the visible tab: Start, the audiobook library, or
     /// anywhere else. The open full player and drive mode are elsewhere.
     static func place(tab: MediaType, fullPlayerShown: Bool, driveModeActive: Bool) -> Place {
-        .start
+        guard !fullPlayerShown, !driveModeActive else { return .elsewhere }
+        switch tab {
+        case .home: return .start
+        case .audiobooks: return .library
+        default: return .elsewhere
+        }
     }
 
     /// The days with listening in a run of daily seconds.
     static func daysInUse(_ dailySeconds: [Int]) -> Int {
-        0
+        dailySeconds.filter { $0 > 0 }.count
     }
 
     /// Whether a pause of `pauseDays` has passed since the last showing.
     /// Never shown passes.
     static func pauseOver(lastShown: Date?, now: Date, calendar: Calendar = .current) -> Bool {
-        true
+        guard let lastShown else { return true }
+        guard let allowed = calendar.date(byAdding: .day, value: pauseDays, to: lastShown) else { return false }
+        return now >= allowed
     }
 
     /// Whether the prompt is asked now.
     static func mayShow(due: Bool, lastShown: Date?, now: Date, daysInUse: Int,
                         environment: MetricGate.Environment, place: Place, foreground: Bool) -> Bool {
-        true
+        due
+            && foreground
+            && place != .elsewhere
+            && environment == .production
+            && daysInUse >= minimumDaysInUse
+            && pauseOver(lastShown: lastShown, now: now)
     }
 }

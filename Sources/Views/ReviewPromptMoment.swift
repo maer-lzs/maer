@@ -6,9 +6,10 @@
 import StoreKit
 import SwiftUI
 
-/// The one place that asks the system for the rating sheet. It waits for a
-/// quiet moment: the app in the foreground, Start or the library visible, a
-/// short pause without a change. `ReviewPromptBook` decides and books.
+/// The one place that asks the system for the rating sheet, at a quiet
+/// moment: the app coming to the foreground, or Start or the library coming
+/// into view, never at the end of a book itself. `ReviewPromptBook` decides
+/// and books.
 struct ReviewPromptMoment: ViewModifier {
     let place: ReviewPromptRules.Place
     @Environment(\.scenePhase) private var scenePhase
@@ -22,10 +23,6 @@ struct ReviewPromptMoment: ViewModifier {
     func body(content: Content) -> some View {
         content.task(id: Moment(place: place, foreground: scenePhase == .active)) {
             guard scenePhase == .active, place != .elsewhere else { return }
-            // The quiet pause: a tab change or a return to the background
-            // within it cancels the ask.
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled else { return }
             if await ReviewPromptBook.asksNow(place: place, foreground: scenePhase == .active) {
                 requestReview()
             }

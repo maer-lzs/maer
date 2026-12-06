@@ -785,6 +785,10 @@ struct LibraryView: View {
             DriveModeView(coordinator: playerCoordinator, libraryViewModel: viewModel)
                 .noScrollBars()
         }
+        // The rating prompt waits for a quiet moment on Start or in the library.
+        .reviewPromptMoment(place: ReviewPromptRules.place(tab: selectedMediaType,
+                                                           fullPlayerShown: isShowingFullPlayer,
+                                                           driveModeActive: driveMode.isActive))
         .onChange(of: scenePhase) { _, newPhase in
             // The app-level half (drive mode, iCloud pull, reconnect, cover
             // cap) lives in AppHousekeeping. What stays here needs VIEW state.

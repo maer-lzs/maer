@@ -1385,6 +1385,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
         isFinished = !keepsBookOpen
         updateNowPlayingInfo()
         updateWidgetSnapshot()
+        // The rating prompt is only marked as due here; it is shown later,
+        // on Start or in the library. Read before the write, which can wait.
+        if let endedId = item?.id {
+            ReviewPromptBook.noteNaturalEnd(itemId: endedId, endedAsEntry: asEntry)
+        }
         await syncProgress(.bookEnd)
         if !asEntry, let finishedId = item?.id {
             onBookFinished?(finishedId)

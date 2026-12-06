@@ -258,7 +258,9 @@ struct SharedGrowthFenceTests {
     /// `SharedRows.episodeIsFollowed`).
     /// 801: the pass that mirrored local subscriptions onto Audiobookshelf
     /// at every session start is gone, and with it two reaches.
-    nonisolated static let sourcesStock = 801
+    /// 802: the rating prompt reads the days in use from the listening
+    /// stock once, when it is due and asked (`ReviewPromptBook.asksNow`).
+    nonisolated static let sourcesStock = 802
 
     /// A line that names `.shared` as the browser session of the system's
     /// sign-in window (`preferredBrowserSession: .shared`) chooses a policy,

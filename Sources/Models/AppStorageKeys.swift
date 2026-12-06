@@ -960,6 +960,24 @@ nonisolated enum AppStorageKeys {
     /// (seconds since 1970). This device's own, they do not travel.
     static let reviewPromptDue = "reviewPromptDue"
     static let reviewPromptLastShown = "reviewPromptLastShown"
+    static var reviewPromptIsDue: Bool {
+        get { UserDefaults.standard.bool(forKey: reviewPromptDue) }
+        set {
+            if newValue { UserDefaults.standard.set(true, forKey: reviewPromptDue) }
+            else { UserDefaults.standard.removeObject(forKey: reviewPromptDue) }
+        }
+    }
+    /// Nothing written reads as never shown.
+    static var reviewPromptLastShownDate: Date? {
+        get {
+            let seconds = UserDefaults.standard.double(forKey: reviewPromptLastShown)
+            return seconds > 0 ? Date(timeIntervalSince1970: seconds) : nil
+        }
+        set {
+            if let newValue { UserDefaults.standard.set(newValue.timeIntervalSince1970, forKey: reviewPromptLastShown) }
+            else { UserDefaults.standard.removeObject(forKey: reviewPromptLastShown) }
+        }
+    }
     static let pendingDownloadDestinations = "pendingDownloadDestinations"
     /// The Pinchflat server's address (`PinchflatClient.serverURL`).
     static let pinchflatServerURL = "pinchflatServerURL"
