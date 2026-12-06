@@ -19,6 +19,16 @@ struct GutenbergUnavailableTests {
         #expect(throws: Never.self) { try GutenbergClient.answered(status: 404) }
     }
 
+    @Test("past the last page is the end; any other 4xx is an error, not an empty shelf")
+    func anotherFourHundredIsNoEmptyShelf() {
+        #expect(throws: Never.self, "the page past the last is a clean end") { try GutenbergClient.answered(status: 404) }
+        for status in [400, 403, 429] {
+            #expect(throws: (any Error).self, "\(status) with a JSON body read as nothing there") {
+                try GutenbergClient.answered(status: status)
+            }
+        }
+    }
+
     @Test("a timeout or a refused connection is Gutenberg not answering; no network stays no network")
     func transport() {
         #expect(GutenbergClient.unavailable(URLError(.timedOut)) is GutenbergUnavailable)
