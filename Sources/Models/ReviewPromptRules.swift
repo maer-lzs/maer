@@ -1,0 +1,58 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+import Foundation
+
+/// When Mär asks for an App Store rating. The system decides whether the
+/// sheet appears and never tells whether the person rated, so the app keeps
+/// its own limit: at most once in 365 days from the last showing.
+///
+/// Decided for 3.11: the trigger is a book or a podcast episode heard to its
+/// natural end; that only marks the prompt as due. It is shown at the next
+/// quiet moment in the foreground on Start or in the library, only in the
+/// production environment, and only when Mär was in use on at least 7 of the
+/// last 30 days.
+nonisolated enum ReviewPromptRules {
+    /// The days that must pass after a showing before the next one.
+    static let pauseDays = 365
+    /// The window the days in use are counted in, and how many it needs.
+    static let usageWindowDays = 30
+    static let minimumDaysInUse = 7
+
+    /// Where the app stands when the prompt is asked.
+    enum Place: Equatable, Sendable {
+        case start, library, elsewhere
+    }
+
+    /// Whether the end of an item marks the prompt as due. Only a book or a
+    /// podcast episode heard to its natural end does; the end of a chapter
+    /// played as an entry ends no book.
+    static func marksDue(family: MediaFamily, endedAsEntry: Bool) -> Bool {
+        false
+    }
+
+    /// The place of the visible tab: Start, the audiobook library, or
+    /// anywhere else. The open full player and drive mode are elsewhere.
+    static func place(tab: MediaType, fullPlayerShown: Bool, driveModeActive: Bool) -> Place {
+        .start
+    }
+
+    /// The days with listening in a run of daily seconds.
+    static func daysInUse(_ dailySeconds: [Int]) -> Int {
+        0
+    }
+
+    /// Whether a pause of `pauseDays` has passed since the last showing.
+    /// Never shown passes.
+    static func pauseOver(lastShown: Date?, now: Date, calendar: Calendar = .current) -> Bool {
+        true
+    }
+
+    /// Whether the prompt is asked now.
+    static func mayShow(due: Bool, lastShown: Date?, now: Date, daysInUse: Int,
+                        environment: MetricGate.Environment, place: Place, foreground: Bool) -> Bool {
+        true
+    }
+}

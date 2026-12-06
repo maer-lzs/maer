@@ -1134,6 +1134,9 @@ struct UserChoiceGateTests {
             // What this device heard to its end, named by its idle mini
             // player; the standby that travels stays empty.
             "heardLastItemId",
+            // The rating prompt asks this device's person, from this
+            // device's own showings: its mark and its last date stay here.
+            "reviewPromptDue", "reviewPromptLastShown",
         ])
         // The switch that decides whether anything travels can never
         // travel itself: one device would silence the other.

@@ -955,6 +955,11 @@ nonisolated enum AppStorageKeys {
     /// it go (`PlayerCoordinator.clearStandbyAsHeard`); the idle mini
     /// player names it. This device's own, it does not travel.
     static let heardLastItemId = "heardLastItemId"
+    /// The rating prompt (`ReviewPromptRules`): whether a book or an episode
+    /// heard to its end marked it as due, and when it was last shown
+    /// (seconds since 1970). This device's own, they do not travel.
+    static let reviewPromptDue = "reviewPromptDue"
+    static let reviewPromptLastShown = "reviewPromptLastShown"
     static let pendingDownloadDestinations = "pendingDownloadDestinations"
     /// The Pinchflat server's address (`PinchflatClient.serverURL`).
     static let pinchflatServerURL = "pinchflatServerURL"
