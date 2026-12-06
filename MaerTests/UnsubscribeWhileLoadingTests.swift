@@ -50,5 +50,29 @@ struct UnsubscribeWhileLoadingTests {
         let rows = try await PodcastRowStore(connection: try database.connection()).loadAll()
         #expect(rows.map(\.id) == [kept.id], "the rows still hold the unsubscribed show")
     }
+
+    @Test("the unsubscribe between the stages tells the account once, a removal")
+    func theTombstoneGoesOnce() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("unsub-once-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let suite = "unsub-once-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let gone = Self.show("gone-once"), kept = Self.show("kept-once")
+        let database = MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path)
+        try await PodcastRowStore(connection: try database.connection()).replaceAll([gone, kept])
+
+        let subs = PodcastSubscriptions(fileURL: folder.appendingPathComponent("podcast_subscriptions.json"),
+                                        database: database, defaults: defaults, isTheApp: false)
+        var notes: [(String, Bool)] = []
+        subs.notesSubscription = { notes.append(($0, $1)) }
+        subs._testBetweenStages = { subs.unsubscribe(id: gone.id) }
+        await subs.ensureLoaded()
+        await subs.awaitPendingWrites()
+        #expect(notes.count == 1, "the account was told \(notes.count) times")
+        #expect(notes.first?.0 == gone.feedURL && notes.first?.1 == false)
+    }
 }
 #endif

@@ -1160,7 +1160,7 @@ final class PodcastSubscriptions: ObservableObject {
         }
         // The person's unsubscribe travels as a tombstone.
         if notesCloud, let removedFeedURL {
-            Self.stateSubscription(removedFeedURL, subscribed: false)
+            notesSubscription(removedFeedURL, false)
         }
     }
 
@@ -1293,6 +1293,10 @@ final class PodcastSubscriptions: ObservableObject {
 
     /// The ONE place a statement about a subscription goes to the account:
     /// subscribing, unsubscribing, a retired token twin, a new link.
+    /// The person's unsubscribe as told to the account: the seam a witness
+    /// counts, `stateSubscription` everywhere else.
+    var notesSubscription: (String, Bool) -> Void = { PodcastSubscriptions.stateSubscription($0, subscribed: $1) }
+
     static func stateSubscription(_ feedURL: String, subscribed: Bool) {
         UserChoiceCloudSync.shared.noteSubscription(feedURL: feedURL, subscribed: subscribed)
     }
