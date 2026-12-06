@@ -73,5 +73,36 @@ struct PocketCastsLookupTests {
     func capIsThreeHundred() {
         #expect(PocketCastsClient.lookupCap == 300)
     }
+
+    @Test("one show whose states or cache fail costs only that show; the import goes on with the others")
+    func oneFailedShowCostsOnlyItself() async throws {
+        func json(_ object: Any) -> Data { try! JSONSerialization.data(withJSONObject: object) }
+        func asked(_ request: URLRequest) -> String {
+            let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            return body?["uuid"] as? String ?? ""
+        }
+        let state: [String: Any] = ["uuid": "e1", "playingStatus": 3, "playedUpTo": 1800, "duration": 1800]
+        let library = try await PocketCastsClient.readLibrary(token: "t") { request in
+            let path = request.url?.path ?? ""
+            switch path {
+            case "/user/podcast/list":
+                return (json(["podcasts": [["uuid": "p1", "title": "One"], ["uuid": "p2", "title": "Two"], ["uuid": "p3", "title": "Three"]]]), 200)
+            case "/import/export_feed_urls":
+                return (json(["result": ["p1": "https://one.example.invalid/feed", "p2": "https://two.example.invalid/feed",
+                                         "p3": "https://three.example.invalid/feed"]]), 200)
+            case "/user/podcast/episodes":
+                if asked(request) == "p2" { return (Data(), 500) }
+                return (json(["episodes": [state]]), 200)
+            case "/podcast/full/p3":
+                throw PocketCastsError.unreachable
+            default:
+                return (json(["podcast": ["title": "One", "episodes": [["uuid": "e1", "title": "E", "url": "https://one.example.invalid/e1.mp3"]]]]), 200)
+            }
+        }
+        #expect(library.feedURLs.count == 3, "every show still subscribes")
+        #expect(library.states.contains { $0.feedURL == "https://one.example.invalid/feed" }, "the first show's state arrived")
+        #expect(library.states.contains { $0.feedURL == "https://three.example.invalid/feed" },
+                "a show whose cache failed keeps its states, unmatched by title")
+    }
 }
 #endif

@@ -59,12 +59,15 @@ nonisolated enum PocketCastsClient {
     /// The read behind any sign-in. The password door above is one way
     /// to a token; a session token from Pocket Casts' own sign-in flow
     /// would be another and needs nothing below this line changed.
+    /// `wire` sends one request and answers body and status; a witness
+    /// answers in its place.
     static func readLibrary(token: String,
-                            progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> ForeignLibrary {
-        let listData = try await post("https://\(apiHost)/user/podcast/list", json: ["v": 1], token: token, door: "list")
+                            progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in },
+                            wire: (URLRequest) async throws -> (Data, Int) = { try await sendOrUnreachable($0) }) async throws -> ForeignLibrary {
+        let listData = try await post("https://\(apiHost)/user/podcast/list", json: ["v": 1], token: token, door: "list", wire: wire)
         guard let podcasts = PocketCastsAPI.podcasts(from: listData) else { throw PocketCastsError.changedAt("list") }
         let feedsData = try await post("https://\(refreshHost)/import/export_feed_urls",
-                                       json: ["uuids": podcasts.map(\.uuid)], token: nil, door: "feeds")
+                                       json: ["uuids": podcasts.map(\.uuid)], token: nil, door: "feeds", wire: wire)
         guard let feeds = PocketCastsAPI.feedURLs(from: feedsData) else { throw PocketCastsError.changedAt("feeds") }
 
         var states: [String: [PocketCastsAPI.EpisodeState]] = [:]
@@ -77,7 +80,7 @@ nonisolated enum PocketCastsClient {
             progress(index + 1, podcasts.count)
             guard feeds[podcast.uuid] != nil else { continue }
             let stateData = try await post("https://\(apiHost)/user/podcast/episodes",
-                                           json: ["uuid": podcast.uuid], token: token, door: "episodes")
+                                           json: ["uuid": podcast.uuid], token: token, door: "episodes", wire: wire)
             guard let rows = PocketCastsAPI.episodeStates(from: stateData) else { throw PocketCastsError.changedAt("episodes") }
             let listened = rows.filter { $0.finished || $0.inProgress }
             guard !listened.isEmpty else { continue }
@@ -85,7 +88,7 @@ nonisolated enum PocketCastsClient {
             // The cache knows title and enclosure; a podcast it does not
             // carry still yields states, which then match by nothing and
             // are named as unmatched.
-            let cacheData = try await get("https://\(cacheHost)/podcast/full/\(podcast.uuid)", door: "cache")
+            let cacheData = try await get("https://\(cacheHost)/podcast/full/\(podcast.uuid)", door: "cache", wire: wire)
             let cached = PocketCastsAPI.cachedPodcast(from: cacheData)
             episodes[podcast.uuid] = cached?.episodes ?? []
             // The cache answers per show id. Hold its name against the
@@ -111,7 +114,7 @@ nonisolated enum PocketCastsClient {
             if !missing.isEmpty, lookupBudget > 0 {
                 let started = Date()
                 let round = await lookupRound(uuids: missing, budget: lookupBudget) { uuid in
-                    try await sendOrUnreachable(request("https://\(apiHost)/user/episode", json: ["uuid": uuid], token: token))
+                    try await wire(request("https://\(apiHost)/user/episode", json: ["uuid": uuid], token: token))
                 }
                 lookupBudget -= round.asked
                 lookupAsked += round.asked
@@ -206,17 +209,19 @@ nonisolated enum PocketCastsClient {
         return token
     }
 
-    private static func post(_ url: String, json: [String: Any], token: String?, door: String) async throws -> Data {
-        let (data, status) = try await sendOrUnreachable(request(url, json: json, token: token))
+    private static func post(_ url: String, json: [String: Any], token: String?, door: String,
+                             wire: (URLRequest) async throws -> (Data, Int)) async throws -> Data {
+        let (data, status) = try await wire(request(url, json: json, token: token))
         guard (200...299).contains(status) else { throw PocketCastsError.changedAt("\(door) \(status)") }
         return data
     }
 
-    private static func get(_ url: String, door: String) async throws -> Data {
+    private static func get(_ url: String, door: String,
+                            wire: (URLRequest) async throws -> (Data, Int)) async throws -> Data {
         guard let target = URL(string: url) else { throw PocketCastsError.changedAt(door) }
         var request = URLRequest(url: target)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, status) = try await sendOrUnreachable(request)
+        let (data, status) = try await wire(request)
         guard (200...299).contains(status) else { throw PocketCastsError.changedAt("\(door) \(status)") }
         return data
     }
