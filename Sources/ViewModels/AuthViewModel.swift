@@ -529,8 +529,11 @@ final class AuthViewModel: ObservableObject {
     /// stay suspect and try again later (the reverse-proxy start window);
     /// a clean answer resolves the doubt; a reachable server that still
     /// says 401 means the token is really invalid → offer re-auth.
-    /// Whether a rejection the probe heard offers a new sign-in.
-    nonisolated static func rejectionOffersSignIn(stillSuspect: Bool) -> Bool { true }
+    /// Whether a rejection the probe heard offers a new sign-in: only while
+    /// the session is still in doubt. A sign-in during the probe's wait
+    /// clears the doubt, and the late rejection of the old token asked for
+    /// a new sign-in over the fresh one.
+    nonisolated static func rejectionOffersSignIn(stillSuspect: Bool) -> Bool { stillSuspect }
 
     func probeSession() async {
         var delaySeconds: UInt64 = 5

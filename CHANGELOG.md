@@ -60,6 +60,10 @@ saved. It now shows that the position is waiting.
 the first time counted as a change of server and emptied the widgets. It
 no longer does.
 
+**A fresh sign-in is not asked for again.** When you signed in again while
+Mär was still checking an expired session, the check could ask you to sign
+in once more. It no longer does.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.
