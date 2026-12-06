@@ -175,6 +175,19 @@ final class BookmarkQueue {
         AppStorageKeys.set(try? JSONEncoder().encode(refusedOps() + ops), for: AppStorageKeys.refusedBookmarkOps)
     }
 
+    /// The rescue of an unreadable queue: the stored field read as a JSON
+    /// list, each entry decoded on its own. The readable ones come back in
+    /// their order, the unreadable ones raw, each on its own. Nil when the
+    /// field is no list at all. Pure.
+    nonisolated static func rescued(from data: Data) -> (ops: [Operation], unreadable: [Data])? {
+        nil
+    }
+
+    /// The entries this build could not read, raw, each on its own.
+    func unreadableOps() -> [Data] {
+        []
+    }
+
     /// Whether a refused delete is done all the same: the server says the
     /// bookmark is not there. Pure.
     nonisolated static func deleteIsDone(status: Int?) -> Bool {

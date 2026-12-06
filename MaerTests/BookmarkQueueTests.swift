@@ -113,7 +113,7 @@ struct BookmarkQueueTests {
     /// A source whose create waits a turn and then runs a hook: the queue
     /// changes while a flush waits on the network, as it does when the
     /// person adds or removes a bookmark during a slow flush.
-    private final class HookProvider: AudioProvider {
+    final class HookProvider: AudioProvider {
         var providerId: String { "bookmark-hook" }
         var keepsMarksOnDevice: Bool { true }
         var capabilities: ProviderCapabilities { [] }

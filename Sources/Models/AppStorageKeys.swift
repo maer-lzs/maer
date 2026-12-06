@@ -55,6 +55,12 @@ nonisolated enum AppStorageKeys {
     /// Bookmark operations the server refused for good: kept on this
     /// device, never sent again.
     static let refusedBookmarkOps = "refusedBookmarkOps"
+    /// Entries of the bookmark queue this build cannot read, each raw on
+    /// its own; every read of the queue tries them again.
+    static let unreadableBookmarkOps = "unreadableBookmarkOps"
+    /// The token of the set aside bookmark queue already rescued, so the
+    /// same one is not rescued twice.
+    static let rescuedBookmarkAside = "rescuedBookmarkAside"
     /// Optional PodcastIndex key for podcast search (the iTunes catalog needs
     /// none). Low sensitivity → UserDefaults.
     static let podcastIndexKey = "podcastIndexKey"
