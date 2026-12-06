@@ -651,6 +651,20 @@ final class UserChoiceCloudSync {
                 if let cloudEntry { stamps[key] = cloudEntry.t }
             case .adopt:
                 guard let cloudEntry else { continue }
+                // A leftover of the test harness never becomes a person's
+                // choice: dropped here, and its tombstone goes into THIS
+                // round's document and stamps, so the other device loses it
+                // too. Written beside them, it was saved over by the round's
+                // own copy whenever the round wrote.
+                if UserChoiceCatalog.isHarnessSeed(cloudKey: key) {
+                    dropHarnessSeed(cloudKey: key, removedFavoriteIds: &removedFavoriteIds,
+                                    recentsTouched: &recentsTouched)
+                    let moment = now()
+                    blob[key] = UserChoiceEntry(value: nil, t: moment).plist
+                    stamps[key] = moment
+                    blobChanged = true
+                    continue
+                }
                 // A list's moment: the moments are built again from the
                 // document below, as the stations are.
                 if key.hasPrefix(UserChoiceCatalog.playlistPlayPrefix) {
@@ -786,15 +800,8 @@ final class UserChoiceCloudSync {
                        recentsTouched: inout Bool,
                        hiddenTouched: inout Bool,
                        premiumTouched: inout Bool) -> Bool {
-        // A leftover of the test harness never becomes a person's choice.
-        // It is dropped here AND its tombstone travels, so the other
-        // device loses it too without anyone touching an account.
-        if UserChoiceCatalog.isHarnessSeed(cloudKey: key) {
-            dropHarnessSeed(cloudKey: key,
-                            removedFavoriteIds: &removedFavoriteIds,
-                            recentsTouched: &recentsTouched)
-            return true
-        }
+        // A leftover of the test harness never comes here: the round drops
+        // it and writes its tombstone into its own document first.
         if key.hasPrefix(UserChoiceCatalog.recentStationPrefix) {
             recentsTouched = true
             return true
@@ -920,9 +927,9 @@ final class UserChoiceCloudSync {
         return true
     }
 
-    /// Removes a seeded entry here and lets its tombstone travel. The
-    /// station families are the ones a seed reached; the log names what
-    /// went, never a value.
+    /// Removes a seeded entry here; its tombstone the round writes into
+    /// its own document. The station families are the ones a seed
+    /// reached; the log names what went, never a value.
     private func dropHarnessSeed(cloudKey key: String,
                                  removedFavoriteIds: inout [String],
                                  recentsTouched: inout Bool) {
@@ -937,7 +944,6 @@ final class UserChoiceCloudSync {
         for station in manual where UserChoiceCatalog.isHarnessSeed(id: station.id) {
             RadioStore.removeManual(station.id, defaults: defaults)
         }
-        note(cloudKey: key, value: nil)
         Logger.library.notice("CHOICE seed entry dropped id=\(key, privacy: .public)")
     }
 
