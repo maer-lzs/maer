@@ -1622,6 +1622,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     func pause(caller: String = #function) {
         holds += 1
         notePlayback("pause", from: caller)
+        // The person's pause outlasts an interruption: its end resumes
+        // nothing the person paused.
+        resumeAfterInterruption = false
         let wasPlaying = isPlaying
         player?.pause()
         isPlaying = false
