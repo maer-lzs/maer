@@ -1575,6 +1575,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if isPlaying { pause(caller: "account switch") } else { recordHaltStand() }
     }
 
+    /// A halt while playing that no pause made.
+    func haltedWhilePlaying() {}
+
     /// A hold of a running piece (pause, stop) records its stand on the
     /// device before any write to the server is tried: the local stand and
     /// a stand the failing write queues are one value. The tick records only
