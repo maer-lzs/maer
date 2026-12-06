@@ -41,8 +41,7 @@ struct GPodderSettingsView: View {
             if disconnectPlace == .inRest, let sentence = rest.sentence {
                 Section {
                     HintLine(systemImage: "pause.circle") { Text(sentence) }
-                    Button("Continue with this account…") { confirmsContinue = true }
-                        .disabled(isSyncing)
+                    continueButton()
                     disconnectButton()
                 }
             }
@@ -172,23 +171,6 @@ struct GPodderSettingsView: View {
         }
         .navigationTitle("gpodder Sync")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Continue with this account…", isPresented: $confirmsContinue, titleVisibility: .visible) {
-            Button("Continue with this account") {
-                save()
-                isSyncing = true
-                Task {
-                    if let error = await GPodderSync.shared.continueWithThisAccount() {
-                        setStatus(error, isError: true)
-                    } else {
-                        await runRound()
-                    }
-                    rest = GPodderSync.rest(on: MaerDatabase.restingShelf, quietly: true)
-                    isSyncing = false
-                }
-            }
-        } message: {
-            Text("Feeds that are only on the gpodder server stay there and are not added to this account.")
-        }
         .alert("Podcast source changed", isPresented: Binding(
             get: { podcastServerNote != nil }, set: { if !$0 { podcastServerNote = nil } }
         )) { Button("OK", role: .cancel) {} } message: { Text(podcastServerNote ?? "") }
@@ -210,6 +192,31 @@ struct GPodderSettingsView: View {
     /// edits a string. The one place the view takes the secret out.
     private static func storedPassword() -> String {
         AppStorageKeys.gpodderStoredPassword?.reveal() ?? ""
+    }
+
+    /// Continuing with this account, its question hung on the button as
+    /// the question of disconnecting is: on the form, iOS showed it at the
+    /// top of the page.
+    private func continueButton() -> some View {
+        Button("Continue with this account…") { confirmsContinue = true }
+            .disabled(isSyncing)
+            .confirmationDialog("Continue with this account…", isPresented: $confirmsContinue, titleVisibility: .visible) {
+                Button("Continue with this account") {
+                    save()
+                    isSyncing = true
+                    Task {
+                        if let error = await GPodderSync.shared.continueWithThisAccount() {
+                            setStatus(error, isError: true)
+                        } else {
+                            await runRound()
+                        }
+                        rest = GPodderSync.rest(on: MaerDatabase.restingShelf, quietly: true)
+                        isSyncing = false
+                    }
+                }
+            } message: {
+                Text("Feeds that are only on the gpodder server stay there and are not added to this account.")
+            }
     }
 
     /// The way out with its question hung on it: on the form, iOS showed

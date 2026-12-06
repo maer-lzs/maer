@@ -42,7 +42,8 @@ now saved like a pause.
 end with a Disconnect gpodder button whenever this device is signed in.
 Before, it only appeared while gpodder was paused after an account switch.
 It asks first, at the button, signs this device out and changes nothing on
-the server.
+the server. The question to continue with this account after an account
+switch now opens at its button too.
 
 **Adding a feed with empty login fields keeps its saved login.** Tapping
 Add Feed without a user name or password used to delete a login already
