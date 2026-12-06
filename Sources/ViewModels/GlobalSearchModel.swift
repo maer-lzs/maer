@@ -15,6 +15,11 @@ import OSLog
 /// visible state, never a silent empty list.
 @MainActor
 final class GlobalSearchModel: ObservableObject {
+    /// The title part of the archive's query for a typed text.
+    nonisolated static func archiveTitleClause(_ text: String) -> String {
+        "title:(\(text))"
+    }
+
     struct Section: Identifiable, Equatable {
         let kind: SearchResult.Kind
         var results: [SearchResult]
@@ -140,7 +145,7 @@ final class GlobalSearchModel: ObservableObject {
                     let base = ArchiveOrgClient.archiveBaseQuery(for: .archiveBooks) ?? ""
                     do {
                         return .archive(try await ArchiveOrgClient.popular(
-                            query: base + " AND title:(\(query))", rows: 10))
+                            query: base + " AND " + Self.archiveTitleClause(query), rows: 10))
                     } catch {
                         return .failed(source: "archive", .from(error))
                     }
