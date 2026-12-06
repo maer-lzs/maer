@@ -12,10 +12,10 @@ import Foundation
 nonisolated enum FeedLoginOnAdd {
     struct Login: Equatable, Sendable {
         var user: String
-        var password: String
+        var password: Secret
     }
 
-    static func toStore(user: String, password: String, providerLogin: Login?) -> Login? {
+    static func toStore(user: String, password: Secret, providerLogin: Login?) -> Login? {
         guard user.isEmpty, password.isEmpty else { return Login(user: user, password: password) }
         return providerLogin
     }

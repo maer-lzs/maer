@@ -54,6 +54,7 @@ struct FloatToWholeFenceTests {
     /// The files that still convert, with the count and the reason why no
     /// number from outside reaches the conversion.
     nonisolated static let stock: [String: (count: Int, reason: String)] = [
+        "AntennaPodDatabase.swift": (1, text),
         "AudiobookPreload.swift": (1, integer),
         "BookGridComponents.swift": (2, geometry),
         "CarPlaySceneDelegate.swift": (18, constant),

@@ -14,22 +14,25 @@ import Foundation
 struct FeedLoginOnAddTests {
     typealias Login = FeedLoginOnAdd.Login
 
+    private func login(_ user: String, _ password: String) -> Login { Login(user: user, password: Secret(password)) }
+    private func toStore(_ user: String, _ password: String, _ provider: Login?) -> Login? {
+        FeedLoginOnAdd.toStore(user: user, password: Secret(password), providerLogin: provider)
+    }
+
     @Test("the rule: empty and no provider stores nothing, empty with a provider takes its login, typed values as typed")
     func theRule() {
-        #expect(FeedLoginOnAdd.toStore(user: "", password: "", providerLogin: nil) == nil)
-        #expect(FeedLoginOnAdd.toStore(user: "", password: "", providerLogin: Login(user: "p", password: "q"))
-                == Login(user: "p", password: "q"))
-        #expect(FeedLoginOnAdd.toStore(user: "me", password: "", providerLogin: nil) == Login(user: "me", password: ""))
-        #expect(FeedLoginOnAdd.toStore(user: "me", password: "pw", providerLogin: Login(user: "p", password: "q"))
-                == Login(user: "me", password: "pw"), "typed values win over the provider's")
-        #expect(FeedLoginOnAdd.toStore(user: "", password: "pw", providerLogin: nil) == Login(user: "", password: "pw"))
+        #expect(toStore("", "", nil) == nil)
+        #expect(toStore("", "", login("p", "q")) == login("p", "q"))
+        #expect(toStore("me", "", nil) == login("me", ""))
+        #expect(toStore("me", "pw", login("p", "q")) == login("me", "pw"), "typed values win over the provider's")
+        #expect(toStore("", "pw", nil) == login("", "pw"))
     }
 
     @Test("the page stores a login only when the rule gives one", .needsTheSources)
     func thePageAsksTheRule() throws {
         let page = try FetchAnswerTests.squeezedSource("Sources/Views/PodcastSourceView.swift")
         #expect(page.contains("if let login = FeedLoginOnAdd.toStore("))
-        #expect(page.contains("user: login.user, password: login.password)"))
+        #expect(page.contains("user: login.user, password: login.password.reveal())"))
         #expect(!page.contains("user: user, password: password)"), "an empty login is stored past the rule")
     }
 }

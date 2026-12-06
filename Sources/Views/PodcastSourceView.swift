@@ -594,12 +594,12 @@ struct PodcastSourceView: View {
                     // empty fields and none → store nothing (`FeedLoginOnAdd`).
                     let provider = providerLoginSource
                         .flatMap { PodcastFeedAuth.credentials(feedKey: PodcastIdentity.feedKey($0.feedURL)) }
-                        .map { FeedLoginOnAdd.Login(user: $0.user, password: $0.password) }
+                        .map { FeedLoginOnAdd.Login(user: $0.user, password: Secret($0.password)) }
                     if let login = FeedLoginOnAdd.toStore(user: feedUser.trimmingCharacters(in: .whitespaces),
-                                                          password: feedPassword, providerLogin: provider) {
+                                                          password: Secret(feedPassword), providerLogin: provider) {
                         PodcastFeedAuth.set(feedKey: PodcastIdentity.feedKey(url),
                                             user: login.user,
-                                            password: login.password)
+                                            password: login.password.reveal())
                     }
                     Task {
                         let ok = await performSubscribe(feedURL: url)
