@@ -1894,6 +1894,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     // MARK: - Zeit-Beobachtung
 
+    /// Listened seconds one tick of the time observer counts.
+    nonisolated static func listenedSecondsPerTick(rate: Float) -> Double { 1 }
+
     private func addTimeObserver() {
         guard let player else { return }
         let interval = CMTime(seconds: 1, preferredTimescale: 1)
@@ -1922,7 +1925,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 // rides along so the same second can be seen per station/show
                 // as well. One count, two views.
                 if self.isPlaying {
-                    ListeningStatsStore.shared.addSeconds(1, itemId: self.item?.id)
+                    ListeningStatsStore.shared.addSeconds(Self.listenedSecondsPerTick(rate: self.playbackRate), itemId: self.item?.id)
                 }
                 // Absolute book time = start of the current track + position
                 // within this track.
