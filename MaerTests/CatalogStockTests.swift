@@ -466,7 +466,7 @@ struct CatalogStockTests {
         let service = try FetchAnswerTests.squeezedSource("Sources/ViewModels/CatalogStockService.swift")
         #expect(service.contains("let replacesWhole = stored != nil && stored?.fetchCursor == nil let angefangen = replacesWhole ? nil : stored"),
                 "the refetch seeds from the whole stock again")
-        #expect(service.contains("if cursor != nil, !replacesWhole { keepPartial("), "a partial is written over the whole stock")
+        #expect(service.contains("if cursor != nil, !replacesWhole { await keepPartial("), "a partial is written over the whole stock")
         #expect(service.contains("stock.entries = CatalogStockRules.deduplicated(entries)"))
         let store = try FetchAnswerTests.squeezedSource("Sources/Networking/CatalogStockStore.swift")
         #expect(store.contains("let once = CatalogStockRules.deduplicated(stock.entries)"), "a doubled stock is not healed at its read")

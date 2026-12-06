@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Smoother scrolling while a catalogue downloads.** While a free
+catalogue was being downloaded, Mär saved the whole catalogue in the
+foreground after every part, and scrolling could stutter. It now saves
+in the background.
+
 **The library appears faster with several sources.** Mär asked its further
 book sources one after the other, so one that could not be reached held
 up the whole library. They are now asked at the same time.

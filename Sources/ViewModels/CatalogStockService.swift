@@ -325,7 +325,7 @@ final class CatalogStockService: ObservableObject {
                 // Written down BEFORE the next slice is asked. An
                 // interruption between two slices therefore keeps everything
                 // that came before it.
-                if cursor != nil, !replacesWhole { keepPartial(surface: surface, entries: entries, cursor: cursor) }
+                if cursor != nil, !replacesWhole { await keepPartial(surface: surface, entries: entries, cursor: cursor) }
             } while cursor != nil && !Task.isCancelled
             // A cancelled run must never book its torso as a whole stock:
             // finish would clear the resume mark and stamp takenAt, and the
@@ -376,9 +376,19 @@ final class CatalogStockService: ObservableObject {
     /// An unfinished stock, written down so the next run continues instead
     /// of starting over. It carries the cursor, and therefore says of
     /// itself that it is not whole.
-    private func keepPartial(surface: String, entries: [CatalogStockEntry], cursor: String?) {
-        _ = persist(CatalogStockRules.partial(store.load(surface: surface), surface: surface,
-                                              entries: entries, cursor: cursor))
+    /// Reads and writes off the main actor and is awaited, so the slices
+    /// stay one after the other: the whole stock, tens of thousands of
+    /// entries, was read and written on the main actor for every slice.
+    private func keepPartial(surface: String, entries: [CatalogStockEntry], cursor: String?) async {
+        keptStocks[surface] = nil
+        let store = self.store
+        let written = await Task.detached(priority: .utility) {
+            let stock = CatalogStockRules.partial(store.load(surface: surface), surface: surface,
+                                                  entries: entries, cursor: cursor)
+            return store.save(stock)
+        }.value
+        keptStocks[surface] = nil
+        Logger.library.notice("STOCK write surface=\(surface, privacy: .public) entries=\(entries.count) cursor=\(cursor != nil ? "yes" : "no", privacy: .public) by=keepPartial written=\(written)")
     }
 
     /// Whether the stock stands on the disk now.
