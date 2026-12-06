@@ -30,7 +30,7 @@ struct SourceTraitFenceTests {
     /// The cases of a test file that read the sources without a trait, by
     /// function name. The header runs from `@Test(` to `func`, so a trait on
     /// a line of its own counts; the body ends where the function closes.
-    static func casesWithoutTheTrait(in text: String) -> [String] {
+    static func casesWithoutTheTrait(in text: String, reads: [String] = Self.reads) -> [String] {
         var found: [String] = []
         for part in text.components(separatedBy: "@Test(").dropFirst() {
             guard let head = part.range(of: "func "),
@@ -39,7 +39,7 @@ struct SourceTraitFenceTests {
             let name = part[head.upperBound...].prefix { $0.isLetter || $0.isNumber || $0 == "_" }
             var body = part[open.upperBound...]
             if let end = body.range(of: "\n    }\n") { body = body[..<end.lowerBound] }
-            if Self.reads.contains(where: { body.contains($0) }) && !header.contains(".needsThe") {
+            if reads.contains(where: { body.contains($0) }) && !header.contains(".needsThe") {
                 found.append(String(name))
             }
         }
@@ -61,6 +61,26 @@ struct SourceTraitFenceTests {
         let text = "@Test(\"f\")\n    func readsByText() throws {\n        _ = try SourceTree.text(url)\n    }\n"
         let after = "@Test(\"g\")\n    func pureBeforeAHelper() {\n        #expect(1 == 1)\n    }\n\n    static func helper() throws -> String { try SourceTree.text(url) }\n"
         #expect(Self.casesWithoutTheTrait(in: multiLine + site + text + after) == ["readsByText"])
+    }
+
+    /// The helpers of the test files that read the tree themselves, as
+    /// calls (`name(`): a case that calls one reads the tree too.
+    static func readingHelpers(in texts: [String]) -> [String] {
+        []
+    }
+
+    @Test("an @Test( inside a string makes no case, and a read named only inside a string is none")
+    func aLiteralIsNoCase() {
+        let literal = "@Test(\"h\")\n    func pureWithALiteral() {\n        let s = \"@Test(\\\"x\\\")\\n    func fake() { _ = SourceTree.root }\"\n        #expect(!s.isEmpty)\n    }\n"
+        #expect(Self.casesWithoutTheTrait(in: literal) == [])
+    }
+
+    @Test("a helper of a test file that reads the tree is a reader, and a case calling it without a trait is named")
+    func aHelperIsAReader() {
+        let text = "    static func ownReader() throws -> String {\n        try SourceTree.text(url)\n    }\n\n    @Test(\"i\")\n    func callsTheHelper() throws {\n        _ = try Self.ownReader()\n    }\n\n    @Test(\"j\", .needsTheSources)\n    func callsItWithTrait() throws {\n        _ = try Self.ownReader()\n    }\n"
+        let helpers = Self.readingHelpers(in: [text])
+        #expect(helpers == ["ownReader("])
+        #expect(Self.casesWithoutTheTrait(in: text, reads: Self.reads + helpers) == ["callsTheHelper"])
     }
 
     @Test("every case of the test folder that reads the sources carries a needsThe trait", .needsTheTests)
