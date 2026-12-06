@@ -421,12 +421,23 @@ struct LibriVoxCoverLoaderWitnessTests {
                                                          book: { _ in book })
         #expect(again == found && asks.count == 1, "die zweite Frage antwortet aus der Sitzung")
 
-        let (brokenId, brokenBook) = Self.withFeed()
-        let broken = await LibriVoxCoverLoader.hiresCover(forItemId: brokenId, using: Self.counting(asks, feed: nil),
-                                                          book: { _ in brokenBook })
-        _ = await LibriVoxCoverLoader.hiresCover(forItemId: brokenId, using: Self.counting(asks, feed: nil),
-                                                 book: { _ in brokenBook })
-        #expect(broken == nil && asks.count == 2, "ein kaputter Feed wird einmal gefragt und bleibt still")
+        // A feed that answers without an image is asked once.
+        let (plainId, plainBook) = Self.withFeed()
+        let plain = Data("<rss><channel><title>T</title></channel></rss>".utf8)
+        let none = await LibriVoxCoverLoader.hiresCover(forItemId: plainId, using: Self.counting(asks, feed: plain),
+                                                        book: { _ in plainBook })
+        _ = await LibriVoxCoverLoader.hiresCover(forItemId: plainId, using: Self.counting(asks, feed: plain),
+                                                 book: { _ in plainBook })
+        #expect(none == nil && asks.count == 2, "ein Feed ohne Bild wird einmal gefragt und bleibt still")
+
+        // A feed that could not be reached is asked again: offline or a
+        // cancelled load is no answer about the image.
+        let (offlineId, offlineBook) = Self.withFeed()
+        _ = await LibriVoxCoverLoader.hiresCover(forItemId: offlineId, using: Self.counting(asks, feed: nil),
+                                                 book: { _ in offlineBook })
+        let later = await LibriVoxCoverLoader.hiresCover(forItemId: offlineId, using: Self.counting(asks, feed: W.feed),
+                                                         book: { _ in offlineBook })
+        #expect(later == URL(string: W.hires) && asks.count == 4, "ein unerreichbarer Feed blieb fuer die Sitzung ohne Bild")
     }
 
     @Test("Hi-res cover: without a LibriVox book with a feed nothing is asked")
