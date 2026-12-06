@@ -238,9 +238,10 @@ struct QueueTrackEndTests {
     func markingHandsOverWhenSomethingFollows() throws {
         let coordinator = try Self.source("Sources/ViewModels/PlayerCoordinator.swift")
         let start = try #require(coordinator.range(of: "func markPlayedAndAdvance(itemId: String) {"))
-        let body = String(coordinator[start.upperBound...].prefix(600))
+        let body = String(coordinator[start.upperBound...].prefix(900))
         let leave = try #require(body.range(of: "leaveBothLists(itemId)"))
-        let ask = try #require(body.range(of: "if resolveAdvance(after: itemId) == nil {"))
+        // One answer, asked once and handed on to the advance.
+        let ask = try #require(body.range(of: "let next = resolveAdvance(after: itemId)\n        if next == nil {"))
         let clear = try #require(body.range(of: "viewModel = nil"))
         #expect(leave.lowerBound < ask.lowerBound, "out of the lists before asking what follows")
         #expect(ask.lowerBound < clear.lowerBound, "the session is cleared only inside the nothing-follows branch")

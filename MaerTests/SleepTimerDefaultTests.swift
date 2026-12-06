@@ -49,7 +49,7 @@ struct SleepTimerDefaultTests {
                 .deletingLastPathComponent().deletingLastPathComponent()
                 .appendingPathComponent("Sources/ViewModels/PlayerViewModel+SleepTimer.swift"),
             encoding: .utf8)
-        let rumpf = try #require(functionBody(of: "func startSleepTimer(minutes: Double) {",
+        let rumpf = try #require(functionBody(of: "func startSleepTimer(minutes: Double, remember: Bool = true) {",
                                              in: quelle))
         #expect(rumpf.contains("rememberSleepTimer"),
                 "die Dauer wird beim Starten nicht mehr gemerkt")

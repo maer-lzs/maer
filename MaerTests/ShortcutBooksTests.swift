@@ -878,7 +878,8 @@ struct ShortcutBooksTests {
         #expect(session.contains("Task { await ContinueRowsWriter.keepStanding { self.provider(for: $0).isAvailable } } if #available(iOS 27, *) { SpotlightIndex.showsChanged() } }"),
                 "the switch of the sources does not ask a pass")
         let library = try FetchAnswerTests.squeezedSource("Sources/ViewModels/LibraryViewModel.swift")
-        #expect(library.contains("cleanUpPerBook(full: full, bookLibraries: libraries.count) if full != nil, #available(iOS 27, *) { Task { await SpotlightIndex.reconcile() } }"),
+        // Both load paths end in finishLoad, which follows the full list.
+        #expect(library.contains("cleanUpPerBook(full: full, bookLibraries: bookLibraries) if full != nil, #available(iOS 27, *) { Task { await SpotlightIndex.reconcile() } }"),
                 "the pass does not follow the full list")
         let subscriptions = try FetchAnswerTests.squeezedSource("Sources/Providers/PodcastSubscriptions.swift")
         #expect(subscriptions.contains("@Published private var stock: [PodcastShow] = [] { didSet { rebuildCaches() ListeningRevision.shared.bump(\"subscriptions\") if isTheApp, #available(iOS 27, *) { SpotlightIndex.showsChanged() } }"),
