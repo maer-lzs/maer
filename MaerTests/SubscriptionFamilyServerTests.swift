@@ -20,9 +20,15 @@ struct SubscriptionFamilyServerTests {
     final class FakeGPodder: GPodderSubscriptionTransport {
         var server: Set<String>
         var uploads: [(add: [String], remove: [String])] = []
+        /// The next upload fails on the line, before the server took it.
+        var failNextUpload = false
         init(_ server: Set<String>) { self.server = server }
         func subscriptions() async throws -> [String] { Array(server) }
         func uploadSubscriptions(add: [String], remove: [String]) async throws {
+            if failNextUpload {
+                failNextUpload = false
+                throw URLError(.networkConnectionLost)
+            }
             uploads.append((add, remove))
             server.formUnion(add)
             server.subtract(remove)
@@ -38,6 +44,41 @@ struct SubscriptionFamilyServerTests {
                     episodes: [PodcastEpisode(guid: guid, title: "Ep", audioURL: "https://x.example/\(guid).mp3",
                                               pubDate: 1_700_000_000_000, duration: 1800,
                                               description: nil, imageURL: nil, chaptersURL: nil)])
+    }
+
+    @Test("a failed upload confirms no removal: the retry of the same round reads the pending removals of the run before, not its own")
+    func aFailedUploadConfirmsNoRemoval() async throws {
+        let subs = PodcastSubscriptions.shared
+        await subs.ensureLoaded()
+        subs._testSetLoaded(true)
+        let run = UUID().uuidString.prefix(8)
+        // Eight, so two dropped stay under the share that reads as
+        // implausible and wait as pending instead.
+        let feeds = (1...8).map { "https://example.org/pending-\(run)/\($0).xml" }
+        let kept = Self.mergeKeys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
+        for key in Self.mergeKeys { UserDefaults.standard.removeObject(forKey: key) }
+        subs._testFeedFetcher = { url in .show(self.show(url.absoluteString, guid: "rss:pending:\(run):\(url.lastPathComponent)")) }
+        defer {
+            subs._testFeedFetcher = nil
+            for show in subs.shows where feeds.contains(show.feedURL) { subs.unsubscribe(id: show.id, notesCloud: false) }
+            for (key, value) in kept { UserDefaults.standard.set(value, forKey: key) }
+        }
+        let gpodder = FakeGPodder(Set(feeds))
+        let sync = GPodderSync.shared
+        _ = try await sync.syncSubscriptions(gpodder)
+        #expect(feeds.allSatisfy { feed in subs.shows.contains { $0.feedURL == feed } }, "the precondition: all eight followed")
+
+        // The server drops two feeds (a removal that waits for a second
+        // confirmation), and the person drops a third here, so the round
+        // has something to upload; the upload fails.
+        gpodder.server.subtract([feeds[2], feeds[3]])
+        if let first = subs.shows.first(where: { $0.feedURL == feeds[0] }) { subs.unsubscribe(id: first.id) }
+        gpodder.failNextUpload = true
+        await #expect(throws: (any Error).self) { _ = try await sync.syncSubscriptions(gpodder) }
+        // The retry of the same round.
+        _ = try await sync.syncSubscriptions(gpodder)
+        #expect(subs.shows.contains { $0.feedURL == feeds[2] } && subs.shows.contains { $0.feedURL == feeds[3] },
+                "two feeds the server dropped stay until a second round confirms it; a failed upload is no round")
     }
 
     @Test("gpodder → iPhone → iPad; unsubscribe iPad → iPhone → gpodder, the pull does not bring it back; new subscription iPad → gpodder; listening stands stay")
