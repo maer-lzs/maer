@@ -122,11 +122,48 @@ final class GPodderClient {
         return try Self.decodeActions(data)
     }
 
-    /// The answer of `GET episodes` read. Stub until the tolerant rule is
-    /// written: today's strict decode.
+    /// The answer of `GET episodes` read one action at a time: a number
+    /// with a fraction is rounded, and an action with a field of another
+    /// type costs only itself. A body that is not the answer at all (no
+    /// object, no list, no marker) still throws: unreadable is not empty.
     static func decodeActions(_ data: Data) throws -> (actions: [GPodderEpisodeAction], timestamp: Int) {
-        let resp = try JSONDecoder().decode(EpisodeActionsResp.self, from: data)
-        return (resp.actions, resp.timestamp)
+        guard let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let rows = top["actions"] as? [Any],
+              let timestamp = wholeNumber(top["timestamp"]) else {
+            throw GPodderError.badPayload
+        }
+        var actions: [GPodderEpisodeAction] = []
+        var dropped = 0
+        for row in rows {
+            guard let fields = row as? [String: Any], let action = Self.action(fields) else { dropped += 1; continue }
+            actions.append(action)
+        }
+        if dropped > 0 { Logger.gpodder.notice("gpodder episode actions dropped=\(dropped) of \(rows.count): a field of another type") }
+        return (actions, timestamp)
+    }
+
+    /// One action, or nil when a field it names holds another type.
+    private static func action(_ fields: [String: Any]) -> GPodderEpisodeAction? {
+        func text(_ key: String) -> String?? {
+            guard let value = fields[key], !(value is NSNull) else { return .some(nil) }
+            return (value as? String).map { .some($0) }
+        }
+        func number(_ key: String) -> Int?? {
+            guard let value = fields[key], !(value is NSNull) else { return .some(nil) }
+            return wholeNumber(value).map { .some($0) }
+        }
+        guard let podcast = text("podcast"), let episode = text("episode"), let action = text("action"),
+              let timestamp = text("timestamp"), let position = number("position"), let total = number("total"),
+              let started = number("started") else { return nil }
+        return GPodderEpisodeAction(podcast: podcast, episode: episode, action: action, timestamp: timestamp,
+                                    position: position, total: total, started: started)
+    }
+
+    /// A JSON number as a whole number, rounded; nil for anything else
+    /// (a Bool is no number here) or a value the device cannot count.
+    private static func wholeNumber(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return WholeNumber.of(number.doubleValue.rounded())
     }
 
     /// Upload episode actions. Returns the new server marker.
@@ -305,6 +342,5 @@ final class GPodderClient {
     // MARK: - Decodables
 
     private nonisolated struct SubChanges: Decodable { let add: [String]; let remove: [String]; let timestamp: Int }
-    private struct EpisodeActionsResp: Decodable { let actions: [GPodderEpisodeAction]; let timestamp: Int }
     private struct TimestampResp: Decodable { let timestamp: Int }
 }
