@@ -19,4 +19,4 @@ The address of the own server is typed on the watch; no account and no password 
 6. After each, tap Share result and send the text.
 
 ## Building
-`xcodebuild -project WatchProbe.xcodeproj -target WatchProbe -sdk watchos CODE_SIGNING_ALLOWED=NO build` builds it without signing. Uploading needs its own entry in App Store Connect and signing.
+`xcodebuild -project WatchProbe.xcodeproj -target WatchProbe -sdk watchos CODE_SIGNING_ALLOWED=NO build` builds it without signing. Uploading needs its own entry in App Store Connect ("Mär Messung", `fm.maer.probe`) and signing with the team the project names. The archive carries the app (`SKIP_INSTALL = NO`) and its icon (`AppIcon` in `WatchProbe/Assets.xcassets`, Mär's icon at 1024 points); `xcodebuild archive -project WatchProbe.xcodeproj -scheme WatchProbe -configuration Release -destination 'generic/platform=watchOS' CODE_SIGNING_ALLOWED=NO` measures that without an upload.
