@@ -20,6 +20,31 @@ struct ArtworkMemoTests {
         return (UserDefaults(suiteName: name)!, name)
     }
 
+    @Test("writers at once lose nothing: every answer written stands, in the memo and in a resolution store")
+    func writersAtOnceLoseNothing() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        nonisolated(unsafe) let shared = defaults
+        let keys = (0..<200).map { "feed|\($0)" }
+        await withTaskGroup(of: Void.self) { group in
+            for key in keys {
+                group.addTask { Artwork.Memo.remember(key, value: "https://a.example/\(key).jpg", until: nil, defaults: shared) }
+            }
+        }
+        let kept = keys.filter { Artwork.Memo.remembered($0, defaults: defaults) != nil }.count
+        #expect(kept == keys.count, "two writers read the same old directory and the later save dropped the other's answer: \(kept) of \(keys.count)")
+
+        let store = ResolutionCacheStore<Double>(key: "writersAtOnce")
+        await withTaskGroup(of: Void.self) { group in
+            for key in keys {
+                group.addTask { store.store(.found(1), for: key, defaults: shared) }
+            }
+        }
+        let loaded = store.load(defaults: defaults)
+        let stored = keys.filter { loaded[$0] != nil }.count
+        #expect(stored == keys.count, "the resolution store lost answers the same way: \(stored) of \(keys.count)")
+    }
+
     @Test("found stays until expiry, a no counts until expiry")
     func foundAndMissingExpire() {
         let (defaults, name) = suite()
