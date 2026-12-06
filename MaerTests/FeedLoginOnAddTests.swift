@@ -12,11 +12,14 @@ import Foundation
 /// login of the same provider it stored an empty one, which deletes the
 /// login kept for that feed. One rule now says what to store, or nothing.
 struct FeedLoginOnAddTests {
-    typealias Login = FeedLoginOnAdd.Login
+    struct Login: Equatable {
+        let user: String
+        let pass: String
+    }
 
-    private func login(_ user: String, _ password: String) -> Login { Login(user: user, password: Secret(password)) }
-    private func toStore(_ user: String, _ password: String, _ provider: Login?) -> Login? {
-        FeedLoginOnAdd.toStore(user: user, password: Secret(password), providerLogin: provider)
+    private func login(_ user: String, _ pass: String) -> Login { Login(user: user, pass: pass) }
+    private func toStore(_ user: String, _ pass: String, _ provider: Login?) -> Login? {
+        FeedLoginOnAdd.toStore(user: user, password: pass, providerLogin: provider, typed: Login.init)
     }
 
     @Test("the rule: empty and no provider stores nothing, empty with a provider takes its login, typed values as typed")
@@ -32,7 +35,7 @@ struct FeedLoginOnAddTests {
     func thePageAsksTheRule() throws {
         let page = try FetchAnswerTests.squeezedSource("Sources/Views/PodcastSourceView.swift")
         #expect(page.contains("if let login = FeedLoginOnAdd.toStore("))
-        #expect(page.contains("user: login.user, password: login.password.reveal())"))
+        #expect(page.contains("user: login.user, password: login.password)"))
         #expect(!page.contains("user: user, password: password)"), "an empty login is stored past the rule")
     }
 }

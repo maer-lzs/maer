@@ -8,15 +8,13 @@ import Foundation
 /// Which login "Add Feed" stores for the feed before it subscribes: what
 /// was typed; with both fields empty, the login of the same provider; with
 /// both empty and none, nothing. Storing an empty login deletes the one
-/// kept for the feed, and an empty form is no wish to forget it.
+/// kept for the feed, and an empty form is no wish to forget it. The rule
+/// holds no login of its own: the page passes its pair and gets one back,
+/// so no secret is kept or taken out here.
 nonisolated enum FeedLoginOnAdd {
-    struct Login: Equatable, Sendable {
-        var user: String
-        var password: Secret
-    }
-
-    static func toStore(user: String, password: Secret, providerLogin: Login?) -> Login? {
-        guard user.isEmpty, password.isEmpty else { return Login(user: user, password: password) }
+    static func toStore<Login>(user: String, password: String, providerLogin: Login?,
+                               typed: (String, String) -> Login) -> Login? {
+        guard user.isEmpty, password.isEmpty else { return typed(user, password) }
         return providerLogin
     }
 }
