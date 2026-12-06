@@ -155,6 +155,9 @@ final class MaerSyncSession {
         var ownVersion: String?
         var run: Task<Void, Never>?
         var onChange: (@MainActor () -> Void)?
+        /// Fetches of this family that failed on the way, counted so a
+        /// listing can tell whether it read every scope it names.
+        var failedFetches = 0
         /// Whether the other devices' documents were listed at least once
         /// since the access was read. Until then `bodies` is not "nothing
         /// out there" but "not asked yet", and a runner that must not
@@ -1630,6 +1633,7 @@ final class MaerSyncSession {
         guard stillAsked(generation, "\(family.kind) listing", by: caller) else { return }
         answered(on: "\(family.kind) listing")
         unreadKinds.remove(family.kind)
+        let failedBefore = family.failedFetches
         decideUnreadRest(family.kind, stored: listed.first { $0.scope == own }?.format, by: caller)
         var changed = false
         var seen: Set<String> = [own]
@@ -1655,6 +1659,15 @@ final class MaerSyncSession {
             family.bodies[scope] = nil
             family.versions[scope] = nil
             changed = true
+        }
+        // A listing whose fetch failed is no listing: a scope it names was
+        // not read, and a runner that holds for the first listing (the
+        // statistics for their own pot) would end its hold without it.
+        // The next round asks again.
+        guard family.failedFetches == failedBefore else {
+            Logger.library.notice("MAERSYNC \(family.kind, privacy: .public) listing not whole: a fetch failed by=\(caller, privacy: .public)")
+            if changed { family.onChange?() }
+            return
         }
         // The first listing is news even when it found nothing: a runner
         // that held back for it runs now.
@@ -1704,6 +1717,7 @@ final class MaerSyncSession {
             return true
         } catch {
             guard stillAsked(generation, "\(family.kind) fetch", by: caller) else { return false }
+            family.failedFetches += 1
             note(error, on: "\(family.kind) fetch", by: caller)
             return false
         }
