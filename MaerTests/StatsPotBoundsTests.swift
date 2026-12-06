@@ -57,5 +57,26 @@ struct StatsPotBoundsTests {
         #expect(!sync.contains(".values.reduce(0, +)"), "a foreign pot is summed unchecked")
         #expect(sync.components(separatedBy: "plausible(").count - 1 >= 3, "merged or overview reads a pot past the rule")
     }
+
+    /// The sums by merging that add the device's own seconds, per function,
+    /// with why: none of them reads a foreign pot.
+    nonisolated static let ownSumStock: [String: (count: Int, reason: String)] = [
+        "addedHeldPot": (2, "the own pot taken back after a held start, added to what this run counted"),
+        "rebuilt": (2, "the rows read late, added to what this run counted"),
+    ]
+
+    /// The sums by merging in `code`, per function they stand in.
+    nonisolated static func sumMerges(in code: String) -> [String: Int] {
+        [:]
+    }
+
+    @Test("a sum by merging stands only where the device adds its own seconds, in both directions", .needsTheSources)
+    func everySumByMergingIsOwn() throws {
+        let sync = try FetchAnswerTests.squeezedSource("Sources/Models/ListeningStatsSync.swift")
+        #expect(Self.sumMerges(in: sync) == Self.ownSumStock.mapValues(\.count), "a sum by merging outside the stock or left it")
+        // Calibration: the form with a sum counts, the larger value does not.
+        let probe = "static func a() { x.merging(y, uniquingKeysWith: +) } static func b() { x.merging(y, uniquingKeysWith: max) }"
+        #expect(Self.sumMerges(in: probe) == ["a": 1])
+    }
 }
 #endif
