@@ -236,6 +236,21 @@ struct NoiseNKTests {
                 "die echte Nachricht muss danach noch aufgehen")
     }
 
+    @Test("a forged handshake message leaves the handshake where it was: the real answer opens after it")
+    func aForgedHandshakeMessageChangesNothing() throws {
+        let (initiator, responder) = Self.pair()
+        _ = try responder.readMessage(try initiator.writeMessage())
+        let answer = try responder.writeMessage(Data("there".utf8))
+        // A key of 32 bytes the other side never sent, and a payload of
+        // the right length that does not open.
+        let forged = Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation + Data(repeating: 7, count: answer.count - 32)
+        #expect(throws: (any Error).self) { try initiator.readMessage(forged) }
+        #expect(try initiator.readMessage(answer) == Data("there".utf8), "the forgery had mixed its key into the state")
+        let (send, _) = try initiator.split()
+        let (_, receive) = try responder.split()
+        #expect(try receive.decrypt(ad: Data(), ciphertext: try send.encrypt(ad: Data(), plaintext: Data("ok".utf8))) == Data("ok".utf8))
+    }
+
     /// The pattern has two messages and each side one turn at each. A
     /// handshake that let a message be written twice, read out of turn or
     /// split early would hand out keys off a state the other side does not
