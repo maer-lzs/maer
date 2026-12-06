@@ -1772,7 +1772,9 @@ final class LibraryViewModel: ObservableObject {
         for item in cachedItems.prefix(40) { add(item.id) }
 
         for id in ids {
-            guard let url = provider.coverURL(forItemId: id) else { continue }
+            // The source that owns the id: Continue holds titles of every
+            // source, and the library's own server has no cover for them.
+            guard let url = AppSession.shared.provider(for: id).coverURL(forItemId: id) else { continue }
             await Artwork.preload(url)
         }
     }
