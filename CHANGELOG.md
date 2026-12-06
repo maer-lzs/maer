@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**New episodes are announced even with an older date.** A new episode
+whose date lay before the newest one you had seen never got a
+notification. Mär now remembers which episodes a show carried, so every
+episode that was not there before counts as new.
+
 **A Mär Sync address takes no path.** An address like
 `https://example.com/sync` was taken, and behind a proxy the sign-in
 failed later. The service page now says at once to enter the address of

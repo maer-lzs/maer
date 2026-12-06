@@ -97,17 +97,30 @@ enum PodcastRefreshService {
     }
 
     /// The episodes of a run that are new against what was seen; none at
-    /// the first contact. Stub until the rule is written: the date alone.
+    /// the first contact. New is what the feed did not carry at the last
+    /// run, whatever its date: by the newest date alone, an episode dated
+    /// back (or re-added, or arriving after a newer one) was never
+    /// announced. A watch written before it kept episodes (only a date)
+    /// still asks the date, once; the run after keeps them.
     nonisolated static func newEpisodes(in episodes: [PodcastEpisode], seen: Seen?) -> [PodcastEpisode] {
         guard let seen else { return [] }
-        return episodes.filter { $0.pubDate > seen.newest }
+        if seen.guids.isEmpty { return episodes.filter { $0.pubDate > seen.newest } }
+        return episodes.filter { !seen.guids.contains($0.guid) }
+    }
+
+    /// What is stored per feed, read: the form with episodes, or the date
+    /// a build before wrote.
+    nonisolated static func seen(from stored: Any?) -> Seen? {
+        if let date = stored as? Double { return Seen(newest: date, guids: []) }
+        guard let fields = stored as? [String: Any], let newest = fields["newest"] as? Double else { return nil }
+        return Seen(newest: newest, guids: Set(fields["guids"] as? [String] ?? []))
     }
 
     /// Detect new episodes against the last-seen state (per feed) and. If
     /// enabled & allowed. Notify. First contact only sets the baseline (no spam
     /// about already-present episodes).
     private static func notifyNewEpisodes(_ shows: [PodcastShow]) async {
-        var lastSeen = (AppStorageKeys.dictionary(lastSeenKey) as? [String: Double]) ?? [:]
+        var lastSeen = (AppStorageKeys.dictionary(lastSeenKey) as? [String: Any]) ?? [:]
         let globalOn = AppStorageKeys.podcastNewEpisodeNotificationsEnabled
         // Bundled per RUN: the run is the event, so the run gets the message
         // (see NewEpisodeDigest). Per show it was five shows, five messages,
@@ -117,9 +130,10 @@ enum PodcastRefreshService {
         for show in shows {
             let key = PodcastIdentity.normalizeFeedURL(show.feedURL)
             let newest = show.episodes.map(\.pubDate).max() ?? 0
+            let seen = Self.seen(from: lastSeen[key])
             // Only notify when enabled globally AND for this show.
-            if globalOn, AppStorageKeys.podcastNotifyEnabled(show.id), let seen = lastSeen[key] {
-                let news = show.episodes.filter { $0.pubDate > seen }.sorted { $0.pubDate > $1.pubDate }
+            if globalOn, AppStorageKeys.podcastNotifyEnabled(show.id), seen != nil {
+                let news = Self.newEpisodes(in: show.episodes, seen: seen).sorted { $0.pubDate > $1.pubDate }
                 if !news.isEmpty {
                     perShow.append(NewEpisodeDigest.Show(
                         title: show.title, feedURL: show.feedURL,
@@ -127,7 +141,8 @@ enum PodcastRefreshService {
                         newestEpisodeTitle: news.first?.title ?? ""))
                 }
             }
-            lastSeen[key] = max(lastSeen[key] ?? 0, newest)
+            lastSeen[key] = ["newest": max(seen?.newest ?? 0, newest),
+                             "guids": show.episodes.map(\.guid)] as [String: Any]
         }
         AppStorageKeys.set(lastSeen, for: lastSeenKey)
 
