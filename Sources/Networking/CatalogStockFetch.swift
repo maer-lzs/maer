@@ -426,6 +426,7 @@ nonisolated enum CatalogStockFetch {
                 // brought bytes.
                 attemptsLeft -= 1
                 guard attemptsLeft > 0, !error.isCancellation else { throw error }
+                try await pause(DumpRetry.spacingAfterTransport(retry: gutenbergSliceAttempts - attemptsLeft))
                 continue
             }
             let http = answer.response
@@ -624,7 +625,18 @@ nonisolated enum CatalogStockFetch {
         /// attempt.
         static func spacing(status: Int, retry: Int) -> Duration? {
             guard retries(status: status), !HostCourtesyRule.asksToRest(status: status) else { return nil }
-            return .seconds(1 << min(max(retry, 1), 3))
+            return gap(retry: retry)
+        }
+
+        /// The gap after a slice whose request failed on the line (a
+        /// timeout, a lost connection): the same ladder as a server error.
+        /// Asked again at once, four such failures ended the run in seconds.
+        static func spacingAfterTransport(retry: Int) -> Duration {
+            gap(retry: retry)
+        }
+
+        private static func gap(retry: Int) -> Duration {
+            .seconds(1 << min(max(retry, 1), 3))
         }
     }
 
