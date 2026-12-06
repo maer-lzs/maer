@@ -19,7 +19,9 @@ still asked Wikidata. They now look nowhere while the source is off.
 **Bookmarks made offline no longer wait behind one that is gone.** When
 you deleted a bookmark offline that was already gone on the server, Mär
 kept trying to delete it, and every later bookmark of that book waited
-behind it. Such a delete now counts as done.
+behind it. Such a delete now counts as done. A bookmark the server
+refuses for good stays on your device, is not sent again, and the sync
+history says so; the later bookmarks of the book go out.
 
 **A new Pinchflat password reaches every channel.** After you changed the
 password of your Pinchflat server, only channels mirrored from then on

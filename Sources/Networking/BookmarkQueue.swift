@@ -32,9 +32,12 @@ final class BookmarkQueue {
     /// Where a refusal is said; a witness hands in its own.
     var history: any SyncHistoryStoring = SyncHistoryStore.shared
 
-    /// The operations the server refused for good. Stub until they are
-    /// kept: none.
-    func refusedOps() -> [Operation] { [] }
+    /// The operations the server refused for good, kept on this device.
+    func refusedOps() -> [Operation] {
+        guard let data = AppStorageKeys.data(AppStorageKeys.refusedBookmarkOps) else { return [] }
+        // bearable, because the kept list is only kept, never sent; an unreadable one reads as none
+        return (try? JSONDecoder().decode([Operation].self, from: data)) ?? []
+    }
     /// The offline copy of the server's list, one entry per title in rows;
     /// it leaves with its book (`CarrierRowStores.cleanupPerBookRows`).
     private var cacheRows: BookmarkCacheRows { BookmarkCacheRows.matching(AppStorageKeys.store) }
@@ -103,6 +106,7 @@ final class BookmarkQueue {
         guard !ops.isEmpty else { return }
         var failedItemIds: Set<String> = []
         var sent: [Operation] = []
+        var refused: [Operation] = []
 
         for op in ops {
             guard !failedItemIds.contains(op.itemId) else { continue }
@@ -124,13 +128,46 @@ final class BookmarkQueue {
                     sent.append(op)
                     continue
                 }
+                // A refusal for good (another 4xx than sign-in, absence or a
+                // pause): the operation stays on this device, is not sent
+                // again and holds no later bookmark of its book, and the
+                // sync history says so once. Nothing is thrown away.
+                if Self.refusedForGood(status: (error as? ReportedStatus)?.reportedStatus) {
+                    Logger.library.notice("bookmark op refused for good, kept on the device: \(FailureReason.of(error), privacy: .public)")
+                    refused.append(op)
+                    continue
+                }
                 // It stays queued, and so does everything after it for
                 // this book; the next flush tries again.
                 Logger.library.notice("bookmark op stays queued: \(FailureReason.of(error), privacy: .public)")
                 failedItemIds.insert(op.itemId)
             }
         }
-        save(Self.afterFlush(current: pendingOps(), sent: sent))
+        var current = pendingOps()
+        for op in refused {
+            if let index = current.firstIndex(of: op) { current.remove(at: index) }
+        }
+        save(Self.afterFlush(current: current, sent: sent))
+        guard !refused.isEmpty else { return }
+        keepRefused(refused)
+        history.append(SyncHistory.entry(
+            service: .absProgress, direction: .up, counters: [], duration: 0,
+            error: String(localized: "The server refused a bookmark made on this device. It stays on this device and is not sent again."),
+            deviceId: SyncHistoryStore.entryDeviceId))
+    }
+
+    /// Whether a refusal is for good: a 4xx that is no sign-in (401, 403),
+    /// no absence (404, 410), no pause (429) and no timeout (408). Asking
+    /// again gets the same answer. Pure.
+    nonisolated static func refusedForGood(status: Int?) -> Bool {
+        guard let status, (400...499).contains(status), status != 408 else { return false }
+        return StatusMeaning.from(status: status) == .server
+    }
+
+    /// The refused operations join the ones kept before.
+    private func keepRefused(_ ops: [Operation]) {
+        // bearable, because a list of Codable cases with text and numbers always encodes
+        AppStorageKeys.set(try? JSONEncoder().encode(refusedOps() + ops), for: AppStorageKeys.refusedBookmarkOps)
     }
 
     /// Whether a refused delete is done all the same: the server says the

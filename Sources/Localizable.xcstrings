@@ -36942,6 +36942,34 @@
         }
       }
     },
+    "The server refused a bookmark made on this device. It stays on this device and is not sent again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat ein Lesezeichen dieses Geräts abgelehnt. Es bleibt auf dem Gerät und wird nicht mehr gesendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El servidor rechazó un marcador creado en este dispositivo. Se queda en este dispositivo y no se vuelve a enviar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur a refusé un signet créé sur cet appareil. Il reste sur cet appareil et n’est plus envoyé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Il server ha rifiutato un segnalibro creato su questo dispositivo. Resta su questo dispositivo e non viene più inviato."
+          }
+        }
+      }
+    },
     "The server refused the request." : {
       "localizations" : {
         "de" : {
