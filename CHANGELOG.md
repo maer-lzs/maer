@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A Mär Sync address takes no path.** An address like
+`https://example.com/sync` was taken, and behind a proxy the sign-in
+failed later. The service page now says at once to enter the address of
+the service without a path.
+
 **Wikimedia off means off for artist pictures too.** With Wikidata and
 Wikimedia Commons turned off under network services, artist pictures
 still asked Wikidata. They now look nowhere while the source is off.

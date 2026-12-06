@@ -443,14 +443,33 @@ nonisolated enum MaerSyncPaths {
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               let host = url.host, !host.isEmpty,
-              url.user == nil, url.password == nil else { return nil }
+              url.user == nil, url.password == nil, !hasPath(url) else { return nil }
         return url
     }
 
-    /// The sentence for an address `normalized` refused. Stub until the
-    /// path has its own: one sentence for every refusal.
+    /// Whether an address names a path after its host. A path is refused:
+    /// the sealed request names its target with the path, and behind a
+    /// proxy that strips the path the service meets a target it does not
+    /// know, so the sign-in failed later and loudly. Said at the sign-in
+    /// instead (`badAddressSentence`).
+    private static func hasPath(_ url: URL) -> Bool {
+        !url.path.isEmpty && url.path != "/"
+    }
+
+    /// The sentence for an address `normalized` refused: its own for an
+    /// address that would read without its path, the general one else.
     static func badAddressSentence(for raw: String) -> String {
-        String(localized: "The address is not a web address.")
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while text.hasSuffix("/") { text.removeLast() }
+        if let url = URL(string: text), hasPath(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            parts.path = ""
+            parts.query = nil
+            parts.fragment = nil
+            if let root = parts.url, normalized(root.absoluteString) != nil {
+                return String(localized: "Enter the address of the service without a path, such as https://sync.example.com.")
+            }
+        }
+        return String(localized: "The address is not a web address.")
     }
 }
 

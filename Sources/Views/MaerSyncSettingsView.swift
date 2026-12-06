@@ -411,7 +411,7 @@ struct MaerSyncSettingsView: View {
             case .reached:
                 setStatus(String(localized: "Connected."), isError: false)
             case .badAddress:
-                setStatus(String(localized: "The address is not a web address."), isError: true)
+                setStatus(MaerSyncPaths.badAddressSentence(for: serverURL), isError: true)
             case .blockedHere:
                 // The same sentence the sign-in gives for the same answer,
                 // so the two buttons cannot tell two stories about one 403.
@@ -519,7 +519,7 @@ struct MaerSyncSettingsView: View {
         case .missing:
             setStatus(String(localized: "Please fill in every field."), isError: true)
         case .badAddress:
-            setStatus(String(localized: "The address is not a web address."), isError: true)
+            setStatus(MaerSyncPaths.badAddressSentence(for: serverURL), isError: true)
         case .refused:
             setStatus(String(localized: "The service refused the sign-in."), isError: true)
         case .blockedHere:

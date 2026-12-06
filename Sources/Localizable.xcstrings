@@ -12185,6 +12185,34 @@
         }
       }
     },
+    "Enter the address of the service without a path, such as https://sync.example.com." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gib die Adresse des Dienstes ohne Pfad ein, etwa https://sync.example.com."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Introduce la dirección del servicio sin ruta, por ejemplo https://sync.example.com."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez l’adresse du service sans chemin, par exemple https://sync.example.com."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Inserisci l'indirizzo del servizio senza percorso, ad esempio https://sync.example.com."
+          }
+        }
+      }
+    },
     "Enter the server address." : {
       "localizations" : {
         "de" : {
