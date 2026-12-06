@@ -1918,7 +1918,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     /// The whole seconds to count now and the share left over.
     nonisolated static func listenedWhole(carry: Double, adding share: Double) -> (whole: Int, carry: Double) {
-        (0, carry)
+        let sum = carry + share
+        let whole = sum.rounded(.down)
+        return (Int(whole), sum - whole)
     }
 
     private func addTimeObserver() {
