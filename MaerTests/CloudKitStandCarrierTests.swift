@@ -48,7 +48,10 @@ struct CloudKitStandCarrierTests {
             let since = token.flatMap { Int(String(decoding: $0, as: UTF8.self)) } ?? -1
             var out = CloudStandChanges()
             out.changed = records.values.filter { $0.version > since }.map(\.record)
-            out.deletedRecordNames = deleted.filter { $0.value > since }.map { CloudStandNaming.recordName(for: $0.key) }
+            // A pull from the start names no deletions, as the zone does:
+            // what was deleted is simply not among the records.
+            out.deletedRecordNames = token == nil ? []
+                : deleted.filter { $0.value > since }.map { CloudStandNaming.recordName(for: $0.key) }
             out.token = Data(String(version).utf8)
             return out
         }
@@ -392,6 +395,27 @@ struct CloudKitStandCarrierTests {
         db.expireTokenOnce = true
         await carrier.refresh(by: "tick")
         #expect(carrier.stands()["rss:e"] == [3, 4])
+    }
+
+    @Test("a pull from the start after an expired token replaces the image: a record deleted meanwhile is gone")
+    func aPullFromTheStartReplacesTheImage() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let db = FakeDatabase()
+        let (carrier, _) = carrier(database: db, defaults: defaults)
+        carrier.start {}
+        db.foreignWrite(CloudStandRecord(itemId: "rss:gone", entry: [3, 4], tombstone: false))
+        db.foreignWrite(CloudStandRecord(itemId: "rss:stays", entry: [5, 6], tombstone: false))
+        await carrier.refresh(by: "start")
+        #expect(carrier.stands()["rss:gone"] == [3, 4], "the precondition: the record is in the image")
+        // Another device deletes it while this one's token runs out.
+        db.version += 1
+        db.records["rss:gone"] = nil
+        db.deleted["rss:gone"] = db.version
+        db.expireTokenOnce = true
+        await carrier.refresh(by: "tick")
+        #expect(carrier.stands()["rss:gone"] == nil, "a deleted record stayed in the image for good")
+        #expect(carrier.stands()["rss:stays"] == [5, 6])
     }
 
     @Test("the union: per item the newer moment wins, on a tie the cloud")
