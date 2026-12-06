@@ -498,15 +498,18 @@ nonisolated struct MaerSyncKeyChange: Equatable, Sendable {
 nonisolated enum MaerSyncStandsWire {
     static let format = 1
 
-    /// The stands that can travel. Stub until the rule is written.
+    /// The stands that can travel: every value a finite number. JSON has
+    /// no NaN and no infinity, so one such value made every write of the
+    /// whole document fail to encode, and the queue waited for good. The
+    /// stand stays on this device; the others go out.
     static func sendable(_ stands: [String: [Double]]) -> [String: [Double]] {
-        stands
+        stands.filter { $0.value.allSatisfy(\.isFinite) }
     }
 
     static func encode(_ stands: [String: [Double]]) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        return try encoder.encode(stands)
+        return try encoder.encode(sendable(stands))
     }
 
     /// Entries with fewer than a position and a moment are not stands and
