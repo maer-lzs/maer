@@ -590,18 +590,17 @@ struct PodcastSourceView: View {
                     guard !url.isEmpty else { return }
                     urlError = nil
                     // Store credentials BEFORE fetching (private/premium feeds).
-                    // Empty fields + a known provider host → adopt that login.
-                    var user = feedUser.trimmingCharacters(in: .whitespaces)
-                    var password = feedPassword
-                    if user.isEmpty, password.isEmpty,
-                       let source = providerLoginSource,
-                       let c = PodcastFeedAuth.credentials(feedKey: PodcastIdentity.feedKey(source.feedURL)) {
-                        user = c.user
-                        password = c.password
+                    // Empty fields + a known provider host → adopt that login;
+                    // empty fields and none → store nothing (`FeedLoginOnAdd`).
+                    let provider = providerLoginSource
+                        .flatMap { PodcastFeedAuth.credentials(feedKey: PodcastIdentity.feedKey($0.feedURL)) }
+                        .map { FeedLoginOnAdd.Login(user: $0.user, password: $0.password) }
+                    if let login = FeedLoginOnAdd.toStore(user: feedUser.trimmingCharacters(in: .whitespaces),
+                                                          password: feedPassword, providerLogin: provider) {
+                        PodcastFeedAuth.set(feedKey: PodcastIdentity.feedKey(url),
+                                            user: login.user,
+                                            password: login.password)
                     }
-                    PodcastFeedAuth.set(feedKey: PodcastIdentity.feedKey(url),
-                                        user: user,
-                                        password: password)
                     Task {
                         let ok = await performSubscribe(feedURL: url)
                         if ok {
