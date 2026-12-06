@@ -9,7 +9,7 @@ import Foundation
 /// A to Z rail jumps to.
 nonisolated struct SearchDeckLetterSection {
     let letter: String
-    let entries: [LibraryEntry]
+    var entries: [LibraryEntry]
 }
 
 /// Everything the browse deck derives from the own stock, built in ONE
@@ -56,7 +56,8 @@ nonisolated struct SearchDeck {
             } ?? "#"
             let letter = first.rangeOfCharacter(from: .letters) != nil ? first : "#"
             if let last = sections.indices.last, sections[last].letter == letter {
-                sections[last] = SearchDeckLetterSection(letter: letter, entries: sections[last].entries + [entry])
+                // In place: a copy of the section per entry was quadratic.
+                sections[last].entries.append(entry)
             } else {
                 sections.append(SearchDeckLetterSection(letter: letter, entries: [entry]))
             }
