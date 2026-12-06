@@ -33,14 +33,20 @@ enum AppHousekeeping {
         await BookmarkQueue.shared.flush(provider: provider)
     }
 
-    /// Does the server have podcast libraries, and the iCloud services.
-    static func startServices() async {
-        // The first unlock after a restart gives the keychain's device id
-        // to a process that started without it.
+    /// The first unlock after a restart gives the keychain's device id to a
+    /// process that started without it. Returns whether it attached now.
+    @discardableResult
+    static func attachUnlockObserverOnce() -> Bool {
         NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
                                                object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { SyncHistoryStore.rereadDeviceIdIfUnknown(by: "first unlock") }
         }
+        return true
+    }
+
+    /// Does the server have podcast libraries, and the iCloud services.
+    static func startServices() async {
+        attachUnlockObserverOnce()
         // The podcast tab appears even without local RSS subscriptions
         // (1 request, no full load).
         await AppSession.shared.absPodcastProvider.refreshAvailability()
