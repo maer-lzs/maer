@@ -230,6 +230,9 @@ final class FreeCatalogStore: ObservableObject {
         sourcesLoading = true
         defer { sourcesLoading = false; sourcesGate.finish() }
         await restore()
+        // A source switched off starts no load; its row goes here, not at
+        // the next start.
+        publish { CatalogRowKeep.clearOff(&$0, allowed: \.isAllowed) }
         let loaded = await loadSources({ [weak self] apply in
             self?.publish(apply)
         })

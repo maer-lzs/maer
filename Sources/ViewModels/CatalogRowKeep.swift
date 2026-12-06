@@ -117,6 +117,17 @@ enum CatalogRowKeep {
         fill(.oldTimeRadio, .oldTimeRadio, \.oldTimeRadio)
     }
 
-    /// The rows of the sources switched off, emptied.
-    static func clearOff(_ rows: inout CatalogSourceLoader.SourceRows, allowed: (CatalogSource) -> Bool) {}
+    /// The rows of the sources switched off, emptied: such a source starts
+    /// no load, and nothing else emptied its row until the next start.
+    static func clearOff(_ rows: inout CatalogSourceLoader.SourceRows, allowed: (CatalogSource) -> Bool) {
+        func clear(_ source: CatalogSource, _ field: WritableKeyPath<CatalogSourceLoader.SourceRows, [LibraryItem]>) {
+            guard !allowed(source) else { return }
+            rows[keyPath: field] = []
+        }
+        clear(.librivox, \.librivoxNew)
+        clear(.librivox, \.librivoxPopular)
+        clear(.archiveBooks, \.archiveBooks)
+        clear(.gutenberg, \.gutenberg)
+        clear(.oldTimeRadio, \.oldTimeRadio)
+    }
 }

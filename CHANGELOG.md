@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**A catalogue you switch off leaves Home at once.** After switching off a
+free catalogue such as LibriVox, its row stayed on Home until the next
+start. It now goes with the next refresh.
+
 **In the car, a show you have not followed keeps its own order.** The
 episode list of a show you only listened to in the car used the sort of
 followed shows. It now uses the sort you set on that show's page.
