@@ -136,9 +136,17 @@ final class PodcastCloudSync {
     /// is no longer written as an answer to foreign changes, so this is
     /// the one sender while playing.
     /// `epoch` is the owner epoch the sender's stand was taken under
-    /// (`ListeningStore.ownerEpoch`). Not read yet.
+    /// (`ListeningStore.ownerEpoch`): a send of the account before writes
+    /// nothing. The pause an account switch makes sends only after the
+    /// server answered, under the next account, and where that account's
+    /// pot held the episode and its stock not, it wrote a zero over it on
+    /// every device. As the claim does (`PlaybackClaimSync.claimIfDue`).
     func sendState(changedId id: String, deliberate: Bool, epoch: Int? = nil,
                    nowMs: Double = Date().timeIntervalSince1970 * 1000) {
+        if let epoch, epoch != ListeningStore.ownerEpoch(in: defaults) {
+            Logger.library.notice("STAND send of the account before not sent")
+            return
+        }
         guard CloudSendRules.shouldSend(deliberate: deliberate, lastSentAtMs: lastSendAtMs, nowMs: nowMs,
                                         cadenceSeconds: carrier.sendCadenceSeconds) else { return }
         lastSendAtMs = nowMs

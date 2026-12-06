@@ -1576,7 +1576,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// the tick only at the carrier's cadence, which the runner knows.
     func sendStateToPot(deliberate: Bool) {
         guard let item, ItemNamespace.isPodcastEpisode(item.id) else { return }
-        PodcastCloudSync.shared.sendState(changedId: item.id, deliberate: deliberate)
+        PodcastCloudSync.shared.sendState(changedId: item.id, deliberate: deliberate, epoch: standEpoch)
     }
 
     /// A change of account holds what plays. The stand of the running piece
