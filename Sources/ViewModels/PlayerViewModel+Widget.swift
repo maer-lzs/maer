@@ -133,8 +133,11 @@ extension PlayerViewModel {
         saved.save()
     }
 
-    /// Whether the bottom colour of a written cover is computed.
-    nonisolated static func tintNeeded(knownForThisItem: Bool) -> Bool { true }
+    /// Whether the bottom colour of a written cover is computed: not when
+    /// the file already holds this title with its colour. The thumbnail way
+    /// and the lock screen way both write it, and each computed the colour
+    /// on the main actor, twice per title.
+    nonisolated static func tintNeeded(knownForThisItem: Bool) -> Bool { !knownForThisItem }
 
     /// Aspect-preserving downscale so the shared cover PNG stays small.
     nonisolated static func downscaled(_ image: UIImage, maxPixel: CGFloat) -> UIImage {
