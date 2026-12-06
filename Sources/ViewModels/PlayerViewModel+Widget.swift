@@ -124,13 +124,17 @@ extension PlayerViewModel {
     /// gradient follows the cover without computing it. A failed write
     /// (`image` nil) keeps the mark, so the next update tries again.
     private static func noteSharedCover(itemId: String, image: UIImage?) {
+        let knownTint = lastWidgetCoverItemId == itemId && lastWidgetCoverTint != nil
         lastWidgetCoverItemId = coverMark(previous: lastWidgetCoverItemId, current: itemId, written: image != nil)
-        guard let image else { return }
+        guard let image, tintNeeded(knownForThisItem: knownTint) else { return }
         lastWidgetCoverTint = CoverColorLoader.bottomComponents(of: image)
         guard var saved = WidgetSnapshot.load(), saved.itemId == itemId else { return }
         saved.coverTint = lastWidgetCoverTint
         saved.save()
     }
+
+    /// Whether the bottom colour of a written cover is computed.
+    nonisolated static func tintNeeded(knownForThisItem: Bool) -> Bool { true }
 
     /// Aspect-preserving downscale so the shared cover PNG stays small.
     nonisolated static func downscaled(_ image: UIImage, maxPixel: CGFloat) -> UIImage {
