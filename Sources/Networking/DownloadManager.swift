@@ -767,9 +767,18 @@ final class DownloadManager {
             return
         }
         // Clear the paused phase so the isDownloading guard lets us restart.
+        let paused = phase[itemId]
         phase[itemId] = nil
         // The kind recorded at the start carries over; resuming names none.
-        Task { await download(item: control.detail, provider: provider, kind: kinds[itemId]) }
+        Task {
+            let ran = await download(item: control.detail, provider: provider, kind: kinds[itemId])
+            // A resume that sent nothing (the sign-in cannot be read now)
+            // stays the pause it was: without a phase the title showed
+            // nothing while its control, with the resume data, stood.
+            if !ran, phase[itemId] == nil, controls[itemId] != nil, !downloadedItemIds.contains(itemId) {
+                phase[itemId] = paused
+            }
+        }
     }
 
     /// Abort: stop the transfer, keep completed tracks (a later download
@@ -1325,6 +1334,15 @@ final class DownloadManager {
                 lastPublishedFraction[itemId] = nil
             }
         } catch {
+            // A cancel that met another failure of the transfer clears as a
+            // cancel does: it showed failed, and its control with the cancel
+            // stood, so the next tap on download did nothing once.
+            if Self.failureClears(pendingCancel: controls[itemId]?.pendingCancel) {
+                phase[itemId] = nil
+                controls[itemId] = nil
+                lastPublishedFraction[itemId] = nil
+                return true
+            }
             // Keep partial files: the next attempt fetches only missing tracks,
             // and a track that ended with resume data (a silent host, the
             // session's resource limit) continues at its byte, as after a pause.
@@ -1340,10 +1358,10 @@ final class DownloadManager {
         return true
     }
 
-    /// Whether a failure of a download clears it as a cancel does. Stub
-    /// until the rule is written: never.
+    /// Whether a failure of a download clears it as a cancel does: when a
+    /// cancel was asked for, whatever error the transfer then ended with.
     nonisolated static func failureClears(pendingCancel: Bool?) -> Bool {
-        false
+        pendingCancel == true
     }
 
     /// The sentence of a download that failed, on a track or on its details.
