@@ -269,6 +269,25 @@ struct HostCourtesyTests {
         }
     }
 
+    @Test("Actor: a freed slot reaches every waiter, so one that wakes into a long rest and gives up leaves none behind")
+    func aWakeIsNotSpentOnOneWhoGivesUp() async throws {
+        let courtesy = HostCourtesy(ownHosts: { [] })
+        let first = try await courtesy.enter(Self.url("www.wikidata.org"))
+        let ended = Passed()
+        let waiters = (0..<2).map { _ in
+            Task {
+                defer { Task { await ended.add() } }
+                return try await courtesy.enter(Self.url("www.wikidata.org"))
+            }
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await ended.count == 0, "both wait behind the one slot")
+        await courtesy.leave(first, status: 429, retryAfter: "120")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await ended.count == 2, "both end unasked in the long rest; the second must not wait for a leave that never comes")
+        for waiter in waiters { waiter.cancel() }
+    }
+
     @Test("Actor: a long rest sends nothing, the request ends unasked")
     func aLongRestSendsNothing() async throws {
         let courtesy = HostCourtesy(ownHosts: { [] })
