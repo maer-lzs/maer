@@ -569,6 +569,33 @@ struct NavidromeRekeyTests {
                                                  defaults: defaults, steps: steps), "another server address has its own pass")
     }
 
+    @Test("an occasion that comes while the pass runs is kept: the pass runs once more and can end, instead of waiting for the next start")
+    func anOccasionDuringThePassIsKept() async throws {
+        let suite = "rekey-again-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let server = "music.example/rest"
+        var calls = 0
+        var innerRan = true
+        let steps = [
+            NavidromeRekeyRun.Step(name: "choices") { _ in
+                calls += 1
+                guard calls > 1 else {
+                    // The stamps are read while the pass is still here: the
+                    // occasion they call arrives during the pass.
+                    innerRan = await NavidromeRekeyRun.runIfDue(by: "stamps read", server: server, applies: true,
+                                                                defaults: defaults, steps: [])
+                    return nil
+                }
+                return (0, 0)
+            },
+        ]
+        #expect(await NavidromeRekeyRun.runIfDue(by: "witness", server: server, applies: true, defaults: defaults, steps: steps))
+        #expect(!innerRan, "the precondition: the occasion during the pass does not start a second one")
+        #expect(calls == 2, "the occasion during the pass was dropped; the pass waited for the next start")
+        #expect(defaults.bool(forKey: NavidromeRekey.markerKey(server: server)))
+    }
+
     /// A step that cannot do its work now (a kept song list that stayed on
     /// the disk) keeps the pass open: no marker, and the next occasion runs
     /// it again.
