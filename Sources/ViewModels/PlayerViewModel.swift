@@ -190,7 +190,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     nonisolated(unsafe) private var mediaResetObserver: NSObjectProtocol?
     /// True if playback was running when an interruption (Siri, navigation
     /// prompt, phone call) began. Resume once it ends.
-    private var resumeAfterInterruption = false
+    private(set) var resumeAfterInterruption = false
     // unsafe because main actor and deinit are the only places that touch them.
     nonisolated(unsafe) private var trackAdvanceObserver: NSObjectProtocol?
     nonisolated(unsafe) private var trackFailureObserver: NSObjectProtocol?
