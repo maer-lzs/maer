@@ -12,14 +12,17 @@ import Foundation
 /// shown library waited for all of them: an unreachable one held the rest
 /// up to its time limit. They are asked at once now, in their order.
 struct SecondarySourcesParallelTests {
+    @MainActor
     private func source(_ key: String, delay: Double) -> SecondaryShelf.Source {
-        SecondaryShelf.Source(key: key, items: {
+        let item = ABSServerSwitchTests.Server.book("\(key)-1")
+        return SecondaryShelf.Source(key: key, items: {
             try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            return [ABSServerSwitchTests.Server.book("\(key)-1")]
+            return [item]
         }, progress: { [:] })
     }
 
     @Test("two slow sources take as long as one, and keep their order")
+    @MainActor
     func slowSourcesAtOnce() async {
         let started = Date()
         let entries = await SecondaryShelf.entries(of: [source("a", delay: 0.4), source("b", delay: 0.4)],
