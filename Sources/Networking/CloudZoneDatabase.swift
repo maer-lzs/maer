@@ -163,6 +163,8 @@ nonisolated enum CloudZoneFailures {
             switch ck.code {
             case .notAuthenticated, .accountTemporarilyUnavailable: return .noAccount
             case .changeTokenExpired: return .tokenExpired
+            // The person deleted the app's iCloud data: the zone is made again.
+            case .zoneNotFound, .userDeletedZone: return .zoneGone
             case .partialFailure:
                 // The batch as a whole failed on some records: the first
                 // record's own error names the reason.

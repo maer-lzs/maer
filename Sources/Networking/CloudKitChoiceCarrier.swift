@@ -364,7 +364,20 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
         if changed > 0 || deleted > 0 { onChange?() }
     }
 
+    /// The person deleted the app's iCloud data: the zone, its changes and
+    /// its subscription went with it. The next pass makes the zone again,
+    /// asks from the start and sends what waits.
+    private func forgetZone(by caller: String) {
+        zoneReady = false
+        token = nil
+        defaults.removeObject(forKey: Self.tokenKey)
+        subscribed = false
+        defaults.removeObject(forKey: Self.subscribedKey)
+        Logger.library.notice("CHOICE cloud zone gone by=\(caller, privacy: .public); made again on the next pass")
+    }
+
     private func note(_ error: Error, by caller: String) {
+        if let failure = error as? CloudStandFailure, failure == .zoneGone { forgetZone(by: caller); return }
         if let failure = error as? CloudStandFailure, failure == .noAccount {
             fellBack = true
             Logger.library.notice("CHOICE cloud unavailable reason=noAccount by=\(caller, privacy: .public); the key-value store carries on")

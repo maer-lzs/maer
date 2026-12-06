@@ -11,6 +11,11 @@ clock more than a minute and a half ahead is now ignored.
 position, the removal never reached iCloud, and the old position stayed
 there. It now does.
 
+**Sync starts again after you delete Mär's iCloud data.** When the app's
+data was deleted in the iCloud settings, Mär kept trying to write to what
+was gone and never synced through iCloud again. It now sets up its iCloud
+storage anew and sends what is waiting.
+
 **gpodder can be disconnected while signed in.** The gpodder settings now
 end with a Disconnect gpodder button whenever this device is signed in.
 Before, it only appeared while gpodder was paused after an account switch.
