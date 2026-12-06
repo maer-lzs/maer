@@ -89,6 +89,10 @@ enum Probes {
 }
 
 /// The path a request took, from its metrics.
+/// unchecked because the session writes `path` once, on its own queue, when
+/// the metrics of the one task are collected, and the probe reads it once
+/// after that task's answer; a read before the write says "unknown", which
+/// a measuring tool may say.
 final class PathCollector: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private(set) var path = "unknown"
 
