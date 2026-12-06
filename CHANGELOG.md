@@ -85,6 +85,10 @@ the series change their order.
 just left could finish after the switch and show its books in the new
 library. It is now dropped.
 
+**Your books stay when the sign-in cannot be read yet.** Right after a
+restart, before the first unlock, Mär could not read its sign-in and
+showed an empty library. It now shows the books it knew.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.

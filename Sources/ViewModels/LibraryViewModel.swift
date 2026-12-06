@@ -1141,8 +1141,11 @@ final class LibraryViewModel: ObservableObject {
         saveLibraryDiskCache(items: items, progress: progress)
     }
 
-    /// Whether a library without an available source keeps its cache.
-    nonisolated static func keepsCacheWhileUnavailable(accessUnknown: Bool) -> Bool { false }
+    /// Whether a library without an available source keeps its cache: yes
+    /// while the access cannot be read (the client has no token then, and
+    /// the books were gone until it read again); a device without a source
+    /// builds empty.
+    nonisolated static func keepsCacheWhileUnavailable(accessUnknown: Bool) -> Bool { accessUnknown }
 
     /// Whether a refresh may build and save after its waits: only for the
     /// library it began with and while no full load runs. Otherwise the
