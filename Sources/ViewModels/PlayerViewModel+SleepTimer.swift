@@ -17,8 +17,14 @@ extension PlayerViewModel {
     /// Fades out in the last seconds; on timer end pause and reset the volume
     /// for the next playback.
     private func applySleepFade(remaining: Double) {
-        guard remaining < sleepFadeDuration else { return }
-        player?.volume = Float(max(0, remaining / sleepFadeDuration))
+        guard let volume = Self.sleepFadeVolume(remaining: remaining, fade: sleepFadeDuration) else { return }
+        player?.volume = volume
+    }
+
+    /// The volume of the sleep fade for what is left.
+    nonisolated static func sleepFadeVolume(remaining: Double, fade: Double) -> Float? {
+        guard remaining < fade else { return nil }
+        return Float(max(0, remaining / fade))
     }
 
     private func finishSleepTimer() {
