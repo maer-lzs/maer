@@ -986,6 +986,19 @@ struct UserChoiceGateTests {
             found.formUnion(try captures(#"static let [A-Za-z]+ *= *"([^"\\]+)""#, in: text))
             foundPrefixes.formUnion(try captures(#""([A-Za-z]+\.)\\\("#, in: text))
         }
+        // A key named by another type's constant (`podcastTileCountMode =
+        // PodcastTileCount.storageKey`) went past the literal reader and
+        // stood without a class. Each such name is read where its type
+        // holds it; one that does not read as a literal there is a finding.
+        let keys = try sourceText("Sources/Models/AppStorageKeys.swift")
+        var unread: [String] = []
+        for reference in try captures(#"static let [A-Za-z]+ *= *([A-Z][A-Za-z]*\.[A-Za-z]+) *\n"#, in: keys) {
+            let parts = reference.components(separatedBy: ".")
+            let holder = try? sourceText("Sources/Models/\(parts[0]).swift")
+            let literal = try holder.flatMap { try captures(#"static let \#(parts[1]) *= *"([^"\\]+)""#, in: $0).first }
+            if let literal { found.insert(literal) } else { unread.append(reference) }
+        }
+        #expect(unread.isEmpty, "keys named by a constant the gate cannot read: \(unread.sorted())")
         let unclassified = found.filter { UserChoiceCatalog.statics[$0] == nil }
         #expect(unclassified.isEmpty, "keys without a declared sync class: \(unclassified.sorted())")
         let unclassifiedPrefixes = foundPrefixes.filter { UserChoiceCatalog.prefixes[$0] == nil }
@@ -1000,6 +1013,8 @@ struct UserChoiceGateTests {
             "podcastSortOption", "podcastFilterOption", "musicSortOption",
             // The sort of the podcast folders, like the books' sort.
             "podcastFoldersSort",
+            // The tile count of the podcast view, like its sort and filter.
+            "podcastTileCountMode",
             "radioGenreCountryCodes",
             "radioChosenCountryCode", "radioChosenCountryName",
             "radioRegionCountryCode", "radioRegionCountryName", "radioRegionState",
