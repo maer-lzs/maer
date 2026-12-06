@@ -114,6 +114,15 @@ struct MaerSyncTunnelTests {
         MaerSyncTunnel(base: base) { request in try await service.answer(request) }
     }
 
+    @Test("a tunnel per service address: http and https on one host are two services with two tunnels; one address keeps its tunnel")
+    func aTunnelPerAddress() async {
+        let tunnels = MaerSyncTunnels(wire: { _ in throw URLError(.notConnectedToInternet) })
+        let secure = await tunnels.tunnel(for: URL(string: "https://sync.example.test")!)
+        let plain = await tunnels.tunnel(for: URL(string: "http://sync.example.test")!)
+        #expect(secure !== plain, "the second address got the tunnel of the first, which sends to the first's scheme")
+        #expect(await tunnels.tunnel(for: URL(string: "https://sync.example.test")!) === secure)
+    }
+
     @Test("one handshake carries many requests, and inside travels the ordinary request including the token")
     func oneHandshakeCarriesManyRequests() async throws {
         let base = host()
