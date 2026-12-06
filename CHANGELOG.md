@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Wikimedia off means off for artist pictures too.** With Wikidata and
+Wikimedia Commons turned off under network services, artist pictures
+still asked Wikidata. They now look nowhere while the source is off.
+
 **Bookmarks made offline no longer wait behind one that is gone.** When
 you deleted a bookmark offline that was already gone on the server, Mär
 kept trying to delete it, and every later bookmark of that book waited

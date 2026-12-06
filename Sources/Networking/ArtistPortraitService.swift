@@ -37,7 +37,9 @@ actor ArtistPortraitService {
         // Opt-out means NEITHER load NOR show. With the toggle off
         // only the server image above may pass; cached WEB portraits stay on
         // disk (toggle back on ⇒ instantly back, no re-fetch) but never render.
-        guard AppStorageKeys.musicArtistImagesOnlineValue else { return nil }
+        // The chain asks MusicBrainz and then Wikidata: both switches.
+        guard ArtistPortraitLookup.chainAllowed(musicBrainzOn: AppStorageKeys.musicArtistImagesOnlineValue,
+                                                wikimediaOn: AppStorageKeys.radioLogoChainEnabledValue) else { return nil }
         if let cached = cache[artistKey] { return cached }
         guard await Reachability.isConnected() else { return nil }
         // A tile stays a moment before the chain is asked (`TileDwell`);

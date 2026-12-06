@@ -34,10 +34,10 @@ nonisolated struct MBArtistHit: Decodable, Sendable {
 /// thumbnail. Same open-sources principle as Lyrics/LRCLIB and CAA.
 nonisolated enum ArtistPortraitLookup {
     /// Whether the chain may be asked: it runs through MusicBrainz and
-    /// then Wikidata and Commons. Stub until the rule is written: only
-    /// MusicBrainz is read.
+    /// then Wikidata and Commons, so it needs both sources on. With
+    /// Wikimedia off the chain went on to Wikidata all the same.
     static func chainAllowed(musicBrainzOn: Bool, wikimediaOn: Bool) -> Bool {
-        musicBrainzOn
+        musicBrainzOn && wikimediaOn
     }
 
     /// MB artist lookup by MBID, with URL relations (carries the Wikidata link).
