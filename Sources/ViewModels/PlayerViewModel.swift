@@ -356,6 +356,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// now-playing cover reverts to when a song has no Cover Art Archive match.
     /// Set by `loadArtwork`, read by `refreshICYArtwork` (both in +NowPlaying).
     var stationArtwork: UIImage?
+    /// The station whose picture `stationArtwork` is.
+    var stationArtworkItemId: String?
+
+    /// Whether a rebuilt queue keeps the station's picture.
+    nonisolated static func keepsStationArtwork(of artworkItemId: String?, for itemId: String?) -> Bool { false }
 
     /// All tracks of the book, sorted. Exactly one for a normal M4B book,
     /// several for multi-file books.
