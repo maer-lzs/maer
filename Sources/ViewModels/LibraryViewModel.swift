@@ -1309,6 +1309,11 @@ final class LibraryViewModel: ObservableObject {
     /// The expensive part of a rebuild. makeEntry over every item, the
     /// Continue/Recently unions and sorts, AND the memoized derived lists. Runs
     /// OFF the main actor over the snapshot; the main actor only assigns.
+    /// The order of the rows by a moment, newest first.
+    nonisolated static func newestFirst(_ aTime: Double, _ aId: String, _ bTime: Double, _ bId: String) -> Bool {
+        aTime > bTime
+    }
+
     nonisolated static func computeRebuild(_ input: RebuildInput) -> RebuildOutput {
         let combined = input.items.map {
             makeEntry(item: $0, progress: input.progress, queued: input.queued)
@@ -1356,7 +1361,7 @@ final class LibraryViewModel: ObservableObject {
             continueById[extra.id] = extra
         }
         let continueAll = continueById.values
-            .sorted { ($0.progress?.lastUpdate ?? 0) > ($1.progress?.lastUpdate ?? 0) }
+            .sorted { newestFirst($0.progress?.lastUpdate ?? 0, $0.id, $1.progress?.lastUpdate ?? 0, $1.id) }
         // The AGE CUTOFF is GONE.
         // Continue is the row of ALL started books again. A book left lying
         // for four weeks is exactly what is to be continued, not "gone from
@@ -1378,7 +1383,7 @@ final class LibraryViewModel: ObservableObject {
             recentById[item.id] = makeEntry(item: item, progress: input.progress, queued: input.queued)
         }
         let recentlyAdded = recentById.values
-            .sorted { ($0.item.addedAt ?? 0) > ($1.item.addedAt ?? 0) }
+            .sorted { newestFirst($0.item.addedAt ?? 0, $0.id, $1.item.addedAt ?? 0, $1.id) }
             .prefix(15)
             .map { $0 }
 
