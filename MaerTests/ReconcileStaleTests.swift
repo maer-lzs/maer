@@ -35,10 +35,13 @@ struct ReconcileStaleTests {
         #expect(sets == 1, "the title of a model is set outside load")
     }
 
-    /// A model of one title whose start the server has not answered yet.
+    /// A model of one title whose start the server has not answered yet:
+    /// loaded from a detail without the server's entry, as from a
+    /// downloaded book, since a detail with one resolves the start in load.
     private static func unanswered(_ server: DeviceSwitchTests.Server, _ id: String) async throws -> PlayerViewModel {
         let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
-        await model.load(item: try await server.fetchItemDetail(itemId: id))
+        let detail = try await server.fetchItemDetail(itemId: id)
+        await model.load(item: LibraryItemDetail(id: detail.id, media: detail.media, userMediaProgress: nil))
         #expect(!model.startSourceResolved, "the precondition: the start is open")
         return model
     }
