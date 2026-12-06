@@ -197,6 +197,28 @@ struct CatalogCoverAddressTests {
         return try #require(UIImage(cgImage: image).pngData())
     }
 
+    @Test("one rule for every way to the network: an answer outside 2xx or the archive's placeholder is no picture")
+    func oneRuleTakesTheAnswer() throws {
+        let picture = Self.png(pixels: 4)
+        let cover = URL(string: "https://covers.example/a.png")!
+        func answer(_ status: Int, _ url: URL) -> HTTPURLResponse { HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)! }
+        #expect(Artwork.accepted(data: picture, response: answer(200, cover), url: cover) == picture)
+        #expect(Artwork.accepted(data: picture, response: nil, url: cover) == picture, "a drawn cover has no answer")
+        #expect(Artwork.accepted(data: picture, response: answer(404, cover), url: cover) == nil, "a 404 page that happens to decode")
+        #expect(Artwork.accepted(data: picture, response: answer(503, cover), url: cover) == nil)
+        let service = FreeCatalog.archiveCoverURL(identifier: "rel")!
+        #expect(Artwork.accepted(data: try Self.waveformStrip(), response: answer(200, service), url: service) == nil)
+    }
+
+    @Test("the cover cache takes no answer past the rule", .needsTheSources)
+    func theCacheAsksTheRule() throws {
+        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/ImageCache.swift"))
+        let fetches = text.components(separatedBy: "Artwork.bytes(from:").count - 1
+        let asked = text.components(separatedBy: "Artwork.accepted(").count - 1
+        #expect(fetches == 3, "the three ways of the cache: \(fetches)")
+        #expect(asked == fetches, "a way of the cache keeps an answer the rule never saw")
+    }
+
     @Test("an original is never remembered as a placeholder, the same strip from the service is")
     func anOriginalIsNeverAPlaceholder() throws {
         let strip = try Self.waveformStrip()

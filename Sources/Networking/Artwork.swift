@@ -274,6 +274,12 @@ enum Artwork {
     /// drawn cover (`DrawnCover`) is rendered here, every other address
     /// comes through the HTTP door. So a drawn cover is a cover on every
     /// surface that loads covers by their address.
+    /// The bytes of an answer that may be taken as a picture. Stub until
+    /// the rule is written: every answer.
+    nonisolated static func accepted(data: Data, response: HTTPURLResponse?, url: URL) -> Data? {
+        data
+    }
+
     static func bytes(from url: URL) async throws -> (Data, HTTPURLResponse?) {
         if let parts = DrawnCover.parts(of: url) {
             guard let data = DrawnCoverRenderer.jpeg(for: url) else {
