@@ -863,7 +863,8 @@ final class ImageCache {
         // a tile that left asks nothing.
         guard await TileDwell.stood(TileDwell.cover) else { return nil }
         let startedAt = invalidationCount(for: url)
-        guard let (data, _) = try? await Artwork.bytes(from: url),
+        guard let (fetched, response) = try? await Artwork.bytes(from: url),
+              let data = Artwork.accepted(data: fetched, response: response, url: url),
               let full = UIImage(data: data) else {
             // A failed load still shows a kept picture of an invalidated address.
             return await storedImage(for: url, maxPixelSize: target, allowKept: true)
@@ -1138,7 +1139,8 @@ final class ImageCache {
                 Logger.library.error("COVERCACHE persist move failed: \(FailureReason.of(error), privacy: .public)")
             }
         }
-        guard let (data, _) = try? await Artwork.bytes(from: coverURL) else { return }
+        guard let (fetched, response) = try? await Artwork.bytes(from: coverURL),
+              let data = Artwork.accepted(data: fetched, response: response, url: coverURL) else { return }
         await makePersistent(coverURL: coverURL, data: data)
     }
 
@@ -1669,7 +1671,8 @@ final class ImageCache {
         inFlight.insert(name)
         defer { inFlight.remove(name) }
         let startedAt = invalidationCount(for: url)
-        guard let (data, _) = try? await Artwork.bytes(from: url),
+        guard let (fetched, response) = try? await Artwork.bytes(from: url),
+              let data = Artwork.accepted(data: fetched, response: response, url: url),
               let image = UIImage(data: data) else { return }
         // Held at display size like every fetched cover, never the original.
         let reduced: (UIImage, Data)?

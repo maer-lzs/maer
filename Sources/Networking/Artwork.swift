@@ -274,10 +274,15 @@ enum Artwork {
     /// drawn cover (`DrawnCover`) is rendered here, every other address
     /// comes through the HTTP door. So a drawn cover is a cover on every
     /// surface that loads covers by their address.
-    /// The bytes of an answer that may be taken as a picture. Stub until
-    /// the rule is written: every answer.
+    /// The bytes of an answer that may be taken as a picture, the one rule
+    /// for every way that fetches a cover: an answer outside 2xx is no
+    /// picture, even where its body decodes, and neither is the archive's
+    /// placeholder. A drawn cover has no answer and is taken. `fetch`
+    /// below reads the same two questions, with its own trace for each.
     nonisolated static func accepted(data: Data, response: HTTPURLResponse?, url: URL) -> Data? {
-        data
+        if let status = response?.statusCode, !(200...299).contains(status) { return nil }
+        if ArchiveServicePlaceholder.isPlaceholder(data: data, url: url) { return nil }
+        return data
     }
 
     static func bytes(from url: URL) async throws -> (Data, HTTPURLResponse?) {
