@@ -1728,6 +1728,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
         Task { await seek(to: currentTime + seconds) }
     }
 
+    /// The target of a skip on its way, which the next skip counts from.
+    private(set) var pendingSkipTarget: Double?
+
     /// Like `skip(by:)`, but intended only for jumps via the lock screen/control
     /// center. There is (unlike buttons in the app) no palm detection there. A
     /// skip command from your pocket can trigger unnoticed several times in a
