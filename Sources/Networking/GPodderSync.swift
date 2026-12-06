@@ -562,9 +562,6 @@ final class GPodderSync {
         if merge.recoveredFromServer {
             Logger.gpodder.error("gpodder RECOVERY: local store empty, prev=\(prev.count) server=\(server.count) — adopting the server wholesale (pull only)")
         }
-        // Persist the held (not-yet-confirmed) removals for the next run.
-        AppStorageKeys.set(Array(merge.pendingRemoveLocally), for: AppStorageKeys.gpodderPendingRemoveLocal)
-        AppStorageKeys.set(Array(merge.pendingRemoveFromServer), for: AppStorageKeys.gpodderPendingRemoveServer)
         for norm in merge.pendingRemoveLocally.union(merge.pendingRemoveFromServer) {
             Logger.gpodder.warning("gpodder removal PENDING (awaiting 2nd sync): url=\(PodcastIdentity.shownFeedAddress(norm), privacy: .public) side=\(merge.pendingRemoveLocally.contains(norm) ? "local" : "server", privacy: .public)")
         }
@@ -597,6 +594,12 @@ final class GPodderSync {
                 Logger.gpodder.warning("gpodder removal APPLIED (server): url=\(PodcastIdentity.shownFeedAddress(raw), privacy: .public) inPrev=\(prev.contains(norm))")
             }
         }
+        // The held (not yet confirmed) removals for the next run, written
+        // only after the upload went: a round whose upload failed is no
+        // run, and its retry must read the removals of the run before as
+        // pending, not its own, or a removal held once applies at once.
+        AppStorageKeys.set(Array(merge.pendingRemoveLocally), for: AppStorageKeys.gpodderPendingRemoveLocal)
+        AppStorageKeys.set(Array(merge.pendingRemoveFromServer), for: AppStorageKeys.gpodderPendingRemoveServer)
         // Local side: subscribe to new feeds, remove unsubscribed ones. Both
         // are NOTED to the account's family: what gpodder holds is what the
         // person decided on some client, and the family and the server say
