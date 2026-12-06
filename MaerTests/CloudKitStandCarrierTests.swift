@@ -72,7 +72,10 @@ struct CloudKitStandCarrierTests {
             go?.resume()
         }
 
-        func modify(save: [CloudStandRecord], delete itemIds: [String]) async throws {
+        /// Deletes by record name, as the zone does: a name no record
+        /// carries deletes nothing. Before, the fake took the names for
+        /// item ids and so hid a deletion under the raw id.
+        func modify(save: [CloudStandRecord], delete recordNames: [String]) async throws {
             if holdNextModify {
                 holdNextModify = false
                 await withCheckedContinuation { continuation in
@@ -86,12 +89,13 @@ struct CloudKitStandCarrierTests {
                 throw failure
             }
             if let failure = refuseEveryModify { throw failure }
-            modifies.append((save, itemIds))
+            modifies.append((save, recordNames))
             for record in save {
                 version += 1
                 records[record.itemId] = (record, version)
             }
-            for id in itemIds {
+            for name in recordNames {
+                guard let id = records.keys.first(where: { CloudStandNaming.recordName(for: $0) == name }) else { continue }
                 version += 1
                 records[id] = nil
                 deleted[id] = version
@@ -215,7 +219,26 @@ struct CloudKitStandCarrierTests {
         second.start {}
         await second.refresh(by: "start")
         #expect(db.records["rss:q"]?.record.entry == [10, 3_000])
-        #expect(db.modifies.last?.delete == ["rss:gone"])
+        #expect(db.modifies.last?.delete == [CloudStandNaming.recordName(for: "rss:gone")])
+    }
+
+    /// A stand is saved under the SHA-256 of its id. Its removal went out
+    /// under the raw id, a name no record carries, and the record stayed
+    /// in the zone.
+    @Test("a removed stand leaves the zone: the removal goes out under the name it was saved under")
+    func aRemovalReachesTheSavedRecord() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let db = FakeDatabase()
+        let (stands, _) = carrier(database: db, defaults: defaults)
+        stands.start {}
+        stands.write(upserts: ["rss:a": [10, 1_000]], removing: [], by: "play")
+        await stands.refresh(by: "tick")
+        #expect(db.records["rss:a"] != nil, "the precondition: the stand is in the zone")
+        stands.write(upserts: [:], removing: ["rss:a"], by: "forget")
+        await stands.refresh(by: "tick")
+        #expect(db.modifies.last?.delete == [CloudStandNaming.recordName(for: "rss:a")])
+        #expect(db.records["rss:a"] == nil, "the removed stand stayed in the zone")
     }
 
     /// The window the answer to the position chain named: `write` starts
