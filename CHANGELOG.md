@@ -6,6 +6,10 @@
 „HTTPS://…“ got a second scheme in front of it and could not be reached.
 The scheme is now recognised in any case.
 
+**Searching the Internet Archive finds titles with colons and brackets.**
+A colon, a bracket or a quote in the search text changed the search
+instead of being searched for. Such characters are now searched as typed.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.

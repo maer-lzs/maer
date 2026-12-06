@@ -15,9 +15,14 @@ import OSLog
 /// visible state, never a silent empty list.
 @MainActor
 final class GlobalSearchModel: ObservableObject {
-    /// The title part of the archive's query for a typed text.
+    /// The title part of the archive's query for a typed text: every
+    /// character of the query language is masked, so a colon, a bracket or
+    /// a quote is searched instead of changing the query.
     nonisolated static func archiveTitleClause(_ text: String) -> String {
-        "title:(\(text))"
+        let special: Set<Character> = ["+", "-", "&", "|", "!", "(", ")", "{", "}", "[", "]",
+                                       "^", "\"", "~", "*", "?", ":", "\\", "/"]
+        let masked = text.map { special.contains($0) ? "\\\($0)" : String($0) }.joined()
+        return "title:(\(masked))"
     }
 
     struct Section: Identifiable, Equatable {
