@@ -103,7 +103,11 @@ struct FeedSignInHostTests {
     @Test("Pinchflat gives its sign-in only to feeds on the own host", .needsTheSources)
     func pinchflatsSignInStaysWithItsHost() throws {
         let client = try FetchAnswerTests.squeezedSource("Sources/Networking/PinchflatClient.swift")
-        #expect(client.contains("if let login, let address = PodcastFeedAddress.requestURL(feedURL), SignInReach.mayCarry(own: PinchflatClient.serverURL, target: address) {"),
+        // The feeds that take the login come from one rule, asked with the
+        // host question for each (the whole group since the password change).
+        #expect(client.contains("PinchflatMirror.feedsTakingLogin(serverFeeds: serverFeeds, diff: diff)"),
+                "the login is handed on past the rule of who takes it")
+        #expect(client.contains("SignInReach.mayCarry(own: PinchflatClient.serverURL, target: $0)"),
                 "a feed on another host inherits the server's sign-in")
         let server = try Self.address("https://pinchflat.example.org")
         #expect(SignInReach.mayCarry(own: server, target: try Self.address("https://pinchflat.example.org/sources/1/feed.xml")))
