@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**No more cellular question for the daily catalogue update.** On mobile
+data the daily top-up of a catalogue you already have asked as if it
+were the whole download. It now waits for Wi-Fi and the catalogue stays
+usable.
+
 **A catalogue you switch off leaves Home at once.** After switching off a
 free catalogue such as LibriVox, its row stayed on Home until the next
 start. It now goes with the next refresh.

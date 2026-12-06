@@ -428,8 +428,11 @@ final class CatalogStockService: ObservableObject {
     /// Serial on purpose. The cold pages are the service COMPUTING, and
     /// thirty-six at once is the shape that had another endpoint refuse the
     /// connection.
-    /// Whether a run on cellular asks with the size of the whole stock.
-    nonisolated static func asksAboutCellular(hasKeptStock: Bool) -> Bool { true }
+    /// Whether a run on cellular asks with the size of the whole stock: a
+    /// first download yes, a top-up of a kept stock no. The top-up does not
+    /// load the whole stock, and a number shown before spending a data plan
+    /// may not be a guess; it waits for Wi-Fi, the kept stock stays in use.
+    nonisolated static func asksAboutCellular(hasKeptStock: Bool) -> Bool { !hasKeptStock }
 
     /// Whether a kept stock at the start resumes the gathering of popularity:
     /// Gutenberg without its whole ranking. It ran only right after a fresh
