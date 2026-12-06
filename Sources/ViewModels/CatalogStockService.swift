@@ -421,8 +421,13 @@ final class CatalogStockService: ObservableObject {
     /// Serial on purpose. The cold pages are the service COMPUTING, and
     /// thirty-six at once is the shape that had another endpoint refuse the
     /// connection.
-    /// Whether a kept stock at the start resumes the gathering of popularity.
-    nonisolated static func resumesPopularity(surface: String, complete: Bool) -> Bool { false }
+    /// Whether a kept stock at the start resumes the gathering of popularity:
+    /// Gutenberg without its whole ranking. It ran only right after a fresh
+    /// dump, so a gathering that stopped was never taken up again while the
+    /// kept stock was fresh. The gathering itself checks Wi-Fi.
+    nonisolated static func resumesPopularity(surface: String, complete: Bool) -> Bool {
+        surface == CatalogSource.gutenberg.rawValue && !complete
+    }
 
     func gatherGutenbergPopularity() async {
         let surface = CatalogSource.gutenberg.rawValue
