@@ -16,6 +16,13 @@ data was deleted in the iCloud settings, Mär kept trying to write to what
 was gone and never synced through iCloud again. It now sets up its iCloud
 storage anew and sends what is waiting.
 
+**Your podcasts on this device stay off Audiobookshelf unless you ask.**
+Mär used to copy every podcast you follow on this device to your
+Audiobookshelf server at each start, private feeds included, and set each
+to download there by itself. Now this happens only when you tap Sync
+subscriptions to server, never for a feed with a login or a premium
+feed, and the server downloads nothing on its own.
+
 **gpodder can be disconnected while signed in.** The gpodder settings now
 end with a Disconnect gpodder button whenever this device is signed in.
 Before, it only appeared while gpodder was paused after an account switch.

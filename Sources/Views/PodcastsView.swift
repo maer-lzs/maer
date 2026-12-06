@@ -281,7 +281,8 @@ struct PodcastsView: View {
             guard !Task.isCancelled else { return }
             await absPodcast.refreshIfStale()                // ABS catalog (throttled)
             await GPodderSync.shared.autoReconcileIfNeeded()       // reconcile gpodder subscriptions
-            await PodcastSubscriptionSync.autoReconcileIfNeeded()  // mirror local subscriptions
+            // The mirror of local subscriptions onto Audiobookshelf runs only
+            // on the button of the source page (`PodcastSubscriptionSync`).
             await recommendations.refreshIfNeeded()               // recommendations (external)
         }
         // Layout-shift: mirror the store into the gated snapshot, keyed on

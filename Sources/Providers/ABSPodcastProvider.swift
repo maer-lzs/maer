@@ -210,6 +210,11 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// says nothing about the server (`ServerHolding.unread`).
     var showsRead: Bool { lastRefreshAt != nil }
 
+    /// How many shows the last refresh could not read. A show missing
+    /// from the list for that reason is still on the server, and the
+    /// mirror of local subscriptions creates nothing while one is missing.
+    private(set) var lastRefreshMissed = 0
+
     /// After a read that answered: the shows the person subscribed here
     /// while this server could not be read are settled against it.
     private func afterShowsRead() {
@@ -291,6 +296,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             libraryIds: libraries.map(\.id),
             items: { try await client.fetchLibraryItems(libraryId: $0).map(\.id) },
             detail: { try await client.fetchItemDetail(itemId: $0) })
+        lastRefreshMissed = fetched.failures
         var loaded: [PodcastShow] = []
         var newAbsToRSS: [String: String] = [:]
         var newRSSToABS: [String: String] = [:]

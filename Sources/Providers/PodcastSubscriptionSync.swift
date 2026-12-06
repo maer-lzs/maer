@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 
 /// Reconciles local RSS subscriptions with the Audiobookshelf server. ABS is
 /// the canonical, cross-device syncing source: every locally subscribed feed
@@ -11,7 +12,11 @@ import Foundation
 /// reactivated instead of recreated. Nothing is deleted (unsubscribe = archive,
 /// server history stays). Via the feed-URL dedup in `allShows` the app then
 /// shows each feed only once (ABS preferred). RSS stays as an offline/fallback
-/// source in the background.
+/// source in the background. Only the button of the source page runs it
+/// (06.12.2026): a pass at every session start put each local show on the
+/// server, against the rule that a show lives here or there. A feed that
+/// stays home goes never, nothing is created after a refresh that missed a
+/// show, and a created show downloads nothing by itself.
 @MainActor
 enum PodcastSubscriptionSync {
     struct Report: Equatable {
@@ -19,7 +24,11 @@ enum PodcastSubscriptionSync {
         var reactivated = 0     // reactivated an archived server entry
         var alreadySynced = 0   // already on the server
         var failed: [String] = []
-        /// No pass ran: one was already on its way (the automatic one). Not
+        /// Local shows not created because they stay home.
+        var keptHome = 0
+        /// Local shows not created because the refresh missed a show.
+        var heldBack = 0
+        /// No pass ran: one was already on its way (a second tap). Not
         /// "nothing to sync", which only a pass can know.
         var alreadyRunning = false
 
@@ -37,19 +46,21 @@ enum PodcastSubscriptionSync {
         }
     }
 
-    /// Whether a pass creates a local show on the server.
-    nonisolated static func mayCreate(staysHome: Bool, refreshMissed: Int) -> Bool { true }
+    /// Whether a pass creates a local show on the server: never a feed that
+    /// stays home (access in its address or its keychain, premium, the
+    /// person's own server), and nothing while the last refresh missed a
+    /// show, since a show missing for that reason is still there and
+    /// would be created a second time.
+    nonisolated static func mayCreate(staysHome: Bool, refreshMissed: Int) -> Bool {
+        !staysHome && refreshMissed == 0
+    }
 
-    /// Is the auto-reconcile running/did it run this session? Prevents every tab
-    /// switch from querying the server again.
-    private static var didAutoReconcile = false
     private static var isRunning = false
 
     /// Mirror local RSS subscriptions to the server. Idempotent. Repeated calls
     /// create nothing twice. Never runs two passes at once.
     /// - Parameter refreshExistingCovers: also re-push the high-resolution feed
-    ///   cover for already-synced shows (manual only. The auto-reconcile leaves
-    ///   existing covers alone).
+    ///   cover for already-synced shows.
     @discardableResult
     static func reconcile(refreshExistingCovers: Bool = false) async -> Report {
         var report = Report()
@@ -90,10 +101,16 @@ enum PodcastSubscriptionSync {
                 }
                 continue
             }
+            guard mayCreate(staysHome: PodcastSubscriptions.staysHome(show.feedURL), refreshMissed: abs.lastRefreshMissed) else {
+                if PodcastSubscriptions.staysHome(show.feedURL) { report.keptHome += 1 } else { report.heldBack += 1 }
+                continue
+            }
             // Push our high-resolution feed cover (itunes:image) to the server
             // too. ABS otherwise often pulls the smaller RSS <image> on create.
+            // The server downloads nothing by itself: the person did not ask
+            // for that there.
             if let error = await abs.subscribeOnServer(feedURL: show.feedURL,
-                                                       coverURL: show.artworkURL) {
+                                                       coverURL: show.artworkURL, autoDownload: false) {
                 report.failed.append("\(show.title): \(error)")
             } else {
                 report.pushed += 1
@@ -103,16 +120,9 @@ enum PodcastSubscriptionSync {
         // Lift local listening history onto the matching server episodes (only
         // where local is newer; applies to episodes that exist on the server).
         await abs.pushLocalHistoryToServer()
+        if report.keptHome > 0 || report.heldBack > 0 {
+            Logger.library.notice("SUBSYNC create held keptHome=\(report.keptHome) heldBack=\(report.heldBack) missed=\(abs.lastRefreshMissed)")
+        }
         return report
-    }
-
-    /// Reconcile automatically once per app session, as soon as an ABS podcast
-    /// server is reachable and there are local subscriptions to mirror at all.
-    static func autoReconcileIfNeeded() async {
-        guard !didAutoReconcile,
-              ABSPodcastProvider.shared.hasPodcasts,
-              !PodcastSubscriptions.shared.shows.isEmpty else { return }
-        didAutoReconcile = true
-        await reconcile()
     }
 }
