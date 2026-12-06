@@ -122,6 +122,28 @@ struct ConcurrencyFenceTests {
         #expect(unreasoned.isEmpty, "a stand-in in the tests says not why it is unchecked: \(unreasoned.sorted())")
     }
 
+    // BESTAND OHNE EINZELGRUENDE: the reason is AT THE SITE ("unchecked because") and is enforced
+    // by the case below, as for the app.
+    nonisolated static let toolsUncheckedStock: [String: Int] = ["Probes.swift": 1]
+
+    /// The tools beside the app (the watch probe) are code of this repo too:
+    /// each `@unchecked Sendable` there says why, and stands in its stock.
+    @Test("@unchecked Sendable in the tools only with a reason and only in the stock", .needsTheSources)
+    func uncheckedInTheToolsIsCountedAndReasoned() {
+        var counts: [String: Int] = [:]
+        var unreasoned: [String] = []
+        let texts = ProjectFileIntegrityTests.sourceTexts(in: ["tools"])
+        for (file, text) in texts {
+            counts[file, default: 0] += Self.sites(of: "@unchecked Sendable", in: text)
+            if Self.unreasoned(token: "@unchecked Sendable", marker: "unchecked because", in: text) > 0 {
+                unreasoned.append(file)
+            }
+        }
+        #expect(texts.contains { $0.name == "Probes.swift" }, "the precondition: the tools were read")
+        #expect(unreasoned.isEmpty, "a tool says not why it is unchecked: \(unreasoned.sorted())")
+        #expect(StockDrift.findings(counts: counts, stock: Self.toolsUncheckedStock).isEmpty, "the stock is not the count: \(counts.filter { $0.value > 0 })")
+    }
+
     @Test("@unchecked Sendable only with a reason and only in the stock", .needsTheSources)
     func uncheckedSendableIsCountedAndReasoned() throws {
         let offenders = try Self.offenders(token: "@unchecked Sendable", marker: "unchecked because", stock: Self.uncheckedStock)
