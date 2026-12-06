@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**One is one.** Counts said "1 books", "1 channels" or "refused 1 times";
+seven sentences now have a form for one and a form for many, in every
+language of the app.
+
 **A hidden channel stays hidden.** When you hid the only channel mirrored
 from a Pinchflat server, it came back after Mär restarted. It now stays
 gone.
