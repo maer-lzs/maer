@@ -215,7 +215,7 @@ nonisolated enum LogSecretFence {
         "PlayerCoordinator.swift: lastId <- AppStorageKeys.lastPlayedItemIdValue else { return }": (2, "the id of the last played item"),
         "PlayerViewModel.swift: index <- localTrackFiles.sorted(by: { $0.key < $1.key }) where tracks.indices.contains(index) {": (13, "the index of a track"),
         "PlaylistCarrier.swift: self.blobKey": (1, "the name of a storage key, not a value"),
-        "PocketCastsClient.swift: status <- try await sendOrUnreachable(request(url, json: json, token: token))": (1, "an HTTP status"),
+        "PocketCastsClient.swift: status <- try await wire(request(url, json: json, token: token))": (1, "an HTTP status"),
         "PodcastRefreshService.swift: granted <- await requestAuthorization()": (1, "whether notifications are allowed"),
         "PodcastSubscriptions.swift: entry <- feedsNotFollowed[feedKey] else { return }": (2, "the caller's name, a parameter; the definition followed is another entry of the file"),
         "PodcastSubscriptions.swift: feed": (1, "a count of episodes, or unasked or failed"),
