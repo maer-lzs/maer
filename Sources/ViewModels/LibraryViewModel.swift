@@ -140,23 +140,25 @@ final class LibraryViewModel: ObservableObject {
     @Published var sortOption: SortOption {
         didSet {
             AppStorageKeys.set(sortOption.rawValue, for: Keys.sortOption)
-            UserChoiceCloudSync.shared.noteScalar(key: Keys.sortOption, value: sortOption.rawValue)
+            notesChoice(Keys.sortOption, sortOption.rawValue)
             if !adoptingKind { sortAscending = sortOption.defaultAscending }
         }
     }
     /// True while an adoption sets the travelled kind: its default
     /// direction would go into storage and cloud over the one that came.
     private var adoptingKind = false
+    /// A choice told to the cloud: the seam a witness counts.
+    var notesChoice: @MainActor (String, Any?) -> Void = { UserChoiceCloudSync.shared.noteScalar(key: $0, value: $1) }
     @Published var filterOption: FilterOption {
         didSet {
             AppStorageKeys.set(filterOption.rawValue, for: Keys.filterOption)
-            UserChoiceCloudSync.shared.noteScalar(key: Keys.filterOption, value: filterOption.rawValue)
+            notesChoice(Keys.filterOption, filterOption.rawValue)
         }
     }
     @Published var sortAscending: Bool {
         didSet {
             AppStorageKeys.set(sortAscending, for: Keys.sortAscending)
-            UserChoiceCloudSync.shared.noteScalar(key: Keys.sortAscending, value: sortAscending)
+            notesChoice(Keys.sortAscending, sortAscending)
         }
     }
 

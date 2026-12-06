@@ -40,6 +40,19 @@ struct SortAdoptionTests {
         }
     }
 
+    @Test("the adoption tells the cloud no default direction")
+    func noDefaultGoesToTheCloud() {
+        withSortDefaults { vm, defaults in
+            var notes: [(String, Any?)] = []
+            vm.notesChoice = { notes.append(($0, $1)) }
+            defaults.set(SortOption.autor.rawValue, forKey: AppStorageKeys.librarySortOption)
+            defaults.set(false, forKey: AppStorageKeys.librarySortAscending)
+            vm.adoptTravelledSortState()
+            let directions = notes.filter { $0.0 == AppStorageKeys.librarySortAscending }.map { $0.1 as? Bool }
+            #expect(!directions.contains(true), "the default direction of the kind went to the cloud: \(directions)")
+        }
+    }
+
     @Test("only a kind travelled: its default direction holds, as before")
     func onlyAKindTakesItsDefault() {
         withSortDefaults { vm, defaults in
