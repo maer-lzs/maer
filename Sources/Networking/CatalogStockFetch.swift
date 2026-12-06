@@ -111,8 +111,11 @@ nonisolated enum CatalogStockFetch {
 
     /// What came in AFTER the watermark. One query per day and collection,
     /// not a second full pull.
-    static func archiveSince(query: String, watermark: String) async throws -> Slice {
-        try await archiveSlice(query: "\(query) AND publicdate:[\(watermark) TO 9999-12-31]")
+    /// `slice` asks one slice; a witness answers in its place.
+    static func archiveSince(query: String, watermark: String,
+                             slice: (String, String?) async throws -> Slice = { try await archiveSlice(query: $0, cursor: $1) })
+    async throws -> Slice {
+        try await slice("\(query) AND publicdate:[\(watermark) TO 9999-12-31]", nil)
     }
 
     /// The newest publication date in a slice. It becomes the watermark, so
