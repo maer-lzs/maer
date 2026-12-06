@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A Pocket Casts import finishes when one show does not answer.** If
+Pocket Casts could not give the listening state of a single show, the
+whole import stopped. Now that show comes without its states, and every
+other show brings its own.
+
 **One is one.** Counts said "1 books", "1 channels" or "refused 1 times";
 seven sentences now have a form for one and a form for many, in every
 language of the app.

@@ -79,17 +79,35 @@ nonisolated enum PocketCastsClient {
         for (index, podcast) in podcasts.enumerated() {
             progress(index + 1, podcasts.count)
             guard feeds[podcast.uuid] != nil else { continue }
-            let stateData = try await post("https://\(apiHost)/user/podcast/episodes",
+            // One show whose states do not come costs that show's states,
+            // never the import: the show is still subscribed, and the others
+            // bring theirs. A changed shape of the answer still ends it,
+            // because then no show would read.
+            let stateData: Data
+            do {
+                stateData = try await post("https://\(apiHost)/user/podcast/episodes",
                                            json: ["uuid": podcast.uuid], token: token, door: "episodes", wire: wire)
+            } catch {
+                if error.isCancellation { throw error }
+                Logger.rss.notice("FOREIGN states not read show=\(PodcastIdentity.stableHash(podcast.uuid), privacy: .public) reason=\(FailureReason.of(error), privacy: .public)")
+                continue
+            }
             guard let rows = PocketCastsAPI.episodeStates(from: stateData) else { throw PocketCastsError.changedAt("episodes") }
             let listened = rows.filter { $0.finished || $0.inProgress }
             guard !listened.isEmpty else { continue }
             states[podcast.uuid] = listened
             // The cache knows title and enclosure; a podcast it does not
-            // carry still yields states, which then match by nothing and
-            // are named as unmatched.
-            let cacheData = try await get("https://\(cacheHost)/podcast/full/\(podcast.uuid)", door: "cache", wire: wire)
-            let cached = PocketCastsAPI.cachedPodcast(from: cacheData)
+            // carry, or whose cache does not answer, still yields states,
+            // which then match by nothing and are named as unmatched.
+            let cacheData: Data?
+            do {
+                cacheData = try await get("https://\(cacheHost)/podcast/full/\(podcast.uuid)", door: "cache", wire: wire)
+            } catch {
+                if error.isCancellation { throw error }
+                Logger.rss.notice("FOREIGN cache not read show=\(PodcastIdentity.stableHash(podcast.uuid), privacy: .public) reason=\(FailureReason.of(error), privacy: .public)")
+                cacheData = nil
+            }
+            let cached = cacheData.flatMap(PocketCastsAPI.cachedPodcast(from:))
             episodes[podcast.uuid] = cached?.episodes ?? []
             // The cache answers per show id. Hold its name against the
             // account list and count what it carries against the states:
