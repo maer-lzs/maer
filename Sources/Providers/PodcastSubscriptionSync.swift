@@ -37,6 +37,9 @@ enum PodcastSubscriptionSync {
         }
     }
 
+    /// Whether a pass creates a local show on the server.
+    nonisolated static func mayCreate(staysHome: Bool, refreshMissed: Int) -> Bool { true }
+
     /// Is the auto-reconcile running/did it run this session? Prevents every tab
     /// switch from querying the server again.
     private static var didAutoReconcile = false
