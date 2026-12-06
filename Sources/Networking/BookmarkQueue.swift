@@ -33,10 +33,11 @@ final class BookmarkQueue {
     var history: any SyncHistoryStoring = SyncHistoryStore.shared
 
     /// The operations the server refused for good, kept on this device.
+    /// Read by the rule of unreadable stores: an unreadable list is kept
+    /// aside, never read as empty and written over.
     func refusedOps() -> [Operation] {
-        guard let data = AppStorageKeys.data(AppStorageKeys.refusedBookmarkOps) else { return [] }
-        // bearable, because the kept list is only kept, never sent; an unreadable one reads as none
-        return (try? JSONDecoder().decode([Operation].self, from: data)) ?? []
+        CorruptStore.load([Operation].self, defaultsKey: AppStorageKeys.refusedBookmarkOps,
+                          defaults: AppStorageKeys.store, label: "refused bookmarks").value ?? []
     }
     /// The offline copy of the server's list, one entry per title in rows;
     /// it leaves with its book (`CarrierRowStores.cleanupPerBookRows`).
@@ -166,6 +167,10 @@ final class BookmarkQueue {
 
     /// The refused operations join the ones kept before.
     private func keepRefused(_ ops: [Operation]) {
+        // A list kept before that does not read goes aside first, so the
+        // write that follows keeps it recoverable instead of replacing it.
+        CorruptStore.setAsideUnreadable([Operation].self, defaultsKey: AppStorageKeys.refusedBookmarkOps,
+                                        defaults: AppStorageKeys.store, label: "refused bookmarks")
         // bearable, because a list of Codable cases with text and numbers always encodes
         AppStorageKeys.set(try? JSONEncoder().encode(refusedOps() + ops), for: AppStorageKeys.refusedBookmarkOps)
     }

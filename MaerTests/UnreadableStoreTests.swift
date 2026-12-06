@@ -151,7 +151,9 @@ struct UnreadableStoreTests {
     ]
 
     /// The stores above that hold what a person made; their writes ask.
-    static let guardedWriters = ["KnownServers.swift": 1, "RadioModels.swift": 2, "BrowsedEpisodes.swift": 1]
+    static let guardedWriters = ["KnownServers.swift": 1, "RadioModels.swift": 2, "BrowsedEpisodes.swift": 1,
+                                 // the bookmarks the server refused for good, kept on the device
+                                 "BookmarkQueue.swift": 1]
 
     nonisolated static func decodesToEmpty(_ line: String) -> Bool {
         let tight = StockDriftTests.squeezed(line)
