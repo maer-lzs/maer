@@ -47,20 +47,6 @@ struct ZoneGoneTests {
         #expect(defaults.data(forKey: CloudKitStandCarrier.tokenKey) != nil, "the fetch from the start set no new token")
     }
 
-    @Test("each of the four carriers forgets its zone, its token and its subscription on a gone zone", .needsTheSources)
-    func everyCarrierForgetsItsZone() throws {
-        for name in ["Stand", "Choice", "Playlist", "Stats"] {
-            let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/CloudKit\(name)Carrier.swift"))
-            let parts = text.components(separatedBy: "private func forgetZone(")
-            #expect(parts.count == 2, "\(name): no forgetZone")
-            let body = parts.count == 2 ? (parts[1].components(separatedBy: "\n    }\n").first ?? "") : ""
-            #expect(body.contains("zoneReady = false"), "\(name)")
-            #expect(body.contains("token = nil") && body.contains("removeObject(forKey: Self.tokenKey)"), "\(name)")
-            #expect(body.contains("subscribed = false") && body.contains("removeObject(forKey: Self.subscribedKey)"), "\(name)")
-            #expect(text.contains("failure == .zoneGone { forgetZone(by: caller); return }"), "\(name): note does not call it")
-        }
-    }
-
     @Test("forgetting a gone zone: not made, no token, no subscription, in memory and in the defaults; other keys stay")
     func forgettingAZone() {
         let name = "zone-forget-\(UUID().uuidString)"

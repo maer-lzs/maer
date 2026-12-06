@@ -5,6 +5,7 @@
 
 import CloudKit
 import Foundation
+import OSLog
 
 /// What a record type says to live in a zone of its own: how a value is
 /// named, how it goes into a record and how it comes back. The mechanics
@@ -190,5 +191,11 @@ nonisolated enum CloudZoneForgetting {
     static func forget(zoneReady: inout Bool, token: inout Data?, subscribed: inout Bool,
                        defaults: UserDefaults, tokenKey: String, subscribedKey: String,
                        family: String, by caller: String) {
+        zoneReady = false
+        token = nil
+        defaults.removeObject(forKey: tokenKey)
+        subscribed = false
+        defaults.removeObject(forKey: subscribedKey)
+        Logger.library.notice("\(family, privacy: .public) cloud zone gone by=\(caller, privacy: .public); made again on the next pass")
     }
 }

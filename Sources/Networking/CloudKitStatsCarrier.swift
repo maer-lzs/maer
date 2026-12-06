@@ -295,20 +295,16 @@ final class CloudKitStatsCarrier: StatsCarrier {
 
     var hasDeliveredFirst: Bool { fellBack ? fallback.hasDeliveredFirst : fetchedOnce }
 
-    /// The person deleted the app's iCloud data: the zone, its changes and
-    /// its subscription went with it. The next pass makes the zone again,
-    /// asks from the start and sends what waits.
-    private func forgetZone(by caller: String) {
-        zoneReady = false
-        token = nil
-        defaults.removeObject(forKey: Self.tokenKey)
-        subscribed = false
-        defaults.removeObject(forKey: Self.subscribedKey)
-        Logger.library.notice("STATS cloud zone gone by=\(caller, privacy: .public); made again on the next pass")
-    }
-
     private func note(_ error: Error, by caller: String) {
-        if let failure = error as? CloudStandFailure, failure == .zoneGone { forgetZone(by: caller); return }
+        // The person deleted the app's iCloud data: the zone, its changes and
+        // its subscription went with it. The next pass makes the zone again,
+        // asks from the start and sends what waits.
+        if let failure = error as? CloudStandFailure, failure == .zoneGone {
+            CloudZoneForgetting.forget(zoneReady: &zoneReady, token: &token, subscribed: &subscribed,
+                                       defaults: defaults, tokenKey: Self.tokenKey, subscribedKey: Self.subscribedKey,
+                                       family: "STATS", by: caller)
+            return
+        }
         if let failure = error as? CloudStandFailure, failure == .noAccount {
             fellBack = true
             Logger.library.notice("STATS cloud unavailable reason=noAccount by=\(caller, privacy: .public); the key-value pot carries on")
