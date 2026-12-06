@@ -636,9 +636,13 @@ final class DownloadManager {
         phase[detail.id] = .paused(0)
     }
     func _testClearRemnants(_ remnants: [String: Date], now: Date) { clearOldRemnants(remnants, now: now) }
-    /// For witnesses: a download held as running, without a transfer.
-    func _testHoldAsDownloading(_ detail: LibraryItemDetail, provider: (any AudioProvider)?) {
-        controls[detail.id] = DownloadControl(detail: detail, provider: provider)
+    /// For witnesses: a download held as running, without a transfer or
+    /// with one handed in that never started.
+    func _testHoldAsDownloading(_ detail: LibraryItemDetail, provider: (any AudioProvider)?,
+                                task: URLSessionDownloadTask? = nil) {
+        var control = DownloadControl(detail: detail, provider: provider)
+        control.currentTask = task
+        controls[detail.id] = control
         phase[detail.id] = .downloading(0)
     }
     #endif

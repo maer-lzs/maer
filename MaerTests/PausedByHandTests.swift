@@ -58,6 +58,18 @@ struct PausedByHandTests {
         #expect(!DownloadManager.pausedByHand.contains(deleted), "the delete left the record")
     }
 
+    @Test("a delete stops the transfer still running for the item, so nothing writes or reports for a title that is gone")
+    func aDeleteStopsItsTransfer() async throws {
+        let folder = directory("delete-running")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let manager = await Self.manager(in: folder)
+        let id = "delete-running-\(UUID().uuidString)"
+        let task = URLSession(configuration: .ephemeral).downloadTask(with: URL(string: "https://example.invalid/\(id).mp3")!)
+        manager._testHoldAsDownloading(TrackFileSizeTests.book(id, path: "\(id).mp3", size: 10), provider: nil, task: task)
+        manager.deleteDownload(itemId: id)
+        #expect(task.state != .suspended, "the transfer of a deleted download was left to run")
+    }
+
     @Test("the cleanup deletes an expired own episode though it is paused, and no key of it stays behind")
     func theCleanupLeavesNoOrphan() async throws {
         let kept = DownloadManager.pausedByHand
