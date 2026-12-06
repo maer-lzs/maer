@@ -4,13 +4,13 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
-import os
 
 /// One writer at a time over every store's blob: `store` reads it whole,
 /// changes it and writes it whole, and a key is written from more than one
 /// actor (the shelf stock from the loader and the catalogue clients).
-/// Without the lock the later write dropped the other's answer.
-nonisolated private let resolutionWrites = OSAllocatedUnfairLock()
+/// Without the lock the later write dropped the other's answer. An
+/// `NSLock`, because this file is in the source check that builds on Linux.
+nonisolated private let resolutionWrites = NSLock()
 
 /// The ONE mechanism behind "resolve a missing piece of
 /// metadata lazily and remember it". Feed artwork, LibriVox
@@ -111,9 +111,9 @@ nonisolated struct ResolutionCacheStore<Value: Codable & Sendable>: Sendable {
         case .absent: value = nil
         case .failed: return false
         }
-        // Unchecked: the closure runs at once under the lock and keeps
-        // nothing, so the defaults it reads never leave this call.
-        return resolutionWrites.withLockUnchecked {
+        resolutionWrites.lock()
+        defer { resolutionWrites.unlock() }
+        return {
             var stored = defaults.data(forKey: key)
                 .flatMap { try? JSONDecoder().decode([String: Stored].self, from: $0) } ?? [:]
             // A day-bound store throws out what no longer answers. Without this
@@ -132,6 +132,6 @@ nonisolated struct ResolutionCacheStore<Value: Codable & Sendable>: Sendable {
             guard let data = try? JSONEncoder().encode(stored) else { return false }
             defaults.set(data, forKey: key)
             return true
-        }
+        }()
     }
 }
