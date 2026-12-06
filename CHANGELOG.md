@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**The number on podcast tiles is easier to read.** The number
+now stands in white on a darker red, in light and dark mode,
+so it reaches the contrast small text needs.
+
 **A device with a wrong clock no longer pauses your other devices.** When
 one device's clock ran ahead, its playback looked newer than any start on
 another device, so every play there paused again at once. Playback from a

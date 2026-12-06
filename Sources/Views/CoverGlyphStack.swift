@@ -6,16 +6,20 @@
 import SwiftUI
 
 /// The number on a show tile: a capsule as high as the discs beside it.
+/// White bold on one darker red, the same in both appearances: on the
+/// system red it reached about 3.5 to 1, under 4.5 to 1 for small text;
+/// D70015 reaches 5.4 to 1.
 struct CountBadge: View {
     let count: Int
     let diameter: CGFloat
+    static let fill = Color(red: 0xD7 / 255, green: 0x00 / 255, blue: 0x15 / 255)
 
     var body: some View {
         Text("\(count)")
             .font(.system(size: diameter * 0.55, weight: .bold)).foregroundStyle(.white)
             .padding(.horizontal, diameter * 0.3)
             .frame(minWidth: diameter, minHeight: diameter, maxHeight: diameter)
-            .background(Capsule().fill(.red))
+            .background(Capsule().fill(Self.fill))
     }
 }
 
