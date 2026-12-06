@@ -1920,7 +1920,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     nonisolated static func listenedWhole(carry: Double, adding share: Double) -> (whole: Int, carry: Double) {
         let sum = carry + share
         let whole = sum.rounded(.down)
-        return (Int(whole), sum - whole)
+        // Whole after rounding down; a value without an integer counts none.
+        return (Int(exactly: whole) ?? 0, sum - whole)
     }
 
     private func addTimeObserver() {
