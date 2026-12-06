@@ -80,6 +80,13 @@ nonisolated final class NoiseCipherState {
 
     init(key: Data? = nil) { self.key = key }
 
+    /// The same key at the same count, to try a message on.
+    func copy() -> NoiseCipherState {
+        let twin = NoiseCipherState(key: key)
+        twin.counter = counter
+        return twin
+    }
+
     /// The framework's nonce for this cipher: four zero bytes, then the
     /// counter as eight bytes, little endian. Any other spelling still
     /// encrypts and still interoperates with nobody.
@@ -144,6 +151,16 @@ nonisolated final class NoiseSymmetricState {
         chainingKey = h
     }
 
+    /// The same state, to read a message on: only a message that opened
+    /// becomes the handshake's state (`NoiseHandshake.readMessage`).
+    func copy() -> NoiseSymmetricState {
+        let twin = NoiseSymmetricState()
+        twin.h = h
+        twin.chainingKey = chainingKey
+        twin.cipher = cipher.copy()
+        return twin
+    }
+
     func mixKey(_ material: Data) {
         let out = NoiseNK.hkdf(chainingKey: chainingKey, material: material, outputs: 2)
         chainingKey = out[0]
@@ -179,7 +196,7 @@ nonisolated final class NoiseSymmetricState {
 /// second message, and that is exactly what pinning the key buys.
 nonisolated final class NoiseHandshake {
     private let initiator: Bool
-    private let symmetric: NoiseSymmetricState
+    private var symmetric: NoiseSymmetricState
     private let staticPrivate: Curve25519.KeyAgreement.PrivateKey?
     private let remoteStatic: Data?
     private var ephemeralPrivate: Curve25519.KeyAgreement.PrivateKey?
@@ -245,18 +262,23 @@ nonisolated final class NoiseHandshake {
         guard messagesDone < 2, !isMyTurnToWrite(messagesDone) else { throw NoiseFailure.outOfStep }
         guard message.count >= NoiseNK.keyLength else { throw NoiseFailure.notAHandshakeMessage }
         let ephemeral = Data(message.prefix(NoiseNK.keyLength))
-        remoteEphemeral = ephemeral
-        symmetric.mixHash(ephemeral)
+        // Read on a copy of the state: only a message that opened becomes
+        // the handshake's, so a forgery leaves the handshake where it was.
+        // Mixed into the state itself, its key and hash stayed after it
+        // failed, and the real answer after it no longer opened.
+        let trial = symmetric.copy()
+        trial.mixHash(ephemeral)
         if initiator {
             guard let ephemeralPrivate else { throw NoiseFailure.notAHandshakeMessage }
-            symmetric.mixKey(try NoiseNK.agree(private: ephemeralPrivate, publicKey: ephemeral))
+            trial.mixKey(try NoiseNK.agree(private: ephemeralPrivate, publicKey: ephemeral))
         } else {
             guard let staticPrivate else { throw NoiseFailure.notAHandshakeMessage }
-            symmetric.mixKey(try NoiseNK.agree(private: staticPrivate, publicKey: ephemeral))
+            trial.mixKey(try NoiseNK.agree(private: staticPrivate, publicKey: ephemeral))
         }
-        let payload = try symmetric.decryptAndHash(Data(message.dropFirst(NoiseNK.keyLength)))
-        // The turn is taken only by a message that opened; a forgery
-        // leaves the handshake where it was.
+        let payload = try trial.decryptAndHash(Data(message.dropFirst(NoiseNK.keyLength)))
+        symmetric = trial
+        remoteEphemeral = ephemeral
+        // The turn is taken only by a message that opened.
         messagesDone += 1
         return payload
     }
