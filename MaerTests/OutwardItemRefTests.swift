@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import Foundation
+import os
 import Testing
 @testable import Maer
 
@@ -122,6 +123,44 @@ struct OutwardItemRefTests {
 
         #expect(OutwardServerTag.salt(read: { .missing }, write: { _ in false }, random: { made }) == nil,
                 "a salt that could not be written is not used")
+    }
+
+    /// A keychain in memory that two threads may ask at once; a read of
+    /// the empty slot takes a moment, as the keychain's does.
+    nonisolated final class SlowSlot: Sendable {
+        private let stored = OSAllocatedUnfairLock<String?>(initialState: nil)
+        func read() -> KeychainRead {
+            guard let now = stored.withLock({ $0 }) else {
+                Thread.sleep(forTimeInterval: 0.05)
+                return .missing
+            }
+            return .value(Secret(now))
+        }
+        func write(_ value: String) -> Bool {
+            stored.withLock { $0 = value }
+            return true
+        }
+    }
+
+    @Test("two first callers at once get one salt: the second does not replace the first one's")
+    func twoFirstCallersGetOneSalt() {
+        let slot = SlowSlot()
+        let answers = NSLock()
+        nonisolated(unsafe) var salts: [Data?] = []
+        DispatchQueue.concurrentPerform(iterations: 2) { _ in
+            let salt = OutwardServerTag.saltOnce(read: { slot.read() }, write: { slot.write($0) },
+                                                 random: { Data((0..<OutwardServerTag.saltLength).map { _ in UInt8.random(in: .min ... .max) }) })
+            answers.withLock { salts.append(salt) }
+        }
+        #expect(salts.count == 2)
+        #expect(salts[0] != nil && salts[0] == salts[1], "two salts were made; ids handed out under the first no longer resolve")
+    }
+
+    @Test("the app's salt goes through the one caller at a time", .needsTheSources)
+    func theAppSaltIsMadeOnce() throws {
+        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/OutwardServerTag.swift"))
+        let app = try #require(text.components(separatedBy: "static func appSalt()").dropFirst().first)
+        #expect(app.prefix(200).contains("saltOnce(read:"))
     }
 
     @Test("the salt stays on this device, and only the type of the label knows it", .needsTheSources)

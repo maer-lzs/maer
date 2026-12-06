@@ -68,6 +68,12 @@ nonisolated enum OutwardServerTag {
         }
     }
 
+    /// The salt read or made by one caller at a time. Stub until the lock
+    /// is written: the rule as it stands.
+    static func saltOnce(read: () -> KeychainRead, write: (String) -> Bool, random: () -> Data) -> Data? {
+        salt(read: read, write: write, random: random)
+    }
+
     /// The salt of this device, from the keychain.
     static func appSalt() -> Data? {
         salt(read: { KeychainStore.read(forKey: saltAccount) },
