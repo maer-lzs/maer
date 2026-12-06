@@ -1340,6 +1340,12 @@ final class DownloadManager {
         return true
     }
 
+    /// Whether a failure of a download clears it as a cancel does. Stub
+    /// until the rule is written: never.
+    nonisolated static func failureClears(pendingCancel: Bool?) -> Bool {
+        false
+    }
+
     /// The sentence of a download that failed, on a track or on its details.
     /// A status the server or the source answered (`ReportedStatus`: the
     /// file's `DownloadStatusError`, a source's own error with a number)

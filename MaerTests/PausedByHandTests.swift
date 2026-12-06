@@ -58,6 +58,56 @@ struct PausedByHandTests {
         #expect(!DownloadManager.pausedByHand.contains(deleted), "the delete left the record")
     }
 
+    /// A source whose sign-in cannot be read now.
+    final class NoSignIn: AudioProvider {
+        var providerId: String { "no-sign-in" }
+        var keepsMarksOnDevice: Bool { true }
+        var capabilities: ProviderCapabilities { [.downloadable] }
+        var streamAuthHeaders: [String: String] { [:] }
+        func streamAuthHeaders(forItemId itemId: String) -> [String: String]? { nil }
+        func fetchLibraries() async throws -> [ABSLibrary] { [] }
+        func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
+        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail { throw NSError(domain: "no-sign-in", code: 404) }
+        func coverURL(forItemId itemId: String) -> URL? { nil }
+        func streamURL(forContentPath contentPath: String) -> URL? { URL(string: contentPath) }
+        func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
+        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
+        func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
+        func createBookmark(itemId: String, time: Double, title: String) async throws {}
+        func deleteBookmark(itemId: String, time: Double) async throws {}
+    }
+
+    @Test("a resume while the sign-in cannot be read stays paused, so the title shows its pause and not nothing")
+    func aResumeWithoutSignInStaysPaused() async throws {
+        let folder = directory("resume-no-sign-in")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let manager = await Self.manager(in: folder)
+        let id = "resume-no-sign-in-\(UUID().uuidString)"
+        let source = NoSignIn()
+        // The control holds its source weakly.
+        defer { withExtendedLifetime(source) {} }
+        manager._testHoldAsPaused(TrackFileSizeTests.book(id, path: "https://abs.example.invalid/\(id).mp3", size: 10), provider: source)
+        manager.resumeDownload(itemId: id)
+        try await Task.sleep(for: .milliseconds(300))
+        guard case .paused = manager.downloadPhase(itemId: id) else {
+            Issue.record("the resume that sent nothing left the title without a phase: \(String(describing: manager.downloadPhase(itemId: id)))")
+            return
+        }
+    }
+
+    @Test("a cancel that meets another failure of the transfer clears like a cancel, it does not fail")
+    func aCancelThatMeetsAFailureClears() {
+        #expect(DownloadManager.failureClears(pendingCancel: true), "a cancelled download stood as failed and its control stayed")
+        #expect(!DownloadManager.failureClears(pendingCancel: false))
+        #expect(!DownloadManager.failureClears(pendingCancel: nil))
+    }
+
+    @Test("the general failure of a download asks the cancel rule first", .needsTheSources)
+    func theGeneralFailureAsksTheRule() throws {
+        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"))
+        #expect(text.contains("if Self.failureClears(pendingCancel: controls[itemId]?.pendingCancel) {"))
+    }
+
     @Test("a delete stops the transfer still running for the item, so nothing writes or reports for a title that is gone")
     func aDeleteStopsItsTransfer() async throws {
         let folder = directory("delete-running")
