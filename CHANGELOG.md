@@ -40,6 +40,10 @@ the station's logo. It now stays.
 counted each minute of listening as two. They now count the time you
 actually listened.
 
+**Continue and Recently Added keep their order.** Two titles with the same
+time could swap places each time the library was rebuilt. Their order is
+now fixed.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.

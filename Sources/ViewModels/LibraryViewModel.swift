@@ -1309,9 +1309,11 @@ final class LibraryViewModel: ObservableObject {
     /// The expensive part of a rebuild. makeEntry over every item, the
     /// Continue/Recently unions and sorts, AND the memoized derived lists. Runs
     /// OFF the main actor over the snapshot; the main actor only assigns.
-    /// The order of the rows by a moment, newest first.
+    /// The order of the rows by a moment, newest first, and at the same
+    /// moment by id: the rows sort the values of a dictionary, and two
+    /// titles with one moment came in a changing order.
     nonisolated static func newestFirst(_ aTime: Double, _ aId: String, _ bTime: Double, _ bId: String) -> Bool {
-        aTime > bTime
+        aTime != bTime ? aTime > bTime : aId < bId
     }
 
     nonisolated static func computeRebuild(_ input: RebuildInput) -> RebuildOutput {
