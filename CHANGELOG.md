@@ -56,6 +56,10 @@ whose result you open is kept.
 and its waiting position could not be sent, the player still showed it as
 saved. It now shows that the position is waiting.
 
+**The first sign-in keeps the widgets.** Signing in to Audiobookshelf for
+the first time counted as a change of server and emptied the widgets. It
+no longer does.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.

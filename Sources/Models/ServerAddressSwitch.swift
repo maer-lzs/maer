@@ -26,6 +26,9 @@ nonisolated enum ServerAddressSwitch {
         let before = stored.trimmingCharacters(in: .whitespacesAndNewlines)
         let after = new.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !before.isEmpty, !after.isEmpty else { return false }
+        // The placeholder before the first sign-in is no server: read as
+        // one, the first sign-in emptied every row of the widgets.
+        guard before != placeholder else { return false }
         // An address that does not read is no proof of the same server.
         guard let old = place(of: before), let fresh = place(of: after) else { return true }
         return old != fresh

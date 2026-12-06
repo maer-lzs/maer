@@ -93,7 +93,7 @@ final class AuthViewModel: ObservableObject {
 
         self.serverURLString = storedURLString
         let storedAddress = Self.normalizedURL(from: storedURLString)
-        let url = storedAddress ?? URL(string: "https://example.invalid")!
+        let url = storedAddress ?? URL(string: ServerAddressSwitch.placeholder)!
         // A token goes only to its own host: one left without an address
         // (a sign-out whose delete did not hold) is never handed to the
         // client, so no request carries it.
