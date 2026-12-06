@@ -771,7 +771,8 @@ final class LibraryViewModel: ObservableObject {
         // and no fake offline/error state on the aggregation surfaces. What is
         // local still has to reach the list, so the rebuild runs.
         guard provider.isAvailable else {
-            await rebuild(items: [], progress: [:])
+            let keep = Self.keepsCacheWhileUnavailable(accessUnknown: provider.accessUnknown)
+            await rebuild(items: keep ? cachedItems : [], progress: keep ? lastProgress : [:])
             return
         }
         if loadInFlight {
@@ -1139,6 +1140,9 @@ final class LibraryViewModel: ObservableObject {
         await rebuild(items: items, progress: progress)
         saveLibraryDiskCache(items: items, progress: progress)
     }
+
+    /// Whether a library without an available source keeps its cache.
+    nonisolated static func keepsCacheWhileUnavailable(accessUnknown: Bool) -> Bool { false }
 
     /// Whether a refresh may build and save after its waits: only for the
     /// library it began with and while no full load runs. Otherwise the
