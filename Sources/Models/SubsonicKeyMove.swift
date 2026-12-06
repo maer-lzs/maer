@@ -14,7 +14,9 @@ import OSLog
 /// them. The start takes them over once, before the first client is built.
 nonisolated enum SubsonicKeyMove {
     /// Every value kept per server key. `subsonicApiVersion.` is kept per
-    /// host alone and is not one of them.
+    /// server key too, but does not move: under the host alone it may be
+    /// another server's, and a server that needs the old version answers
+    /// error 30 once more and keeps it under its own key.
     static let prefixes = ["subsonicSignIn.", "subsonicKeyOffered.", "subsonicType.",
                            "subsonicServerVersion.", "navidromeRekeyed."]
 

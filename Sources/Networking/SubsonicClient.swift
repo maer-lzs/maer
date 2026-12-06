@@ -42,29 +42,21 @@ struct SubsonicClient {
     }
 
     private var apiVersion: String {
-        Self.negotiatedVersion(host: baseURL.host ?? "") ?? Self.preferredVersion
+        Self.negotiatedVersion(server: signInServer) ?? Self.preferredVersion
     }
 
-    nonisolated static func negotiatedVersion(host: String) -> String? {
-        AppStorageKeys.string("subsonicApiVersion.\(host)")
-    }
-
-    nonisolated static func persistNegotiated(_ version: String, host: String) {
-        AppStorageKeys.set(version, for: "subsonicApiVersion.\(host)")
-    }
-
-    /// The version under a server key (`serverKey`). Stub until the
-    /// version is kept per server: the host part of the key.
+    /// The version a server answered with error 30, under its server key
+    /// (`serverKey`: host, a port off its scheme's default, and path), as
+    /// its sign-in mode is kept. Per host, a server that answered 30
+    /// pinned every server on its host to the old version for good. A
+    /// server at its root on the default port keeps the key it had; any
+    /// other asks once more and answers 30 again, if it must.
     nonisolated static func negotiatedVersion(server: String) -> String? {
-        negotiatedVersion(host: Self.stubHost(server))
+        AppStorageKeys.string("subsonicApiVersion.\(server)")
     }
 
     nonisolated static func persistNegotiated(_ version: String, server: String) {
-        persistNegotiated(version, host: Self.stubHost(server))
-    }
-
-    private nonisolated static func stubHost(_ server: String) -> String {
-        String(server.split(whereSeparator: { $0 == ":" || $0 == "/" }).first ?? "")
+        AppStorageKeys.set(version, for: "subsonicApiVersion.\(server)")
     }
 
     /// The sign-in mode, chosen by the person in the form and kept per
@@ -428,10 +420,10 @@ struct SubsonicClient {
             Self.learn(from: body, server: signInServer)
             if let err = body.error {
                 // Error 30 = incompatible protocol version (Booksonic caps at
-                // 1.15.0): negotiate down ONCE, persist per host, retry.
+                // 1.15.0): negotiate down ONCE, persist per server, retry.
                 if err.code == 30, !versionRetried, apiVersion == Self.preferredVersion {
                     versionRetried = true
-                    Self.persistNegotiated(Self.fallbackVersion, host: baseURL.host ?? "")
+                    Self.persistNegotiated(Self.fallbackVersion, server: signInServer)
                     Logger.music.notice("subsonic version negotiated down to \(Self.fallbackVersion) for \(self.baseURL.host ?? "?", privacy: .public)")
                     continue
                 }
