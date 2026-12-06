@@ -93,9 +93,12 @@ struct ConcurrencyFenceTests {
         let text = try SourceTree.text(SourceTree.root.appendingPathComponent("MaerTests/ConcurrencyFenceTests.swift"))
         let lines = text.components(separatedBy: "\n")
         var bare: [String] = []
-        for (index, line) in lines.enumerated() where line.contains("nonisolated static let ") && line.contains("Stock: [String: Int]") {
-            let above = lines[max(0, index - 4)..<index]
-            if !above.contains(where: { $0.contains(StockReasonFenceTests.marker) }) {
+        for (index, line) in lines.enumerated()
+        where line.trimmingCharacters(in: .whitespaces).hasPrefix("nonisolated static let ") && line.contains("Stock: [String: Int]") {
+            // The comment block right above the stock, however long it is.
+            var start = index
+            while start > 0, lines[start - 1].trimmingCharacters(in: .whitespaces).hasPrefix("//") { start -= 1 }
+            if !lines[start..<index].contains(where: { $0.contains(StockReasonFenceTests.marker) }) {
                 bare.append(line.trimmingCharacters(in: .whitespaces).components(separatedBy: ":").first ?? line)
             }
         }
