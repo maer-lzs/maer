@@ -510,7 +510,7 @@ nonisolated enum ListeningStore {
 
     /// What this device pushed, and when. Written INSTEAD of removing the
     /// backup after a successful sync. A deleted witness is not a fact.
-    static func noteFlushed(_ itemId: String, position: Double, atMs: Double,
+    static func noteFlushed(_ itemId: String, position: Double, atMs: Double, epoch: Int? = nil,
                             in defaults: UserDefaults = .standard) {
         keepWhileUnread(defaults) { noteFlushed(itemId, position: position, atMs: atMs, in: $0) }
         withStock(defaults) { stock in
@@ -628,7 +628,7 @@ nonisolated enum ListeningStore {
         backup(itemId, in: defaults) != nil
     }
 
-    static func clearBackup(_ itemId: String, in defaults: UserDefaults = .standard) {
+    static func clearBackup(_ itemId: String, epoch: Int? = nil, in defaults: UserDefaults = .standard) {
         keepWhileUnread(defaults) { clearBackup(itemId, in: $0) }
         withStock(defaults) { stock in
             stock.backups[itemId] = nil
