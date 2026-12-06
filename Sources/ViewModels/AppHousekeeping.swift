@@ -33,10 +33,16 @@ enum AppHousekeeping {
         await BookmarkQueue.shared.flush(provider: provider)
     }
 
+    private static var unlockObserverAttached = false
+
     /// The first unlock after a restart gives the keychain's device id to a
     /// process that started without it. Returns whether it attached now.
+    /// Once per process: the services start from a view's task, which runs
+    /// again when the view comes back, and each run attached one more.
     @discardableResult
     static func attachUnlockObserverOnce() -> Bool {
+        guard !unlockObserverAttached else { return false }
+        unlockObserverAttached = true
         NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
                                                object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { SyncHistoryStore.rereadDeviceIdIfUnknown(by: "first unlock") }
