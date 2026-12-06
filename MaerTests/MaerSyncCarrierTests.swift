@@ -568,6 +568,26 @@ struct MaerSyncCarrierTests {
         #expect(pot["rss:a:1"] == [100, 1_000], "der Spiegel wurde weggeworfen statt behalten")
     }
 
+    @Test("a pot the service no longer holds empties the mirror; what waits to be sent stays and goes out")
+    func aGonePotEmptiesTheMirror() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        let carrier = MaerSyncStandCarrier(session: session(transport, FakeAnnouncer(), defaults: defaults))
+        transport.foreignWrite(kind: MaerSyncSession.standsKind, scope: "",
+                               body: try MaerSyncStandsWire.encode(["rss:old:1": [50, 900]]))
+        await carrier.refresh(by: "witness")
+        #expect(carrier.stands()["rss:old:1"] == [50, 900], "the precondition: the served pot is in the mirror")
+
+        transport.documents[FakeTransport.key(MaerSyncSession.standsKind, "")] = nil
+        transport.offline = true
+        carrier.write(upserts: ["rss:new:2": [7, 3_000]], removing: [], by: "witness")
+        transport.offline = false
+        await carrier.refresh(by: "witness")
+        #expect(carrier.stands()["rss:old:1"] == nil, "a stand of a pot that is gone stayed in the mirror")
+        #expect(try transport.stands() == ["rss:new:2": [7, 3_000]], "only what waited goes out; the gone pot is not seeded again")
+    }
+
     // MARK: - The claim
 
     @Test("the own claim goes into the own scope, explains the shrink and goes nowhere else")
