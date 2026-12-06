@@ -5,7 +5,8 @@
 **gpodder can be disconnected while signed in.** The gpodder settings now
 end with a Disconnect gpodder button whenever this device is signed in.
 Before, it only appeared while gpodder was paused after an account switch.
-It asks first, signs this device out and changes nothing on the server.
+It asks first, at the button, signs this device out and changes nothing on
+the server.
 
 **Listening positions survive a storage hiccup.** When Mär cannot read its
 store of listening positions at start, what you listen to meanwhile no
