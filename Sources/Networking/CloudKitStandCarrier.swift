@@ -217,7 +217,9 @@ final class CloudKitStandCarrier: StandCarrier {
             let room = CloudStandLimits.batch - records.count
             let removals = Array(queuedRemovals.prefix(max(0, room)))
             do {
-                try await database.modify(save: records, delete: removals)
+                // A stand is saved under the hash of its id; its removal
+                // goes out under that same name, as in the choice carrier.
+                try await database.modify(save: records, delete: removals.map { CloudStandNaming.recordName(for: $0) })
             } catch {
                 note(error, by: caller)
                 persist()

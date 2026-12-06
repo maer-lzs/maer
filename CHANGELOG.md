@@ -7,6 +7,10 @@ one device's clock ran ahead, its playback looked newer than any start on
 another device, so every play there paused again at once. Playback from a
 clock more than a minute and a half ahead is now ignored.
 
+**A forgotten listening position leaves iCloud too.** When Mär removed a
+position, the removal never reached iCloud, and the old position stayed
+there. It now does.
+
 **gpodder can be disconnected while signed in.** The gpodder settings now
 end with a Disconnect gpodder button whenever this device is signed in.
 Before, it only appeared while gpodder was paused after an account switch.
