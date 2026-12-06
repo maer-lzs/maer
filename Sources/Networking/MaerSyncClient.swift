@@ -1070,7 +1070,11 @@ final class MaerSyncSocket: MaerSyncAnnouncer {
     /// place to a newer `open` does not close the newer one's socket.
     private var openedAs: UUID?
 
+    /// A close on purpose ends the loop without a word: the loop belongs
+    /// to no opening any more, so it does not report its end, which counted
+    /// as a failed opening during the handshake and reset the backoff after.
     func close() {
+        openedAs = nil
         loop?.cancel()
         loop = nil
         task?.cancel(with: .goingAway, reason: nil)
