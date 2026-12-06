@@ -37,8 +37,23 @@ struct GPodderDisconnectPlaceTests {
                 "a typed field counts as signed in")
         #expect(page.components(separatedBy: ".confirmationDialog(\"Disconnect gpodder\"").count - 1 == 1)
         #expect(page.components(separatedBy: "GPodderSync.shared.disconnect()").count - 1 == 1)
-        #expect(page.components(separatedBy: "Button(\"Disconnect gpodder\", role: .destructive) { confirmsDisconnect = true }").count - 1 == 2)
+        #expect(page.components(separatedBy: "Button(\"Disconnect gpodder\", role: .destructive) { confirmsDisconnect = true }").count - 1 == 1,
+                "one button, in the helper both places call")
         #expect(page.contains(".accessibilityIdentifier(\"gpodder-disconnect\")"))
+    }
+
+    /// The question hung on the form, and iOS showed it at the top of the
+    /// page with its arrow on the sign-in fields; it hangs on the button
+    /// that opens it, in both places.
+    @Test("the question of disconnecting hangs on the button that opens it, in both places", .needsTheSources)
+    func theQuestionHangsOnItsButton() throws {
+        let page = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/GPodderSettingsView.swift"))
+        #expect(page.components(separatedBy: "disconnectButton()").count - 1 == 3, "declared once, called in both places")
+        let parts = page.components(separatedBy: "private func disconnectButton() -> some View {")
+        #expect(parts.count == 2)
+        let helper = parts.count == 2 ? (parts[1].components(separatedBy: "\n    }\n").first ?? "") : ""
+        #expect(helper.contains("Button(\"Disconnect gpodder\", role: .destructive) { confirmsDisconnect = true }"))
+        #expect(helper.contains(".confirmationDialog(\"Disconnect gpodder\""), "the question does not hang on its button")
     }
 }
 #endif
