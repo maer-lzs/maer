@@ -76,6 +76,10 @@ nonisolated struct ForeignLibrary: Sendable, Equatable {
     /// handle for them, and how many answered. Zero for every file source.
     var lookupAsked = 0
     var lookupAnswered = 0
+    /// How many shows the source names, followed or not, where it names
+    /// unfollowed ones too (Apple Podcasts, AntennaPod); nil where it names
+    /// only followed ones.
+    var showsInSource: Int?
 }
 
 /// The conflict rule between a foreign state and what this device knows,

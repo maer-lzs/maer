@@ -117,7 +117,7 @@ enum PodcastImport {
         let itemCols = columns(db, table: "FeedItems")
         let mediaCols = columns(db, table: "FeedMedia")
 
-        func int(_ s: String?) -> Int64 { s.flatMap(Int64.init) ?? s.flatMap(Double.init).map(Int64.init) ?? 0 }
+        func int(_ s: String?) -> Int64 { AntennaPodDatabase.integer(s) }
         var feeds: [AntennaPodDatabase.Feed] = []
         let stateSelect = feedCols.contains("state") ? "state" : "NULL"
         guard let feedRows = readAll(db, "SELECT id, title, download_url, \(stateSelect) FROM Feeds", table: "Feeds") else {
@@ -185,6 +185,9 @@ enum PodcastImport {
         var feedURLs: [String] = []
         var feedTitles: [String: String] = [:]
         var paidCount = 0
+        // Every show of the file, followed or not: a file that follows none
+        // says so on the sheet instead of a bare 0.
+        var showsInFile: Int?
         if podcastCols.contains("ZFEEDURL") {
             let subCol = firstPresent(
                 ["ZSUBSCRIBED", "ZISSUBSCRIBED", "ZFOLLOWING", "ZISFOLLOWED", "ZFOLLOWED"],
@@ -201,6 +204,7 @@ enum PodcastImport {
                     feedTitles[url] = title
                 }
             }
+            showsInFile = shows.count
             let selected = selectImportable(shows)
             feedURLs = selected.feeds
             paidCount = subCol != nil ? selected.paidUnimportable : 0
@@ -286,7 +290,7 @@ enum PodcastImport {
 
         return ForeignLibrary(feedURLs: feedURLs, states: states,
                               feedTitles: feedTitles.filter { feedURLs.contains($0.key) },
-                              unimportablePaidCount: paidCount)
+                              unimportablePaidCount: paidCount, showsInSource: showsInFile)
     }
 
     // MARK: - SQLite helpers (defensive, no third-party dependency)

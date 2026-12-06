@@ -28,15 +28,22 @@ struct GPodderSettingsView: View {
     @State private var confirmsContinue = false
     @State private var confirmsDisconnect = false
 
+    /// Where the page offers to disconnect, read from what is stored, not
+    /// from the typed fields; read again with every state the page changes.
+    private var disconnectPlace: GPodderDisconnectPlace? {
+        GPodderSync.disconnectPlace(
+            signedIn: GPodderSync.isSignedIn(address: AppStorageKeys.gpodderServerURLValue, name: AppStorageKeys.gpodderUsernameValue),
+            rest: rest)
+    }
+
     var body: some View {
         Form {
-            if rest == .restsAfterSwitch, let sentence = rest.sentence {
+            if disconnectPlace == .inRest, let sentence = rest.sentence {
                 Section {
                     HintLine(systemImage: "pause.circle") { Text(sentence) }
                     Button("Continue with this account…") { confirmsContinue = true }
                         .disabled(isSyncing)
-                    Button("Disconnect gpodder", role: .destructive) { confirmsDisconnect = true }
-                        .disabled(isSyncing)
+                    disconnectButton()
                 }
             }
             Section {
@@ -153,6 +160,15 @@ struct GPodderSettingsView: View {
                     }
                 }
             }
+
+            // Signed in without a rest: the way out at the end of the page,
+            // the same question and action as in the rest.
+            if disconnectPlace == .atBottom {
+                Section {
+                    disconnectButton()
+                        .accessibilityIdentifier("gpodder-disconnect")
+                }
+            }
         }
         .navigationTitle("gpodder Sync")
         .navigationBarTitleDisplayMode(.inline)
@@ -172,15 +188,6 @@ struct GPodderSettingsView: View {
             }
         } message: {
             Text("Feeds that are only on the gpodder server stay there and are not added to this account.")
-        }
-        .confirmationDialog("Disconnect gpodder", isPresented: $confirmsDisconnect, titleVisibility: .visible) {
-            Button("Disconnect gpodder", role: .destructive) {
-                GPodderSync.shared.disconnect()
-                serverURL = ""
-                username = ""
-                password = ""
-                rest = GPodderSync.rest(on: MaerDatabase.restingShelf, quietly: true)
-            }
         }
         .alert("Podcast source changed", isPresented: Binding(
             get: { podcastServerNote != nil }, set: { if !$0 { podcastServerNote = nil } }
@@ -203,6 +210,23 @@ struct GPodderSettingsView: View {
     /// edits a string. The one place the view takes the secret out.
     private static func storedPassword() -> String {
         AppStorageKeys.gpodderStoredPassword?.reveal() ?? ""
+    }
+
+    /// The way out with its question hung on it: on the form, iOS showed
+    /// the question at the top of the page with its arrow on the sign-in
+    /// fields. Only one of the two places stands at a time.
+    private func disconnectButton() -> some View {
+        Button("Disconnect gpodder", role: .destructive) { confirmsDisconnect = true }
+            .disabled(isSyncing)
+            .confirmationDialog("Disconnect gpodder", isPresented: $confirmsDisconnect, titleVisibility: .visible) {
+                Button("Disconnect gpodder", role: .destructive) {
+                    GPodderSync.shared.disconnect()
+                    serverURL = ""
+                    username = ""
+                    password = ""
+                    rest = GPodderSync.rest(on: MaerDatabase.restingShelf, quietly: true)
+                }
+            }
     }
 
     private func save() {

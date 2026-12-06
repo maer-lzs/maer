@@ -198,6 +198,10 @@ actor MetricLog {
     }
 
     private let ablage: Ablage
+    /// The add before this one. An actor lets a second call in while the
+    /// first waits for the file: both loaded the old file, and the second
+    /// save dropped what the first added. Each add waits for the one before.
+    private var lastAdd: Task<Void, Never>?
 
     init(ablage: Ablage) {
         self.ablage = ablage
@@ -205,6 +209,16 @@ actor MetricLog {
 
     func add(_ new: [MetricRecord], now: Date = Date()) async {
         guard !new.isEmpty else { return }
+        let previous = lastAdd
+        let run = Task {
+            await previous?.value
+            await self.write(new, now: now)
+        }
+        lastAdd = run
+        await run.value
+    }
+
+    private func write(_ new: [MetricRecord], now: Date) async {
         let held = await ablage.load([MetricRecord].self, name: Self.documentName).value ?? []
         let kept = MetricRecord.kept(held, adding: new, now: now)
         do {

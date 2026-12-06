@@ -525,6 +525,36 @@ final class UserChoiceCloudSync {
         NotificationCenter.default.post(name: .userChoicesAdopted, object: nil, userInfo: ["keys": keys])
         if UserChoiceCatalog.touchesSources(keys) { sourcesAdopted() }
         isAdopting = false
+        // After the adoption: during it every statement is dropped, and the
+        // turn-off must travel; a turn-off changes the sources, so they hear it.
+        if settlePodcastServers() { sourcesAdopted() }
+    }
+
+    /// After an adoption: the two podcast servers travel one by one, so two
+    /// devices that each turned one side on hold both on, and both would
+    /// write progress for the same show. The side with the older stamp goes
+    /// off (`PodcastServerExclusivity.afterSync`), and the turn-off travels as
+    /// a statement of its own with a new stamp: it runs after the adoption
+    /// ended, since `note` drops every statement during it. Over stamps that
+    /// could not be read nothing is decided. True when a side was turned off:
+    /// the caller then announces the sources.
+    private func settlePodcastServers() -> Bool {
+        let gpodder = defaults.bool(forKey: AppStorageKeys.gpodderEnabled)
+        let abs = defaults.bool(forKey: AppStorageKeys.absPodcastsEnabled)
+        guard gpodder, abs else { return false }
+        guard let stamps = localStamps() else {
+            Logger.library.notice("CHOICE podcast servers both on, stamps unread: nothing decided")
+            return false
+        }
+        guard let off = PodcastServerExclusivity.afterSync(
+            gpodder: gpodder, abs: abs,
+            gpodderStamp: stamps[AppStorageKeys.gpodderEnabled],
+            absStamp: stamps[AppStorageKeys.absPodcastsEnabled]) else { return false }
+        let key = off == .gpodder ? AppStorageKeys.gpodderEnabled : AppStorageKeys.absPodcastsEnabled
+        defaults.set(false, forKey: key)
+        noteScalar(key: key, value: false)
+        Logger.library.notice("CHOICE podcast servers settled: \(key, privacy: .public) off, the other side was turned on later")
+        return true
     }
 
     // MARK: - Reconcile
@@ -738,6 +768,9 @@ final class UserChoiceCloudSync {
                                             userInfo: ["keys": keys])
             if UserChoiceCatalog.touchesSources(keys) { sourcesAdopted() }
             isAdopting = false
+            // After the adoption, so the turn-off travels (`note` drops
+            // every statement while `isAdopting` holds); the sources hear it.
+            if settlePodcastServers() { sourcesAdopted() }
         }
     }
 

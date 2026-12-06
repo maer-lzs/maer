@@ -18,6 +18,18 @@ import Foundation
 /// `last_played_time`; its state then carries no moment and may only
 /// fill.
 nonisolated enum AntennaPodDatabase {
+    /// A whole number from a text field of the file: a whole number as it
+    /// stands, a decimal cut toward zero. Anything that is no finite number
+    /// or does not fit reads as absent (0), like an empty field: `Int64`
+    /// stops the app on "nan" or 1e30, and the file is the person's own.
+    static func integer(_ text: String?) -> Int64 {
+        guard let text else { return 0 }
+        if let whole = Int64(text) { return whole }
+        guard let number = Double(text), number.isFinite,
+              let whole = Int64(exactly: number.rounded(.towardZero)) else { return 0 }
+        return whole
+    }
+
     struct Feed: Sendable, Equatable {
         var id: Int64
         var title: String?
@@ -83,6 +95,7 @@ nonisolated enum AntennaPodDatabase {
                 finished: finished,
                 stampedAt: stamp > 0 ? Double(stamp) : nil))
         }
-        return ForeignLibrary(feedURLs: feedURLs, states: states, feedTitles: feedTitles)
+        return ForeignLibrary(feedURLs: feedURLs, states: states, feedTitles: feedTitles,
+                              showsInSource: feeds.count)
     }
 }

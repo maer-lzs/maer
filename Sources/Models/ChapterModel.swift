@@ -166,6 +166,21 @@ nonisolated enum ChapterModel {
     /// Step width of the jump marks. 15 minutes.
     static let step = 900.0
 
+    /// At most this many jump marks: 500 hours at the usual step. Chosen,
+    /// not measured against a stock.
+    static let markLimit = 2000
+
+    /// The width of the jump marks from `start` to `duration`: the usual
+    /// 15 minutes, wider where that would make more than `markLimit` marks,
+    /// so a very long title keeps its navigation. Nil for a duration that is
+    /// no finite number: the server's duration comes unchecked, and an
+    /// infinite one never ended the loop.
+    static func markStep(from start: Double, duration: Double) -> Double? {
+        guard start.isFinite, duration.isFinite else { return nil }
+        let span = max(duration - start, 0)
+        return max(step, span / Double(markLimit))
+    }
+
     static func withTimeMarks(_ valid: [ABSChapter], duration: Double) -> [ABSChapter] {
         // This covers a PARTIAL chapter list, as the name and the doc
         // above say. With NO chapters at all there is nothing to complete.
@@ -179,11 +194,12 @@ nonisolated enum ChapterModel {
         guard !valid.isEmpty || duration > step * 2 else { return [] }
         let lastEnd = valid.last?.end ?? 0
         guard duration > lastEnd + 1 else { return valid }
+        guard let width = markStep(from: lastEnd, duration: duration) else { return valid }
         var marks: [ABSChapter] = []
         var start = lastEnd
         var id = (valid.last?.id ?? -1) + 1
         while start < duration - 1 {
-            let end = min(start + step, duration)
+            let end = min(start + width, duration)
             marks.append(ABSChapter(id: id, start: start, end: end, title: markTitle(start)))
             start = end
             id += 1

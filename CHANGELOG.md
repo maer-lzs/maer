@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+**gpodder can be disconnected while signed in.** The gpodder settings now
+end with a Disconnect gpodder button whenever this device is signed in.
+Before, it only appeared while gpodder was paused after an account switch.
+It asks first, at the button, signs this device out and changes nothing on
+the server.
+
+**Adding a feed with empty login fields keeps its saved login.** Tapping
+Add Feed without a user name or password used to delete a login already
+saved for that feed. Now nothing is saved in that case.
+
+**Mär Sync no longer overwrites newer playlists or choices.** When the
+answer to a save was lost on a bad connection and another device saved
+in the meantime, the next sync could put the older state back. Mär now
+merges again before it saves.
+
+**A title with an impossible length no longer hangs Mär.** When a server
+reports a length that is not a real number, the player shows only the
+real chapters. Very long titles keep their jump marks, spaced wider.
+
+**Reordering a playlist that just changed no longer closes Mär.** When a
+playlist was updated from another device while you were moving its
+entries, the move could point past the end of the list. Such a move is
+now left out, and the list stays as it is.
+
+**A broken statistics entry from another device no longer closes Mär.**
+Listening time that another device reports is now held to what a day
+can hold before it is added, so one impossible number cannot stop the
+app on every device.
+
+**An AntennaPod file with a broken number no longer closes Mär.** A
+position or length in the file that is not a real number is now read as
+missing, and the rest of the file is imported as usual.
+
+**An import that subscribes nothing says why.** When a podcast file names
+shows but follows none of them, the import no longer just shows 0: it
+says that none is followed there, and that listening progress is applied
+once you follow a show.
+
+**One podcast server across your devices.** When one device turns on
+gpodder and another the podcasts of Audiobookshelf, the sync now keeps
+the one switched on last on every device, instead of leaving both on and
+writing your progress twice.
+
 **Listening positions survive a storage hiccup.** When Mär cannot read its
 store of listening positions at start, what you listen to meanwhile no
 longer overwrites positions saved before; it is applied on top of them as

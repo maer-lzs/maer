@@ -28,6 +28,8 @@ struct DeviceSwitchTests {
         var offline = false
         var failReads = 0
         var writes: [Double] = []
+        /// Every question for the detail, answered or not.
+        var reads = 0
         /// Whether a write marked the title finished.
         var finished = false
         init(file: String, duration: Double, position: Double) {
@@ -46,6 +48,7 @@ struct DeviceSwitchTests {
             if offline { throw URLError(.notConnectedToInternet) }
         }
         func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
+            reads += 1
             try reach()
             if failReads > 0 { failReads -= 1; throw URLError(.timedOut) }
             // The state of the moment the request arrived; the answer travels.

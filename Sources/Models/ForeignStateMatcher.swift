@@ -200,6 +200,16 @@ nonisolated enum ForeignStateMatcher {
 /// What a foreign library holds, counted for the preview before anything
 /// is applied. Pure, so the surface shows measured numbers.
 nonisolated struct ForeignImportPreview: Sendable, Equatable {
+    /// How many shows the source names when it follows none of them: then
+    /// nothing is subscribed and the listening states wait for a follow, and
+    /// the sheet says so instead of a bare 0. Nil when a feed is followed,
+    /// when the source names only followed shows (OPML, Pocket Casts) or
+    /// none at all.
+    static func namesNoFollowedShow(feeds: Int, inSource: Int?) -> Int? {
+        guard feeds == 0, let inSource, inSource > 0 else { return nil }
+        return inSource
+    }
+
     var shows = 0
     var alreadySubscribed = 0
     /// Shows subscribed on Audiobookshelf and not here.

@@ -230,10 +230,11 @@ nonisolated enum ListeningStatsSync {
     static func overview(pots: [String: ListeningStatsData], ownDeviceId: String)
         -> [(device: String, daySeconds: Int, radioSeconds: Int)] {
         pots.filter { $0.key != ownDeviceId }.map { entry in
-            (device: entry.key,
-             daySeconds: entry.value.secondsPerDay.values.reduce(0, +),
-             radioSeconds: entry.value.secondsPerItem
-                 .filter { ListeningClasses.isLive($0.key) }.values.reduce(0, +))
+            let pot = plausible(entry.value)
+            return (device: entry.key,
+                    daySeconds: pot.secondsPerDay.values.reduce(0, adding),
+                    radioSeconds: pot.secondsPerItem
+                        .filter { ListeningClasses.isLive($0.key) }.values.reduce(0, adding))
         }
         .sorted { $0.device < $1.device }
     }
@@ -243,11 +244,33 @@ nonisolated enum ListeningStatsSync {
                        foreign: [String: ListeningStatsData]) -> ListeningStatsData {
         var days = local.secondsPerDay
         var items = local.secondsPerItem
-        for (deviceId, pot) in foreign where deviceId != ownDeviceId {
-            for (day, seconds) in pot.secondsPerDay { days[day, default: 0] += seconds }
-            for (item, seconds) in pot.secondsPerItem { items[item, default: 0] += seconds }
+        for (deviceId, raw) in foreign where deviceId != ownDeviceId {
+            let pot = plausible(raw)
+            for (day, seconds) in pot.secondsPerDay { days[day] = adding(days[day] ?? 0, seconds) }
+            for (item, seconds) in pot.secondsPerItem { items[item] = adding(items[item] ?? 0, seconds) }
         }
         return ListeningStatsData(secondsPerDay: days, secondsPerItem: items)
+    }
+
+    /// A day holds no more seconds than this.
+    static let secondsPerDayLimit = 86_400
+
+    /// A foreign pot held to what can be true: a day between 0 and a whole
+    /// day, a title between 0 and the seconds of the pot's days (the item
+    /// pot is a dimension of the day pot, never more). It comes from the
+    /// cloud as another device wrote it, and one value near Int.max made
+    /// every sum overflow and stop the app on every device that read it.
+    static func plausible(_ pot: ListeningStatsData) -> ListeningStatsData {
+        let days = pot.secondsPerDay.mapValues { min(max($0, 0), secondsPerDayLimit) }
+        let dayTotal = days.values.reduce(0, adding)
+        let items = pot.secondsPerItem.mapValues { min(max($0, 0), dayTotal) }
+        return ListeningStatsData(secondsPerDay: days, secondsPerItem: items)
+    }
+
+    /// A sum of seconds that stops at Int.max instead of overflowing.
+    static func adding(_ a: Int, _ b: Int) -> Int {
+        let (sum, overflow) = a.addingReportingOverflow(b)
+        return overflow ? (b > 0 ? Int.max : Int.min) : sum
     }
 
     /// The item pot keeps the top entries by seconds. Same shape as the radio
