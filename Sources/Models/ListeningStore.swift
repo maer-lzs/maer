@@ -510,12 +510,17 @@ nonisolated enum ListeningStore {
 
     /// What this device pushed, and when. Written INSTEAD of removing the
     /// backup after a successful sync. A deleted witness is not a fact.
+    /// `epoch` as in `record`: a round that took it before its waits writes
+    /// nothing once the account changed meanwhile.
     static func noteFlushed(_ itemId: String, position: Double, atMs: Double, epoch: Int? = nil,
                             in defaults: UserDefaults = .standard) {
-        keepWhileUnread(defaults) { noteFlushed(itemId, position: position, atMs: atMs, in: $0) }
-        withStock(defaults) { stock in
+        keepWhileUnread(defaults) { noteFlushed(itemId, position: position, atMs: atMs, epoch: epoch, in: $0) }
+        let wrote = withStock(defaults) { stock -> Bool in
+            guard holds(epoch, in: defaults) else { return false }
             stock.flushed[itemId] = [position, atMs]
+            return true
         }
+        guard wrote else { return }
         announceFlushed(itemId, [position, atMs], in: defaults)
     }
 
@@ -628,11 +633,16 @@ nonisolated enum ListeningStore {
         backup(itemId, in: defaults) != nil
     }
 
+    /// `epoch` as in `record`: the backup of the account now is not the one
+    /// a round of the account before may clear.
     static func clearBackup(_ itemId: String, epoch: Int? = nil, in defaults: UserDefaults = .standard) {
-        keepWhileUnread(defaults) { clearBackup(itemId, in: $0) }
-        withStock(defaults) { stock in
+        keepWhileUnread(defaults) { clearBackup(itemId, epoch: epoch, in: $0) }
+        let cleared = withStock(defaults) { stock -> Bool in
+            guard holds(epoch, in: defaults) else { return false }
             stock.backups[itemId] = nil
+            return true
         }
+        guard cleared else { return }
         announce(itemId, nil, in: defaults)
     }
 
