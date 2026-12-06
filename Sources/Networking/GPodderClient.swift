@@ -119,6 +119,12 @@ final class GPodderClient {
             method: "GET",
             query: [URLQueryItem(name: "since", value: String(since))]
         ))
+        return try Self.decodeActions(data)
+    }
+
+    /// The answer of `GET episodes` read. Stub until the tolerant rule is
+    /// written: today's strict decode.
+    static func decodeActions(_ data: Data) throws -> (actions: [GPodderEpisodeAction], timestamp: Int) {
         let resp = try JSONDecoder().decode(EpisodeActionsResp.self, from: data)
         return (resp.actions, resp.timestamp)
     }

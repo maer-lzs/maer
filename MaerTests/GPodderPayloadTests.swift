@@ -17,6 +17,23 @@ struct GPodderPayloadTests {
 
     // MARK: - Unreadable 2xx bodies → badPayload (the reported failure class)
 
+    @Test("episode actions: a number with a fraction is rounded, a field of another type costs only its action")
+    func episodeActionsAreReadPerAction() throws {
+        let body = Data(#"""
+        {"actions":[
+          {"podcast":"https://a.example/feed","episode":"https://a.example/1.mp3","action":"play","timestamp":"2026-12-01T10:00:00","position":12.5,"total":3600.4},
+          {"podcast":"https://a.example/feed","episode":"https://a.example/2.mp3","action":5,"timestamp":"2026-12-01T10:00:00","position":10},
+          {"podcast":"https://a.example/feed","episode":"https://a.example/3.mp3","action":"play","timestamp":"2026-12-01T10:00:00","position":30,"total":60}
+        ],"timestamp":1700}
+        """#.utf8)
+        let read = try GPodderClient.decodeActions(body)
+        #expect(read.timestamp == 1700)
+        #expect(read.actions.map(\.episode) == ["https://a.example/1.mp3", "https://a.example/3.mp3"])
+        #expect(read.actions.first?.position == 13)
+        #expect(read.actions.first?.total == 3600)
+        #expect(throws: (any Error).self) { try GPodderClient.decodeActions(Data("<html></html>".utf8)) }
+    }
+
     @Test("captive-portal HTML throws instead of decaying to []")
     func htmlBodyThrows() {
         let html = Data("<html><head><title>WLAN Login</title></head><body>…</body></html>".utf8)
