@@ -548,13 +548,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
             if isPlaying {
                 resumeAfterInterruption = true
                 // Same bookkeeping as pause(), minus player.pause() (the
-                // system already halted the audio): Smart-Rewind anchor, the
-                // stand this device owes, recorded on the device before the
-                // write is tried, and a prompt sync while we still have CPU.
-                pausedAt = Date()
-                recordHaltStand()
-                pauseRecordPending = true
-                Task { await syncProgress(.interruption) }
+                // system already halted the audio): the one helper of a halt
+                // while playing, with a prompt sync while we still have CPU.
+                haltedWhilePlaying()
             }
             // Mirror the halt in our state (also fixes the play/pause
             // button showing the wrong icon).
