@@ -23,6 +23,7 @@ struct StatusMeaningFenceTests {
     /// The files that read the meaning, each with what the meaning decides there.
     nonisolated static let callers: [String: String] = [
         "AccessGuard.swift": "a refusal by sign-in that comes back as a web page is a guard in front of the server, not the server",
+        "BookmarkQueue.swift": "a delete the server answers with an absence is done: the bookmark is gone there",
         "FeedAdoptionPending.swift":"the feed's reason is read off the meaning (a pause is a server answer there)",
         "SyncRules.swift": "a progress write refused for its content (an absence, or 403 apart from the access) is neither queued nor kept in the queue",
         "PodcastSubscriptions.swift": "a feed pull that survived the ladder is marked with the meaning, the number beside it",
