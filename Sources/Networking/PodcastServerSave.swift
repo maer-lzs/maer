@@ -26,6 +26,9 @@ final class PodcastServerSave {
         AppStorageKeys.podcastAutoSaveOnPlayValue
     }
 
+    /// The Audiobookshelf podcast source the saves go to, reached once.
+    private var abs: ABSPodcastProvider { ABSPodcastProvider.shared }
+
     private struct Pending { let showId: String; let feed: FeedEpisode }
     private var pending: [String: Pending] = [:]   // rss-Item-ID → Info
     private var triggered: Set<String> = []
@@ -45,7 +48,6 @@ final class PodcastServerSave {
     }
 
     private func saveToServer(rssItemId: String, info: Pending) async {
-        let abs = ABSPodcastProvider.shared
         // The episodes that stood on the server before: none of them is the
         // one this download makes, whatever its title.
         let before = Set(abs.episodes(ofShow: info.showId).map(\.guid))
@@ -71,7 +73,6 @@ final class PodcastServerSave {
         let toPush = Self.moveStand(from: old, to: new)
         PodcastCloudSync.shared.reconcile()
 
-        let abs = ABSPodcastProvider.shared
         if let toPush {
             let position = toPush[0]
             let dur = duration > 0 ? duration : 0
