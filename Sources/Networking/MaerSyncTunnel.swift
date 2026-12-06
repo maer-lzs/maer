@@ -202,8 +202,13 @@ actor MaerSyncTunnels {
         self.wire = wire
     }
 
+    /// Kept under the whole address, scheme included: the pin belongs to
+    /// the host, the tunnel to the service it sends to. Under the pin's
+    /// host and port, http beside https on one host got the first one's
+    /// tunnel and sent to its scheme.
     func tunnel(for base: URL) -> MaerSyncTunnel {
-        let name = ServiceKeyPin.account(for: base) ?? base.absoluteString
+        var name = base.absoluteString.lowercased()
+        while name.hasSuffix("/") { name.removeLast() }
         if let held = tunnels[name] { return held }
         let fresh = MaerSyncTunnel(base: base, wire: wire)
         tunnels[name] = fresh
