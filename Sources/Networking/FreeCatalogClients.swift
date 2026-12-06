@@ -150,8 +150,14 @@ nonisolated enum GutenbergClient {
     }
 
     /// A 5xx of gutendex is Gutenberg not answering (`GutenbergUnavailable`).
+    /// A 404 is the page past the last (Django REST Framework answers it
+    /// with a JSON body that reads as empty): the end. Any other 4xx is an
+    /// error: with its JSON body (a 429 of the throttle) it read as an
+    /// empty shelf or the end of a list.
     static func answered(status: Int?) throws {
-        if let status, (500...599).contains(status) { throw GutenbergUnavailable() }
+        guard let status else { return }
+        if (500...599).contains(status) { throw GutenbergUnavailable() }
+        if (400...499).contains(status), status != 404 { throw APIError.http(status, "") }
     }
 
     /// A timeout or a refused connection is Gutenberg not answering; no
