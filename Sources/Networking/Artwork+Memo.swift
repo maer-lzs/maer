@@ -10,7 +10,7 @@ import os
 /// read it whole, change it and write it whole, and the feed and the radio
 /// services do so from two actors. Without the lock the later save dropped
 /// the other's answer.
-private let memoWrites = OSAllocatedUnfairLock()
+nonisolated private let memoWrites = OSAllocatedUnfairLock()
 
 extension Artwork {
     /// The one directory of remembered picture answers behind the door:

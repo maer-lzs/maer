@@ -10,7 +10,7 @@ import os
 /// changes it and writes it whole, and a key is written from more than one
 /// actor (the shelf stock from the loader and the catalogue clients).
 /// Without the lock the later write dropped the other's answer.
-private let resolutionWrites = OSAllocatedUnfairLock()
+nonisolated private let resolutionWrites = OSAllocatedUnfairLock()
 
 /// The ONE mechanism behind "resolve a missing piece of
 /// metadata lazily and remember it". Feed artwork, LibriVox

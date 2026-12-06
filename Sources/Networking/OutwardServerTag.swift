@@ -12,7 +12,7 @@ import os
 /// One caller at a time reads or makes the salt: two first callers at
 /// once (an intent beside the now-playing ids) both read none and both
 /// wrote one, and ids handed out under the first stopped resolving.
-private let saltMaking = OSAllocatedUnfairLock()
+nonisolated private let saltMaking = OSAllocatedUnfairLock()
 
 /// The tag an outward id carries for its server (`OutwardItemRef`): a keyed
 /// hash over the server's one name with a salt of this device.
