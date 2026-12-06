@@ -383,6 +383,8 @@ final class CatalogStockService: ObservableObject {
         keptStocks[surface] = nil
         let written = await Self.partialWrittenOffMain(store: store, surface: surface,
                                                        entries: entries, cursor: cursor)
+        // Again after the await: while the write ran off the main actor,
+        // `kept(_:)` may have read the file before it and held that copy.
         keptStocks[surface] = nil
         Logger.library.notice("STOCK write surface=\(surface, privacy: .public) entries=\(entries.count) cursor=\(cursor != nil ? "yes" : "no", privacy: .public) by=keepPartial written=\(written)")
     }
