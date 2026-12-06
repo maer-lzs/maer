@@ -103,9 +103,17 @@ enum SharedRows {
 
     /// The newest episode of every show, own and listened along.
     static func newEpisodeIds(limit: Int = 30) -> [String] {
-        PodcastSections.newestPerShow(shows: PodcastShowSources.active() + CoListenedShows.shows(),
-                                      limit: limit)
+        newEpisodeIds(shows: PodcastShowSources.active() + CoListenedShows.shows(), limit: limit)
     }
+
+    /// The newest episode per show for given shows.
+    static func newEpisodeIds(shows: [PodcastShow], limit: Int) -> [String] {
+        newEpisodeBuilds += 1
+        return PodcastSections.newestPerShow(shows: shows, limit: limit)
+    }
+
+    /// How often the row was built, for the witness.
+    private(set) static var newEpisodeBuilds = 0
 
     /// A show's episodes in the order its page shows them, by its stored
     /// sort.
