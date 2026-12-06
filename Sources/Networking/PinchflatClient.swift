@@ -176,7 +176,8 @@ enum PinchflatSync {
             titles[feedURL] = title
             hiddenTitles = titles
         }
-        PodcastSubscriptions.shared.removeMirrored(feedURL: feedURL)
+        // The person's act: it may empty the list, the pass may not.
+        PodcastSubscriptions.shared.hideMirrored(feedURL: feedURL)
     }
 
     /// Un-hide re-admits the channel; the next mirror pass re-subscribes it

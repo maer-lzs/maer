@@ -1136,7 +1136,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// `removeMirrored` and stays refused.
     func hideMirrored(feedURL: String) {
         shows.removeAll { $0.feedURL == feedURL }
-        save()
+        save(emptying: .allowed)
     }
 
     /// `notesCloud: false` for removals a MECHANISM performs (a gpodder

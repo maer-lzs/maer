@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**A hidden channel stays hidden.** When you hid the only channel mirrored
+from a Pinchflat server, it came back after Mär restarted. It now stays
+gone.
+
 **Mär asks for a rating, at most once a year.** After you hear a book or a
 podcast episode to its end, Mär may ask you to rate it in the App Store.
 It asks later, when you are back on Home or in the library, never in the
