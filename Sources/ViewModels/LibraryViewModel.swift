@@ -1717,7 +1717,9 @@ final class LibraryViewModel: ObservableObject {
 
 
     private func openRows() async -> LibraryRowStore? {
-        if let rowsOpening { return await rowsOpening.value }
+        // An opening that gave nothing is asked again; before, it stayed and
+        // every later call got nothing for the rest of the process.
+        if let rowsOpening, let rows = await rowsOpening.value { return rows }
         let database = database
         let opening = Task<LibraryRowStore?, Never> {
             do {
@@ -1728,7 +1730,9 @@ final class LibraryViewModel: ObservableObject {
             }
         }
         rowsOpening = opening
-        return await opening.value
+        let rows = await opening.value
+        if rows == nil { rowsOpening = nil }
+        return rows
     }
 
     /// The cache from the rows, off-main: on an offline cold start this is
