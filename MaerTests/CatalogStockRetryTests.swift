@@ -101,7 +101,9 @@ struct CatalogStockRetryTests {
     @Test("every run asks the gap before it fetches", .needsTheSources)
     func theServiceAsksBeforeItFetches() throws {
         let text = try service()
-        let ensure = try body(of: "    func ensureStock(surface: String, archiveQuery: String?) async {", in: text)
+        // The top-up on cellular and the resumed popularity stand before the
+        // fetch, so the stretch read is longer than the default.
+        let ensure = try body(of: "    func ensureStock(surface: String, archiveQuery: String?) async {", in: text, length: 6_000)
         let asks = try #require(ensure.range(of: "CatalogStockRetry.load(surface: surface)"), "ensureStock does not read the gap")
         let fetch = try #require(ensure.range(of: "try await self.refresh(kept"))
         #expect(asks.lowerBound < fetch.lowerBound, "the gap is read after the fetch")

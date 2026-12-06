@@ -75,7 +75,10 @@ struct BookCleanupTests {
         for call in ["cleanupPerBookRows(", "cleanupPerBookKeys("] {
             #expect(code.components(separatedBy: call).count - 1 == 1, "\(call) stands outside the one cleanup")
         }
-        #expect(code.components(separatedBy: "cleanUpPerBook(full:").count - 1 == 2,
+        // Both load paths end in finishLoad, which calls the one cleanup.
+        #expect(code.components(separatedBy: "finishLoad(full:").count - 1 == 3,
+                "both load paths end in finishLoad")
+        #expect(code.components(separatedBy: "cleanUpPerBook(full:").count - 1 == 1,
                 "both load paths hand their full list to the one cleanup")
     }
 
