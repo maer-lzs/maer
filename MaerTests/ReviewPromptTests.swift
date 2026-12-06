@@ -199,14 +199,9 @@ struct ReviewPromptTests {
     }
 
     private static func swiftSources() throws -> [(path: String, text: String)] {
-        let root = SourceTree.root
-        let base = root.appendingPathComponent("Sources")
-        let enumerator = try #require(FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil))
-        var found: [(String, String)] = []
-        for case let url as URL in enumerator where url.pathExtension == "swift" {
-            let relative = "Sources/" + url.path.dropFirst(base.path.count + 1)
-            found.append((relative, try String(contentsOf: url, encoding: .utf8)))
-        }
-        return found.sorted { $0.0 < $1.0 }
+        try SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources"))
+            .filter { $0.pathExtension == "swift" }
+            .map { (SourceTree.relativePath(of: $0), try SourceTree.text($0)) }
+            .sorted { $0.0 < $1.0 }
     }
 }
