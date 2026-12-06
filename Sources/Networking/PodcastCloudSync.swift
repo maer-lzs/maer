@@ -135,7 +135,10 @@ final class PodcastCloudSync {
     /// always, on the tick only when the carrier's cadence is due. The pot
     /// is no longer written as an answer to foreign changes, so this is
     /// the one sender while playing.
-    func sendState(changedId id: String, deliberate: Bool, nowMs: Double = Date().timeIntervalSince1970 * 1000) {
+    /// `epoch` is the owner epoch the sender's stand was taken under
+    /// (`ListeningStore.ownerEpoch`). Not read yet.
+    func sendState(changedId id: String, deliberate: Bool, epoch: Int? = nil,
+                   nowMs: Double = Date().timeIntervalSince1970 * 1000) {
         guard CloudSendRules.shouldSend(deliberate: deliberate, lastSentAtMs: lastSendAtMs, nowMs: nowMs,
                                         cadenceSeconds: carrier.sendCadenceSeconds) else { return }
         lastSendAtMs = nowMs

@@ -94,6 +94,29 @@ struct StandCarrierTests {
         #expect(carrier.writes.last?.upserts[id]?[0] == 0)
     }
 
+    @Test("a send of a stand taken under the account before writes nothing: no zero over the new account's stand") @MainActor
+    func aSendOfTheAccountBeforeWritesNothing() {
+        let restoreSwitch = SyncSwitchProbe.armOn()
+        defer { restoreSwitch() }
+        let carrier = RecordingCarrier()
+        let sync = PodcastCloudSync(carrier: carrier)
+        let id = "rss:standcarrier:\(UUID().uuidString)"
+        defer { ListeningStore.clearBackup(id) }
+        // The new account's pot holds the episode, this stock not (yet).
+        carrier.held[id] = [900, Date().timeIntervalSince1970 * 1000, 3_600]
+        let now = ListeningStore.ownerEpoch()
+        sync.sendState(changedId: id, deliberate: true, epoch: now &+ 1)
+        #expect(carrier.writes.isEmpty, "the send of the account before wrote over the new account's stand")
+        sync.sendState(changedId: id, deliberate: true, epoch: now)
+        #expect(carrier.writes.count == 1, "the precondition: a send of this epoch writes, here the explicit zero")
+    }
+
+    @Test("the player hands its epoch to the send of the pot", .needsTheSources)
+    func thePlayerHandsItsEpoch() throws {
+        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"))
+        #expect(text.contains("PodcastCloudSync.shared.sendState(changedId: item.id, deliberate: deliberate, epoch: standEpoch)"))
+    }
+
     @Test("the send gate sits in the runner: within the carrier's cadence the tick does not send, an occasion always does") @MainActor
     func theSendGateIsTheRunners() {
         let restoreSwitch = SyncSwitchProbe.armOn()
