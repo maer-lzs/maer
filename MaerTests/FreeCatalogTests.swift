@@ -625,6 +625,25 @@ struct FreeCatalogSelectionTests {
         #expect(!code.contains("seconds(file.length)"), "the track list reads the length another way again")
     }
 
+    @Test("a write leaves out what no longer answers, with a rolling span too: an entry past its span goes")
+    func aWriteDropsWhatNoLongerAnswers() throws {
+        let suite = "resolution-prune-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ResolutionCacheStore<Double>(key: "pruneRuntimes")
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        store.store(.found(1), for: "old", defaults: defaults, now: start)
+        store.store(.absent, for: "none", defaults: defaults, now: start)
+        store.store(.found(2), for: "ruled", rule: "rule-1", defaults: defaults, now: start)
+        store.store(.found(3), for: "new", rule: "rule-2", defaults: defaults, now: start.addingTimeInterval(31 * 24 * 3600))
+        let raw = try #require(defaults.data(forKey: "pruneRuntimes"))
+        let kept = try JSONDecoder().decode([String: ResolutionCacheStore<Double>.Stored].self, from: raw)
+        #expect(kept["old"] == nil, "an entry past its span stayed in the blob for good")
+        #expect(kept["none"] == nil)
+        #expect(kept["ruled"] == nil)
+        #expect(kept["new"] != nil)
+    }
+
     @Test("the shared resolution cache never stores a FAILED lookup")
     func resolutionCacheRule() {
         let suite = "resolution-cache-\(UUID().uuidString)"
