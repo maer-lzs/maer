@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**In the car, a show you have not followed keeps its own order.** The
+episode list of a show you only listened to in the car used the sort of
+followed shows. It now uses the sort you set on that show's page.
+
 **A server address in capitals signs in.** An address typed as
 „HTTPS://…“ got a second scheme in front of it and could not be reached.
 The scheme is now recognised in any case.

@@ -153,16 +153,7 @@ struct PodcastShowView: View {
 
     /// A show's episodes in the page's order; the car asks the same.
     static func ordered(_ show: PodcastShow, newestFirst: Bool) -> [LibraryItem] {
-        let items = show.episodes.map { podcastLibraryItem(show: show, episode: $0) }
-        let chronological = items.sorted { a, b in
-            let da = a.addedAt ?? 0, db = b.addedAt ?? 0
-            return newestFirst ? da > db : da < db
-        }
-        // Container feeds (the radio-play pools) interleave many
-        // works. The parts of one work become a contiguous block, ascending
-        // inside, positioned where the block's first part already stood.
-        // Below the density threshold nothing moves at all.
-        return PodcastWorkOrder.ordered(chronological, newestFirst: newestFirst) { $0.title }
+        PodcastEpisodeOrder.ordered(show, newestFirst: newestFirst)
     }
 
     /// What the list shows. The filter's edge is "counts as played"

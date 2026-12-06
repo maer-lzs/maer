@@ -110,8 +110,8 @@ enum SharedRows {
     /// A show's episodes in the order its page shows them, by its stored
     /// sort.
     static func showEpisodes(_ show: PodcastShow) -> [LibraryItem] {
-        let preferences = PodcastShowPreferences.load(showId: show.id, mode: .subscribed)
-        return PodcastShowView.ordered(show, newestFirst: preferences.newestFirst)
+        let preferences = PodcastShowPreferences.load(showId: show.id, mode: PodcastEpisodeOrder.mode(of: show))
+        return PodcastEpisodeOrder.ordered(show, newestFirst: preferences.newestFirst)
     }
 
     /// The music tab's "Recently Played": the server's history and the
