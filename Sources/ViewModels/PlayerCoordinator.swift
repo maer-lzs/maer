@@ -838,10 +838,15 @@ final class PlayerCoordinator: ObservableObject {
         }
     }
 
-    /// Whether an open of the advance started its title.
+    /// Whether an open of the advance started its title: the title itself
+    /// is active, a load is on its way, or a newer title took over the
+    /// session. The old title left standing by an open that refused before
+    /// it took it down is no start, and counted as one.
     nonisolated static func started(_ itemId: String, activeBefore: String?, activeAfter: String?,
                                     loading: Bool) -> Bool {
-        activeAfter != nil || loading
+        if activeAfter == itemId || loading { return true }
+        guard let activeAfter else { return false }
+        return activeAfter != activeBefore
     }
 
     /// Whether the way back reached the earlier title: only when it is the

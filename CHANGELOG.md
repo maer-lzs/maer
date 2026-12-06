@@ -68,6 +68,10 @@ in once more. It no longer does.
 the earlier song failed to open, it disappeared from the way back and
 the song you were on moved in your queue. Both now stay as they were.
 
+**Playing on skips a title that cannot start.** When the next title in a
+list could not be opened, playback could stop there instead of moving on
+to the one after it. It now moves on.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.
