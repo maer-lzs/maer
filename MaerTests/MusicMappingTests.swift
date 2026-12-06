@@ -48,6 +48,20 @@ struct MusicMappingTests {
 
 /// Portrait chain (pure): conservative MB search, Wikidata relation, P18.
 struct ArtistPortraitLookupTests {
+    @Test("the portrait chain asks MusicBrainz and Wikidata, so it runs only with both sources on")
+    func theChainNeedsBothSources() {
+        #expect(ArtistPortraitLookup.chainAllowed(musicBrainzOn: true, wikimediaOn: true))
+        #expect(!ArtistPortraitLookup.chainAllowed(musicBrainzOn: true, wikimediaOn: false), "Wikimedia off, and Wikidata was asked")
+        #expect(!ArtistPortraitLookup.chainAllowed(musicBrainzOn: false, wikimediaOn: true))
+    }
+
+    @Test("the service asks the rule with both switches before the chain", .needsTheSources)
+    func theServiceAsksTheRule() throws {
+        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/ArtistPortraitService.swift"))
+        #expect(text.contains("guard ArtistPortraitLookup.chainAllowed(musicBrainzOn: AppStorageKeys.musicArtistImagesOnlineValue,"))
+        #expect(text.contains("wikimediaOn: AppStorageKeys.radioLogoChainEnabledValue) else { return nil }"))
+    }
+
     @Test("Unique strong hit only — ambiguity yields nil")
     func conservativeSearch() {
         let hit = MBArtistHit(id: "mb-1", name: "Kraftwerk", score: 100)
