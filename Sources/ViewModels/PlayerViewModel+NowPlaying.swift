@@ -399,6 +399,7 @@ extension PlayerViewModel {
                     guard let self, self.isLiveStream else { return }
                     self.artworkImage = image
                     self.stationArtwork = image
+                    self.stationArtworkItemId = stationID
                     self.updateNowPlayingInfo()
                     // The widget shows the station's picture the player
                     // shows, not the small favicon behind its cover address.

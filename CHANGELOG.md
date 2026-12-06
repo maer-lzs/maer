@@ -32,6 +32,10 @@ said it had taken the position from the server. It no longer does.
 from the lock screen, the jump back asked the same question again. It
 now goes back without asking.
 
+**A radio station keeps its logo after a reconnect.** When a station's
+stream stalled and Mär reconnected, the lock screen and the widget lost
+the station's logo. It now stays.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.

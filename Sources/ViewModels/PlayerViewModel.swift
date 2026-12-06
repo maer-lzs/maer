@@ -359,8 +359,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// The station whose picture `stationArtwork` is.
     var stationArtworkItemId: String?
 
-    /// Whether a rebuilt queue keeps the station's picture.
-    nonisolated static func keepsStationArtwork(of artworkItemId: String?, for itemId: String?) -> Bool { false }
+    /// Whether a rebuilt queue keeps the station's picture: only for the
+    /// same station. The picture is loaded on a change of title, so the
+    /// rebuild after a stall cleared it for good.
+    nonisolated static func keepsStationArtwork(of artworkItemId: String?, for itemId: String?) -> Bool {
+        artworkItemId != nil && artworkItemId == itemId
+    }
 
     /// All tracks of the book, sorted. Exactly one for a normal M4B book,
     /// several for multi-file books.
@@ -1168,7 +1172,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         itemTrackIndex.removeAll()
         icyStreamTitle = nil   // never carry a song title across items
         icySongArtwork = nil   // nor its resolved cover
-        stationArtwork = nil   // the next station loads its own logo
+        // The next station loads its own logo; the same one keeps it.
+        if !Self.keepsStationArtwork(of: stationArtworkItemId, for: item?.id) { stationArtwork = nil }
         queueAppendIndex = tracks.count
         waitsForPlannedTrack = false
         // A track that cannot be built (no address, a sign-in that cannot be
