@@ -25,31 +25,44 @@ nonisolated enum SecondaryShelf {
 
     /// The entries of this round. `owners` names the source of each entry
     /// of `previous`, so the books of a source that failed are found there.
+    /// The sources are asked at once and their entries joined in their
+    /// order: asked one after the other, an unreachable source held the
+    /// shown library up to its time limit.
     static func entries(of sources: [Source], previous: [LibraryEntry],
                         owners: [String: String]) async -> [LibraryEntry] {
         var known: [String: BookProgress] = [:]
         for entry in previous { if let progress = entry.progress { known[entry.id] = progress } }
-        var entries: [LibraryEntry] = []
-        for source in sources {
-            let items: [LibraryItem]
-            do {
-                items = try await source.items()
-            } catch {
+        let progressKnown = known
+        let parts = await withTaskGroup(of: (Int, [LibraryEntry]).self) { group in
+            for (index, source) in sources.enumerated() {
                 let kept = previous.filter { owners[$0.id] == source.key }
-                Logger.library.error("LIBRARY secondary items failed source=\(source.key, privacy: .public) kept=\(kept.count): \(FailureReason.of(error), privacy: .public)")
-                entries += kept
-                continue
+                group.addTask { (index, await entries(of: source, known: progressKnown, kept: kept)) }
             }
-            let fetched: [String: BookProgress]?
-            do {
-                fetched = try await source.progress()
-            } catch {
-                Logger.library.error("LIBRARY secondary progress failed, last known kept: \(FailureReason.of(error), privacy: .public)")
-                fetched = nil
-            }
-            let progress = ProgressAnswer.of(fetched, known: known)
-            entries += items.map { LibraryEntry(item: $0, progress: progress[$0.id]) }
+            var collected: [(Int, [LibraryEntry])] = []
+            for await part in group { collected.append(part) }
+            return collected
         }
-        return entries
+        return parts.sorted { $0.0 < $1.0 }.flatMap(\.1)
+    }
+
+    /// One source's entries; on a failed fetch the entries it held before.
+    private static func entries(of source: Source, known: [String: BookProgress],
+                                kept: [LibraryEntry]) async -> [LibraryEntry] {
+        let items: [LibraryItem]
+        do {
+            items = try await source.items()
+        } catch {
+            Logger.library.error("LIBRARY secondary items failed source=\(source.key, privacy: .public) kept=\(kept.count): \(FailureReason.of(error), privacy: .public)")
+            return kept
+        }
+        let fetched: [String: BookProgress]?
+        do {
+            fetched = try await source.progress()
+        } catch {
+            Logger.library.error("LIBRARY secondary progress failed, last known kept: \(FailureReason.of(error), privacy: .public)")
+            fetched = nil
+        }
+        let progress = ProgressAnswer.of(fetched, known: known)
+        return items.map { LibraryEntry(item: $0, progress: progress[$0.id]) }
     }
 }

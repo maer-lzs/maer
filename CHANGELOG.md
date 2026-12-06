@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**The library appears faster with several sources.** Mär asked its further
+book sources one after the other, so one that could not be reached held
+up the whole library. They are now asked at the same time.
+
 **No more cellular question for the daily catalogue update.** On mobile
 data the daily top-up of a catalogue you already have asked as if it
 were the whole download. It now waits for Wi-Fi and the catalogue stays
