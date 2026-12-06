@@ -9,7 +9,7 @@ import Foundation
 /// sheet appears and never tells whether the person rated, so the app keeps
 /// its own limit: at most once in 365 days from the last showing.
 ///
-/// Decided for 3.11: the trigger is a book or a podcast episode heard to its
+/// The trigger is a book or a podcast episode heard to its
 /// natural end; that only marks the prompt as due. It is shown at the next
 /// quiet moment in the foreground on Start or in the library, only in the
 /// production environment, and only when Mär was in use on at least 7 of the
