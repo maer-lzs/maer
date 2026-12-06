@@ -1006,7 +1006,9 @@ final class PlayerCoordinator: ObservableObject {
         advanceAfterFinish(finishedItemId: entryId)
     }
 
-    private func advanceAfterFinish(finishedItemId: String) {
+    /// `resolved` and `leftLists`: a caller that already asked the advance
+    /// and left the lists hands that on, so the question is answered once.
+    private func advanceAfterFinish(finishedItemId: String, resolved: LibraryItem?? = nil, leftLists: Bool = false) {
         // The next book of a finished series downloads on its switch.
         if MediaFamily.of(finishedItemId) == .book {
             Task { await AudiobookPreloader.run(finished: finishedItemId) }
@@ -1015,7 +1017,7 @@ final class PlayerCoordinator: ObservableObject {
         // Invariant "heard = flies out": the finished item leaves both lists.
         // It was already removed when it started, but a restored-session item
         // (never opened via `open`) would otherwise linger.
-        leaveBothLists(finishedItemId)
+        if !leftLists { leaveBothLists(finishedItemId) }
         // The natural finish is a truth change the mounted Continue rows must
         // see WITHOUT a tab switch. One deliberate bump; every surface
         // recomputes through its existing scope/revision.
@@ -1035,7 +1037,7 @@ final class PlayerCoordinator: ObservableObject {
         // ONE rule shared with the player's what-plays-next line. The jump
         // preserves the context: an advance is consumption, never a fresh
         // user intent.
-        guard let next = resolveAdvance(after: finishedItemId) else {
+        guard let next = resolved ?? resolveAdvance(after: finishedItemId) else {
             reloadMusopen(after: finishedItemId)
             return
         }
@@ -1250,11 +1252,14 @@ final class PlayerCoordinator: ObservableObject {
         // Out of both lists FIRST, so the question below never answers the
         // finished title itself.
         leaveBothLists(itemId)
-        if resolveAdvance(after: itemId) == nil {
+        // One answer to the question, handed on: the end of the title asked
+        // and left the lists a second time.
+        let next = resolveAdvance(after: itemId)
+        if next == nil {
             viewModel = nil
             activeItem = nil
         }
-        advanceAfterFinish(finishedItemId: itemId)
+        advanceAfterFinish(finishedItemId: itemId, resolved: .some(next), leftLists: true)
     }
 
     /// The title a skip goes to: the first entry of the orders that can start
