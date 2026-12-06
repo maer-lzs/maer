@@ -233,6 +233,9 @@ final class GlobalSearchModel: ObservableObject {
         }
     }
 
+    /// The search the person sent or whose hit they chose.
+    func commitQuery() {}
+
     private func run(query: String, activeTab: MediaType) async {
         RecentSearches.record(query)   // an executed search is a recent one
         isSearching = true
