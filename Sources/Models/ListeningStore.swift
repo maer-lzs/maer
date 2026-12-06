@@ -82,12 +82,14 @@ nonisolated enum ListeningStore {
         /// Rows of the table that did not read (no id, no position, no
         /// moment); zero for the old keys.
         var skippedRows = 0
-        /// The stand rows among them that carry their id, as they lie.
-        /// Empty shell.
+        /// The stand rows among them that carry their id, as they lie: no
+        /// account is written in a row, so at a change of account they rest
+        /// with the account they came from (`Resting.rawRows`).
         var rawRows: [RawStand] = []
     }
 
-    /// A stand row that does not read, as text, by its id. Empty shell.
+    /// A stand row that does not read, as text, by its id: what the table
+    /// holds, so it can go back as it lay.
     struct RawStand: Codable, Equatable, Sendable {
         var itemId: String
         var position: String?
@@ -177,6 +179,7 @@ nonisolated enum ListeningStore {
             if let old = first.flushed[id], old.count >= 2, old[1] >= entry[1] { continue }
             out.flushed[id] = entry
         }
+        out.rawRows = first.rawRows + second.rawRows
         return out
     }
 
@@ -727,8 +730,23 @@ nonisolated enum ListeningStore {
     struct Resting: Codable, Equatable, Sendable {
         var backups: [String: [Double]] = [:]
         var flushed: [String: [Double]] = [:]
-        /// Empty shell.
+        /// Stand rows that did not read, resting with this account. A rest
+        /// of the older form has none; a raw part this build cannot read is
+        /// skipped, never the whole rest.
         var rawRows: [RawStand] = []
+
+        init(backups: [String: [Double]] = [:], flushed: [String: [Double]] = [:], rawRows: [RawStand] = []) {
+            self.backups = backups
+            self.flushed = flushed
+            self.rawRows = rawRows
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            backups = try container.decodeIfPresent([String: [Double]].self, forKey: .backups) ?? [:]
+            flushed = try container.decodeIfPresent([String: [Double]].self, forKey: .flushed) ?? [:]
+            rawRows = (try? container.decodeIfPresent([RawStand].self, forKey: .rawRows)) ?? []
+        }
     }
 
     /// Counts the hand-overs of the stock to another account. A playback
@@ -823,7 +841,8 @@ nonisolated enum ListeningStore {
         stocks.withLock { all in
             all[owner].map { stock in
                 Resting(backups: stock.backups.filter { travels($0.key) },
-                        flushed: stock.flushed.filter { travels($0.key) })
+                        flushed: stock.flushed.filter { travels($0.key) },
+                        rawRows: stock.rawRows.filter { travels($0.itemId) })
             }
         }
     }
@@ -831,7 +850,8 @@ nonisolated enum ListeningStore {
     static func resting(where travels: (String) -> Bool, in defaults: UserDefaults = .standard) -> Resting {
         withStock(defaults) { stock in
             Resting(backups: stock.backups.filter { travels($0.key) },
-                    flushed: stock.flushed.filter { travels($0.key) })
+                    flushed: stock.flushed.filter { travels($0.key) },
+                    rawRows: stock.rawRows.filter { travels($0.itemId) })
         }
     }
 
@@ -873,6 +893,10 @@ nonisolated enum ListeningStore {
                 stock.flushed[id] = entry
                 flushed.append((id, entry))
             }
+            // The raw rows go with the account they came from, and those of
+            // the account that comes return, never over an entry it holds.
+            stock.rawRows = stock.rawRows.filter { !travels($0.itemId) }
+                + (incoming?.rawRows ?? []).filter { travels($0.itemId) && stock.backups[$0.itemId] == nil }
             // The epoch moves in the same lock as the swap: a write that asks
             // for the epoch under this lock sees either both or neither.
             ownerEpochs.withLock { $0[ObjectIdentifier(defaults), default: 0] += 1 }

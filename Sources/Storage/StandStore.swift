@@ -136,6 +136,22 @@ actor StandStore {
                     started_form = excluded.started_form
                 """, values))
         }
+        // Raw rows of the account that comes, as they lay, never over a row
+        // it holds readable; a raw row of the account that leaves went with
+        // the deletions above, since the stock does not hold it.
+        var rawSkipped = 0
+        for row in raw where travels(row.itemId) && backups[row.itemId] == nil {
+            guard let position = row.position, let updated = row.updatedAtMs else { rawSkipped += 1; continue }
+            let duration: SQLiteValue = row.duration.map { SQLiteValue.text($0) } ?? SQLiteValue.null
+            let form: SQLiteValue = row.form.map { SQLiteValue.text($0) } ?? SQLiteValue.null
+            let values: [SQLiteValue] = [.text(row.itemId), .text(position), .text(updated), duration, form]
+            statements.append(.init("""
+                INSERT INTO stand (item_id, position, updated_at_ms, duration, started_form) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(item_id) DO NOTHING
+                """, values))
+        }
+        if rawSkipped > 0 { Logger.library.error("STAND raw rows without position or moment not written=\(rawSkipped)") }
+        if !raw.isEmpty { Logger.library.notice("STAND raw rows carried=\(raw.count)") }
         for id in flushedIds where travels(id) && (flushed[id]?.count ?? 0) < 2 {
             statements.append(.init("DELETE FROM stand_flushed WHERE item_id = ?", [.text(id)]))
         }
@@ -166,6 +182,22 @@ actor StandStore {
         }
         Self.sayRowsSkipped(skipped, by: "all")
         return out
+    }
+
+    /// A row that does not read, as text, when it carries its id; a row
+    /// without an id cannot be addressed and stays counted only.
+    nonisolated static func rawStand(from row: [String: SQLiteValue]) -> ListeningStore.RawStand? {
+        guard let id = row["item_id"]?.string, !id.isEmpty else { return nil }
+        func text(_ column: String) -> String? {
+            switch row[column] {
+            case .text(let value): return value
+            case .real(let value): return String(value)
+            case .integer(let value): return String(value)
+            default: return nil
+            }
+        }
+        return ListeningStore.RawStand(itemId: id, position: text("position"), updatedAtMs: text("updated_at_ms"),
+                                       duration: text("duration"), form: text("started_form"))
     }
 
     /// A row that does not read (SQLite keeps text in a `REAL` column, and a
@@ -224,8 +256,16 @@ actor StandStore {
             .compactMap { $0["name"]?.string })
         if tables.contains("stand") {
             for row in try reader.query("SELECT item_id, position, updated_at_ms, duration, started_form FROM stand") {
-                if let stand = stand(from: row) { stock.backups[stand.itemId] = stand.entry } else { stock.skippedRows += 1 }
+                if let stand = stand(from: row) {
+                    stock.backups[stand.itemId] = stand.entry
+                } else {
+                    stock.skippedRows += 1
+                    // Kept as it lies, by its id: it rests with the account it
+                    // came from at a change of account (`RawStand`).
+                    if let raw = rawStand(from: row) { stock.rawRows.append(raw) }
+                }
             }
+            stock.rawRows.sort { $0.itemId < $1.itemId }
         }
         if tables.contains("stand_flushed") {
             for row in try reader.query("SELECT item_id, position, flushed_at_ms FROM stand_flushed") {
