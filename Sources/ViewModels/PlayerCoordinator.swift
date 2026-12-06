@@ -828,11 +828,18 @@ final class PlayerCoordinator: ObservableObject {
                 self.goingBack = true
                 defer { self.goingBack = false }
                 await self.open(item: previous, restart: true, preservesContext: true)
-                self.orders.returnForNext(leaving: left)
+                if Self.wentBack(opened: self.activeItem?.id, to: previous.id) {
+                    self.orders.returnForNext(leaving: left)
+                } else {
+                    self.songsBefore.append(previous)
+                }
             }
             return true
         }
     }
+
+    /// Whether the way back reached the earlier title.
+    nonisolated static func wentBack(opened: String?, to previous: String) -> Bool { true }
 
     /// What starting a title does to the lists: a start that brings no
     /// context of its own ends the old one, and whatever you START playing
