@@ -1131,6 +1131,14 @@ final class PodcastSubscriptions: ObservableObject {
         save()
     }
 
+    /// The person hid a mirrored channel: their own act, like an unsubscribe,
+    /// so this one write may empty the list. The mirror pass removes through
+    /// `removeMirrored` and stays refused.
+    func hideMirrored(feedURL: String) {
+        shows.removeAll { $0.feedURL == feedURL }
+        save()
+    }
+
     /// `notesCloud: false` for removals a MECHANISM performs (a gpodder
     /// server drop): the account's family carries the person's decisions
     /// only, and a tombstone written by mechanics would bury the feed on
