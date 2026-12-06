@@ -82,6 +82,18 @@ nonisolated enum ListeningStore {
         /// Rows of the table that did not read (no id, no position, no
         /// moment); zero for the old keys.
         var skippedRows = 0
+        /// The stand rows among them that carry their id, as they lie.
+        /// Empty shell.
+        var rawRows: [RawStand] = []
+    }
+
+    /// A stand row that does not read, as text, by its id. Empty shell.
+    struct RawStand: Codable, Equatable, Sendable {
+        var itemId: String
+        var position: String?
+        var updatedAtMs: String?
+        var duration: String?
+        var form: String?
     }
 
     /// Set in the defaults once the table holds the whole stock.
@@ -715,6 +727,8 @@ nonisolated enum ListeningStore {
     struct Resting: Codable, Equatable, Sendable {
         var backups: [String: [Double]] = [:]
         var flushed: [String: [Double]] = [:]
+        /// Empty shell.
+        var rawRows: [RawStand] = []
     }
 
     /// Counts the hand-overs of the stock to another account. A playback
