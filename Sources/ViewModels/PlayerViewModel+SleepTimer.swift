@@ -21,9 +21,12 @@ extension PlayerViewModel {
         player?.volume = volume
     }
 
-    /// The volume of the sleep fade for what is left.
+    /// The volume of the sleep fade for what is left: inside the fade it
+    /// follows what is left, outside it is full again. What is left can
+    /// grow (a jump back in the modes until a chapter or track ends), and
+    /// the volume then stayed as low as the fade had set it.
     nonisolated static func sleepFadeVolume(remaining: Double, fade: Double) -> Float? {
-        guard remaining < fade else { return nil }
+        guard remaining < fade else { return 1 }
         return Float(max(0, remaining / fade))
     }
 
