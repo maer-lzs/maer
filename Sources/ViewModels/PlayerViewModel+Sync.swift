@@ -395,6 +395,9 @@ extension PlayerViewModel {
     func cancelLockscreenJump() {
         guard let jump = suspiciousLockscreenJump else { return }
         suspiciousLockscreenJump = nil
+        // The jump back is the person's answer, not a new suspicious jump:
+        // as long as the one before, it asked a second time.
+        suppressConflictForNextSync = true
         Task { await seek(to: jump.beforeTime, userInitiated: false) }
     }
 

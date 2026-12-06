@@ -28,6 +28,10 @@ before. Both now follow what is loaded.
 title started where this device had last saved it, the player still
 said it had taken the position from the server. It no longer does.
 
+**Cancelling a large jump asks once.** When you cancelled a large jump
+from the lock screen, the jump back asked the same question again. It
+now goes back without asking.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.
