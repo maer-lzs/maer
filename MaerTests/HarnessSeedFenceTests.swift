@@ -105,6 +105,28 @@ struct HarnessSeedFenceTests {
         #expect(travelling.map(\.id) == ["radio:manual:swr3"])
     }
 
+    @Test("a seed dropped in a round leaves its tombstone in the document, also when the round writes other things") @MainActor
+    func aDroppedSeedLeavesItsTombstone() throws {
+        let suiteName = "seed-tombstone-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let cloud = InMemoryCloudStore()
+        let seedKey = UserChoiceCatalog.recentStationPrefix + "radio:rb:seed-9"
+        cloud.set([seedKey: UserChoiceEntry(value: .double(500), t: 500).plist], forKey: UserChoiceCloudSync.blobKey)
+        // Something of this device's own that the round pushes, so the
+        // round writes the document it holds.
+        let own = RadioStation(id: "radio:manual:own-7", name: "Own", streamURL: "https://own.example/stream")
+        RadioStore.addManual(own, defaults: defaults)
+        let sync = UserChoiceCloudSync(defaults: defaults, cloud: cloud, syncEnabled: { true },
+                                       now: { 1_000 }, idFormSettled: { true })
+        sync.reconcile()
+        let blob = cloud.dictionary(forKey: UserChoiceCloudSync.blobKey) ?? [:]
+        #expect(blob[UserChoiceCatalog.manualStationPrefix + own.id] != nil, "the precondition: the round pushed the own station")
+        let seed = try #require(blob[seedKey] as? [String: Any], "the seed's entry is gone from the document")
+        #expect(seed["v"] == nil, "the round wrote the seed back over its tombstone")
+        #expect((seed["t"] as? Double) == 1_000)
+    }
+
     @Test("A hand-entered station travels as its own statement, the removal as a tombstone") @MainActor
     func manualStationsTravelElementWise() {
         let suiteName = "manual-travel-\(UUID().uuidString)"
