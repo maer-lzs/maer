@@ -36,6 +36,10 @@ now goes back without asking.
 stream stalled and Mär reconnected, the lock screen and the widget lost
 the station's logo. It now stays.
 
+**Listening time counts real time at every speed.** At 2× the statistics
+counted each minute of listening as two. They now count the time you
+actually listened.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.

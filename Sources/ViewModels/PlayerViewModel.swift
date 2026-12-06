@@ -1894,8 +1894,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     // MARK: - Zeit-Beobachtung
 
-    /// Listened seconds one tick of the time observer counts.
-    nonisolated static func listenedSecondsPerTick(rate: Float) -> Double { 1 }
+    /// Listened seconds one tick of the time observer counts: the observer
+    /// fires once per second of the title, so at another speed a tick is
+    /// 1/rate seconds of the clock. No rate counts as normal speed.
+    nonisolated static func listenedSecondsPerTick(rate: Float) -> Double {
+        rate > 0 ? 1 / Double(rate) : 1
+    }
 
     private func addTimeObserver() {
         guard let player else { return }
