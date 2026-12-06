@@ -75,11 +75,79 @@ final class BookmarkQueue {
     /// the server has not seen yet.
     private var readFailed = false
 
+    /// The queue as stored, rescued where it does not read. An aside an
+    /// earlier read left and no rescue took is rescued first, before a new
+    /// failure replaces it, and its entries come before the stored ones.
+    /// A queue that does not read lies aside whole (`CorruptStore.load`)
+    /// and is rescued entry by entry: what this build reads stays queued,
+    /// the rest is kept raw (`unreadableOps`). Every read tries those raw
+    /// entries again; one that reads now joins the queue once.
     func pendingOps() -> [Operation] {
+        let earlier = rescueAside()
         let outcome = CorruptStore.load([Operation].self, defaultsKey: opsKey,
                                         label: "bookmark queue")
         readFailed = outcome.blocksEmptySave
-        return outcome.value ?? []
+        var ops = outcome.value ?? []
+        var changed = false
+        if outcome.blocksEmptySave, let rescued = rescueAside() {
+            // Everything of the unreadable queue is kept, aside and raw;
+            // writing the rescued queue loses nothing.
+            ops = rescued
+            readFailed = false
+            changed = true
+        }
+        if let earlier {
+            ops = earlier.filter { !ops.contains($0) } + ops
+            changed = true
+        }
+        let remnants = unreadableOps()
+        var still: [Data] = []
+        for raw in remnants {
+            // bearable, because an entry that does not read stays kept raw and is tried on the next read
+            if let op = try? JSONDecoder().decode(Operation.self, from: raw) {
+                ops.append(op)
+            } else {
+                still.append(raw)
+            }
+        }
+        if changed || still.count != remnants.count { save(ops) }
+        if still.count != remnants.count {
+            AppStorageKeys.set(still.isEmpty ? nil : still, for: AppStorageKeys.unreadableBookmarkOps)
+        }
+        return ops
+    }
+
+    /// Rescues the queue lying aside unless this same one was rescued
+    /// before: its unreadable entries join the kept raw ones (a body that
+    /// is no list is kept whole), it is marked as rescued, and the sync
+    /// history says so once. Answers its readable entries, nil when there
+    /// was nothing new to rescue.
+    private func rescueAside() -> [Operation]? {
+        let defaults = AppStorageKeys.store
+        guard let raw = defaults.data(forKey: CorruptStore.asideKey(opsKey)) else { return nil }
+        let token = String(ContentToken.of([raw.base64EncodedString()]))
+        guard defaults.string(forKey: AppStorageKeys.rescuedBookmarkAside) != token else { return nil }
+        let rescue = Self.rescued(from: raw)
+        let kept = rescue?.unreadable ?? [raw]
+        if !kept.isEmpty {
+            AppStorageKeys.set(unreadableOps() + kept, for: AppStorageKeys.unreadableBookmarkOps)
+        }
+        AppStorageKeys.set(token, for: AppStorageKeys.rescuedBookmarkAside)
+        let ops = rescue?.ops ?? []
+        Logger.library.error("bookmark queue rescued: \(ops.count) entries read, \(kept.count) kept raw")
+        history.append(SyncHistory.entry(
+            service: .absProgress, direction: .up, counters: [], duration: 0,
+            guardNote: Self.rescueNote(read: ops.count, kept: kept.count),
+            deviceId: SyncHistoryStore.entryDeviceId))
+        return ops
+    }
+
+    /// The line of a rescue in the sync history. Pure.
+    nonisolated static func rescueNote(read: Int, kept: Int) -> String {
+        guard read > 0 else {
+            return String(localized: "The bookmark queue could not be read. Its bookmarks stay on this device and are not sent for now.")
+        }
+        return String(localized: "Part of the bookmark queue could not be read. \(read) bookmarks will be sent; \(kept) entries could not be read and stay on this device.")
     }
 
     private func save(_ ops: [Operation]) {
@@ -180,12 +248,28 @@ final class BookmarkQueue {
     /// their order, the unreadable ones raw, each on its own. Nil when the
     /// field is no list at all. Pure.
     nonisolated static func rescued(from data: Data) -> (ops: [Operation], unreadable: [Data])? {
-        nil
+        // bearable, because a body that is no JSON is no list and is kept whole by the caller
+        guard let entries = (try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])) as? [Any] else {
+            return nil
+        }
+        var ops: [Operation] = []
+        var unreadable: [Data] = []
+        for entry in entries {
+            // bearable, because an element of a parsed JSON list always serializes again
+            guard let raw = try? JSONSerialization.data(withJSONObject: entry, options: [.fragmentsAllowed]) else { continue }
+            // bearable, because an entry that does not read is kept raw
+            if let op = try? JSONDecoder().decode(Operation.self, from: raw) {
+                ops.append(op)
+            } else {
+                unreadable.append(raw)
+            }
+        }
+        return (ops, unreadable)
     }
 
     /// The entries this build could not read, raw, each on its own.
     func unreadableOps() -> [Data] {
-        []
+        AppStorageKeys.store.array(forKey: AppStorageKeys.unreadableBookmarkOps) as? [Data] ?? []
     }
 
     /// Whether a refused delete is done all the same: the server says the

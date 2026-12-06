@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Bookmarks waiting to be sent survive an entry Mär cannot read.** When
+one entry of the bookmark queue could not be read, for example after
+going back to an older version of the app, the whole queue was set aside
+and none of its bookmarks was sent. Now every bookmark Mär can read is
+sent, the unreadable entries stay on your device and are tried again
+later, and the sync history says so.
+
 **New episodes are announced even with an older date.** A new episode
 whose date lay before the newest one you had seen never got a
 notification. Mär now remembers which episodes a show carried, so every
