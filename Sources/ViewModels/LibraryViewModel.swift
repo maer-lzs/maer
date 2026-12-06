@@ -1140,8 +1140,12 @@ final class LibraryViewModel: ObservableObject {
         saveLibraryDiskCache(items: items, progress: progress)
     }
 
-    /// Whether a refresh may build and save after its waits.
-    nonisolated static func refreshStillHolds(startLibrary: String?, nowLibrary: String?, loadInFlight: Bool) -> Bool { true }
+    /// Whether a refresh may build and save after its waits: only for the
+    /// library it began with and while no full load runs. Otherwise the
+    /// answer of the library before went over the new one.
+    nonisolated static func refreshStillHolds(startLibrary: String?, nowLibrary: String?, loadInFlight: Bool) -> Bool {
+        startLibrary == nowLibrary && !loadInFlight
+    }
 
     /// ABS hardening (pure, tested): accept a silent foreground re-fetch only
     /// when it is not SMALLER than the cache. A partial/hiccuped answer must not

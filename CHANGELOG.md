@@ -81,6 +81,10 @@ Descending used to turn the whole list around: the volumes of a series ran
 from last to first and books without a series moved to the top. Now only
 the series change their order.
 
+**Switching libraries shows the new one.** A refresh of the library you
+just left could finish after the switch and show its books in the new
+library. It is now dropped.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.
