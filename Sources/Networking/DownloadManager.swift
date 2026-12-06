@@ -1392,6 +1392,10 @@ final class DownloadManager {
     /// freeze of many walks over every folder.
     func deleteDownloads(_ itemIds: Set<String>) {
         guard !itemIds.isEmpty else { return }
+        // A transfer still running for a deleted download stops first, as
+        // a cancel does: left alone it wrote and reported for a title that
+        // is gone.
+        for itemId in itemIds where controls[itemId] != nil { cancelDownload(itemId: itemId) }
         // A deleted download is no pause any more, also when the cleanup of
         // the automatic run deletes it: no record stays behind.
         Self.pausedByHand.subtract(itemIds)
