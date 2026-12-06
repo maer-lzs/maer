@@ -198,6 +198,23 @@ struct GutenbergDumpGapTests {
         #expect(log.starts.count == 1, "the run asked after its cancellation: \(log.starts.count)")
     }
 
+    @Test("a slice that does not open waits before it is asked again, as a server error does")
+    func aSliceThatDoesNotOpenWaits() async throws {
+        let (partial, folder) = try partial()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let pauses = Pauses()
+        let log = Tear.Log()
+        await #expect(throws: (any Error).self) {
+            _ = try await CatalogStockFetch.gutenbergStock(partial: partial, open: { request in
+                log.note(Tear.start(of: request))
+                throw URLError(.networkConnectionLost)
+            }, pause: counting(pauses))
+        }
+        #expect(log.starts.count == CatalogStockFetch.gutenbergSliceAttempts, "the precondition: the budget of attempts")
+        #expect(pauses.all == [.seconds(2), .seconds(4), .seconds(8)],
+                "four questions in a row without a gap: \(pauses.all)")
+    }
+
     @Test("a run without an error never waits")
     func aCleanRunNeverWaits() async throws {
         let file = try GutenbergDumpTests.excerpt()
