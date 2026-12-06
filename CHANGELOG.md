@@ -48,6 +48,10 @@ now fixed.
 of a LibriVox book could not be loaded once, the book kept the small
 picture until Mär was restarted. It is now loaded again next time.
 
+**Recent searches keep only what you searched for.** A pause while typing
+left half words like „Hörb“ in the list. Now only a search you send or
+whose result you open is kept.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.

@@ -233,11 +233,16 @@ final class GlobalSearchModel: ObservableObject {
         }
     }
 
-    /// The search the person sent or whose hit they chose.
-    func commitQuery() {}
+    /// The search the person sent or whose hit they chose is a recent one.
+    /// The search that runs after a pause in typing is not: it left every
+    /// stage of a word in the list.
+    func commitQuery() {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        RecentSearches.record(trimmed)
+    }
 
     private func run(query: String, activeTab: MediaType) async {
-        RecentSearches.record(query)   // an executed search is a recent one
         isSearching = true
         allSourcesFailed = false
         sections = []

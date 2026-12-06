@@ -427,6 +427,8 @@ struct SearchScreen: View {
 
     private func resultRow(_ result: SearchResult) -> some View {
         Button {
+            // Choosing a hit makes the search a recent one.
+            model.commitQuery()
             switch result.kind {
             // The page of the books tab, not a drill level of the search:
             // the drill was only rendered without a query, so a tap on a

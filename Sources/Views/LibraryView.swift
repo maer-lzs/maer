@@ -1256,6 +1256,7 @@ struct LibraryView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
+                .onSubmit { searchModel.commitQuery() }
         }
         .padding(.horizontal, 14)
         .frame(height: 56)
