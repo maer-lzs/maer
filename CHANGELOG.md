@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A device with a wrong clock no longer pauses your other devices.** When
+one device's clock ran ahead, its playback looked newer than any start on
+another device, so every play there paused again at once. Playback from a
+clock more than a minute and a half ahead is now ignored.
+
 **gpodder can be disconnected while signed in.** The gpodder settings now
 end with a Disconnect gpodder button whenever this device is signed in.
 Before, it only appeared while gpodder was paused after an account switch.

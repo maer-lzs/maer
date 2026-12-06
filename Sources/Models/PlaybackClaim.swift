@@ -87,8 +87,15 @@ nonisolated enum PlaybackClaimRules {
     /// final stand, and the takeover may come minutes later.
     static let positionValidSeconds: Double = 600
 
+    /// Younger than the freshness, and not from a clock that runs ahead:
+    /// a write or a play further ahead of this clock than the freshness
+    /// itself would stay fresh for as long as the clock is off and, with
+    /// its play in the future, pause every later start. A few seconds
+    /// ahead is the drift of two clocks and counts.
     static func isFresh(_ claim: PlaybackClaim, nowMs: Double) -> Bool {
-        nowMs - claim.t < freshSeconds * 1000
+        let window = freshSeconds * 1000
+        guard max(claim.t, claim.playTime) - nowMs <= window else { return false }
+        return nowMs - claim.t < window
     }
 
     /// Whether the heartbeat is due, or an event forces a write now. The
