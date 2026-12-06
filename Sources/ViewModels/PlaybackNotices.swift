@@ -153,8 +153,19 @@ final class PlaybackNotices: ObservableObject {
         append(notice, title: title)
         apply(.show(notice))
         guard shown == notice, NoticeRule.answer(notice.kind).pillExpires else { return }
-        later(expirySeconds) { [weak self] in self?.apply(.expired(notice)) }
+        // Only the timer of the latest showing ends it: the notice is a
+        // value without an identity, and the timer of an earlier showing
+        // ended the same notice shown again before its own time.
+        showing += 1
+        let thisShowing = showing
+        later(expirySeconds) { [weak self] in
+            guard let self, self.showing == thisShowing else { return }
+            self.apply(.expired(notice))
+        }
     }
+
+    /// Counts the showings of an expiring notice, see `show`.
+    private var showing = 0
 
     /// The player waits on the stream, or no longer does. The model only
     /// says so; the hint comes from here once the wait has lasted the rule's
