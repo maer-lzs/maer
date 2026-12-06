@@ -248,6 +248,11 @@ final class CloudKitStandCarrier: StandCarrier {
         var tombstones = 0
         var deleted = 0
         var more = true
+        // A pull from the start names no deletions: what was deleted is
+        // simply not among the records. So it builds the image anew and
+        // replaces the one held at its end; merged into it, a record
+        // deleted while the token was stale stayed for good.
+        var fromStart: [String: [Double]]? = token == nil ? [:] : nil
         while more {
             let page: CloudStandChanges
             do {
@@ -255,6 +260,7 @@ final class CloudKitStandCarrier: StandCarrier {
             } catch let failure as CloudStandFailure where failure == .tokenExpired {
                 token = nil
                 defaults.removeObject(forKey: Self.tokenKey)
+                fromStart = [:]
                 Logger.library.notice("STAND cloud token expired, fetching from the start by=\(caller, privacy: .public)")
                 continue
             } catch {
@@ -263,6 +269,7 @@ final class CloudKitStandCarrier: StandCarrier {
             }
             for record in page.changed {
                 mirror[record.itemId] = record.entry
+                fromStart?[record.itemId] = record.entry
                 changed += 1
                 if record.tombstone { tombstones += 1 }
             }
@@ -275,6 +282,13 @@ final class CloudKitStandCarrier: StandCarrier {
             }
             token = page.token
             more = page.moreComing
+        }
+        if var whole = fromStart {
+            // What this device still has to send stays in the image.
+            for (id, entry) in queue { whole[id] = entry }
+            for id in queuedRemovals { whole[id] = nil }
+            deleted += mirror.keys.filter { whole[$0] == nil }.count
+            mirror = whole
         }
         // The fold is done only when the cloud has taken all of it: while
         // anything is still queued (a schema not yet in production, a
