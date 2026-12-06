@@ -56,7 +56,12 @@ struct ImportZeroTests {
     @Test("the preview and the result ask the rule and say the sentence, in every language of the catalogue", .needsTheSources)
     func theSheetSaysWhy() throws {
         let sheet = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/ForeignImportSheet.swift")
-        #expect(sheet.components(separatedBy: "ForeignImportPreview.namesNoFollowedShow(").count - 1 >= 2)
+        // One component says it in both places: the rule, the sentence and
+        // its identifier stand once, the component is used twice.
+        #expect(sheet.components(separatedBy: "ForeignImportPreview.namesNoFollowedShow(").count - 1 == 1)
+        #expect(sheet.components(separatedBy: "Text(\"The file names").count - 1 == 1)
+        #expect(sheet.components(separatedBy: "\"foreign-import-none-followed\"").count - 1 == 1)
+        #expect(sheet.components(separatedBy: "NoneFollowedLine(feeds:").count - 1 == 2)
         let key = "The file names %lld shows, but none of them is followed there. Nothing was subscribed; listening progress is applied once you follow a show."
         let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
         let catalog = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
