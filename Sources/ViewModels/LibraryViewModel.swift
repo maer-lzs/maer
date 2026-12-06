@@ -1169,13 +1169,20 @@ final class LibraryViewModel: ObservableObject {
     /// Purely local. Rebuild from what is already loaded, no server round trip
     /// for a decision the user just made on this device.
     func refreshContinueRows() async {
+        // A newer rebuild parked behind a running one keeps its items; the
+        // event only merges its progress. Rebuilt from the running one's
+        // items, it replaced the parked newer list with the older one.
+        if let parked = pendingRebuild {
+            pendingRebuild = (parked.items, Self.progressMerged(parked.progress, newer: lastProgress))
+            return
+        }
         await rebuild(items: cachedItems, progress: lastProgress)
     }
 
-    /// Two states of progress, merged.
+    /// Two states of progress, merged entry by entry, the newer one winning.
     nonisolated static func progressMerged(_ base: [String: BookProgress],
                                            newer other: [String: BookProgress]) -> [String: BookProgress] {
-        base
+        base.merging(other) { kept, offered in offered.lastUpdate > kept.lastUpdate ? offered : kept }
     }
 
     /// The stand this device holds for a book now: what the player wrote at
