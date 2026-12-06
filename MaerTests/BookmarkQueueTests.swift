@@ -97,7 +97,32 @@ struct BookmarkQueueTests {
             hook?(time)
             created.append(time)
         }
-        func deleteBookmark(itemId: String, time: Double) async throws {}
+        /// The server's answer to a delete, thrown as the client throws it.
+        var deleteFails: Error?
+        func deleteBookmark(itemId: String, time: Double) async throws {
+            if let deleteFails { throw deleteFails }
+        }
+    }
+
+    @Test("a delete the server answers with 404 or 410 is done: the bookmark is gone there, and the book is not held")
+    func aGoneBookmarkIsADoneDelete() async {
+        for status in [404, 410] {
+            reset()
+            BookmarkQueue.shared.enqueue(.delete(itemId: itemId, time: 5))
+            BookmarkQueue.shared.enqueue(.create(itemId: itemId, time: 30, title: "after"))
+            let provider = HookProvider()
+            provider.deleteFails = APIError.http(status, "")
+            await BookmarkQueue.shared.flush(provider: provider)
+            #expect(BookmarkQueue.shared.pendingOps().isEmpty, "\(status): the delete is done, the create after it went out")
+            #expect(provider.created == [30], "\(status): the book is not held behind a bookmark that is gone")
+        }
+        reset()
+        let provider = HookProvider()
+        provider.deleteFails = APIError.http(500, "")
+        BookmarkQueue.shared.enqueue(.delete(itemId: itemId, time: 5))
+        await BookmarkQueue.shared.flush(provider: provider)
+        #expect(BookmarkQueue.shared.pendingOps() == [.delete(itemId: itemId, time: 5)], "another failure keeps it, as before")
+        reset()
     }
 
     @Test("the rule after sending: only what arrived goes; new things stay; a create that was sent and meanwhile cancelled becomes a delete")
