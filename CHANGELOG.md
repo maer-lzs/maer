@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**A server address in capitals signs in.** An address typed as
+„HTTPS://…“ got a second scheme in front of it and could not be reached.
+The scheme is now recognised in any case.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.

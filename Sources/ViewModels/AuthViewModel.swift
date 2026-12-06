@@ -603,7 +603,9 @@ final class AuthViewModel: ObservableObject {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         while trimmed.hasSuffix("/") { trimmed.removeLast() }
         guard !trimmed.isEmpty else { return nil }
-        if !trimmed.hasPrefix("http://") && !trimmed.hasPrefix("https://") {
+        // The scheme in any case: „HTTPS://host“ is an address with one.
+        let lower = trimmed.lowercased()
+        if !lower.hasPrefix("http://") && !lower.hasPrefix("https://") {
             trimmed = "https://" + trimmed
         }
         return URL(string: trimmed)
