@@ -96,6 +96,10 @@ you jumped.
 **Fast taps on skip add up.** Two quick taps on skip forward moved only
 once. Each tap now counts.
 
+**A repeated hint stays as long as the first.** When the player showed the
+same hint twice in a row, the second one could vanish almost at once. It
+now stays its full time.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.
