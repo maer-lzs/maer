@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Bookmarks made offline no longer wait behind one that is gone.** When
+you deleted a bookmark offline that was already gone on the server, Mär
+kept trying to delete it, and every later bookmark of that book waited
+behind it. Such a delete now counts as done.
+
 **A new Pinchflat password reaches every channel.** After you changed the
 password of your Pinchflat server, only channels mirrored from then on
 used it, and the ones mirrored before stopped loading. Now every channel

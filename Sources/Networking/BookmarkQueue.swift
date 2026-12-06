@@ -109,6 +109,15 @@ final class BookmarkQueue {
                 }
                 sent.append(op)
             } catch {
+                // A delete the server answers with "not there" (404, 410)
+                // is done: the bookmark is gone there. Kept, it stood at the
+                // head of the queue for good and held every later bookmark
+                // of its book.
+                if case .delete = op, Self.deleteIsDone(status: (error as? ReportedStatus)?.reportedStatus) {
+                    Logger.library.notice("bookmark delete done: the server no longer holds it")
+                    sent.append(op)
+                    continue
+                }
                 // It stays queued, and so does everything after it for
                 // this book; the next flush tries again.
                 Logger.library.notice("bookmark op stays queued: \(FailureReason.of(error), privacy: .public)")
@@ -116,6 +125,12 @@ final class BookmarkQueue {
             }
         }
         save(Self.afterFlush(current: pendingOps(), sent: sent))
+    }
+
+    /// Whether a refused delete is done all the same: the server says the
+    /// bookmark is not there. Pure.
+    nonisolated static func deleteIsDone(status: Int?) -> Bool {
+        status == 404 || status == 410
     }
 
     /// The queue after a flush: what is stored now, less the ops that reached
