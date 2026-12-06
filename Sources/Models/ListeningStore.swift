@@ -813,8 +813,10 @@ nonisolated enum ListeningStore {
 
     /// Before a write: while the stock stands on a failed read, the table is
     /// read again; if it still fails, the write is kept to be done again and
-    /// true says so. The caller then applies it to the stock of this run
-    /// only; `announce` sends nothing to the table meanwhile. A tick or a
+    /// true says so. The caller then applies it to the stock of this run and
+    /// announces it; the mirror, which stands on the same failed read, writes
+    /// to the table only what is newer than its row and removes nothing
+    /// (`StandMirror.note`, witness `aFailedReadWritesOnlyNewer`). A tick or a
     /// flush replaces the one of its title kept before it (`HeldWrites`), so
     /// a lasting failure keeps a bounded number per title; the line comes
     /// only when the count grew.
