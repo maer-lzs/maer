@@ -827,7 +827,7 @@ final class LibraryViewModel: ObservableObject {
                     if let libraries, !libraries.contains(where: { $0.id == storedId }) {
                         try await resolveAndLoad(libraries: libraries)
                     } else {
-                        cleanUpPerBook(full: full, bookLibraries: libraries?.count)
+                        finishLoad(full: full, bookLibraries: libraries?.count)
                     }
                 } catch {
                     // The direct load failed. Maybe the stored library is gone
@@ -879,11 +879,16 @@ final class LibraryViewModel: ObservableObject {
             return
         }
         let full = try await loadContent(libraryId: library.id)
-        cleanUpPerBook(full: full, bookLibraries: libraries.count)
+        finishLoad(full: full, bookLibraries: libraries.count)
         // A full list sets the books of the device's search to what is on offer.
         if full != nil, #available(iOS 27, *) {
             Task { await SpotlightIndex.reconcile() }
         }
+    }
+
+    /// The one end of a load, on both ways (stored library and resolved).
+    private func finishLoad(full: Set<String>?, bookLibraries: Int?) {
+        cleanUpPerBook(full: full, bookLibraries: bookLibraries)
     }
 
     /// The keys and rows of books that left the library go, only with a
