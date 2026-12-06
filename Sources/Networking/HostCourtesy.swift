@@ -156,7 +156,12 @@ actor HostCourtesy {
     func leave(_ pass: Pass, status: Int?, retryAfter: String?, refused: Bool = false) {
         guard pass.counted, var state = states[pass.group] else { return }
         state.inFlight = max(0, state.inFlight - 1)
-        if !state.waiting.isEmpty { state.waiting.removeFirst().resume() }
+        // Every waiter wakes and asks again: a woken one that meets a long
+        // rest gives up, and a wake spent on it alone left the others
+        // parked with nothing in flight to free them.
+        let woken = state.waiting
+        state.waiting = []
+        for waiter in woken { waiter.resume() }
         if refused, HostCourtesyRule.restsAfterRefusal(isOwnServer: pass.ownServer) {
             state.restUntil = clock.now + HostCourtesyRule.refusalRest
             state.restsForRefusal = true
