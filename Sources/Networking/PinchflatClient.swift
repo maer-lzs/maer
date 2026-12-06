@@ -209,7 +209,7 @@ enum PinchflatSync {
         // login before the fetch, the ones mirrored before too, so a changed
         // password reaches them; a feed the list names on another host gets
         // none. Written only where it differs: each write travels.
-        if let login {
+        if let login = PinchflatClient.credentials(host: host) {
             let taking = PinchflatMirror.feedsTakingLogin(serverFeeds: serverFeeds, diff: diff) { feedURL in
                 PodcastFeedAddress.requestURL(feedURL).map {
                     SignInReach.mayCarry(own: PinchflatClient.serverURL, target: $0)
