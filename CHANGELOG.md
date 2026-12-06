@@ -24,6 +24,10 @@ the Continue Listening widget could keep showing the title as playing,
 and after switching titles quickly it could show the cover of the one
 before. Both now follow what is loaded.
 
+**No more "adopted server position" when nothing was adopted.** When a
+title started where this device had last saved it, the player still
+said it had taken the position from the server. It no longer does.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.

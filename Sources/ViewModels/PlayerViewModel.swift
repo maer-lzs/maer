@@ -826,7 +826,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // at 0) "adopted server position" would be misleading.
         if isOfflineFallback || restoredFromLocal {
             showSourceHint(.localUsed)
-        } else if serverProgress > 0 && !restart {
+        } else if serverProgress > 0 && !restart && !restoredFromFlushed {
+            // A start from the flushed witness is this device's own last
+            // push, newer than the server's entry: nothing was adopted.
             showSourceHint(.serverAdopted)
         }
         if restoredFromLocal {
