@@ -67,7 +67,13 @@ struct StatsPotBoundsTests {
 
     /// The sums by merging in `code`, per function they stand in.
     nonisolated static func sumMerges(in code: String) -> [String: Int] {
-        [:]
+        var found: [String: Int] = [:]
+        for part in code.components(separatedBy: "static func ").dropFirst() {
+            let name = String(part.prefix { $0.isLetter || $0.isNumber || $0 == "_" })
+            let count = part.matches(of: #/uniquingKeysWith:\s*\+/#).count
+            if count > 0 { found[name, default: 0] += count }
+        }
+        return found
     }
 
     @Test("a sum by merging stands only where the device adds its own seconds, in both directions", .needsTheSources)
