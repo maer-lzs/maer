@@ -7,6 +7,12 @@ import CryptoKit
 import Foundation
 import OSLog
 import Security
+import os
+
+/// One caller at a time reads or makes the salt: two first callers at
+/// once (an intent beside the now-playing ids) both read none and both
+/// wrote one, and ids handed out under the first stopped resolving.
+private let saltMaking = OSAllocatedUnfairLock()
 
 /// The tag an outward id carries for its server (`OutwardItemRef`): a keyed
 /// hash over the server's one name with a salt of this device.
@@ -68,15 +74,15 @@ nonisolated enum OutwardServerTag {
         }
     }
 
-    /// The salt read or made by one caller at a time. Stub until the lock
-    /// is written: the rule as it stands.
+    /// The salt read or made by one caller at a time (`saltMaking`).
+    /// Unchecked: the closures run at once under the lock and keep nothing.
     static func saltOnce(read: () -> KeychainRead, write: (String) -> Bool, random: () -> Data) -> Data? {
-        salt(read: read, write: write, random: random)
+        saltMaking.withLockUnchecked { salt(read: read, write: write, random: random) }
     }
 
     /// The salt of this device, from the keychain.
     static func appSalt() -> Data? {
-        salt(read: { KeychainStore.read(forKey: saltAccount) },
+        saltOnce(read: { KeychainStore.read(forKey: saltAccount) },
              write: { KeychainStore.save($0, forKey: saltAccount,
                                          accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly) },
              random: { Data((0..<saltLength).map { _ in UInt8.random(in: .min ... .max) }) })
