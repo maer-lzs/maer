@@ -189,7 +189,7 @@ struct CloudKitStandCarrierTests {
         await carrier.refresh(by: "tick")
         #expect(changes == 1, "nothing new, no event")
         // A record deleted on the server leaves the mirror.
-        try? await db.modify(save: [], delete: ["rss:x"])
+        try? await db.modify(save: [], delete: [CloudStandNaming.recordName(for: "rss:x")])
         await carrier.refresh(by: "tick")
         #expect(carrier.stands()["rss:x"] == nil)
     }
