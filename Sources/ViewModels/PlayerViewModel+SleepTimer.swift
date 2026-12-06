@@ -38,7 +38,7 @@ extension PlayerViewModel {
         sleepUntilTrackEnd = false
     }
 
-    func startSleepTimer(minutes: Double) {
+    func startSleepTimer(minutes: Double, remember: Bool = true) {
         // Remembered HERE, at the one place a clock duration is started, so
         // every caller feeds it and none has to think of it.
         AppStorageKeys.rememberSleepTimer(minutes: minutes)
