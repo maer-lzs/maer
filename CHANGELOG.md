@@ -93,6 +93,9 @@ showed an empty library. It now shows the books it knew.
 position could briefly show the place from before. It now stays where
 you jumped.
 
+**Fast taps on skip add up.** Two quick taps on skip forward moved only
+once. Each tap now counts.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.

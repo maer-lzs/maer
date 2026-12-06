@@ -1724,8 +1724,16 @@ final class PlayerViewModel: NSObject, ObservableObject {
         }
     }
 
+    /// Counts from the target of a skip still on its way: the time is set
+    /// only after the player's seek, and two fast taps on +30 both counted
+    /// from the same place.
     func skip(by seconds: Double) {
-        Task { await seek(to: currentTime + seconds) }
+        let target = (pendingSkipTarget ?? currentTime) + seconds
+        pendingSkipTarget = target
+        Task {
+            await seek(to: target)
+            if pendingSkipTarget == target { pendingSkipTarget = nil }
+        }
     }
 
     /// The target of a skip on its way, which the next skip counts from.
