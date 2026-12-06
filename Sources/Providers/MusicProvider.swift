@@ -35,6 +35,14 @@ nonisolated enum MusicSongsFailure {
     @MainActor static func take(_ itemId: String) -> Bool {
         failed.remove(itemId) != nil
     }
+
+    /// The note of one fetch, held by its task.
+    @MainActor final class Note {
+        var failed = false
+    }
+
+    /// The note of the fetch running in this task.
+    @TaskLocal static var note: Note?
 }
 
 /// The capability surface the MUSIC UI talks to. Jellyfin staging, stage 1:
