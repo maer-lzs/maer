@@ -256,7 +256,9 @@ struct SharedGrowthFenceTests {
     /// the shared rows resolve through the session and place by their feed
     /// in the subscriptions (two, `SharedRows.browsedEpisodes`,
     /// `SharedRows.episodeIsFollowed`).
-    nonisolated static let sourcesStock = 803
+    /// 801: the pass that mirrored local subscriptions onto Audiobookshelf
+    /// at every session start is gone, and with it two reaches.
+    nonisolated static let sourcesStock = 801
 
     /// A line that names `.shared` as the browser session of the system's
     /// sign-in window (`preferredBrowserSession: .shared`) chooses a policy,
