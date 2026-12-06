@@ -73,9 +73,10 @@ actor FeedArtworkService {
     /// `fetch` is injectable: the failure-vs-absence decision is what the
     /// witness pins, not the transport.
     func artworkURL(feedURL: String,
-                    fetch: @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse?) = { try await RequestRetryPolicy.fetch($0) }) async -> URL? {
+                    fetch: @escaping @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse?) = { try await RequestRetryPolicy.fetch($0) }) async -> URL? {
         loadPersistedIfNeeded()
-        if let cached = cache[Self.memoKey(feedURL)] { return cached }
+        let memo = Self.memoKey(feedURL)
+        if let cached = cache[memo] { return cached }
         // Source gate for NEW lookups only. Anything already resolved keeps
         // showing (the effect line promises exactly that).
         guard ExternalSources.isAllowed(ExternalSources.feedArtwork) else { return nil }
@@ -84,7 +85,25 @@ actor FeedArtworkService {
         // A tile stays a moment before the network is asked (`TileDwell`);
         // a tile that left asks nothing.
         guard await TileDwell.stood(TileDwell.lookup) else { return nil }
+        // Asked again after the waits, with nothing awaited between the
+        // question and the flight: two tiles of one feed that appeared
+        // before the first answer both passed the cache and both fetched
+        // the head. The second now waits for the first one's flight.
+        if let cached = cache[memo] { return cached }
+        if let running = inFlight[memo] { return await running.value }
+        let flight = Task { await self.fetchHead(feedURL: feedURL, url: url, fetch: fetch) }
+        inFlight[memo] = flight
+        let resolved = await flight.value
+        inFlight[memo] = nil
+        return resolved
+    }
 
+    /// The flights on their way, by the key of the address.
+    private var inFlight: [String: Task<URL?, Never>] = [:]
+
+    /// The head of one feed, read for its channel picture, the answer kept.
+    private func fetchHead(feedURL: String, url: URL,
+                           fetch: @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse?)) async -> URL? {
         var request = URLRequest(url: url)
         request.setValue("bytes=0-\(FeedArtworkLookup.headByteCount - 1)", forHTTPHeaderField: "Range")
         var resolved: URL?
