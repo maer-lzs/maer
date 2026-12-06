@@ -54,9 +54,10 @@ extension PlayerViewModel {
         if Self.coverNeedsRewrite(previous: Self.lastWidgetCoverItemId, current: item.id) {
             let itemId = item.id
             let coverURL = provider.coverURL(forItemId: item.id)
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 var image: UIImage?
                 if let coverURL { image = await Artwork.thumbnail(for: coverURL) }
+                guard let self, Self.coverStillWanted(loaded: self.item?.id, requested: itemId) else { return }
                 let written = Self.writeSharedCover(image?.pngData())
                 Self.noteSharedCover(itemId: itemId, image: written ? image : nil)
                 WidgetCenter.shared.reloadTimelines(ofKind: "ContinueListeningWidget")
@@ -65,8 +66,12 @@ extension PlayerViewModel {
         WidgetCenter.shared.reloadTimelines(ofKind: "ContinueListeningWidget")
     }
 
-    /// Whether a cover loaded for one title may still go into the shared file.
-    nonisolated static func coverStillWanted(loaded: String?, requested: String) -> Bool { true }
+    /// Whether a cover loaded for one title may still go into the shared
+    /// file: only while that title is loaded. A late cover went in after
+    /// another title, and a failed load removed the file of the new one.
+    nonisolated static func coverStillWanted(loaded: String?, requested: String) -> Bool {
+        loaded == requested
+    }
 
     /// The shared cover file must be rewritten exactly when the
     /// item changes (incl. the first item). Never for the same item.

@@ -19,6 +19,11 @@ volume low. It now comes back to full. The timer also offers the minutes
 you chose last again, not the rest it carried to the next title or the
 sum of an extension.
 
+**The widget follows a stop and a change of title.** After stopping,
+the Continue Listening widget could keep showing the title as playing,
+and after switching titles quickly it could show the cover of the one
+before. Both now follow what is loaded.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.

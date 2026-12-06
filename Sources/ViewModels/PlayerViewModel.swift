@@ -2517,6 +2517,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
         resolvedWatch = nil
         isStopped = true
         isPlaying = false
+        // The widget learns of the stop: a snapshot with steps kept showing
+        // the title as playing.
+        updateWidgetSnapshot()
         // A title that was left asks no further track ahead.
         streamPlanner?.stop()
         Task { await syncProgress(.stop) }
