@@ -381,14 +381,18 @@ final class CatalogStockService: ObservableObject {
     /// entries, was read and written on the main actor for every slice.
     private func keepPartial(surface: String, entries: [CatalogStockEntry], cursor: String?) async {
         keptStocks[surface] = nil
-        let store = self.store
-        let written = await Task.detached(priority: .utility) {
-            let stock = CatalogStockRules.partial(store.load(surface: surface), surface: surface,
-                                                  entries: entries, cursor: cursor)
-            return store.save(stock)
-        }.value
+        let written = await Self.partialWrittenOffMain(store: store, surface: surface,
+                                                       entries: entries, cursor: cursor)
         keptStocks[surface] = nil
         Logger.library.notice("STOCK write surface=\(surface, privacy: .public) entries=\(entries.count) cursor=\(cursor != nil ? "yes" : "no", privacy: .public) by=keepPartial written=\(written)")
+    }
+
+    /// The read and write of a partial stock, off the main actor.
+    @concurrent nonisolated private static func partialWrittenOffMain(
+        store: CatalogStockStore, surface: String, entries: [CatalogStockEntry], cursor: String?) async -> Bool {
+        let stock = CatalogStockRules.partial(store.load(surface: surface), surface: surface,
+                                              entries: entries, cursor: cursor)
+        return store.save(stock)
     }
 
     /// Whether the stock stands on the disk now.

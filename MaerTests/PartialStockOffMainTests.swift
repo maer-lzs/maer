@@ -18,7 +18,8 @@ struct PartialStockOffMainTests {
         let service = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/CatalogStockService.swift"))
         let body = service.components(separatedBy: "private func keepPartial(surface: String, entries: [CatalogStockEntry], cursor: String?) async {")
             .dropFirst().first?.components(separatedBy: "\n    }\n").first ?? ""
-        #expect(body.contains("Task.detached(priority: .utility)"), "the partial keep runs on the main actor")
+        #expect(body.contains("await Self.partialWrittenOffMain("), "the partial keep runs on the main actor")
+        #expect(service.contains("@concurrent nonisolated private static func partialWrittenOffMain("))
         #expect(service.contains("await keepPartial(surface: surface, entries: entries, cursor: cursor)"))
     }
 }
