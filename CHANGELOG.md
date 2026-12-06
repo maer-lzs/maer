@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A new Pinchflat password reaches every channel.** After you changed the
+password of your Pinchflat server, only channels mirrored from then on
+used it, and the ones mirrored before stopped loading. Now every channel
+of the server takes the new password at the next mirror.
+
 **A Pocket Casts import finishes when one show does not answer.** If
 Pocket Casts could not give the listening state of a single show, the
 whole import stopped. Now that show comes without its states, and every

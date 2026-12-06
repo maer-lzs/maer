@@ -204,17 +204,24 @@ enum PinchflatSync {
         let mirrored = Set(subs.shows.filter { $0.origin == tag }.map(\.feedURL))
         let diff = PinchflatMirror.diff(serverFeeds: serverFeeds,
                                         mirrored: mirrored, hidden: hiddenFeeds())
-        let login = PinchflatClient.credentials(host: host)
-        for feedURL in diff.toSubscribe {
-            // The feeds authenticate via Basic Auth (verified at the stand).
-            // A mirrored feed on the server's own host INHERITS the server
-            // login before the fetch; a feed the list names on another host
-            // gets none.
-            if let login, let address = PodcastFeedAddress.requestURL(feedURL),
-               SignInReach.mayCarry(own: PinchflatClient.serverURL, target: address) {
-                PodcastFeedAuth.set(feedKey: PodcastIdentity.feedKey(feedURL),
-                                    user: login.user, password: login.password)
+        // The feeds authenticate via Basic Auth (verified at the stand). A
+        // feed of the group on the server's own host INHERITS the server
+        // login before the fetch, the ones mirrored before too, so a changed
+        // password reaches them; a feed the list names on another host gets
+        // none. Written only where it differs: each write travels.
+        if let login {
+            let taking = PinchflatMirror.feedsTakingLogin(serverFeeds: serverFeeds, diff: diff) { feedURL in
+                PodcastFeedAddress.requestURL(feedURL).map {
+                    SignInReach.mayCarry(own: PinchflatClient.serverURL, target: $0)
+                } ?? false
             }
+            for feedURL in taking {
+                let key = PodcastIdentity.feedKey(feedURL)
+                if let held = PodcastFeedAuth.credentials(feedKey: key), held == (login.user, login.password) { continue }
+                PodcastFeedAuth.set(feedKey: key, user: login.user, password: login.password)
+            }
+        }
+        for feedURL in diff.toSubscribe {
             // A mirror is mechanics: it never notes a travelling choice.
             if await subs.subscribeUnlessOnServer(urlString: feedURL, notesCloud: false, isSingleUserAct: false) == .subscribed {
                 subs.setOrigin(tag, forFeedURL: feedURL)

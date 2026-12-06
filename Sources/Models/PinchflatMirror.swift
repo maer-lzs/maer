@@ -34,10 +34,14 @@ nonisolated enum PinchflatMirror {
         return result
     }
 
-    /// The feeds that carry the server's login after a pass. Stub until
-    /// the rule is written: only the new ones.
+    /// The feeds that carry the server's login after a pass: every feed
+    /// the server lists that stays in the group or joins it, where the
+    /// login may go (the server's own host). Not only the new ones: a
+    /// changed password reached only feeds mirrored from then on, and the
+    /// group mirrored before kept the old login and stopped loading.
     static func feedsTakingLogin(serverFeeds: [String], diff: Diff, mayCarry: (String) -> Bool) -> [String] {
-        diff.toSubscribe.filter(mayCarry)
+        let leaving = Set(diff.toUnsubscribe)
+        return serverFeeds.filter { !leaving.contains($0) && mayCarry($0) }
     }
 
     /// The origin tag a mirrored feed carries (host-scoped, so two Pinchflat
