@@ -37,9 +37,11 @@ struct ShuffleEmptyPoolTests {
         if case .empty = ShufflePool.server([], failed: false) {} else { Issue.record("an empty server answer is not empty") }
         // A host the device cannot find while it has a network is a source
         // that did not answer, not offline: the device decides, not the code.
-        MusicSongsFailure.log(itemId: "sub:al-witness", URLError(.cannotFindHost))
-        #expect(MusicSongsFailure.take("sub:al-witness"))
-        #expect(!MusicSongsFailure.take("sub:al-witness"), "the mark is taken once")
+        let note = MusicSongsFailure.Note()
+        MusicSongsFailure.$note.withValue(note) {
+            MusicSongsFailure.log(itemId: "sub:al-witness", URLError(.cannotFindHost))
+        }
+        #expect(note.failed, "the failure of the fetch is not in its note")
         #expect(ShufflePlayButton.sentence(for: .server([], failed: true), isOnline: true).0
                 == String(localized: "Couldn't load tracks"))
     }

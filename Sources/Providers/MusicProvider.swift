@@ -20,20 +20,14 @@ nonisolated enum MusicItemKind {
 /// (`songItems(forItemId:)`): the caller then holds no songs and says so to
 /// the listener. A cancelled ask says nothing.
 nonisolated enum MusicSongsFailure {
-    /// The items whose last fetch failed, until the caller takes the mark
-    /// (`ShufflePool.server(_:failed:)`).
-    @MainActor private static var failed: Set<String> = []
-
+    /// The failure goes into the note of the fetch running in this task
+    /// (`ShufflePool.server(_:failed:)` reads it). One mark per album,
+    /// shared by every fetch of it, let two fetches at once take each
+    /// other's mark.
     @MainActor static func log(itemId: String, _ error: Error) {
         guard !error.isCancellation else { return }
         Logger.music.error("MUSIC songItems failed item=\(itemId, privacy: .private(mask: .hash)): \(FailureReason.of(error), privacy: .public)")
-        failed.insert(itemId)
-    }
-
-    /// Whether the last fetch of `itemId` failed, taken: the next fetch
-    /// starts clean.
-    @MainActor static func take(_ itemId: String) -> Bool {
-        failed.remove(itemId) != nil
+        note?.failed = true
     }
 
     /// The note of one fetch, held by its task.

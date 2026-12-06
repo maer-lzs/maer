@@ -17,9 +17,11 @@ enum CollectionSongs {
     }
 
     /// The same songs as a shuffle's pool, with why it is empty when it is.
+    /// Its own note per fetch: two fetches of one album at once no longer
+    /// take each other's failure.
     static func serverPool(_ itemId: String) async -> ShufflePool {
-        _ = MusicSongsFailure.take(itemId)
-        let songs = await server(itemId)
-        return .server(songs, failed: MusicSongsFailure.take(itemId))
+        let note = MusicSongsFailure.Note()
+        let songs = await MusicSongsFailure.$note.withValue(note) { await server(itemId) }
+        return .server(songs, failed: note.failed)
     }
 }
