@@ -52,6 +52,10 @@ picture until Mär was restarted. It is now loaded again next time.
 left half words like „Hörb“ in the list. Now only a search you send or
 whose result you open is kept.
 
+**The player no longer says "synced" too early.** When a title started
+and its waiting position could not be sent, the player still showed it as
+saved. It now shows that the position is waiting.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.

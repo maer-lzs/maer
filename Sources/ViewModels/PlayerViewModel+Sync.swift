@@ -392,8 +392,12 @@ extension PlayerViewModel {
 
     /// User cancelled: jump back to the state before the jump series began.
     /// Probably pocket contact, not intended.
-    /// The status a reconcile leaves.
-    nonisolated static func statusAfterReconcile(stillQueued: Bool) -> SyncStatus { .synced }
+    /// The status a reconcile leaves: synced only when nothing of the title
+    /// waits in the queue. A waiting stand the flush could not send stays
+    /// queued, and the player said it was saved.
+    nonisolated static func statusAfterReconcile(stillQueued: Bool) -> SyncStatus {
+        stillQueued ? .queued : .synced
+    }
 
     func cancelLockscreenJump() {
         guard let jump = suspiciousLockscreenJump else { return }
