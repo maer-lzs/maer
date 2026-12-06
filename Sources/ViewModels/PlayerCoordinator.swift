@@ -838,8 +838,10 @@ final class PlayerCoordinator: ObservableObject {
         }
     }
 
-    /// Whether the way back reached the earlier title.
-    nonisolated static func wentBack(opened: String?, to previous: String) -> Bool { true }
+    /// Whether the way back reached the earlier title: only when it is the
+    /// one opened. Otherwise it goes back on its list and the orders stay,
+    /// where an opening that failed lost it and moved the orders.
+    nonisolated static func wentBack(opened: String?, to previous: String) -> Bool { opened == previous }
 
     /// What starting a title does to the lists: a start that brings no
     /// context of its own ends the old one, and whatever you START playing

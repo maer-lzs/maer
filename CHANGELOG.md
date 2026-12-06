@@ -64,6 +64,10 @@ no longer does.
 Mär was still checking an expired session, the check could ask you to sign
 in once more. It no longer does.
 
+**Going back to the previous song keeps it when it cannot open.** When
+the earlier song failed to open, it disappeared from the way back and
+the song you were on moved in your queue. Both now stay as they were.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.
