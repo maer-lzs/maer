@@ -6,6 +6,10 @@
 seven sentences now have a form for one and a form for many, in every
 language of the app.
 
+**The count on show tiles follows you.** Your choice of the number on
+podcast tiles now travels to your other devices, like the sort and the
+filter of the podcast view.
+
 **A hidden channel stays hidden.** When you hid the only channel mirrored
 from a Pinchflat server, it came back after Mär restarted. It now stays
 gone.

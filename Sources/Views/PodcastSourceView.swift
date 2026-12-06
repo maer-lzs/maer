@@ -677,6 +677,10 @@ struct PodcastSourceView: View {
                 Label("Count on show tiles", systemImage: "number.circle")
             }
             .accessibilityIdentifier("podcast-tile-count")
+            // A choice that travels, like the sort of the podcast view.
+            .onChange(of: tileCountMode) { _, new in
+                UserChoiceCloudSync.shared.noteScalar(key: AppStorageKeys.podcastTileCountMode, value: new)
+            }
         } footer: {
             Text("All unplayed counts every episode you have not played, as Apple Podcasts and Pocket Casts do. New since last played counts only episodes newer than the last one you played.")
         }

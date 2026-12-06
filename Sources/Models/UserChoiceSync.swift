@@ -33,6 +33,8 @@ nonisolated enum UserChoiceCatalog {
         // The sort of the podcast folders, like the books' sort.
         "podcastFoldersSort": .travels,
         "podcastFilterOption": .travels,
+        // The tile count of the podcast view, like its sort and filter.
+        "podcastTileCountMode": .travels,
         "musicSortOption": .travels,
         // Travels: browse choices
         "radioGenreCountryCodes": .travels,
@@ -371,7 +373,7 @@ nonisolated enum UserChoiceCatalog {
     static let travelingScalars: [String] = [
         "librarySortOption", "librarySortAscending", "libraryFilterOption",
         "podcastSortOption", "podcastFilterOption", "musicSortOption",
-        "podcastFoldersSort",
+        "podcastFoldersSort", "podcastTileCountMode",
         "radioGenreCountryCodes",
         "radioChosenCountryCode", "radioChosenCountryName",
         "radioRegionCountryCode", "radioRegionCountryName", "radioRegionState",
