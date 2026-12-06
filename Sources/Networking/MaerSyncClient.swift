@@ -492,6 +492,11 @@ nonisolated struct MaerSyncKeyChange: Equatable, Sendable {
 nonisolated enum MaerSyncStandsWire {
     static let format = 1
 
+    /// The stands that can travel. Stub until the rule is written.
+    static func sendable(_ stands: [String: [Double]]) -> [String: [Double]] {
+        stands
+    }
+
     static func encode(_ stands: [String: [Double]]) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]

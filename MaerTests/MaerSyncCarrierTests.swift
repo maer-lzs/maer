@@ -327,6 +327,19 @@ struct MaerSyncCarrierTests {
         #expect(transport.writes.allSatisfy { !$0.declared }, "the stands never declare a shrink")
     }
 
+    @Test("a stand that is not a finite number does not hold the stands queue: the others go out, it stays home")
+    func aNonFiniteStandHoldsNothing() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        let carrier = MaerSyncStandCarrier(session: session(transport, FakeAnnouncer(), defaults: defaults))
+        carrier.write(upserts: ["rss:a:1": [.nan, 1_000], "rss:b:2": [30, .infinity]], removing: [], by: "witness")
+        carrier.write(upserts: ["rss:c:3": [5, 2_000]], removing: [], by: "witness")
+        await carrier.refresh(by: "witness")
+        #expect(try transport.stands() == ["rss:c:3": [5, 2_000]], "the finite stand goes out without the two others")
+        #expect(MaerSyncStandsWire.sendable(["rss:a:1": [.nan, 1], "rss:c:3": [5, 2]]) == ["rss:c:3": [5, 2]])
+    }
+
     @Test("a version that moved under the write is fetched and merged, not overwritten")
     func aMovedVersionIsMergedNotOverwritten() async throws {
         let (defaults, name) = suite()
