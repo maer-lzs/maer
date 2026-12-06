@@ -369,6 +369,7 @@ final class PodcastSubscriptions: ObservableObject {
                         let headsMs = Int(Date().timeIntervalSince(started) * 1000)
                         #if DEBUG
                         if self._testFullReadFails { throw CocoaError(.fileReadCorruptFile) }
+                        self._testBetweenStages?()
                         #endif
                         let (loaded, skipped) = try await rows.loadAllCounted()
                         Logger.rss.notice("SUBROWS start: heads=\(heads.count) in \(headsMs) ms, episodes=\(loaded.reduce(0) { $0 + $1.episodes.count }) skipped=\(skipped) in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
@@ -599,6 +600,9 @@ final class PodcastSubscriptions: ObservableObject {
     /// Test seam: the full read after the heads fails. Set right after the
     /// init, before the start task first runs on the main actor.
     var _testFullReadFails = false
+    /// Test seam: runs between the head stage and the full read, where a
+    /// person can already act on the list. Set as `_testFullReadFails`.
+    var _testBetweenStages: (() -> Void)?
     /// UI-test seeding only (see UITestSeed). Injects deterministic shows.
     func _seedForUITest(_ shows: [PodcastShow]) { self.shows = shows }
     /// Drive the wipe guard + load gate deterministically.
