@@ -113,6 +113,10 @@ enum PodcastShowSources {
                                  subscribed: (String) -> PodcastShow?,
                                  absShows: [PodcastShow]) -> PodcastShow? {
         if ItemNamespace.isABSPodcast(id) {
+            // The id names its show (`abspod:<show>:<episode>`): read it
+            // from there; the search through every episode of every show,
+            // per asked episode, stays only as the way back.
+            if let named = absShows.first(where: { id.hasPrefix($0.id + ":") }) { return named }
             return absShows.first { $0.episodes.contains { $0.guid == id } }
         }
         return subscribed(id)
