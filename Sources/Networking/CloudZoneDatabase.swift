@@ -158,6 +158,12 @@ nonisolated enum CloudZoneFailures {
         return nil
     }
 
+    /// The first record of a pull that could not be fetched. Stub until
+    /// the rule is written: none.
+    static func firstFetchFailure<V>(_ results: [Result<V, any Error>]) -> (any Error)? {
+        nil
+    }
+
     static func failure(from error: Error) -> CloudStandFailure {
         if let failure = error as? CloudStandFailure { return failure }
         if let ck = error as? CKError {

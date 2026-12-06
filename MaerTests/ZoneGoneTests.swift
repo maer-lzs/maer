@@ -81,5 +81,25 @@ struct ZoneGoneTests {
             #expect(text.contains("failure == .zoneGone {\n            CloudZoneForgetting.forget("), "\(name): a gone zone does not reach the one place")
         }
     }
+
+    private struct Unfetched: Error {}
+
+    @Test("a pull with a record that could not be fetched is no pull: the token stays where it was")
+    func anUnfetchedRecordHoldsTheToken() {
+        let whole: [Result<Int, any Error>] = [.success(1), .success(2)]
+        let torn: [Result<Int, any Error>] = [.success(1), .failure(Unfetched()), .success(3)]
+        #expect(CloudZoneFailures.firstFetchFailure(whole) == nil)
+        #expect(CloudZoneFailures.firstFetchFailure(torn) is Unfetched, "a skipped record never comes back once the token moved past it")
+    }
+
+    @Test("the pull of the zone asks the rule before it takes the token", .needsTheSources)
+    func thePullAsksTheRule() throws {
+        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/CloudZoneDatabase.swift"))
+        let pull = try #require(text.components(separatedBy: "func changes(since").dropFirst().first)
+        let body = try #require(pull.components(separatedBy: "func modify(").first)
+        let asks = try #require(body.range(of: "firstFetchFailure("))
+        let takes = try #require(body.range(of: "out.token ="))
+        #expect(asks.lowerBound < takes.lowerBound)
+    }
 }
 #endif
