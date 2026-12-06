@@ -89,6 +89,20 @@ enum PodcastRefreshService {
 
     // MARK: - New-episode notification
 
+    /// What a feed held at the last run: its newest date and the episodes
+    /// it carried.
+    nonisolated struct Seen: Codable, Equatable, Sendable {
+        var newest: Double
+        var guids: Set<String>
+    }
+
+    /// The episodes of a run that are new against what was seen; none at
+    /// the first contact. Stub until the rule is written: the date alone.
+    nonisolated static func newEpisodes(in episodes: [PodcastEpisode], seen: Seen?) -> [PodcastEpisode] {
+        guard let seen else { return [] }
+        return episodes.filter { $0.pubDate > seen.newest }
+    }
+
     /// Detect new episodes against the last-seen state (per feed) and. If
     /// enabled & allowed. Notify. First contact only sets the baseline (no spam
     /// about already-present episodes).
