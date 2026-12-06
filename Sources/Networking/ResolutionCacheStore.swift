@@ -111,7 +111,9 @@ nonisolated struct ResolutionCacheStore<Value: Codable & Sendable>: Sendable {
         case .absent: value = nil
         case .failed: return false
         }
-        return resolutionWrites.withLock {
+        // Unchecked: the closure runs at once under the lock and keeps
+        // nothing, so the defaults it reads never leave this call.
+        return resolutionWrites.withLockUnchecked {
             var stored = defaults.data(forKey: key)
                 .flatMap { try? JSONDecoder().decode([String: Stored].self, from: $0) } ?? [:]
             // A day-bound store throws out what no longer answers. Without this

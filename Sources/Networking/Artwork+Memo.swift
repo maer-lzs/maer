@@ -100,7 +100,9 @@ extension Artwork {
                              now: Double = Date().timeIntervalSince1970,
                              ceiling: Int = ceiling,
                              defaults: UserDefaults = AppStorageKeys.store) {
-            memoWrites.withLock {
+            // Unchecked: the closure runs at once under the lock and keeps
+            // nothing, so the defaults it reads never leave this call.
+            memoWrites.withLockUnchecked {
                 var stored = load(defaults: defaults).filter { $0.value.until.map { $0 >= now } ?? true }
                 stored[key] = Entry(value: value, resolvedAt: now, until: until, under: stamp)
                 if stored.count > ceiling {
@@ -121,7 +123,7 @@ extension Artwork {
         /// negative: clearing re-opens, it does not decide.
         @discardableResult
         static func forget(_ key: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
-            memoWrites.withLock {
+            memoWrites.withLockUnchecked {
                 var stored = load(defaults: defaults)
                 guard stored.removeValue(forKey: key) != nil else { return false }
                 save(stored, defaults: defaults)
