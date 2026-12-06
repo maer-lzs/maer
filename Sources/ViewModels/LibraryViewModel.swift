@@ -387,20 +387,11 @@ final class LibraryViewModel: ObservableObject {
                 ($0.item.author ?? "").localizedCaseInsensitiveCompare($1.item.author ?? "") == .orderedAscending
             }
         case .serie:
-            // On ABS the series name carries the sequence ("… #2");
-            // localizedStandardCompare sorts #2 before #10. Books without a
-            // series go to the end, alphabetically by title there.
-            ascendingSorted = filtered.sorted { a, b in
-                let sa = a.item.media?.metadata?.seriesName
-                let sb = b.item.media?.metadata?.seriesName
-                switch (sa, sb) {
-                case let (x?, y?):
-                    return x.localizedStandardCompare(y) == .orderedAscending
-                case (_?, nil): return true
-                case (nil, _?): return false
-                case (nil, nil):
-                    return a.item.title.localizedCaseInsensitiveCompare(b.item.title) == .orderedAscending
-                }
+            // The one order by series; its direction turns the series
+            // around and nothing else, so no reversal after it.
+            return filtered.sorted { a, b in
+                seriesOrder(a.item.media?.metadata?.seriesName, a.item.title,
+                            b.item.media?.metadata?.seriesName, b.item.title, ascending: ascending)
             }
         case .zuletztHinzugefuegt:
             ascendingSorted = filtered.sorted { ($0.item.addedAt ?? 0) < ($1.item.addedAt ?? 0) }
@@ -444,17 +435,23 @@ final class LibraryViewModel: ObservableObject {
     /// - multiple series are comma-joined ("A #2, B #7") → use the FIRST
     /// - sequences can be ranges/dotted ("#1-3", "#2.5")
     /// - empty/whitespace names count as "no series"
-    /// The order by series.
+    /// The one order by series, for the list and for the stacks. The
+    /// direction turns the series around and nothing else: the volumes of
+    /// one series stay first to last (the name carries the sequence, „#2“
+    /// before „#10“), and the books without a series stay at the end, by
+    /// title. Descending used to reverse the whole list.
     nonisolated static func seriesOrder(_ aSeries: String?, _ aTitle: String,
                                         _ bSeries: String?, _ bTitle: String, ascending: Bool) -> Bool {
-        let up: Bool
         switch (aSeries, bSeries) {
-        case let (x?, y?): up = x.localizedStandardCompare(y) == .orderedAscending
-        case (_?, nil): up = true
-        case (nil, _?): up = false
-        case (nil, nil): up = aTitle.localizedCaseInsensitiveCompare(bTitle) == .orderedAscending
+        case let (x?, y?):
+            let baseX = baseSeriesName(x) ?? x, baseY = baseSeriesName(y) ?? y
+            let byName = baseX.localizedStandardCompare(baseY)
+            if byName != .orderedSame { return (byName == .orderedAscending) == ascending }
+            return x.localizedStandardCompare(y) == .orderedAscending
+        case (_?, nil): return true
+        case (nil, _?): return false
+        case (nil, nil): return aTitle.localizedCaseInsensitiveCompare(bTitle) == .orderedAscending
         }
-        return ascending ? up : !up
     }
 
     nonisolated static func baseSeriesName(_ raw: String?) -> String? {
@@ -512,17 +509,10 @@ final class LibraryViewModel: ObservableObject {
         // stay complete. A partially filtered stack reads like missing books.
         // The filter afterwards only decides WHICH stacks/singles appear.
         let sortedAll = entries.sorted { a, b in
-            let sa = a.item.media?.metadata?.seriesName
-            let sb = b.item.media?.metadata?.seriesName
-            switch (sa, sb) {
-            case let (x?, y?): return x.localizedStandardCompare(y) == .orderedAscending
-            case (_?, nil): return true
-            case (nil, _?): return false
-            case (nil, nil):
-                return a.item.title.localizedCaseInsensitiveCompare(b.item.title) == .orderedAscending
-            }
+            seriesOrder(a.item.media?.metadata?.seriesName, a.item.title,
+                        b.item.media?.metadata?.seriesName, b.item.title, ascending: ascending)
         }
-        for entry in (ascending ? sortedAll : sortedAll.reversed()) {
+        for entry in sortedAll {
             guard let name = Self.baseSeriesName(entry.item.media?.metadata?.seriesName) else {
                 result.append(.single(entry))
                 continue

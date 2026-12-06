@@ -76,6 +76,11 @@ to the one after it. It now moves on.
 to the system search were only updated when the library was loaded from
 scratch, not on an ordinary start. They are now updated on every start.
 
+**Sorting by series in descending order keeps the volumes in order.**
+Descending used to turn the whole list around: the volumes of a series ran
+from last to first and books without a series moved to the top. Now only
+the series change their order.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.
