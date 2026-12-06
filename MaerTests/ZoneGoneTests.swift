@@ -60,5 +60,40 @@ struct ZoneGoneTests {
             #expect(text.contains("failure == .zoneGone { forgetZone(by: caller); return }"), "\(name): note does not call it")
         }
     }
+
+    @Test("forgetting a gone zone: not made, no token, no subscription, in memory and in the defaults; other keys stay")
+    func forgettingAZone() {
+        let name = "zone-forget-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(Data([1]), forKey: "tokenKey")
+        defaults.set(true, forKey: "subscribedKey")
+        defaults.set(true, forKey: "otherKey")
+        var zoneReady = true
+        var token: Data? = Data([1])
+        var subscribed = true
+        CloudZoneForgetting.forget(zoneReady: &zoneReady, token: &token, subscribed: &subscribed,
+                                   defaults: defaults, tokenKey: "tokenKey", subscribedKey: "subscribedKey",
+                                   family: "TEST", by: "witness")
+        #expect(!zoneReady)
+        #expect(token == nil)
+        #expect(!subscribed)
+        #expect(defaults.object(forKey: "tokenKey") == nil)
+        #expect(defaults.object(forKey: "subscribedKey") == nil)
+        #expect(defaults.bool(forKey: "otherKey"), "a key of something else went")
+    }
+
+    @Test("the forgetting is written once: no carrier keeps a copy, each one calls the one place on a gone zone", .needsTheSources)
+    func theForgettingIsWrittenOnce() throws {
+        var copies = 0
+        for file in SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources")) where file.pathExtension == "swift" {
+            copies += try SourceTree.text(file).components(separatedBy: "func forgetZone(").count - 1
+        }
+        #expect(copies == 0, "a carrier keeps its own forgetting: \(copies)")
+        for name in ["Stand", "Choice", "Playlist", "Stats"] {
+            let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/CloudKit\(name)Carrier.swift"))
+            #expect(text.contains("failure == .zoneGone {\n            CloudZoneForgetting.forget("), "\(name): a gone zone does not reach the one place")
+        }
+    }
 }
 #endif

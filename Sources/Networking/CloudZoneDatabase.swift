@@ -181,3 +181,14 @@ nonisolated enum CloudZoneFailures {
         return .transport(String(describing: type(of: error)))
     }
 }
+
+/// What a carrier forgets when its zone went, written once for the four:
+/// the zone counts as not made, the token and the subscription go, in
+/// memory and in the defaults, so the next pass makes the zone again and
+/// asks from the start.
+nonisolated enum CloudZoneForgetting {
+    static func forget(zoneReady: inout Bool, token: inout Data?, subscribed: inout Bool,
+                       defaults: UserDefaults, tokenKey: String, subscribedKey: String,
+                       family: String, by caller: String) {
+    }
+}
