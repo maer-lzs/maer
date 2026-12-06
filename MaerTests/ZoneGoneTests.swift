@@ -95,7 +95,8 @@ struct ZoneGoneTests {
     @Test("the pull of the zone asks the rule before it takes the token", .needsTheSources)
     func thePullAsksTheRule() throws {
         let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/CloudZoneDatabase.swift"))
-        let pull = try #require(text.components(separatedBy: "func changes(since").dropFirst().first)
+        // The last one: the protocol above names the pull first.
+        let pull = try #require(text.components(separatedBy: "func changes(since").last)
         let body = try #require(pull.components(separatedBy: "func modify(").first)
         let asks = try #require(body.range(of: "firstFetchFailure("))
         let takes = try #require(body.range(of: "out.token ="))
