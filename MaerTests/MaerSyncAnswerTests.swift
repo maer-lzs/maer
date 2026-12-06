@@ -187,4 +187,25 @@ struct MaerSyncAnswerTests {
         }
     }
 }
+
+/// The changes socket: a close the device makes on purpose ends its loop
+/// without a word, so it counts as no failed opening and resets no backoff.
+@MainActor
+struct MaerSyncSocketCloseTests {
+    final class Count { var closes = 0 }
+
+    @Test("a socket closed during its handshake does not report its end")
+    func aSocketClosedOnPurposeSaysNothing() async throws {
+        let socket = MaerSyncSocket(wire: { _ in
+            try? await Task.sleep(for: .milliseconds(100))
+            throw URLError(.timedOut)
+        })
+        let count = Count()
+        let access = MaerSyncAccess(baseURL: URL(string: "https://sync.example.test")!, token: "a-token")
+        socket.open(access: access, onAnnouncement: { _ in }, onClose: { _ in count.closes += 1 })
+        socket.close()
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(count.closes == 0, "the end of a socket closed on purpose counted as a failed opening")
+    }
+}
 #endif
