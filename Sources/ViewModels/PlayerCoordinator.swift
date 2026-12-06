@@ -838,6 +838,12 @@ final class PlayerCoordinator: ObservableObject {
         }
     }
 
+    /// Whether an open of the advance started its title.
+    nonisolated static func started(_ itemId: String, activeBefore: String?, activeAfter: String?,
+                                    loading: Bool) -> Bool {
+        activeAfter != nil || loading
+    }
+
     /// Whether the way back reached the earlier title: only when it is the
     /// one opened. Otherwise it goes back on its list and the orders stay,
     /// where an opening that failed lost it and moved the orders.
@@ -1096,9 +1102,11 @@ final class PlayerCoordinator: ObservableObject {
         defer { isAdvancing = false }
         await Self.advance(from: first, limit: Self.unstartedSkipLimit,
                            open: { item in
+                               let before = self.activeItem?.id
                                await self.open(item: item, preservesContext: true)
                                // Started, or a newer open owns the session.
-                               return self.activeItem != nil || self.viewModel != nil || self.isLoading
+                               return Self.started(item.id, activeBefore: before, activeAfter: self.activeItem?.id,
+                                                   loading: self.isLoading)
                            },
                            leave: { self.leaveBothLists($0) },
                            after: { self.resolveAdvance(after: $0) })
