@@ -46,13 +46,17 @@ final class PodcastServerSave {
 
     private func saveToServer(rssItemId: String, info: Pending) async {
         let abs = ABSPodcastProvider.shared
+        // The episodes that stood on the server before: none of them is the
+        // one this download makes, whatever its title.
+        let before = Set(abs.episodes(ofShow: info.showId).map(\.guid))
         if await abs.downloadEpisode(showId: info.showId, episode: info.feed) != nil { return }
 
         // Server downloads asynchronously. Poll until the episode appears, then handoff.
         for _ in 0..<12 {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             await abs.refresh()
-            if let serverId = abs.serverEpisodeId(showId: info.showId, title: info.feed.title) {
+            if let serverId = ABSPodcastProvider.serverEpisodeId(in: abs.episodes(ofShow: info.showId), title: info.feed.title,
+                                                                 publishedAt: info.feed.publishedAt, before: before) {
                 await migrateProgress(from: rssItemId, to: serverId, duration: info.feed.duration)
                 pending[rssItemId] = nil
                 return

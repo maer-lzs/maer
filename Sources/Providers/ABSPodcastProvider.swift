@@ -671,19 +671,22 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         }
     }
 
-    /// After a server download: find the (now existing) server episode id for a
-    /// feed title. The server `audioURL` is the ABS path URL, not the origin
-    /// enclosure → match by title.
-    func serverEpisodeId(showId: String, title: String) -> String? {
-        shows.first { $0.id == showId }?
-            .episodes.first { $0.title == title }?.guid
+    /// The server episodes of a show as this source holds them now.
+    func episodes(ofShow showId: String) -> [PodcastEpisode] {
+        shows.first { $0.id == showId }?.episodes ?? []
     }
 
-    /// Which of a show's server episodes the download made. Stub until the
-    /// rule is written: the first of the title.
+    /// Which of a show's server episodes the download made. The server's
+    /// `audioURL` is its own path, not the feed's enclosure, so the title
+    /// leads; of several episodes with that title, one that stood on the
+    /// server before the download (`before`) never is it, and of the rest
+    /// the publication date nearest the feed's decides. Nil while the new
+    /// one is not there yet: the poll asks again. Before, the first of the
+    /// title took the stand, which could be an episode from before.
     nonisolated static func serverEpisodeId(in episodes: [PodcastEpisode], title: String,
                                             publishedAt: Double, before: Set<String>) -> String? {
-        episodes.first { $0.title == title }?.guid
+        episodes.filter { $0.title == title && !before.contains($0.guid) }
+            .min { abs($0.pubDate - publishedAt) < abs($1.pubDate - publishedAt) }?.guid
     }
 
     /// DELETE a show on the server (removes everything server-side incl.
