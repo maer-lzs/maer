@@ -82,7 +82,7 @@ struct PocketCastsLookupTests {
             return body?["uuid"] as? String ?? ""
         }
         let state: [String: Any] = ["uuid": "e1", "playingStatus": 3, "playedUpTo": 1800, "duration": 1800]
-        let library = try await PocketCastsClient.readLibrary(token: "t") { request in
+        let library = try await PocketCastsClient.readLibrary(token: "t", wire: { request in
             let path = request.url?.path ?? ""
             switch path {
             case "/user/podcast/list":
@@ -98,7 +98,7 @@ struct PocketCastsLookupTests {
             default:
                 return (json(["podcast": ["title": "One", "episodes": [["uuid": "e1", "title": "E", "url": "https://one.example.invalid/e1.mp3"]]]]), 200)
             }
-        }
+        })
         #expect(library.feedURLs.count == 3, "every show still subscribes")
         #expect(library.states.contains { $0.feedURL == "https://one.example.invalid/feed" }, "the first show's state arrived")
         #expect(library.states.contains { $0.feedURL == "https://three.example.invalid/feed" },
