@@ -55,5 +55,19 @@ struct GPodderDisconnectPlaceTests {
         #expect(helper.contains("Button(\"Disconnect gpodder\", role: .destructive) { confirmsDisconnect = true }"))
         #expect(helper.contains(".confirmationDialog(\"Disconnect gpodder\""), "the question does not hang on its button")
     }
+
+    /// The same rule for the other question of the rest: continuing with
+    /// this account asked from the form as well.
+    @Test("the question of continuing with this account hangs on its button", .needsTheSources)
+    func theContinueQuestionHangsOnItsButton() throws {
+        let page = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/GPodderSettingsView.swift"))
+        #expect(page.components(separatedBy: "continueButton()").count - 1 == 2, "declared once, called in the rest")
+        let parts = page.components(separatedBy: "private func continueButton() -> some View {")
+        #expect(parts.count == 2)
+        let helper = parts.count == 2 ? (parts[1].components(separatedBy: "\n    }\n").first ?? "") : ""
+        #expect(helper.contains("Button(\"Continue with this account…\") { confirmsContinue = true }"))
+        #expect(helper.contains(".confirmationDialog(\"Continue with this account…\""), "the question does not hang on its button")
+        #expect(page.components(separatedBy: ".confirmationDialog(").count - 1 == 2, "a question still hangs on the form")
+    }
 }
 #endif
