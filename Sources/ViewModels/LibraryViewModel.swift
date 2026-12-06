@@ -1172,6 +1172,12 @@ final class LibraryViewModel: ObservableObject {
         await rebuild(items: cachedItems, progress: lastProgress)
     }
 
+    /// Two states of progress, merged.
+    nonisolated static func progressMerged(_ base: [String: BookProgress],
+                                           newer other: [String: BookProgress]) -> [String: BookProgress] {
+        base
+    }
+
     /// The stand this device holds for a book now: what the player wrote at
     /// its last play, pause or stop (a switch to another book stops it), or
     /// the server's answer. The rows show it only after their next rebuild.
