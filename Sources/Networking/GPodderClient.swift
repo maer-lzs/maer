@@ -127,6 +127,7 @@ final class GPodderClient {
     /// type costs only itself. A body that is not the answer at all (no
     /// object, no list, no marker) still throws: unreadable is not empty.
     static func decodeActions(_ data: Data) throws -> (actions: [GPodderEpisodeAction], timestamp: Int) {
+        // bearable, because a body that is no JSON throws `badPayload` right below
         guard let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let rows = top["actions"] as? [Any],
               let timestamp = wholeNumber(top["timestamp"]) else {

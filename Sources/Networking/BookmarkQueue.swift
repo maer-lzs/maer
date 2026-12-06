@@ -130,7 +130,7 @@ final class BookmarkQueue {
     /// Whether a refused delete is done all the same: the server says the
     /// bookmark is not there. Pure.
     nonisolated static func deleteIsDone(status: Int?) -> Bool {
-        status == 404 || status == 410
+        status.map { StatusMeaning.from(status: $0).isAbsence } ?? false
     }
 
     /// The queue after a flush: what is stored now, less the ops that reached
