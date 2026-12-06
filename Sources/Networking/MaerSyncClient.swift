@@ -446,6 +446,12 @@ nonisolated enum MaerSyncPaths {
               url.user == nil, url.password == nil else { return nil }
         return url
     }
+
+    /// The sentence for an address `normalized` refused. Stub until the
+    /// path has its own: one sentence for every refusal.
+    static func badAddressSentence(for raw: String) -> String {
+        String(localized: "The address is not a web address.")
+    }
 }
 
 /// The one header every request to the service carries.

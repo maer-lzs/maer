@@ -749,12 +749,27 @@ struct MaerSyncCarrierTests {
 
     @Test("the addresses: document with and without scope, list, socket over wss, and never a token in them")
     func theAddresses() throws {
-        let base = try #require(MaerSyncPaths.normalized(" https://sync.example.test/maer/ "))
-        #expect(base.absoluteString == "https://sync.example.test/maer")
-        #expect(MaerSyncPaths.document(base, kind: "stands", scope: "").absoluteString == "https://sync.example.test/maer/v1/doc/stands")
-        #expect(MaerSyncPaths.document(base, kind: "claim", scope: "dev-a").absoluteString == "https://sync.example.test/maer/v1/doc/claim?scope=dev-a")
-        #expect(MaerSyncPaths.listing(base, kind: "claim").absoluteString == "https://sync.example.test/maer/v1/docs/claim")
-        #expect(MaerSyncPaths.changes(base)?.absoluteString == "wss://sync.example.test/maer/v1/changes")
+        let base = try #require(MaerSyncPaths.normalized(" https://sync.example.test/ "))
+        #expect(base.absoluteString == "https://sync.example.test")
+        #expect(MaerSyncPaths.document(base, kind: "stands", scope: "").absoluteString == "https://sync.example.test/v1/doc/stands")
+        #expect(MaerSyncPaths.document(base, kind: "claim", scope: "dev-a").absoluteString == "https://sync.example.test/v1/doc/claim?scope=dev-a")
+        #expect(MaerSyncPaths.listing(base, kind: "claim").absoluteString == "https://sync.example.test/v1/docs/claim")
+        #expect(MaerSyncPaths.changes(base)?.absoluteString == "wss://sync.example.test/v1/changes")
+        // A path is refused, with its own sentence: the sealed request
+        // names its target with the path, and a proxy that strips the
+        // path hands the service a target it does not know.
+        #expect(MaerSyncPaths.normalized("https://sync.example.test/maer") == nil, "an address with a path is refused")
+        #expect(MaerSyncPaths.normalized("https://sync.example.test/maer/") == nil)
+        #expect(MaerSyncPaths.badAddressSentence(for: "https://sync.example.test/maer")
+                == String(localized: "Enter the address of the service without a path, such as https://sync.example.com."))
+        #expect(MaerSyncPaths.badAddressSentence(for: "sync.example.test") == String(localized: "The address is not a web address."))
+    }
+
+    @Test("both buttons of the service page say a refused address with the one sentence", .needsTheSources)
+    func thePageSaysTheRefusedAddress() throws {
+        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/MaerSyncSettingsView.swift"))
+        #expect(!text.contains("String(localized: \"The address is not a web address.\")"), "a button keeps its own sentence")
+        #expect(text.components(separatedBy: "MaerSyncPaths.badAddressSentence(for:").count - 1 == 2)
         #expect(MaerSyncPaths.changes(try #require(MaerSyncPaths.normalized("http://tiny.local:8420")))?.absoluteString == "ws://tiny.local:8420/v1/changes")
         #expect(MaerSyncPaths.normalized("sync.example.test") == nil, "a scheme is required")
         #expect(MaerSyncPaths.normalized("ftp://sync.example.test") == nil)
