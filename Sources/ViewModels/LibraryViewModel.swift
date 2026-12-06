@@ -141,9 +141,12 @@ final class LibraryViewModel: ObservableObject {
         didSet {
             AppStorageKeys.set(sortOption.rawValue, for: Keys.sortOption)
             UserChoiceCloudSync.shared.noteScalar(key: Keys.sortOption, value: sortOption.rawValue)
-            sortAscending = sortOption.defaultAscending
+            if !adoptingKind { sortAscending = sortOption.defaultAscending }
         }
     }
+    /// True while an adoption sets the travelled kind: its default
+    /// direction would go into storage and cloud over the one that came.
+    private var adoptingKind = false
     @Published var filterOption: FilterOption {
         didSet {
             AppStorageKeys.set(filterOption.rawValue, for: Keys.filterOption)
@@ -167,18 +170,25 @@ final class LibraryViewModel: ObservableObject {
         }
     }
 
-    /// Choice-family adoption: re-read the travelled values. Order matters.
-    /// Assigning `sortOption` cascades a default onto `sortAscending`, so the
-    /// direction is applied AFTER the sort kind, never clobbered by it. The
-    /// derived lists recompute on their own (the memo key carries all three).
+    /// Choice-family adoption: re-read the travelled values. The direction
+    /// is read BEFORE the kind is set, and setting the kind here does not
+    /// cascade its default: the cascade wrote the default into storage and
+    /// cloud first, and the direction that travelled was lost. Without a
+    /// travelled direction the kind takes its default, as a choice would.
+    /// The derived lists recompute on their own (the memo key carries all
+    /// three).
     func adoptTravelledSortState() {
+        let travelledAscending: Bool? = AppStorageKeys.exists(Keys.sortAscending)
+            ? AppStorageKeys.bool(Keys.sortAscending) : nil
         if let raw = AppStorageKeys.string(Keys.sortOption),
            let option = SortOption(rawValue: raw), option != sortOption {
+            adoptingKind = true
             sortOption = option
+            adoptingKind = false
+            if travelledAscending == nil { sortAscending = option.defaultAscending }
         }
-        if AppStorageKeys.exists(Keys.sortAscending),
-           AppStorageKeys.bool(Keys.sortAscending) != sortAscending {
-            sortAscending = AppStorageKeys.bool(Keys.sortAscending)
+        if let travelledAscending, travelledAscending != sortAscending {
+            sortAscending = travelledAscending
         }
         if let raw = AppStorageKeys.string(Keys.filterOption),
            let option = FilterOption(rawValue: raw), option != filterOption {
