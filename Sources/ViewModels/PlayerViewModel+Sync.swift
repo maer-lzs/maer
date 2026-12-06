@@ -35,9 +35,11 @@ extension PlayerViewModel {
         syncTask?.cancel()
         syncTask = Task { [weak self] in
             var tick = 0
-            while let self, !Task.isCancelled {
+            // The model is bound per pass, after the sleep: bound by the
+            // loop it lived through every sleep until a stop.
+            while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: UInt64(PlaybackClaimRules.tickSeconds * 1_000_000_000))
-                if Task.isCancelled { break }
+                guard let self, !Task.isCancelled else { break }
                 tick += 1
                 PerfSignpost.syncLoop(playing: self.isPlaying)
                 // The server sync and the own heartbeat keep their 30 s.
@@ -586,11 +588,16 @@ extension PlayerViewModel {
         reconcileRetry = Task { [weak self] in
             await first.value
             var attempt = 0
-            while let self, !Task.isCancelled, !self.startSourceResolved, self.isPlaying, self.item?.id == id {
+            // The model is bound per pass, never through the sleep.
+            while !Task.isCancelled {
+                do {
+                    // A scope of its own, so the model is let go before the sleep.
+                    guard let model = self, !model.startSourceResolved, model.isPlaying, model.item?.id == id else { break }
+                }
                 let wait = SyncRules.reconcileRetryDelay(attempt: attempt)
                 Logger.player.notice("RECONCILE again attempt=\(attempt + 1) in=\(WholeNumber.logged(wait))s item=\(id, privacy: .private(mask: .hash))")
                 try? await Task.sleep(for: .seconds(wait))
-                guard !Task.isCancelled, !self.startSourceResolved, self.isPlaying, self.item?.id == id else { break }
+                guard let self, !Task.isCancelled, !self.startSourceResolved, self.isPlaying, self.item?.id == id else { break }
                 await self.reconcileWithServer()
                 attempt += 1
             }

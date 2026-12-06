@@ -62,9 +62,10 @@ extension PlayerViewModel {
     /// faded again.
     private func runSleepTicks(_ remainingNow: @escaping @MainActor (PlayerViewModel) -> Double?) {
         sleepTask = Task { [weak self] in
-            while let self, !Task.isCancelled {
+            // The model is bound per pass, after the sleep.
+            while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
-                if Task.isCancelled { break }
+                guard let self, !Task.isCancelled else { break }
                 guard let remaining = remainingNow(self) else { break }
                 if self.sleepTimerRemaining != remaining {
                     self.sleepTimerRemaining = remaining
