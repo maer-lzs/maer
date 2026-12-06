@@ -4,6 +4,13 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import os
+
+/// One writer at a time over the one directory: `remember` and `forget`
+/// read it whole, change it and write it whole, and the feed and the radio
+/// services do so from two actors. Without the lock the later save dropped
+/// the other's answer.
+private let memoWrites = OSAllocatedUnfairLock()
 
 extension Artwork {
     /// The one directory of remembered picture answers behind the door:
@@ -93,15 +100,17 @@ extension Artwork {
                              now: Double = Date().timeIntervalSince1970,
                              ceiling: Int = ceiling,
                              defaults: UserDefaults = AppStorageKeys.store) {
-            var stored = load(defaults: defaults).filter { $0.value.until.map { $0 >= now } ?? true }
-            stored[key] = Entry(value: value, resolvedAt: now, until: until, under: stamp)
-            if stored.count > ceiling {
-                for (old, _) in stored.filter({ $0.key != key }).sorted(by: { $0.value.resolvedAt < $1.value.resolvedAt })
-                    .prefix(stored.count - ceiling) {
-                    stored.removeValue(forKey: old)
+            memoWrites.withLock {
+                var stored = load(defaults: defaults).filter { $0.value.until.map { $0 >= now } ?? true }
+                stored[key] = Entry(value: value, resolvedAt: now, until: until, under: stamp)
+                if stored.count > ceiling {
+                    for (old, _) in stored.filter({ $0.key != key }).sorted(by: { $0.value.resolvedAt < $1.value.resolvedAt })
+                        .prefix(stored.count - ceiling) {
+                        stored.removeValue(forKey: old)
+                    }
                 }
+                save(stored, defaults: defaults)
             }
-            save(stored, defaults: defaults)
         }
 
         /// The most answers the directory holds. Every one is a feed or a
@@ -112,10 +121,12 @@ extension Artwork {
         /// negative: clearing re-opens, it does not decide.
         @discardableResult
         static func forget(_ key: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
-            var stored = load(defaults: defaults)
-            guard stored.removeValue(forKey: key) != nil else { return false }
-            save(stored, defaults: defaults)
-            return true
+            memoWrites.withLock {
+                var stored = load(defaults: defaults)
+                guard stored.removeValue(forKey: key) != nil else { return false }
+                save(stored, defaults: defaults)
+                return true
+            }
         }
 
         // MARK: - The one dictionary

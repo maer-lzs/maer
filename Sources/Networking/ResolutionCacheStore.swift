@@ -4,6 +4,13 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import os
+
+/// One writer at a time over every store's blob: `store` reads it whole,
+/// changes it and writes it whole, and a key is written from more than one
+/// actor (the shelf stock from the loader and the catalogue clients).
+/// Without the lock the later write dropped the other's answer.
+private let resolutionWrites = OSAllocatedUnfairLock()
 
 /// The ONE mechanism behind "resolve a missing piece of
 /// metadata lazily and remember it". Feed artwork, LibriVox
@@ -104,16 +111,18 @@ nonisolated struct ResolutionCacheStore<Value: Codable & Sendable>: Sendable {
         case .absent: value = nil
         case .failed: return false
         }
-        var stored = defaults.data(forKey: key)
-            .flatMap { try? JSONDecoder().decode([String: Stored].self, from: $0) } ?? [:]
-        // A day-bound store throws out what no longer answers. Without this
-        // the blob would carry every past day and every past rule forever:
-        // reading skips them, writing never touched them, and nothing else
-        // ever removes them.
-        if dayBound { stored = stored.filter { sameDay($0.value.resolvedAt, as: now) } }
-        stored[id] = Stored(value: value, resolvedAt: now.timeIntervalSince1970, rule: rule)
-        guard let data = try? JSONEncoder().encode(stored) else { return false }
-        defaults.set(data, forKey: key)
-        return true
+        return resolutionWrites.withLock {
+            var stored = defaults.data(forKey: key)
+                .flatMap { try? JSONDecoder().decode([String: Stored].self, from: $0) } ?? [:]
+            // A day-bound store throws out what no longer answers. Without this
+            // the blob would carry every past day and every past rule forever:
+            // reading skips them, writing never touched them, and nothing else
+            // ever removes them.
+            if dayBound { stored = stored.filter { sameDay($0.value.resolvedAt, as: now) } }
+            stored[id] = Stored(value: value, resolvedAt: now.timeIntervalSince1970, rule: rule)
+            guard let data = try? JSONEncoder().encode(stored) else { return false }
+            defaults.set(data, forKey: key)
+            return true
+        }
     }
 }
