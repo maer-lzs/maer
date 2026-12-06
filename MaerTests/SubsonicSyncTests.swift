@@ -147,18 +147,30 @@ struct SubsonicSyncTests {
     }
 
     // Booksonic negotiates the protocol version down.
-    @Test("Version negotiation persists per host")
-    func versionNegotiation() {
+    @Test("Version negotiation persists per server: another server on the same host keeps its own")
+    func versionNegotiation() throws {
         // The HOST is unique per run. With a constant one the
         // CFPrefs flush race bit: the defer-removal was not flushed at
         // process end while the write was, so the NEXT run found the key
         // already there. A per-run host makes the flush irrelevant. Same
         // class as the real-store fence (a test must not describe the real store).
         let host = "test-booksonic-\(UUID().uuidString).example"
-        defer { UserDefaults.standard.removeObject(forKey: "subsonicApiVersion.\(host)") }
-        #expect(SubsonicClient.negotiatedVersion(host: host) == nil)
-        SubsonicClient.persistNegotiated("1.15.0", host: host)
-        #expect(SubsonicClient.negotiatedVersion(host: host) == "1.15.0")
+        let booksonic = SubsonicClient.serverKey(for: try #require(URL(string: "https://\(host):4533")))
+        let navidrome = SubsonicClient.serverKey(for: try #require(URL(string: "https://\(host)/music")))
+        defer {
+            for key in [booksonic, navidrome, host] { UserDefaults.standard.removeObject(forKey: "subsonicApiVersion.\(key)") }
+        }
+        #expect(SubsonicClient.negotiatedVersion(server: booksonic) == nil)
+        SubsonicClient.persistNegotiated("1.15.0", server: booksonic)
+        #expect(SubsonicClient.negotiatedVersion(server: booksonic) == "1.15.0")
+        #expect(SubsonicClient.negotiatedVersion(server: navidrome) == nil,
+                "a server that answered 30 pinned every server on its host to the old version")
+    }
+
+    @Test("the client keeps its version under its server key", .needsTheSources)
+    func theClientKeepsTheVersionPerServer() throws {
+        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/SubsonicClient.swift"))
+        #expect(!text.contains("host: baseURL.host"), "a way still keeps the version per host")
     }
 }
 #endif

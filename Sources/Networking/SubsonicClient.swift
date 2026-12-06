@@ -53,6 +53,20 @@ struct SubsonicClient {
         AppStorageKeys.set(version, for: "subsonicApiVersion.\(host)")
     }
 
+    /// The version under a server key (`serverKey`). Stub until the
+    /// version is kept per server: the host part of the key.
+    nonisolated static func negotiatedVersion(server: String) -> String? {
+        negotiatedVersion(host: Self.stubHost(server))
+    }
+
+    nonisolated static func persistNegotiated(_ version: String, server: String) {
+        persistNegotiated(version, host: Self.stubHost(server))
+    }
+
+    private nonisolated static func stubHost(_ server: String) -> String {
+        String(server.split(whereSeparator: { $0 == ":" || $0 == "/" }).first ?? "")
+    }
+
     /// The sign-in mode, chosen by the person in the form and kept per
     /// server address (host, port and path: two servers can share a host).
     /// Only the mode is stored here, never the key; the key is the password.
