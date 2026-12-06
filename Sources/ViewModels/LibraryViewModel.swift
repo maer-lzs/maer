@@ -1093,6 +1093,7 @@ final class LibraryViewModel: ObservableObject {
 
     func refreshProgress() async {
         guard !cachedItems.isEmpty, !loadInFlight else { return }
+        let startLibrary = libraryId
         let progress: [String: BookProgress]
         do {
             // A failure throws to the catch below and keeps the known state;
@@ -1129,11 +1130,18 @@ final class LibraryViewModel: ObservableObject {
             #endif
             items = Self.plausibleFreshItems(fresh, cached: cachedItems)
         }
+        guard Self.refreshStillHolds(startLibrary: startLibrary, nowLibrary: libraryId, loadInFlight: loadInFlight) else {
+            Logger.library.notice("LIBRARY refresh dropped: the library changed or a load began during its wait")
+            return
+        }
         isShowingOfflineCache = false
         noteServerAnswer(progress)
         await rebuild(items: items, progress: progress)
         saveLibraryDiskCache(items: items, progress: progress)
     }
+
+    /// Whether a refresh may build and save after its waits.
+    nonisolated static func refreshStillHolds(startLibrary: String?, nowLibrary: String?, loadInFlight: Bool) -> Bool { true }
 
     /// ABS hardening (pure, tested): accept a silent foreground re-fetch only
     /// when it is not SMALLER than the cache. A partial/hiccuped answer must not
