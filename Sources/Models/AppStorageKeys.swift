@@ -52,6 +52,9 @@ nonisolated enum AppStorageKeys {
     static let audiobookAutoDownloadedIds = "audiobookAutoDownloadedIds"
     /// Bookmark create/delete ops that have not reached the server yet.
     static let pendingBookmarkOps = "pendingBookmarkOps"
+    /// Bookmark operations the server refused for good: kept on this
+    /// device, never sent again.
+    static let refusedBookmarkOps = "refusedBookmarkOps"
     /// Optional PodcastIndex key for podcast search (the iTunes catalog needs
     /// none). Low sensitivity → UserDefaults.
     static let podcastIndexKey = "podcastIndexKey"

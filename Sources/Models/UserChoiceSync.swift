@@ -259,6 +259,7 @@ nonisolated enum UserChoiceCatalog {
         "maerSyncSignedOut": .device,
         // Machine: sync/queue state
         "pendingBookmarkOps": .machine,
+        "refusedBookmarkOps": .machine,
         "absPendingPlayedWrites": .machine,
         "gpodderEpisodeSince": .machine,
         "gpodderLastEpisodePush": .machine,

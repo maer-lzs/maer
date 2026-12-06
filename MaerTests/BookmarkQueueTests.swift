@@ -18,7 +18,46 @@ struct BookmarkQueueTests {
     /// The queue uses UserDefaults. Clean up properly before every test.
     private func reset() {
         UserDefaults.standard.removeObject(forKey: AppStorageKeys.pendingBookmarkOps)
+        UserDefaults.standard.removeObject(forKey: AppStorageKeys.refusedBookmarkOps)
         BookmarkQueue.shared.cache([], forItemId: itemId)
+    }
+
+    final class RecordingHistory: SyncHistoryStoring {
+        var entries: [SyncHistoryEntry] = []
+        func append(_ entry: SyncHistoryEntry) { entries.append(entry) }
+        func noteChecked(_ service: SyncHistoryEntry.Service, at date: Date) {}
+    }
+
+    @Test("a bookmark the server refuses for good stays on the device, is not sent again, holds no other, and is said once in the sync history")
+    func aBookmarkRefusedForGoodStaysHome() async {
+        reset()
+        defer { reset() }
+        let history = RecordingHistory()
+        let kept = BookmarkQueue.shared.history
+        BookmarkQueue.shared.history = history
+        defer { BookmarkQueue.shared.history = kept }
+        BookmarkQueue.shared.enqueue(.delete(itemId: itemId, time: 5))
+        BookmarkQueue.shared.enqueue(.create(itemId: itemId, time: 30, title: "after"))
+        let provider = HookProvider()
+        provider.deleteFails = APIError.http(400, "")
+        await BookmarkQueue.shared.flush(provider: provider)
+        #expect(BookmarkQueue.shared.pendingOps().isEmpty, "the refused delete is no longer sent, the create after it went")
+        #expect(provider.created == [30], "the book is not held behind a refused bookmark")
+        #expect(BookmarkQueue.shared.refusedOps() == [.delete(itemId: itemId, time: 5)], "nothing is thrown away: it stays on the device")
+        #expect(history.entries.count == 1, "one line in the sync history: \(history.entries.count)")
+        #expect(history.entries.first?.error != nil)
+        await BookmarkQueue.shared.flush(provider: provider)
+        #expect(history.entries.count == 1, "a refused bookmark is not sent again, so no second line")
+
+        // A refusal that can pass keeps it queued, as before.
+        for status in [401, 403, 408, 429, 503] {
+            reset()
+            provider.deleteFails = APIError.http(status, "")
+            BookmarkQueue.shared.enqueue(.delete(itemId: itemId, time: 7))
+            await BookmarkQueue.shared.flush(provider: provider)
+            #expect(BookmarkQueue.shared.pendingOps() == [.delete(itemId: itemId, time: 7)], "\(status) can pass and stays queued")
+            #expect(BookmarkQueue.shared.refusedOps().isEmpty)
+        }
     }
 
     @Test("Created offline + deleted offline cancel each other out")

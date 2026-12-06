@@ -29,6 +29,12 @@ final class BookmarkQueue {
     }
 
     private let opsKey = AppStorageKeys.pendingBookmarkOps
+    /// Where a refusal is said; a witness hands in its own.
+    var history: any SyncHistoryStoring = SyncHistoryStore.shared
+
+    /// The operations the server refused for good. Stub until they are
+    /// kept: none.
+    func refusedOps() -> [Operation] { [] }
     /// The offline copy of the server's list, one entry per title in rows;
     /// it leaves with its book (`CarrierRowStores.cleanupPerBookRows`).
     private var cacheRows: BookmarkCacheRows { BookmarkCacheRows.matching(AppStorageKeys.store) }
