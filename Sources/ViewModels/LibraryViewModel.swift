@@ -1683,8 +1683,9 @@ final class LibraryViewModel: ObservableObject {
             hasher.combine(key); hasher.combine(p.lastUpdate); hasher.combine(p.isFinished)
         }
         let signature = hasher.finalize()
+        // The signature is set once the write landed: a write that failed
+        // or found the rows closed is tried again for the same state.
         guard signature != lastSavedSignature else { return }
-        lastSavedSignature = signature
 
         // Only the rows a refresh changed go to the database, off the main
         // actor and in order, through the rows' one chain: each write waits
@@ -1703,9 +1704,13 @@ final class LibraryViewModel: ObservableObject {
             // are an image of the servers, a row that stays is replaced or
             // dropped by the next fetch, never a loss.
             let diff = LibraryRowDiff.compute(previous: base.knownValue, current: cache)
-            guard !diff.isEmpty else { return .unchanged }
+            guard !diff.isEmpty else {
+                await MainActor.run { self.lastSavedSignature = signature }
+                return .unchanged
+            }
             let removed = diff.itemsRemoved.count + diff.progressRemoved.count
             let counts = try await rows.apply(diff)
+            await MainActor.run { self.lastSavedSignature = signature }
             let ms = Int(Date().timeIntervalSince(started) * 1000)
             Logger.library.notice("LIBROWS save: items=\(counts.items) progress=\(counts.progress) removed=\(removed) plan=\(String(describing: base.plan), privacy: .public) ms=\(ms)")
             return .landed
