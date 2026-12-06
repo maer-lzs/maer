@@ -1164,8 +1164,12 @@ final class MaerSyncSession {
         answered(on: "stands fetch")
         unreadKinds.remove(Self.standsKind)
         guard let fetched else {
-            // The service holds no pot yet: the next write is the first.
+            // The service holds no pot (yet, or no more): the next write is
+            // the first, and the mirror is what waits to be sent. A mirror
+            // of a pot that went kept its stands and the next write seeded
+            // them back.
             standsVersion = nil
+            stands = queue
             persist()
             _ = takesForm(Self.standsKind, nil, by: caller)
             return true
