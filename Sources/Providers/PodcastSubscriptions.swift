@@ -308,6 +308,18 @@ final class PodcastSubscriptions: ObservableObject {
     /// Save() refuses to persist before that, so a cold-start mutation can
     /// never wipe the good file with the still-empty in-memory state.
     private(set) var isLoaded = false
+    /// Shows the person unsubscribed while the start was still reading:
+    /// the list showed the heads, but the save waits for the load and the
+    /// full stage would read them back from the rows.
+    private var removedWhileLoading: Set<String> = []
+
+    /// After the load: the unsubscribes it held are written now.
+    private func saveWhatWasRemovedWhileLoading() {
+        guard !removedWhileLoading.isEmpty else { return }
+        Logger.rss.notice("SUBSTORE unsubscribed while loading, saved now count=\(self.removedWhileLoading.count)")
+        removedWhileLoading = []
+        save(emptying: .allowed)
+    }
 
     init(fileURL: URL, database: MaerDatabase, defaults: UserDefaults, isTheApp: Bool, upNext: PlayQueue? = nil) {
         self.fileURL = fileURL
@@ -397,7 +409,10 @@ final class PodcastSubscriptions: ObservableObject {
             // Startup diagnosis. A future loss must be READABLE
             // from the log, not reconstructed.
             Logger.rss.notice("SUBSTORE bootstrap: rows=\(rows != nil) shows=\(decoded?.count ?? 0)")
-            defer { self?.isLoaded = true }   // EVERY exit path unlocks save()
+            defer {
+                self?.isLoaded = true   // EVERY exit path unlocks save()
+                self?.saveWhatWasRemovedWhileLoading()
+            }
             if readFailed {
                 self?.rowChain.startReadFailedAsAWhole(reason: rows == nil ? "rows not open" : "start read failed")
             } else {
@@ -411,7 +426,9 @@ final class PodcastSubscriptions: ObservableObject {
             // it, made that diff empty: the loser stayed in the rows and was
             // folded and told to the account again at every start (measured
             // 01.10.2026, `TokenTwinTwoStageTests`).
-            self.shows = self.migrated(decoded)
+            // A show the person unsubscribed between the stages stays out:
+            // the rows still hold it, and its save waited for the load.
+            self.shows = self.migrated(decoded.filter { !self.removedWhileLoading.contains($0.id) })
             // Listen log: one-time backfill so the history of the CURRENT
             // subscriptions survives later unsubscribes/rotation.
             PodcastListenLog.shared.backfillIfNeeded(shows: self.shows)
@@ -1130,6 +1147,9 @@ final class PodcastSubscriptions: ObservableObject {
             PodcastAutoDownload.forgetLocal(show.id, defaults: defaults)
         }
         shows.removeAll { $0.id == id }
+        // Between the two stages of the start the save waits for the load,
+        // and the full stage leaves this show out.
+        if !isLoaded { removedWhileLoading.insert(id) }
         // ONLY the person's own unsubscribe may empty the list.
         save(emptying: .allowed)
         if let removedFeedURL {

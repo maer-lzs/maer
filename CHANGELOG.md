@@ -23,6 +23,11 @@ to download there by itself. Now this happens only when you tap Sync
 subscriptions to server, never for a feed with a login or a premium
 feed, and the server downloads nothing on its own.
 
+**A podcast you unfollow right after opening Mär stays unfollowed.** In
+the first moment after the start, while Mär was still loading the
+episodes, an unfollowed podcast came back once loading finished. It now
+stays gone.
+
 **gpodder can be disconnected while signed in.** The gpodder settings now
 end with a Disconnect gpodder button whenever this device is signed in.
 Before, it only appeared while gpodder was paused after an account switch.
