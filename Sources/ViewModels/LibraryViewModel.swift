@@ -444,6 +444,19 @@ final class LibraryViewModel: ObservableObject {
     /// - multiple series are comma-joined ("A #2, B #7") → use the FIRST
     /// - sequences can be ranges/dotted ("#1-3", "#2.5")
     /// - empty/whitespace names count as "no series"
+    /// The order by series.
+    nonisolated static func seriesOrder(_ aSeries: String?, _ aTitle: String,
+                                        _ bSeries: String?, _ bTitle: String, ascending: Bool) -> Bool {
+        let up: Bool
+        switch (aSeries, bSeries) {
+        case let (x?, y?): up = x.localizedStandardCompare(y) == .orderedAscending
+        case (_?, nil): up = true
+        case (nil, _?): up = false
+        case (nil, nil): up = aTitle.localizedCaseInsensitiveCompare(bTitle) == .orderedAscending
+        }
+        return ascending ? up : !up
+    }
+
     nonisolated static func baseSeriesName(_ raw: String?) -> String? {
         guard var name = raw?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return nil }
         // Multi-series: only segments that carry their own "#…" marker are
