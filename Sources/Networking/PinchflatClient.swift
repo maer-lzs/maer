@@ -217,8 +217,17 @@ enum PinchflatSync {
             }
             for feedURL in taking {
                 let key = PodcastIdentity.feedKey(feedURL)
-                if let held = PodcastFeedAuth.credentials(feedKey: key), held == (login.user, login.password) { continue }
-                PodcastFeedAuth.set(feedKey: key, user: login.user, password: login.password)
+                switch PodcastFeedAuth.access(feedKey: key) {
+                case .present(login.user, login.password):
+                    continue
+                case .unknown:
+                    // Not readable now (before the first unlock): nothing is
+                    // written over what may already be right; the next
+                    // mirror asks again.
+                    continue
+                case .present, .absent:
+                    PodcastFeedAuth.set(feedKey: key, user: login.user, password: login.password)
+                }
             }
         }
         for feedURL in diff.toSubscribe {
