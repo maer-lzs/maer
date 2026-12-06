@@ -106,11 +106,21 @@ enum SharedRows {
         newEpisodeIds(shows: PodcastShowSources.active() + CoListenedShows.shows(), limit: limit)
     }
 
-    /// The newest episode per show for given shows.
+    /// The newest episode per show for given shows, remembered while the
+    /// shows stay the same: Home and the car ask again and again, and the
+    /// row went through every episode of every show each time. The key
+    /// costs one pass over the shows: id, number of episodes, the first and
+    /// the last episode.
     static func newEpisodeIds(shows: [PodcastShow], limit: Int) -> [String] {
+        let key = shows.map { "\($0.id)|\($0.episodes.count)|\($0.episodes.first?.guid ?? "")|\($0.episodes.last?.guid ?? "")" }
+        if let memo = newEpisodeMemo, memo.key == key, memo.limit == limit { return memo.ids }
         newEpisodeBuilds += 1
-        return PodcastSections.newestPerShow(shows: shows, limit: limit)
+        let ids = PodcastSections.newestPerShow(shows: shows, limit: limit)
+        newEpisodeMemo = (key, limit, ids)
+        return ids
     }
+
+    private static var newEpisodeMemo: (key: [String], limit: Int, ids: [String])?
 
     /// How often the row was built, for the witness.
     private(set) static var newEpisodeBuilds = 0
