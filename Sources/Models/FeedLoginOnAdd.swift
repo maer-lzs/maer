@@ -5,8 +5,10 @@
 
 import Foundation
 
-/// Which login "Add Feed" stores for the feed before it subscribes.
-/// Empty shell.
+/// Which login "Add Feed" stores for the feed before it subscribes: what
+/// was typed; with both fields empty, the login of the same provider; with
+/// both empty and none, nothing. Storing an empty login deletes the one
+/// kept for the feed, and an empty form is no wish to forget it.
 nonisolated enum FeedLoginOnAdd {
     struct Login: Equatable, Sendable {
         var user: String
@@ -14,6 +16,7 @@ nonisolated enum FeedLoginOnAdd {
     }
 
     static func toStore(user: String, password: String, providerLogin: Login?) -> Login? {
-        Login(user: user, password: password)
+        guard user.isEmpty, password.isEmpty else { return Login(user: user, password: password) }
+        return providerLogin
     }
 }

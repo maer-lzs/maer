@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Adding a feed with empty login fields keeps its saved login.** Tapping
+Add Feed without a user name or password used to delete a login already
+saved for that feed. Now nothing is saved in that case.
+
 **Mär Sync no longer overwrites newer playlists or choices.** When the
 answer to a save was lost on a bad connection and another device saved
 in the meantime, the next sync could put the older state back. Mär now
