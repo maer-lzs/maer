@@ -44,6 +44,10 @@ actually listened.
 time could swap places each time the library was rebuilt. Their order is
 now fixed.
 
+**LibriVox covers come back after a network hiccup.** When the large cover
+of a LibriVox book could not be loaded once, the book kept the small
+picture until Mär was restarted. It is now loaded again next time.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.

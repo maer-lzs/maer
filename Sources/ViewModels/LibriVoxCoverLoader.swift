@@ -12,8 +12,8 @@ import OSLog
 /// register now only answers what it holds, and this loader asks the net.
 @MainActor
 enum LibriVoxCoverLoader {
-    /// Resolved per session, a nil answer too, so a broken feed is fetched
-    /// only once.
+    /// Resolved per session, a feed without an image too, so it is fetched
+    /// only once; a failed fetch is not remembered.
     private static var resolved: [String: URL?] = [:]
 
     /// The hi-res cover, or nil (callers keep the archive thumb). A failure
@@ -34,8 +34,9 @@ enum LibriVoxCoverLoader {
             resolved[itemId] = found
             return found
         } catch {
+            // Not remembered: offline or a cancelled load is no answer about
+            // the image, and the next ask may find it.
             Logger.library.notice("FREECAT hires-cover failed (thumb stays): \(FailureReason.of(error), privacy: .public)")
-            resolved[itemId] = URL?.none
             return nil
         }
     }
