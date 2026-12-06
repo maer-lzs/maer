@@ -29,11 +29,17 @@ struct CloudKitChoiceCarrierTests {
         let hold = ModifyHold()
         var saves: [[CloudChoiceRecord]] = []
         var modifies = 0
+        var zoneEnsured = 0
+        /// The next write meets a zone the person deleted.
+        var goneOnce = false
+        /// The token the last question for changes carried.
+        var askedSince: [Data?] = []
 
         func accountAvailable() async -> Bool { available }
-        func ensureZone() async throws {}
+        func ensureZone() async throws { zoneEnsured += 1 }
         func ensureSubscription() async throws {}
         func changes(since token: Data?) async throws -> CloudZoneChanges<CloudChoiceRecord> {
+            askedSince.append(token)
             let since = token.flatMap { Int(String(decoding: $0, as: UTF8.self)) } ?? -1
             var out = CloudZoneChanges<CloudChoiceRecord>()
             out.changed = records.values.filter { $0.version > since }.map(\.record)
@@ -44,6 +50,7 @@ struct CloudKitChoiceCarrierTests {
         func modify(save: [CloudChoiceRecord], delete recordNames: [String]) async throws {
             await hold.enter()
             if let failure = refuseEveryModify { throw failure }
+            if goneOnce { goneOnce = false; throw CloudStandFailure.zoneGone }
             saves.append(save)
             modifies += 1
             for record in save {
@@ -393,6 +400,35 @@ struct CloudKitChoiceCarrierTests {
         #expect(united["tie"]?.value == .string("cloud"), "a tie goes to the cloud")
         #expect(united["only.cloud"]?.value == .bool(true))
         #expect(united["only.blob"]?.value == nil && united["only.blob"]?.t == 2)
+    }
+
+    /// The person deleted the app's iCloud data: the zone is gone. The
+    /// carrier read that as a transport failure, still believed its zone
+    /// was there and never wrote again.
+    @Test("after the zone is gone the next pass creates it again, asks from the start and sends what waits")
+    func aGoneZoneIsCreatedAgain() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let carrier = carrier(zone, defaults)
+        carrier.start {}
+        await carrier.refresh(by: "witness")
+        carrier.storeBlob(sample)
+        await carrier.refresh(by: "settle")
+        #expect(zone.zoneEnsured == 1, "the precondition: one zone made")
+        let saved = zone.saves.count
+        let askedBefore = zone.askedSince.count
+
+        zone.goneOnce = true
+        var next = sample
+        next["sort.books"] = UserChoiceEntry(value: .string("author"), t: 4000).plist
+        carrier.storeBlob(next)
+        await carrier.refresh(by: "gone")
+        await carrier.refresh(by: "again")
+        #expect(zone.zoneEnsured == 2, "the zone was not made again")
+        #expect(zone.saves.count > saved, "what waited was not sent")
+        #expect(zone.askedSince.dropFirst(askedBefore).contains { $0 == nil },
+                "after the zone was gone nothing asked from the start")
     }
 }
 #endif

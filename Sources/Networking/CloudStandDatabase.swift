@@ -28,6 +28,9 @@ nonisolated enum CloudStandFailure: Error, Equatable, Sendable {
     case noAccount
     case tokenExpired
     case transport(String)
+    /// The zone is not there any more: the person deleted the app's
+    /// iCloud data. The next pass creates it again.
+    case zoneGone
 }
 
 /// The questions the stand carrier asks its zone: the zone database over
