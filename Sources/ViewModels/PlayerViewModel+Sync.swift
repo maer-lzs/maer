@@ -392,6 +392,9 @@ extension PlayerViewModel {
 
     /// User cancelled: jump back to the state before the jump series began.
     /// Probably pocket contact, not intended.
+    /// The status a reconcile leaves.
+    nonisolated static func statusAfterReconcile(stillQueued: Bool) -> SyncStatus { .synced }
+
     func cancelLockscreenJump() {
         guard let jump = suspiciousLockscreenJump else { return }
         suspiciousLockscreenJump = nil
@@ -680,7 +683,7 @@ extension PlayerViewModel {
                     }
                 }
             }
-            syncStatus = .synced
+            syncStatus = Self.statusAfterReconcile(stillQueued: queue.pendingUpdate(itemId: item.id) != nil)
         } catch {
             // No network etc.: just continue with the local state, no playback
             // interruption because of a reconcile error; the line says why.
