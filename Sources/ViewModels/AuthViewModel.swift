@@ -529,6 +529,9 @@ final class AuthViewModel: ObservableObject {
     /// stay suspect and try again later (the reverse-proxy start window);
     /// a clean answer resolves the doubt; a reachable server that still
     /// says 401 means the token is really invalid → offer re-auth.
+    /// Whether a rejection the probe heard offers a new sign-in.
+    nonisolated static func rejectionOffersSignIn(stillSuspect: Bool) -> Bool { true }
+
     func probeSession() async {
         var delaySeconds: UInt64 = 5
         while sessionSuspect, !needsReauth {
@@ -539,6 +542,7 @@ final class AuthViewModel: ObservableObject {
                 Logger.library.notice("ABS session RECOVERED — server answered again")
                 return
             case .rejected:
+                guard Self.rejectionOffersSignIn(stillSuspect: sessionSuspect) else { return }
                 needsReauth = true
                 errorMessage = String(localized: "Session expired. Please sign in again.")
                 Logger.library.warning("ABS session REJECTED by a reachable server — sign-in offered, token kept")
