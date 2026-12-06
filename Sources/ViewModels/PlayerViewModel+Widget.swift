@@ -65,6 +65,9 @@ extension PlayerViewModel {
         WidgetCenter.shared.reloadTimelines(ofKind: "ContinueListeningWidget")
     }
 
+    /// Whether a cover loaded for one title may still go into the shared file.
+    nonisolated static func coverStillWanted(loaded: String?, requested: String) -> Bool { true }
+
     /// The shared cover file must be rewritten exactly when the
     /// item changes (incl. the first item). Never for the same item.
     static func coverNeedsRewrite(previous: String?, current: String) -> Bool {
