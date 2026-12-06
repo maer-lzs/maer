@@ -30,16 +30,29 @@ struct SourceTraitFenceTests {
     /// The cases of a test file that read the sources without a trait, by
     /// function name. The header runs from `@Test(` to `func`, so a trait on
     /// a line of its own counts; the body ends where the function closes.
-    static func casesWithoutTheTrait(in text: String, reads: [String] = Self.reads) -> [String] {
+    /// Only a mark at the start of a line opens a case: `@Test(` inside a
+    /// string is text. Reads are looked for in the code, strings taken out.
+    /// `helpers` are the reading helpers of this file, by call (`name(`):
+    /// called bare or through `Self.`, never as a member of something else,
+    /// so a helper named `read(` does not stand for every `x.read(`.
+    static func casesWithoutTheTrait(in text: String, reads: [String] = Self.reads, helpers: [String] = []) -> [String] {
+        let calls = helpers.compactMap { call -> NSRegularExpression? in
+            let name = call.dropLast()
+            return try? NSRegularExpression(pattern: "(?<![A-Za-z0-9_.])\(name)\\(|Self\\.\(name)\\(")
+        }
+        func callsAHelper(_ code: String) -> Bool {
+            calls.contains { $0.firstMatch(in: code, range: NSRange(code.startIndex..., in: code)) != nil }
+        }
         var found: [String] = []
-        for part in text.components(separatedBy: "@Test(").dropFirst() {
+        for part in text.split(separator: #/^[ \t]*@Test\(/#.anchorsMatchLineEndings(), omittingEmptySubsequences: false).dropFirst() {
             guard let head = part.range(of: "func "),
                   let open = part.range(of: "{", range: head.upperBound..<part.endIndex) else { continue }
             let header = part[..<head.lowerBound]
             let name = part[head.upperBound...].prefix { $0.isLetter || $0.isNumber || $0 == "_" }
             var body = part[open.upperBound...]
             if let end = body.range(of: "\n    }\n") { body = body[..<end.lowerBound] }
-            if reads.contains(where: { body.contains($0) }) && !header.contains(".needsThe") {
+            let code = Self.withoutStrings(body)
+            if (reads.contains(where: { code.contains($0) }) || callsAHelper(code)) && !header.contains(".needsThe") {
                 found.append(String(name))
             }
         }
@@ -64,9 +77,46 @@ struct SourceTraitFenceTests {
     }
 
     /// The helpers of the test files that read the tree themselves, as
-    /// calls (`name(`): a case that calls one reads the tree too.
+    /// calls (`name(`): a case that calls one reads the tree too. A helper
+    /// is a `func` at the start of a line that is not a case; its body runs
+    /// to the brace at its own indent, or to the end of its line when it
+    /// closes there. One step: a helper of a helper is not followed.
     static func readingHelpers(in texts: [String]) -> [String] {
-        []
+        var found: [String] = []
+        for text in texts {
+            let lines = text.components(separatedBy: "\n")
+            for (index, line) in lines.enumerated() {
+                guard let match = line.firstMatch(of: #/^([ \t]*)(?:(?:@\w+|private|fileprivate|nonisolated|static|internal)\s+)*func ([A-Za-z_][A-Za-z0-9_]*)\(/#) else { continue }
+                if lines[max(0, index - 3)..<index].contains(where: { $0.contains("@Test") }) { continue }
+                let indent = String(match.1)
+                let rest = line[match.range.upperBound...]
+                var body = ""
+                if let open = rest.firstIndex(of: "{"), rest.trimmingCharacters(in: .whitespaces).hasSuffix("}") {
+                    body = String(rest[rest.index(after: open)...])
+                } else {
+                    for next in lines.dropFirst(index + 1) {
+                        if next == indent + "}" { break }
+                        body += next + "\n"
+                    }
+                }
+                let code = Self.withoutStrings(Substring(body))
+                let call = String(match.2) + "("
+                if Self.reads.contains(where: { code.contains($0) }), !found.contains(call) { found.append(call) }
+            }
+        }
+        return found
+    }
+
+    /// The names of the types a test file declares or extends, for the calls
+    /// of its helpers from other files (`FetchAnswerTests.squeezedSource(`).
+    static func typeNames(in text: String) -> [String] {
+        text.matches(of: #/^(?:@\w+\s+)*(?:nonisolated\s+)?(?:struct|enum|final class|class|extension)\s+([A-Za-z0-9_]+)/#.anchorsMatchLineEndings())
+            .map { String($0.1) }
+    }
+
+    /// Code with its one-line string literals emptied.
+    static func withoutStrings(_ code: Substring) -> String {
+        String(code).replacing(#/"(?:[^"\\\n]|\\.)*"/#, with: "\"\"")
     }
 
     @Test("an @Test( inside a string makes no case, and a read named only inside a string is none")
@@ -86,9 +136,18 @@ struct SourceTraitFenceTests {
     @Test("every case of the test folder that reads the sources carries a needsThe trait", .needsTheTests)
     func everyCaseCarriesTheTrait() throws {
         var bare: [String] = []
-        for file in SourceTree.files(under: SourceTree.root.appendingPathComponent("MaerTests"))
-        where file.pathExtension == "swift" && file.lastPathComponent != "SourceTraitFenceTests.swift" {
-            for name in Self.casesWithoutTheTrait(in: try SourceTree.text(file)) {
+        let files = SourceTree.files(under: SourceTree.root.appendingPathComponent("MaerTests"))
+            .filter { $0.pathExtension == "swift" && $0.lastPathComponent != "SourceTraitFenceTests.swift" }
+        let texts = try files.map { try SourceTree.text($0) }
+        // A helper reads inside its own file by its bare call; from another
+        // file only through the name of its type.
+        let own = texts.map { Self.readingHelpers(in: [$0]) }
+        var reads = Self.reads
+        for (text, helpers) in zip(texts, own) {
+            for type in Self.typeNames(in: text) { reads += helpers.map { "\(type).\($0)" } }
+        }
+        for ((file, text), helpers) in zip(zip(files, texts), own) {
+            for name in Self.casesWithoutTheTrait(in: text, reads: reads, helpers: helpers) {
                 bare.append("\(file.lastPathComponent) \(name)")
             }
         }
