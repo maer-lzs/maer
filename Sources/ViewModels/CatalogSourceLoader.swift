@@ -23,6 +23,8 @@ enum CatalogSourceLoader {
         /// line). Cancellations never land here. A cancelled task is "not
         /// loaded yet", not a broken source.
         var failures: [CatalogSource: String] = [:]
+        /// The failure of the row of new LibriVox readings, its own.
+        var librivoxNewFailure: String?
     }
 
     /// Books one source failure: a real failure carries its reason,
