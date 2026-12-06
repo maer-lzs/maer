@@ -61,7 +61,9 @@ struct ReconcileStaleTests {
         model.stop()
         await reconcile.value
         #expect(model.currentTime == before, "the late answer moved the stopped model")
-        #expect(model.sourceHint == nil, "the late answer left a hint on the stopped model")
+        // The file of this server never plays, so the model may say so; the
+        // hint of the answer is the adopted server place.
+        #expect(model.sourceHint != .serverAdopted, "the late answer left its hint on the stopped model")
         #expect(!model.startSourceResolved, "the late answer closed the start of a stopped model")
     }
 
