@@ -65,6 +65,8 @@ enum NavidromeRekeyRun {
     }
 
     private static var running = false
+    /// An occasion arrived while a pass ran.
+    private static var againAsked = false
 
     /// The stores of this device that keep item ids as keys. Some of them
     /// travel; how a carrier reads an old key from another device is the
@@ -158,25 +160,37 @@ enum NavidromeRekeyRun {
                          applies: Bool = SubsonicProvider.idsAreCanonical,
                          defaults: UserDefaults = .standard,
                          steps: [Step]? = nil) async -> Bool {
-        guard isPending(server: server, applies: applies, defaults: defaults),
-              let server, !running else { return false }
+        guard isPending(server: server, applies: applies, defaults: defaults), let server else { return false }
+        // An occasion that comes while a pass runs (the stamps read while
+        // a later step waits) is kept: the running pass goes once more if
+        // it could not end. Dropped, the pass ended without its marker
+        // until the next start.
+        guard !running else {
+            againAsked = true
+            return false
+        }
         let marker = NavidromeRekey.markerKey(server: server)
         running = true
         defer { running = false }
         let map: (String) -> String = { SubsonicProvider.canonicalItemId($0, canonical: true) }
-        var complete = true
-        for step in steps ?? appSteps {
-            switch await step.run(map) {
-            case .done(let changed, let total):
-                let line = doneLine(step.name, changed: changed, total: total, missedRows: step.missedRows(), by: caller)
-                Logger.library.notice("\(line, privacy: .public)")
-            case .notNow:
-                complete = false
-                Logger.library.notice("REKEY \(step.name, privacy: .public) not possible now by=\(caller, privacy: .public); the pass runs again")
-            case .notHere(let reason):
-                Logger.library.notice("REKEY \(step.name, privacy: .public) skipped, not possible here reason=\(reason, privacy: .public) by=\(caller, privacy: .public)")
+        var complete: Bool
+        repeat {
+            againAsked = false
+            complete = true
+            for step in steps ?? appSteps {
+                switch await step.run(map) {
+                case .done(let changed, let total):
+                    let line = doneLine(step.name, changed: changed, total: total, missedRows: step.missedRows(), by: caller)
+                    Logger.library.notice("\(line, privacy: .public)")
+                case .notNow:
+                    complete = false
+                    Logger.library.notice("REKEY \(step.name, privacy: .public) not possible now by=\(caller, privacy: .public); the pass runs again")
+                case .notHere(let reason):
+                    Logger.library.notice("REKEY \(step.name, privacy: .public) skipped, not possible here reason=\(reason, privacy: .public) by=\(caller, privacy: .public)")
+                }
             }
-        }
+            if !complete, againAsked { Logger.library.notice("REKEY again: an occasion came during the pass by=\(caller, privacy: .public)") }
+        } while !complete && againAsked
         // The marker only after a whole pass: a step that could not do its
         // work leaves it unset, and the next occasion runs the pass again;
         // the steps that did their work find their stores unchanged.
