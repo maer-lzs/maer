@@ -120,7 +120,14 @@ nonisolated struct ResolutionCacheStore<Value: Codable & Sendable>: Sendable {
             // the blob would carry every past day and every past rule forever:
             // reading skips them, writing never touched them, and nothing else
             // ever removes them.
-            if dayBound { stored = stored.filter { sameDay($0.value.resolvedAt, as: now) } }
+            // A rolling span the same: what lies past its span goes, or the
+            // blob grew with every id the store ever answered.
+            if dayBound {
+                stored = stored.filter { sameDay($0.value.resolvedAt, as: now) }
+            } else {
+                let nowSeconds = now.timeIntervalSince1970
+                stored = stored.filter { nowSeconds - $0.value.resolvedAt <= ($0.value.value == nil ? negativeTTL : positiveTTL) }
+            }
             stored[id] = Stored(value: value, resolvedAt: now.timeIntervalSince1970, rule: rule)
             guard let data = try? JSONEncoder().encode(stored) else { return false }
             defaults.set(data, forKey: key)
