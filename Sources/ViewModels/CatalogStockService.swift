@@ -193,6 +193,9 @@ final class CatalogStockService: ObservableObject {
         Logger.library.notice("STOCK load surface=\(surface, privacy: .public) file=\(loaded.file, privacy: .public) entries=\(kept?.entries.count ?? 0) takenAt=\(takenAt, privacy: .public) cursor=\(kept?.fetchCursor != nil ? "yes" : "no", privacy: .public) verdict=\(CatalogStockRules.loadVerdict(kept, isDump: archiveQuery == nil), privacy: .public)")
         if let kept, !CatalogStockRules.needsRun(kept, isDump: archiveQuery == nil) {
             states[surface] = .ready(kept.entries.count)
+            if Self.resumesPopularity(surface: surface, complete: kept.popularityComplete == true) {
+                Task { await self.gatherGutenbergPopularity() }
+            }
             return
         }
         // The gate sits BEFORE the fetch, and it is the same one the
@@ -418,6 +421,9 @@ final class CatalogStockService: ObservableObject {
     /// Serial on purpose. The cold pages are the service COMPUTING, and
     /// thirty-six at once is the shape that had another endpoint refuse the
     /// connection.
+    /// Whether a kept stock at the start resumes the gathering of popularity.
+    nonisolated static func resumesPopularity(surface: String, complete: Bool) -> Bool { false }
+
     func gatherGutenbergPopularity() async {
         let surface = CatalogSource.gutenberg.rawValue
         guard let start = store.load(surface: surface) else { return }
