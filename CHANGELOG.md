@@ -72,6 +72,10 @@ the song you were on moved in your queue. Both now stay as they were.
 list could not be opened, playback could stop there instead of moving on
 to the one after it. It now moves on.
 
+**Searching on the device finds your current books.** The books Mär offers
+to the system search were only updated when the library was loaded from
+scratch, not on an ordinary start. They are now updated on every start.
+
 **The number on podcast tiles is easier to read.** The number
 now stands in white on a darker red, in light and dark mode,
 so it reaches the contrast small text needs.
