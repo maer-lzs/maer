@@ -241,7 +241,7 @@ struct QueueTrackEndTests {
         let body = String(coordinator[start.upperBound...].prefix(900))
         let leave = try #require(body.range(of: "leaveBothLists(itemId)"))
         // One answer, asked once and handed on to the advance.
-        let ask = try #require(body.range(of: "let next = resolveAdvance(after: itemId)\n        if next == nil {"))
+        let ask = try #require(body.range(of: "let next = resolveAdvance(after: itemId) if next == nil {"))
         let clear = try #require(body.range(of: "viewModel = nil"))
         #expect(leave.lowerBound < ask.lowerBound, "out of the lists before asking what follows")
         #expect(ask.lowerBound < clear.lowerBound, "the session is cleared only inside the nothing-follows branch")
