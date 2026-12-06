@@ -105,6 +105,9 @@ final class CKZoneDatabase<Codec: CloudRecordCodec>: CloudZoneDatabase {
         }
         do {
             let result = try await database.recordZoneChanges(inZoneWith: zoneID, since: previous)
+            if let unfetched = CloudZoneFailures.firstFetchFailure(Array(result.modificationResultsByID.values)) {
+                throw unfetched
+            }
             var out = CloudZoneChanges<Value>()
             for (_, modification) in result.modificationResultsByID {
                 guard case .success(let change) = modification,
@@ -158,10 +161,14 @@ nonisolated enum CloudZoneFailures {
         return nil
     }
 
-    /// The first record of a pull that could not be fetched. Stub until
-    /// the rule is written: none.
+    /// The first record of a pull that could not be fetched. A pull with
+    /// one is no pull: skipped, its record never came back once the token
+    /// moved past it, so the pull throws and the token stays.
     static func firstFetchFailure<V>(_ results: [Result<V, any Error>]) -> (any Error)? {
-        nil
+        for result in results {
+            if case .failure(let error) = result { return error }
+        }
+        return nil
     }
 
     static func failure(from error: Error) -> CloudStandFailure {
