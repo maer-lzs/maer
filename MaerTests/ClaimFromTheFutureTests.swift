@@ -42,10 +42,14 @@ struct ClaimFromTheFutureTests {
                                                nowMs: now, ownStartedAtMs: now - 60_000))
     }
 
-    @Test("a claim an hour ahead leads nothing and shows no hint")
+    /// Without a live claim the newest one still leads, as a release that
+    /// carries a final stand; beside a live claim one from the future
+    /// must not win.
+    @Test("a claim an hour ahead does not win over a live one and shows no hint")
     func anHourAheadLeadsNothing() {
         let ahead = claim(at: now + hour, playAt: now + hour)
-        #expect(PlaybackClaimRules.dominantForeign(claims: [ahead], ownDeviceId: "phone", nowMs: now) == nil)
+        let live = claim(at: now - 10_000, playAt: now - 10_000, device: "mac")
+        #expect(PlaybackClaimRules.dominantForeign(claims: [ahead, live], ownDeviceId: "phone", nowMs: now)?.deviceId == "mac")
         #expect(PlaybackClaimRules.hintClaim(claim: ahead, ownDeviceId: "phone", nowMs: now) == nil)
     }
 }
