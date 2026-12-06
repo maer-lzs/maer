@@ -89,8 +89,12 @@ struct CatalogLanguagesFenceTests {
     /// their number (server error, HTTP); the code now stands behind the
     /// sentence (`ErrorSentence.with`), so they are no counts. 62: the
     /// phrase of a feed the server refused carried its status as a number
-    /// in the middle; it now stands behind the phrase.
-    nonisolated static let countsWithOneForm = 62
+    /// in the middle; it now stands behind the phrase. 56: six counts gained
+    /// their forms (books, all played, refused twice, private feeds, the
+    /// connected channels); the seventh, shows and episodes with a state,
+    /// carries its forms per count in substitutions, which this reader
+    /// does not read, so it still stands here.
+    nonisolated static let countsWithOneForm = 56
 
     /// The keys with a counted number whose value in `language` has no
     /// plural forms.
