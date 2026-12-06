@@ -5,6 +5,20 @@
 
 import SwiftUI
 
+/// The number on a show tile: a capsule as high as the discs beside it.
+struct CountBadge: View {
+    let count: Int
+    let diameter: CGFloat
+
+    var body: some View {
+        Text("\(count)")
+            .font(.system(size: diameter * 0.55, weight: .bold)).foregroundStyle(.white)
+            .padding(.horizontal, diameter * 0.3)
+            .frame(minWidth: diameter, minHeight: diameter, maxHeight: diameter)
+            .background(Capsule().fill(.red))
+    }
+}
+
 /// The tone of every mark and pill on a cover or card: the fill of the
 /// card's Details pill over a dark disc. One place, so a change of tone is
 /// these lines. The shade is 0.55 so a white mark on a white cover keeps
@@ -138,12 +152,7 @@ struct StandardCoverMarks: View {
             case .favourite: disc("star.fill").accessibilityLabel(Text("Favorite"))
             case .count:
                 if let count {
-                    // A capsule as high as the discs beside it.
-                    Text("\(count)")
-                        .font(.system(size: diameter * 0.55, weight: .bold)).foregroundStyle(.white)
-                        .padding(.horizontal, diameter * 0.3)
-                        .frame(minWidth: diameter, minHeight: diameter, maxHeight: diameter)
-                        .background(Capsule().fill(.red))
+                    CountBadge(count: count, diameter: diameter)
                         .accessibilityIdentifier("show-tile-count")
                 }
             }
