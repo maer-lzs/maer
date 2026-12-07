@@ -207,6 +207,26 @@ final class FeedAuthSync: ObservableObject {
         return block
     }
 
+    /// The blocks of the other devices, each opened with the code or the
+    /// feed key, and the entries of those that read. The heavy part of a
+    /// round: a decryption per device.
+    nonisolated static func openedBodies(_ bodies: [String: Data], except own: String, code: String?, feed: Data?)
+        -> (openings: [FeedAuthBlock.Opening], theirs: [[String: FeedAuthBlock.Entry]]) {
+        OffMainProbe.note("openedBodies")
+        var openings: [FeedAuthBlock.Opening] = []
+        var theirs: [[String: FeedAuthBlock.Entry]] = []
+        for (device, body) in bodies where device != own {
+            let opening = FeedAuthCrypto.open(body, code: code, feed: feed)
+            guard FeedAuthRound.counts(envelope: FeedAuthCrypto.version(of: body), opening: opening,
+                                       hasFeed: feed != nil) else { continue }
+            openings.append(opening)
+            guard case .plaintext(let plain) = opening,
+                  case .entries(let entries) = FeedAuthBlock.decode(plain) else { continue }
+            theirs.append(entries)
+        }
+        return (openings, theirs)
+    }
+
     private func reconcile(by caller: String) {
         let signpost = PerfSignpost.syncRound(.feedAuth, .maerSync)
         defer { signpost.end() }
@@ -251,17 +271,7 @@ final class FeedAuthSync: ObservableObject {
             Logger.library.notice("FEEDAUTH round held: no lasting device id by=\(caller, privacy: .public)")
             return
         }
-        var openings: [FeedAuthBlock.Opening] = []
-        var theirs: [[String: FeedAuthBlock.Entry]] = []
-        for (device, body) in session.feedAuthBodies where device != own {
-            let opening = FeedAuthCrypto.open(body, code: code, feed: feed)
-            guard FeedAuthRound.counts(envelope: FeedAuthCrypto.version(of: body), opening: opening,
-                                       hasFeed: feed != nil) else { continue }
-            openings.append(opening)
-            guard case .plaintext(let plain) = opening,
-                  case .entries(let entries) = FeedAuthBlock.decode(plain) else { continue }
-            theirs.append(entries)
-        }
+        let (openings, theirs) = Self.openedBodies(session.feedAuthBodies, except: own, code: code, feed: feed)
 
         // Everything that could lose a credential is decided in there, pure.
         let plan = FeedAuthRound.plan(mine: mine, theirs: theirs, openings: openings,

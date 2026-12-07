@@ -115,6 +115,13 @@ enum Artwork {
         }
     }
 
+    /// Fetched bytes as a picture: what UIKit reads, otherwise what ImageIO
+    /// reads (a station's `.ico`). The decode of a loaded cover.
+    nonisolated static func pictureOffMain(_ data: Data) async -> UIImage? {
+        OffMainProbe.note("pictureOffMain")
+        return UIImage(data: data) ?? ImageCache.decoded(data)
+    }
+
     /// The thumbnail from memory or disk, never the network.
     static func thumbnail(for url: URL, maxPixel: CGFloat? = nil) async -> UIImage? {
         if let maxPixel { return await tiers.thumbnail(for: url, maxPixelSize: maxPixel) }
@@ -355,7 +362,7 @@ enum Artwork {
         // ImageIO reads more, among them the `.ico` a station's own site
         // serves as its icon. Bytes that are no picture say nothing about
         // the picture, and nothing non-image is ever cached.
-        guard let image = UIImage(data: data) ?? ImageCache.decoded(data) else {
+        guard let image = await Self.pictureOffMain(data) else {
             CoverTraceLog.note(pot: .network, outcome: .undecodable, attempt: attempt,
                                url: url, bytes: data.count)
             return .unanswered

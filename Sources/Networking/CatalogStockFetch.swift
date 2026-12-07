@@ -568,7 +568,7 @@ nonisolated enum CatalogStockFetch {
         // The unfinished file stays until the stock it makes is written: the
         // caller clears it after `persist`. A run that ends while the file is
         // read continues from the disk without fetching it again.
-        let entries = gutenbergEntries(fromCSV: text)
+        let entries = await parsedGutenberg(text)
         Logger.library.notice("STOCK gutenberg dump read bytes=\(body.count) works=\(entries.count)")
         // A whole file without one work is not a stock. It fails with a line.
         // The first time the file stays, so the next run reads it again
@@ -732,6 +732,12 @@ nonisolated enum CatalogStockFetch {
     /// filters over the FORMATS instead, which is why it also lists text
     /// works with an audio file attached. The order that the surface asks
     /// from the service carries those with it, so nothing is lost.
+    /// The parse of the catalogue file, the heavy part of the run.
+    static func parsedGutenberg(_ text: String) async -> [CatalogStockEntry] {
+        OffMainProbe.note("parsedGutenberg")
+        return gutenbergEntries(fromCSV: text)
+    }
+
     static func gutenbergEntries(fromCSV text: String) -> [CatalogStockEntry] {
         var out: [CatalogStockEntry] = []
         var rows = csvRows(text)

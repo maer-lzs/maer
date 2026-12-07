@@ -838,6 +838,12 @@ final class ImageCache {
         }.value
     }
 
+    /// The thumbnail of fetched bytes, the decode of a loaded cover.
+    nonisolated static func thumbnailOffMain(_ data: Data, maxPixelSize: CGFloat) async -> UIImage? {
+        OffMainProbe.note("thumbnailOffMain")
+        return decodedThumbnail(data, maxPixelSize: maxPixelSize)
+    }
+
     /// The first candidate that reads and decodes, with its file. Pure.
     nonisolated static func firstDecoded<Image>(_ candidates: [URL], read: (URL) -> Data?,
                                                 decode: (Data) -> Image?) -> (Image, URL)? {
@@ -885,7 +891,7 @@ final class ImageCache {
         do { reduced = try await Self.displaySized(data, maxPixelSize: displayPixelSize) } catch { return nil }
         let (shown, kept) = reduced ?? (full, data)
         set(shown, data: kept, for: url, startedAt: startedAt)
-        let display = Self.decodedThumbnail(data, maxPixelSize: target) ?? shown
+        let display = await Self.thumbnailOffMain(data, maxPixelSize: target) ?? shown
         return (display, source)
     }
 

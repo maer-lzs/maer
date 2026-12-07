@@ -278,6 +278,37 @@ struct CloudKitStandCarrierTests {
         #expect(db.modifies[1].save.map(\.entry) == [[20, 4_000]])
     }
 
+    /// The same window, now with a stop in it: a carrier that was stopped
+    /// while its `modify` hung sends no further batch when the hung one
+    /// comes back. The loop asked `stopped` only once, at its start.
+    @Test("a carrier stopped during a hanging modify sends no further batch")
+    func aStoppedCarrierSendsNoFurtherBatch() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let db = FakeDatabase()
+        let (carrier, _) = carrier(database: db, defaults: defaults)
+        carrier.start {}
+        await carrier.refresh(by: "witness")
+
+        db.holdNextModify = true
+        carrier.write(upserts: ["rss:a": [10, 3_000]], removing: [], by: "play")
+        await db.modifyHeld()
+        carrier.write(upserts: ["rss:a": [20, 4_000]], removing: [], by: "play")
+        carrier.stop()
+        db.releaseModify()
+        for _ in 0..<200 { await Task.yield() }
+        #expect(db.modifies.count == 1, "the stopped carrier sent another batch: \(db.modifies.count)")
+    }
+
+    @Test("the send loops of the choice and the playlist carrier ask the stop on every batch", .needsTheSources)
+    func theOtherLoopsAskTheStop() throws {
+        for file in ["Sources/Networking/CloudKitChoiceCarrier.swift", "Sources/Networking/CloudKitPlaylistCarrier.swift",
+                     "Sources/Networking/CloudKitStandCarrier.swift"] {
+            let text = try FetchAnswerTests.squeezedSource(file)
+            #expect(text.contains("while !stopped, "), "\(file) asks the stop only at the start of its loop")
+        }
+    }
+
     @Test("if the cloud refuses every write, the fold stays open and the blob keeps carrying; only acceptance closes it")
     func refusedFoldKeepsTheBlobAsThePot() async {
         let (defaults, name) = suite()
