@@ -402,7 +402,7 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
     nonisolated static func rows(of records: [String: CloudPlaylistRecord]) -> [String: [String]] {
         var out: [String: [String]] = [:]
         for (id, record) in records {
-            out[id] = [String(record.t), record.tombstone ? "1" : "0", record.payload.base64EncodedString()]
+            out[id] = CarrierRowCodec.row(t: record.t, tombstone: record.tombstone, payload: record.payload)
         }
         return out
     }
@@ -410,8 +410,8 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
     nonisolated static func records(of rows: [String: [String]]) -> [String: CloudPlaylistRecord] {
         var out: [String: CloudPlaylistRecord] = [:]
         for (id, row) in rows {
-            guard row.count == 3, let t = Double(row[0]), let payload = Data(base64Encoded: row[2]) else { continue }
-            out[id] = CloudPlaylistRecord(listId: id, payload: payload, t: t, tombstone: row[1] == "1")
+            guard let read = CarrierRowCodec.record(row, withTombstone: true) else { continue }
+            out[id] = CloudPlaylistRecord(listId: id, payload: read.payload, t: read.t, tombstone: read.tombstone)
         }
         return out
     }

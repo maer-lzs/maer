@@ -327,15 +327,15 @@ final class CloudKitStatsCarrier: StatsCarrier {
     }
 
     nonisolated static func rows(of records: [CloudStatsRecord]) -> [String: [String]] {
-        Dictionary(records.map { ($0.deviceId, [String($0.t), $0.payload.base64EncodedString()]) },
+        Dictionary(records.map { ($0.deviceId, CarrierRowCodec.row(t: $0.t, tombstone: nil, payload: $0.payload)) },
                    uniquingKeysWith: { a, _ in a })
     }
 
     nonisolated static func records(of rows: [String: [String]]) -> [String: CloudStatsRecord] {
         var out: [String: CloudStatsRecord] = [:]
         for (deviceId, row) in rows {
-            guard row.count == 2, let t = Double(row[0]), let payload = Data(base64Encoded: row[1]) else { continue }
-            out[deviceId] = CloudStatsRecord(deviceId: deviceId, payload: payload, t: t)
+            guard let read = CarrierRowCodec.record(row, withTombstone: false) else { continue }
+            out[deviceId] = CloudStatsRecord(deviceId: deviceId, payload: read.payload, t: read.t)
         }
         return out
     }
