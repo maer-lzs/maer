@@ -275,7 +275,7 @@ nonisolated final class StandMirror: Sendable {
         }
         do {
             try await store.replaceTravelling(backups: stock.backups, flushed: stock.flushed, raw: stock.rawRows,
-                                              travels: open.travels,
+                                              rawFlushed: stock.rawFlushed, travels: open.travels,
                                               also: OwnerMark.statements(family: open.family, replacement: open.name))
         } catch {
             Logger.library.error("STAND replacement held, tried again with the next write reason=\(String(describing: error), privacy: .public)")

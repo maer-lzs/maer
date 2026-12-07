@@ -162,6 +162,17 @@ actor StandStore {
                 ON CONFLICT(item_id) DO UPDATE SET position = excluded.position, flushed_at_ms = excluded.flushed_at_ms
                 """, [.text(id), .real(entry[0]), .real(entry[1])]))
         }
+        // The raw flushed rows of the account that comes, as they lay, never
+        // over a row it holds readable. Before, an unreadable flushed row was
+        // deleted with the account that left and rested nowhere.
+        for row in rawFlushed where travels(row.itemId) && (flushed[row.itemId]?.count ?? 0) < 2 {
+            guard let position = row.position, let at = row.updatedAtMs else { continue }
+            statements.append(.init("""
+                INSERT INTO stand_flushed (item_id, position, flushed_at_ms) VALUES (?, ?, ?)
+                ON CONFLICT(item_id) DO NOTHING
+                """, [.text(row.itemId), .text(position), .text(at)]))
+        }
+        if !rawFlushed.isEmpty { Logger.library.notice("STAND raw flushed rows carried=\(rawFlushed.count)") }
         _ = try await connection.transaction(statements + also)
     }
 
@@ -189,16 +200,26 @@ actor StandStore {
     /// without an id cannot be addressed and stays counted only.
     nonisolated static func rawStand(from row: [String: SQLiteValue]) -> ListeningStore.RawStand? {
         guard let id = row["item_id"]?.string, !id.isEmpty else { return nil }
-        func text(_ column: String) -> String? {
-            switch row[column] {
-            case .text(let value): return value
-            case .real(let value): return String(value)
-            case .integer(let value): return String(value)
-            default: return nil
-            }
+        return ListeningStore.RawStand(itemId: id, position: rawText(row["position"]),
+                                       updatedAtMs: rawText(row["updated_at_ms"]),
+                                       duration: rawText(row["duration"]), form: rawText(row["started_form"]))
+    }
+
+    /// An unreadable row of `stand_flushed` as it lies, by its id; its moment
+    /// rides in `updatedAtMs`.
+    nonisolated static func rawFlushed(from row: [String: SQLiteValue]) -> ListeningStore.RawStand? {
+        guard let id = row["item_id"]?.string, !id.isEmpty else { return nil }
+        return ListeningStore.RawStand(itemId: id, position: rawText(row["position"]),
+                                       updatedAtMs: rawText(row["flushed_at_ms"]), duration: nil, form: nil)
+    }
+
+    private nonisolated static func rawText(_ value: SQLiteValue?) -> String? {
+        switch value {
+        case .text(let value): return value
+        case .real(let value): return String(value)
+        case .integer(let value): return String(value)
+        default: return nil
         }
-        return ListeningStore.RawStand(itemId: id, position: text("position"), updatedAtMs: text("updated_at_ms"),
-                                       duration: text("duration"), form: text("started_form"))
     }
 
     /// A row that does not read (SQLite keeps text in a `REAL` column, and a
@@ -275,8 +296,12 @@ actor StandStore {
                     stock.flushed[id] = [position, at]
                 } else {
                     stock.skippedRows += 1
+                    // Kept as it lies, by its id, like an unreadable stand
+                    // row: it rests with its account (`Resting.rawFlushed`).
+                    if let raw = rawFlushed(from: row) { stock.rawFlushed.append(raw) }
                 }
             }
+            stock.rawFlushed.sort { $0.itemId < $1.itemId }
         }
         sayRowsSkipped(stock.skippedRows, by: "start")
         return stock

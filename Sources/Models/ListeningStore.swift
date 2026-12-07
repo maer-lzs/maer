@@ -183,6 +183,7 @@ nonisolated enum ListeningStore {
             out.flushed[id] = entry
         }
         out.rawRows = first.rawRows + second.rawRows
+        out.rawFlushed = first.rawFlushed + second.rawFlushed
         return out
     }
 
@@ -866,7 +867,8 @@ nonisolated enum ListeningStore {
             all[owner].map { stock in
                 Resting(backups: stock.backups.filter { travels($0.key) },
                         flushed: stock.flushed.filter { travels($0.key) },
-                        rawRows: stock.rawRows.filter { travels($0.itemId) })
+                        rawRows: stock.rawRows.filter { travels($0.itemId) },
+                        rawFlushed: stock.rawFlushed.filter { travels($0.itemId) })
             }
         }
     }
@@ -875,7 +877,8 @@ nonisolated enum ListeningStore {
         withStock(defaults) { stock in
             Resting(backups: stock.backups.filter { travels($0.key) },
                     flushed: stock.flushed.filter { travels($0.key) },
-                    rawRows: stock.rawRows.filter { travels($0.itemId) })
+                    rawRows: stock.rawRows.filter { travels($0.itemId) },
+                    rawFlushed: stock.rawFlushed.filter { travels($0.itemId) })
         }
     }
 
@@ -921,6 +924,8 @@ nonisolated enum ListeningStore {
             // the account that comes return, never over an entry it holds.
             stock.rawRows = stock.rawRows.filter { !travels($0.itemId) }
                 + (incoming?.rawRows ?? []).filter { travels($0.itemId) && stock.backups[$0.itemId] == nil }
+            stock.rawFlushed = stock.rawFlushed.filter { !travels($0.itemId) }
+                + (incoming?.rawFlushed ?? []).filter { travels($0.itemId) && stock.flushed[$0.itemId] == nil }
             // The epoch moves in the same lock as the swap: a write that asks
             // for the epoch under this lock sees either both or neither.
             ownerEpochs.withLock { $0[ObjectIdentifier(defaults), default: 0] += 1 }
