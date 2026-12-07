@@ -319,6 +319,13 @@ final class FeedAuthSync: ObservableObject {
         }
         let (openings, theirs) = await Self.openedBodies(bodies, except: own, code: code, feed: feed)
         guard number == roundNumber else { return }
+        // The switch is asked again where the round ends: it ends off the
+        // main thread, and a round begun while the switch was on would
+        // otherwise write after the person turned it off.
+        guard syncEnabled() else {
+            Logger.library.notice("FEEDAUTH switch turned off during the round, nothing written by=\(caller, privacy: .public)")
+            return
+        }
 
         // Everything that could lose a credential is decided in there, pure.
         let plan = FeedAuthRound.plan(mine: mine, theirs: theirs, openings: openings,
