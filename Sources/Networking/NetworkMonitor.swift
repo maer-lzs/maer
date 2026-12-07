@@ -7,6 +7,7 @@ import Foundation
 import Combine
 import Network
 import OSLog
+import os
 
 /// Continuously observes the network status. Unlike `NetworkStatus` (which
 /// only takes a one-shot snapshot for the Wi-Fi warning). Used to refresh the
@@ -30,17 +31,30 @@ final class NetworkMonitor: ObservableObject {
     /// one numbered `last`: the paths come on a queue, and their tasks to
     /// the main actor may arrive in another order. Pure.
     nonisolated static func takes(_ number: Int, after last: Int) -> Bool {
-        true
+        number > last
     }
 
+    /// The number of the last path message taken on the main actor.
+    private var lastTaken = 0
+
     private init() {
+        // The messages are numbered on the monitor's queue, in the order
+        // they come; an older one that reaches the main actor after a newer
+        // one is dropped, or it set an old state last.
+        let numbering = OSAllocatedUnfairLock(initialState: 0)
         monitor.pathUpdateHandler = { [weak self] path in
             let connected = path.status == .satisfied
             let seen = MaerSyncPath(satisfied: connected,
                                     interfaces: Set(path.availableInterfaces.map { "\($0.type)" }))
+            let number = numbering.withLock { count in
+                count += 1
+                return count
+            }
             Task { @MainActor [weak self] in
-                self?.isConnected = connected
-                self?.took(seen)
+                guard let self, Self.takes(number, after: self.lastTaken) else { return }
+                self.lastTaken = number
+                self.isConnected = connected
+                self.took(seen)
             }
         }
         // queue because NWPathMonitor starts on a DispatchQueue; the handler hops into a Task at once.
