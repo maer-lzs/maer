@@ -130,6 +130,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             session.$sourcesVersion.map { _ in () }.eraseToAnyPublisher(),
             // The downloads pages of Podcasts and Music come and go with them.
             downloads.stock.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            // Favourites and the stations last heard: the radio tab and Start.
+            NotificationCenter.default.publisher(for: .radioStationsChanged).map { _ in () }.eraseToAnyPublisher(),
+            // The first unlock after a restart: the library and the sign-in
+            // read now what they could not before.
+            NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)
+                .map { _ in () }.eraseToAnyPublisher(),
         ]
         Publishers.MergeMany(changes)
             .debounce(for: .seconds(1.5), scheduler: RunLoop.main)
@@ -178,7 +184,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             let filled = await sections(for: tab)
             guard !Task.isCancelled else { return }
             template.updateSections(filled)
-            template.emptyViewTitleVariants = []
+            // Shown only while the tab holds nothing.
+            template.emptyViewTitleVariants = CarPlayLayout.emptyTitle(.tab(tab)).map { [$0] } ?? []
         }
         // A disconnect while the sections were read leaves nothing to set.
         guard interfaceController != nil, !Task.isCancelled else { return }
@@ -198,10 +205,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let musicSource = session.musicProvider
         let maximum = CPTabBarTemplate.maximumTabCount
         let signedIn = session.authViewModel.isLoggedIn
+        // Before the first unlock the library and the sign-in could not be
+        // read: neither empty nor signed out.
+        let accessUnknown = session.authViewModel.accessUnknown
         let layout = CarPlayLayout.tabs(
             audiobooks: CarPlayLayout.showsTab(enabled: MediaType.audiobooks.userMasterEnabled,
                                                holds: !session.libraryViewModel.entries.isEmpty,
-                                               read: read, setUp: signedIn),
+                                               read: CarPlayLayout.storesRead(read: read, accessUnknown: accessUnknown),
+                                               setUp: CarPlayLayout.audiobooksSetUp(signedIn: signedIn, accessUnknown: accessUnknown)),
             podcasts: CarPlayLayout.showsTab(enabled: MediaType.podcasts.userMasterEnabled,
                                              holds: !PodcastShowSources.active().isEmpty, read: read,
                                              setUp: (signedIn && AppStorageKeys.absPodcastsActive) || !subscriptions.isLoaded),
@@ -269,7 +280,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             rows.append(coverRow(String(localized: "Continue Listening"), continued) { [weak self] in
                 let all = await SharedRows.continueIds(limit: Int(CPListTemplate.maximumItemCount))
                     .compactMap { session.playableItem(forId: $0) }
-                await self?.pushList(String(localized: "Continue Listening"), all)
+                await self?.pushList(String(localized: "Continue Listening"), all, empty: .continueListening)
             })
         }
         let lists = SharedRows.playlists(at: .start)
@@ -293,7 +304,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             rows.append(coverRow(String(localized: "Latest Episodes"), latest) { [weak self] in
                 let all = SharedRows.newEpisodeIds(limit: Int(CPListTemplate.maximumItemCount))
                     .compactMap { session.playableItem(forId: $0) }
-                await self?.pushList(String(localized: "Latest Episodes"), all)
+                await self?.pushList(String(localized: "Latest Episodes"), all, empty: .latestEpisodes)
             })
         }
         var sections: [CPListSection] = rows.isEmpty ? [] : [CPListSection(items: rows)]
@@ -410,8 +421,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                                                  side: Self.coverSide)
         }
         // A word mark is a line in a row of the car: the station's own
-        // icon stands for it where it is closer to a square.
-        if Self.isWide(logo), let icon = await artwork(station.faviconURL), !Self.isWide(icon) { return icon }
+        // icon stands for it where it is closer to a square, through the
+        // same gate as every picture of a station.
+        if Self.isWide(logo),
+           let icon = await RadioArtwork.faviconImage(for: station.faviconURL.flatMap { URL(string: $0) },
+                                                      stationID: station.id),
+           !Self.isWide(icon) {
+            return icon
+        }
         return Self.squared(logo)
     }
 
@@ -474,21 +491,19 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
             return row
         }
-        pushRows(name, Array(rows), failed: false)
+        pushRows(name, Array(rows), failed: false, empty: .listEntries)
     }
 
     /// A routine or a list as a cover, its picture from the covers of its
     /// entries: a tap plays it, as its card in the app.
     private func listTile(_ list: MaerPlaylists.Playlist) async -> Tile {
         let session = self.session
-        let store = playlistStore
         let covers = list.itemIds.prefix(8).compactMap { session.coverURL(forItemId: $0) }
         let picture = await mosaic(Array(covers.prefix(4)))
             ?? Self.square(symbol: list.isRoutine ? "repeat" : "music.note.list")
+        let id = list.id
         return Tile(image: picture, title: list.name, subtitle: nil) { [weak self] in
-            await self?.openThenShow(nil) {
-                await RoutinePlayback.start(list, in: store, on: session.playerCoordinator)
-            }
+            await self?.startList(id: id)
         }
     }
 
@@ -509,11 +524,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             return [
                 Page(title: String(localized: "Downloads list"), symbol: "arrow.down.circle") { [weak self] in
                     await self?.pushList(String(localized: "Downloads list"), self?.downloadedItems(.audiobooks) ?? [],
-                                         emptyTitle: String(localized: "No books here yet."))
+                                         empty: .tab(.audiobooks))
                 },
                 Page(title: String(localized: "All Books"), symbol: "books.vertical") { [weak self] in
                     await self?.pushList(String(localized: "All Books"), library.sortedEntries.map(\.item),
-                                         emptyTitle: String(localized: "No books here yet."))
+                                         empty: .tab(.audiobooks))
                 },
             ]
         case .podcasts:
@@ -542,7 +557,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         return [Page(title: String(localized: "Downloads list"), symbol: "arrow.down.circle") { [weak self] in
             guard let self else { return }
             let items = self.downloadedItems(kind)
-            await self.pushList(String(localized: "Downloads list"), items)
+            await self.pushList(String(localized: "Downloads list"), items,
+                                empty: kind == .music ? .downloadedMusic : .downloadedEpisodes)
         }]
     }
 
@@ -652,13 +668,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             row.accessoryType = .disclosureIndicator
             row.handler = { [weak self] _, completion in
                 Task { @MainActor [weak self] in
-                    await self?.pushList(show.title, SharedRows.showEpisodes(show))
+                    await self?.pushList(show.title, SharedRows.showEpisodes(show), empty: .showEpisodes)
                     completion()
                 }
             }
             rows.append(row)
         }
-        push(CPListTemplate(title: String(localized: "Shows"), sections: [CPListSection(items: rows)]))
+        pushRows(String(localized: "Shows"), rows, failed: false, empty: .shows)
     }
 
     // MARK: - Music
@@ -672,7 +688,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let answer = await FetchAnswer.of("carplay recent albums", logger: .music) {
             try await provider.albumShelf(shelf: .recent, size: 20)
         }
-        recentAnswer = answer
+        // A rebuild cancelled meanwhile leaves the answer to the newer one.
+        if CarPlayRebuild.keepsAnswer(cancelled: Task.isCancelled) { recentAnswer = answer }
         return answer
     }
 
@@ -727,7 +744,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
         } catch {
             guard let reason = FreeCatalog.logReason(error) else { return nil }
-            Logger.library.error("CARPLAY catalogue title \(id, privacy: .public) FAILED: \(reason, privacy: .public)")
+            Logger.library.error("CARPLAY catalogue title \(id, privacy: .private(mask: .hash)) FAILED: \(reason, privacy: .public)")
             return nil
         }
         guard let named = session.libraryItem(forId: id), named.media != nil else { return nil }
@@ -748,7 +765,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// card's body does in the app.
     private func playlistTiles(_ sources: [PlaylistCardSource]) async -> [Tile] {
         let session = self.session
-        let store = playlistStore
         var tiles: [Tile] = []
         for source in sources.prefix(Int(CPMaximumNumberOfGridImages)) {
             // The covers the card shows: stated by the list, else fetched
@@ -766,10 +782,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 })
             case .maerPlaylist(let id):
                 tiles.append(Tile(image: picture, title: source.title, subtitle: nil) { [weak self] in
-                    guard let list = store.playlist(id: id) else { return }
-                    await self?.openThenShow(nil) {
-                        await RoutinePlayback.start(list, in: store, on: session.playerCoordinator)
-                    }
+                    await self?.startList(id: id)
                 })
             default: break
             }
@@ -798,7 +811,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 }
                 return row
             }
-        pushRows(String(localized: "Playlists"), Array(rows), failed: answer.failed)
+        pushRows(String(localized: "Playlists"), Array(rows), failed: answer.failed, empty: .playlists)
     }
 
     /// A device list's entries; a tap plays the entry, as on its page.
@@ -806,7 +819,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let store = playlistStore
         guard let list = store.playlist(id: id) else { return }
         let items = list.itemIds.compactMap { store.resolution(of: $0, in: list).item }
-        await pushList(list.name, items)
+        await pushList(list.name, items, empty: .listEntries)
     }
 
     private func pushAlbums() async {
@@ -826,7 +839,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
             rows.append(row)
         }
-        pushRows(String(localized: "Albums"), rows, failed: answer.failed)
+        pushRows(String(localized: "Albums"), rows, failed: answer.failed, empty: .albums)
     }
 
     /// An album's or a server list's songs; a tap plays from that song, as
@@ -850,7 +863,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
             return row
         }
-        pushRows(item.title, Array(rows), failed: answer.failed)
+        pushRows(item.title, Array(rows), failed: answer.failed, empty: .albumTracks)
     }
 
     /// The artists; an artist opens its albums, an album plays.
@@ -869,13 +882,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                     let albums = await FetchAnswer.of("carplay artist albums", logger: .music) {
                         try await music.artistAlbums(artistId: artist.id)
                     }
-                    await self?.pushList(artist.name ?? "", albums.value ?? [], failed: albums.failed)
+                    await self?.pushList(artist.name ?? "", albums.value ?? [], failed: albums.failed, empty: .artistAlbums)
                     completion()
                 }
             }
             return row
         }
-        pushRows(String(localized: "Artists"), Array(rows), failed: answer.failed)
+        pushRows(String(localized: "Artists"), Array(rows), failed: answer.failed, empty: .artists)
     }
 
     // MARK: - Radio
@@ -883,13 +896,17 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func radioSections() async -> [CPListSection] {
         var sections: [CPListSection] = []
         let favorites = RadioStore.favorites()
-        if !favorites.isEmpty {
-            sections.append(await stationSection(String(localized: "Favorites"), favorites))
-        }
         let favoriteIds = Set(favorites.map(\.id))
         let recents = RadioStore.recents().filter { !favoriteIds.contains($0.id) }
-        if !recents.isEmpty {
-            sections.append(await stationSection(String(localized: "Recently Played"), recents))
+        // Both sections share the list's limits, favourites first.
+        let kept = CarPlayLayout.fit(counts: [favorites.count, recents.count],
+                                     maxItems: Int(CPListTemplate.maximumItemCount),
+                                     maxSections: Int(CPListTemplate.maximumSectionCount))
+        if kept[0] > 0 {
+            sections.append(await stationSection(String(localized: "Favorites"), Array(favorites.prefix(kept[0]))))
+        }
+        if kept[1] > 0 {
+            sections.append(await stationSection(String(localized: "Recently Played"), Array(recents.prefix(kept[1]))))
         }
         return sections
     }
@@ -897,7 +914,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func stationSection(_ title: String, _ stations: [RadioStation]) async -> CPListSection {
         let session = self.session
         var rows: [CPListItem] = []
-        for station in stations.prefix(Int(CPListTemplate.maximumItemCount)) {
+        // The caller fits the stations to the list's limits.
+        for station in stations {
             let image = await stationImage(station)
             let row = CPListItem(text: RadioMapping.displayName(station.name), detailText: nil, image: image)
             row.handler = { [weak self] _, completion in
@@ -928,18 +946,27 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     /// A routine or a mixed list: a tap plays it, as its card on Start.
     private func playlistRow(_ list: MaerPlaylists.Playlist) -> CPListItem {
-        let session = self.session
-        let store = playlistStore
         let row = CPListItem(text: list.name, detailText: nil, image: UIImage(systemName: "music.note.list"))
+        let id = list.id
         row.handler = { [weak self] _, completion in
             Task { @MainActor [weak self] in
-                await self?.openThenShow(nil) {
-                    await RoutinePlayback.start(list, in: store, on: session.playerCoordinator)
-                }
+                await self?.startList(id: id)
                 completion()
             }
         }
         return row
+    }
+
+    /// The one start of a list in the car: the list as the store holds it
+    /// at the tap, not as it stood when the tabs were built; a list that
+    /// left the store starts nothing.
+    private func startList(id: String) async {
+        let store = playlistStore
+        let session = self.session
+        guard let list = store.playlist(id: id) else { return }
+        await openThenShow(nil) {
+            await RoutinePlayback.start(list, in: store, on: session.playerCoordinator)
+        }
     }
 
     /// A row that opens a page.
@@ -957,22 +984,22 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     /// A page of playable titles.
     private func pushList(_ title: String, _ items: [LibraryItem], failed: Bool = false,
-                          emptyTitle: String? = nil) async {
+                          empty page: CarPlayLayout.Page) async {
         var rows: [CPListItem] = []
         for item in items.prefix(Int(CPListTemplate.maximumItemCount)) { rows.append(await playableItem(item)) }
-        pushRows(title, rows, failed: failed, emptyTitle: emptyTitle)
+        pushRows(title, rows, failed: failed, empty: page)
     }
 
     /// A page of rows. A fetch that failed says so: alone on a page without
     /// rows, as a last line below rows from elsewhere. A page that only
-    /// holds nothing says `emptyTitle`.
-    private func pushRows(_ title: String, _ rows: [CPListItem], failed: Bool, emptyTitle: String? = nil) {
+    /// holds nothing says the sentence of its kind (`CarPlayLayout.emptyTitle`).
+    private func pushRows(_ title: String, _ rows: [CPListItem], failed: Bool, empty page: CarPlayLayout.Page) {
         let note = CarPlayLayout.emptyNote(failed: failed)
         let shown = note == .noAnswer && !rows.isEmpty ? rows + [noAnswerRow()] : rows
         let template = CPListTemplate(title: title, sections: shown.isEmpty ? [] : [CPListSection(items: shown)])
         switch note {
         case .noAnswer: template.emptyViewTitleVariants = [Self.noAnswer]
-        case .nothing: if let emptyTitle { template.emptyViewTitleVariants = [emptyTitle] }
+        case .nothing: template.emptyViewTitleVariants = CarPlayLayout.emptyTitle(page).map { [$0] } ?? []
         }
         push(template)
     }

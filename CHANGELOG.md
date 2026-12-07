@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**CarPlay shows what is there.** A list or routine starts as it is now,
+not as it was when the car last built its tabs. A new radio favourite
+appears in the car at once. After a restart, the Audiobooks tab stays
+until the iPhone is unlocked, and the car fills in once it is. Empty
+pages and tabs say so instead of staying blank. The radio tab keeps
+within what CarPlay allows on one list. When a source does not answer,
+the car says so again instead of showing an empty list.
+
 **Single sign-on returns to Mär's own address.** Signing in to an
 Audiobookshelf server with single sign-on now comes back to
 `maer://oauth` instead of the address of Audiobookshelf's own app. If

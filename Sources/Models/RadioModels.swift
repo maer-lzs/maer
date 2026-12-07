@@ -412,7 +412,7 @@ extension Notification.Name {
     /// A list of stations of the device changed (favourites, the last
     /// heard, the stations entered by hand): a surface that shows them
     /// reads them anew.
-    static let radioStationsChanged = Notification.Name("radioStationsChanged")
+    nonisolated static let radioStationsChanged = Notification.Name("radioStationsChanged")
 }
 
 /// Local station lists. Favorites and manual stations (persisted), plus
@@ -444,6 +444,9 @@ nonisolated enum RadioStore {
                                         label: "RADIO \(key)")
         if let data = try? JSONEncoder().encode(stations) {
             defaults.set(data, forKey: key)
+            // Every list of stations is written here: one announcement for
+            // the surfaces that show them (the car's radio tab and Start).
+            NotificationCenter.default.post(name: .radioStationsChanged, object: nil)
         }
     }
 

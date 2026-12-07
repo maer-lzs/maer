@@ -56,7 +56,7 @@ struct CarPlayLayoutTests {
                 "connect and build choose their tabs by different rules")
         #expect(car.contains("template.emptyViewTitleVariants = [String(localized: \"Loading…\")]"),
                 "a tab at connect does not say it loads")
-        #expect(car.contains("template.updateSections(filled) template.emptyViewTitleVariants = []"),
+        #expect(car.contains("template.updateSections(filled) template.emptyViewTitleVariants = CarPlayLayout.emptyTitle(.tab(tab)).map { [$0] } ?? []"),
                 "a filled tab still says it loads")
         #expect(car.components(separatedBy: "setRootTemplate(").count - 1 == 1, "the tab bar is set in a second place")
     }
@@ -351,7 +351,8 @@ struct CarPlayLayoutTests {
                 if !door.hasSuffix("openThenShow(item.id) {") { outside.append(line) }
             }
         }
-        #expect(opens == 6 && outside.isEmpty, "\(opens) opens, outside the door or without their id: \(outside)")
+        // Four: a list starts in one place (`startList`, the store at the tap).
+        #expect(opens == 4 && outside.isEmpty, "\(opens) opens, outside the door or without their id: \(outside)")
         let door = try #require(functionBody(of: "private func openThenShow(_ requested: String?, _ open: () async -> Void) async {", in: car))
         #expect(door.contains("let before = coordinator.activeItem?.id\n        await open()"), "the door does not note the title before the open")
         #expect(door.contains("activeBefore: before,"), "the rule does not hear the title before the open")

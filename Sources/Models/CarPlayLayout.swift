@@ -42,20 +42,26 @@ nonisolated enum CarPlayLayout {
     /// the device's access is not read yet (before the first unlock) holds
     /// nothing because it could not, not because the area is empty.
     static func storesRead(read: Bool, accessUnknown: Bool) -> Bool {
-        read
+        read && !accessUnknown
     }
 
     /// Whether the server's audiobooks count as set up: signed in, or a
     /// sign-in that could not be read yet, which is not a sign-out.
     static func audiobooksSetUp(signedIn: Bool, accessUnknown: Bool) -> Bool {
-        signedIn
+        signedIn || accessUnknown
     }
 
     /// How many rows each section of one list keeps: the sections share
     /// the list's `maxItems` in their order, and at most `maxSections`
     /// sections stand. A section left without rows is dropped by its caller.
     static func fit(counts: [Int], maxItems: Int, maxSections: Int) -> [Int] {
-        counts
+        var left = max(0, maxItems)
+        return counts.enumerated().map { index, count in
+            guard index < maxSections else { return 0 }
+            let kept = min(max(0, count), left)
+            left -= kept
+            return kept
+        }
     }
 
     /// The pages and tabs of the car that can hold nothing.
@@ -73,7 +79,19 @@ nonisolated enum CarPlayLayout {
 
     /// What an empty page or tab says, so an empty one is not blank.
     static func emptyTitle(_ page: Page) -> String? {
-        nil
+        switch page {
+        case .continueListening: String(localized: "Nothing to continue yet.")
+        case .latestEpisodes: String(localized: "Nothing new here right now.")
+        case .listEntries, .showEpisodes, .downloadedEpisodes, .artists, .artistAlbums, .tab(.start):
+            String(localized: "Nothing here yet")
+        case .downloadedMusic: String(localized: "No downloaded music")
+        case .shows, .tab(.podcasts): String(localized: "No podcasts yet")
+        case .playlists: String(localized: "No playlists yet.")
+        case .albums, .tab(.music): String(localized: "No music")
+        case .albumTracks: String(localized: "No tracks")
+        case .tab(.audiobooks): String(localized: "No books here yet.")
+        case .tab(.radio): String(localized: "No stations yet")
+        }
     }
 
     /// How many entries a section shows on a tab before its page.
@@ -195,6 +213,6 @@ nonisolated enum CarPlayRebuild {
     /// cancelled may finish its fetch after a newer one cleared the answer,
     /// and its cancelled answer must not stand for the newer one.
     static func keepsAnswer(cancelled: Bool) -> Bool {
-        true
+        !cancelled
     }
 }
