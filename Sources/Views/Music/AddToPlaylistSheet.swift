@@ -124,9 +124,21 @@ final class PlaylistPresenter: ObservableObject {
         // one would answer with nothing.
         let music = AppSession.shared.musicProvider(for: playlistItemId)
         var songIds: [String] = []
-        for id in ids { songIds.append(contentsOf: await music.songIds(forItemId: id)) }
+        var unloaded = 0
+        for id in ids {
+            let found = await music.songIds(forItemId: id)
+            if found.isEmpty { unloaded += 1 }
+            songIds.append(contentsOf: found)
+        }
         guard !songIds.isEmpty else {
             message = String(localized: "Nothing to add.")
+            return false
+        }
+        // A title whose songs could not be loaded is not left out in
+        // silence: nothing is added, and the sheet says so, as for a failed add.
+        guard unloaded == 0 else {
+            Logger.library.error("PLAYLIST server add held: \(unloaded) of \(ids.count) titles gave no songs")
+            message = String(localized: "Could not add to the playlist.")
             return false
         }
         do {
@@ -677,11 +689,14 @@ struct PlaylistCreateForm: View {
     /// last is preselected; unknown moments keep the first.
     private func preselectLastChangedServer() async {
         guard request.servers.count > 1, request.place == .server else { return }
+        let pickedBefore = server.map { "\($0)" } ?? ""
         var stamped: [(server: MusicSourceRule.Server, changedAt: Double?)] = []
         for candidate in request.servers {
             let lists = (try? await AppSession.shared.musicProvider(serving: .one(candidate)).allPlaylists()) ?? []
             stamped += lists.map { (candidate, $0.changedAt) }
         }
+        // A server the person picked while the lists loaded stays picked.
+        guard AskedStill.current(asked: pickedBefore, now: server.map { "\($0)" } ?? "") else { return }
         if place == .server, let latest = PlaylistDestination.lastChanged(stamped) { server = latest }
     }
 

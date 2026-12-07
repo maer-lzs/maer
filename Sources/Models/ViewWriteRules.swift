@@ -12,14 +12,16 @@ nonisolated enum SourcePageWrite {
     /// tested), never what stands half typed in the field when a switch moves
     /// or the page closes. Nil: nothing is stored.
     static func addressToStore(field: String, committed: Bool) -> String? {
-        field
+        guard committed else { return nil }
+        let trimmed = field.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     /// The value of a switch a page writes on leaving: nil when the person
     /// did not change it on the page, so a value that came from the other
     /// device in the meantime stays.
     static func switchToWrite(readAtOpen: Bool, onPage: Bool) -> Bool? {
-        onPage
+        onPage == readAtOpen ? nil : onPage
     }
 }
 
@@ -28,14 +30,17 @@ nonisolated enum SourcePageWrite {
 /// changed. Pure.
 nonisolated enum AskedStill {
     static func current(asked: String, now: String) -> Bool {
-        true
+        asked == now
     }
 }
 
 /// The library a page keeps after the server listed its libraries. Pure.
 nonisolated enum LibraryChoice {
+    /// An empty answer is no proof that the chosen library is gone: the
+    /// choice stays. A list without it takes its first.
     static func kept(selected: String, answer: [String]) -> String {
-        if selected.isEmpty || !answer.contains(selected) { return answer.first ?? "" }
+        guard !answer.isEmpty else { return selected }
+        if selected.isEmpty || !answer.contains(selected) { return answer[0] }
         return selected
     }
 }
@@ -46,7 +51,7 @@ nonisolated enum FeedSubscribeWay {
     /// The server's subscription takes no login: a feed with one typed in
     /// stays on the device.
     static func mayGoToServer(withLogin: Bool) -> Bool {
-        true
+        !withLogin
     }
 }
 
@@ -57,6 +62,7 @@ nonisolated extension PodcastAutoDownloadRules {
     /// `begun` has no file yet and still is the automation's.
     static func stillOwned(owned: Set<String>, present: Set<String>, scanned: Bool,
                            begun: Set<String>) -> Set<String> {
-        owned.intersection(present)
+        guard scanned else { return owned }
+        return owned.intersection(present.union(begun))
     }
 }

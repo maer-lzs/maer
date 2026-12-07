@@ -183,7 +183,7 @@ nonisolated enum PodcastFeedAuth {
     /// this device alone. Pure, so the choice has a witness; the app passes
     /// nothing.
     static func travelsOverApple(syncEnabled: Bool = AppStorageKeys.podcastICloudSyncEnabled,
-                                 serviceAccess: Bool = MaerSyncAccess.stored() != nil) -> Bool {
+                                 serviceAccess: Bool = MaerSyncAccess.read().servesFamilies) -> Bool {
         syncEnabled && !serviceAccess
     }
 

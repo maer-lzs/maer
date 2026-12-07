@@ -14,6 +14,8 @@ struct SubsonicSourceView: View {
     @State private var username = AppStorageKeys.subsonicUsernameValue
     @State private var password = Self.storedPassword()
     @State private var enabled = AppStorageKeys.subsonicEnabledValue
+    /// The switch as the page read it: only a change on the page is written.
+    @State private var enabledAtOpen = AppStorageKeys.subsonicEnabledValue
     @State private var servesMusic = AppStorageKeys.subsonicModes.servesMusic
     @State private var servesAudiobooks = AppStorageKeys.subsonicModes.servesAudiobooks
     @State private var libraries = AppStorageKeys.subsonicKnownLibraries
@@ -83,7 +85,7 @@ struct SubsonicSourceView: View {
                 }
                 .accessibilityIdentifier("subsonic-serves-music")
                 .onChange(of: servesMusic) { _, _ in
-                    save()
+                    save(committed: false)
                     loadLibrariesIfAssignmentBecameNecessary()
                 }
                 AppSwitch(isOn: $servesAudiobooks) {
@@ -91,7 +93,7 @@ struct SubsonicSourceView: View {
                 }
                 .accessibilityIdentifier("subsonic-serves-audiobooks")
                 .onChange(of: servesAudiobooks) { _, _ in
-                    save()
+                    save(committed: false)
                     loadLibrariesIfAssignmentBecameNecessary()
                 }
                 if modes.isEmpty {
@@ -128,7 +130,7 @@ struct SubsonicSourceView: View {
                     // The toggle acts IMMEDIATELY (like the ABS podcast
                     // toggle). Save rebuilds the client and notifies the tab
                     // bar; before, nothing happened until the view closed.
-                    .onChange(of: enabled) { _, _ in save() }
+                    .onChange(of: enabled) { _, _ in save(committed: false) }
             } footer: {
                 Text("When on, your albums, artists and playlists appear in a Music tab in the library.")
             }
@@ -137,15 +139,16 @@ struct SubsonicSourceView: View {
             // Settings (provider-wide, not source access). See musicSection.
             Section {
                 Button {
-                    save()
+                    save(committed: true)
                     if sayNotStored() { return }
                     isTesting = true
                     Task {
                         // A press gets the answer of now, even during the
                         // rest after a refused connection.
                         var err = await LookupOccasion.deliberate { await SubsonicProvider.shared.testConnection() }
-                        // Only a WORKING address is remembered.
-                        if err == nil { KnownServers.remember(serverURL, service: .subsonic) }
+                        // Only a WORKING address is remembered: the stored
+                        // one the test asked, not what the field holds now.
+                        if err == nil { KnownServers.remember(AppStorageKeys.subsonicServerURLValue, service: .subsonic) }
                         if let failure = err { err = await AccessGuard.sentence(after: failure, address: serverURL) }
                         setStatus(err ?? String(localized: "Connected."), isError: err != nil)
                         isTesting = false
@@ -159,7 +162,7 @@ struct SubsonicSourceView: View {
                 // The library refresh as a VISIBLE sync (parity with the
                 // other sources). Lands in Settings → Sync → Sync History.
                 Button {
-                    save()
+                    save(committed: true)
                     if sayNotStored() { return }
                     isTesting = true
                     Task {
@@ -189,7 +192,7 @@ struct SubsonicSourceView: View {
         .navigationBarTitleDisplayMode(.inline)
         .bottomBarClearance()
         // Save on leaving so nothing is lost.
-        .onDisappear { save() }
+        .onDisappear { save(committed: true) }
         // The mask always prefills the LAST stored state. A kicked-out
         // session costs at most the password re-entry. Also refills fields the
         // early @State init may have read empty.
@@ -284,22 +287,37 @@ struct SubsonicSourceView: View {
         return (password, dropped)
     }
 
-    private func save() {
-        let stored = Self.storeAddress(serverURL: serverURL, username: username, password: password)
-        password = stored.password
-        let dropped = stored.dropped
-        let trimmedUser = username.trimmingCharacters(in: .whitespaces)
-        if !trimmedUser.isEmpty {
-            AppStorageKeys.subsonicUsernameValue = trimmedUser
+    /// `committed`: the person is done with the fields (a test, a sync, the
+    /// libraries, leaving the page). A switch moved while an address is half
+    /// typed stores no address, user or password: asked with the half typed
+    /// field, the rule of a switch forgot the password and the rows.
+    private func save(committed: Bool) {
+        var dropped = false
+        if committed {
+            // An empty field reaches the address step as empty: it keeps
+            // the stored address, as before.
+            let field = SourcePageWrite.addressToStore(field: serverURL, committed: committed) ?? ""
+            let stored = Self.storeAddress(serverURL: field, username: username, password: password)
+            password = stored.password
+            dropped = stored.dropped
+            let trimmedUser = username.trimmingCharacters(in: .whitespaces)
+            if !trimmedUser.isEmpty {
+                AppStorageKeys.subsonicUsernameValue = trimmedUser
+            }
+            // NEVER persist an empty field as a keychain DELETE. When the
+            // @State init read the password as empty (locked-device keychain
+            // failure), the unconditional save on disappear silently erased the
+            // stored credential. An empty field simply leaves the keychain alone.
+            if !password.isEmpty {
+                if !AppStorageKeys.setSubsonicPassword(password) { sayNotStored() }
+            }
         }
-        // NEVER persist an empty field as a keychain DELETE. When the
-        // @State init read the password as empty (locked-device keychain
-        // failure), the unconditional save on disappear silently erased the
-        // stored credential. An empty field simply leaves the keychain alone.
-        if !password.isEmpty {
-            if !AppStorageKeys.setSubsonicPassword(password) { sayNotStored() }
+        // Only a switch the person moved on this page is written: one that
+        // came from the other device meanwhile stays.
+        if let write = SourcePageWrite.switchToWrite(readAtOpen: enabledAtOpen, onPage: enabled) {
+            AppStorageKeys.subsonicEnabledValue = write
+            enabledAtOpen = write
         }
-        AppStorageKeys.subsonicEnabledValue = enabled
         AppStorageKeys.subsonicModes = modes
         AppStorageKeys.subsonicAssignment = assignment
         // Rebuild the client so the next request uses the new credentials.
@@ -312,7 +330,8 @@ struct SubsonicSourceView: View {
     /// is built from the STORED credentials, so a freshly typed address would
     /// otherwise be asked with the old one.
     private func loadLibraries() async {
-        save()
+        save(committed: true)
+        let before = assignment
         // A failure keeps the list shown and says so in the status line,
         // like the test and the sync.
         switch await FetchAnswer.of("subsonic libraries", logger: .music, { try await SubsonicProvider.shared.refreshLibraries() }) {
@@ -324,7 +343,14 @@ struct SubsonicSourceView: View {
             break
         }
         // Pruning may have dropped assignments for libraries that are gone.
-        assignment = AppStorageKeys.subsonicAssignment
+        // A choice made on the page during the load wins: it is written,
+        // and the next load prunes it.
+        let pruned = AppStorageKeys.subsonicAssignment
+        if assignment == before {
+            assignment = pruned
+        } else {
+            AppStorageKeys.subsonicAssignment = assignment
+        }
     }
 
     /// A second mode without a library list would show nothing but a question.

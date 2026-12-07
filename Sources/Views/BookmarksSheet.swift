@@ -66,7 +66,10 @@ struct BookmarksSheet: View {
                             }
                         }
                         .onDelete { offsets in
-                            Task { await delete(at: offsets) }
+                            // What was swiped, read now: a reload before
+                            // the task runs would move the indexes.
+                            let swiped = offsets.map { bookmarks[$0] }
+                            Task { await delete(swiped) }
                         }
                     }
                 } footer: {
@@ -139,9 +142,8 @@ struct BookmarksSheet: View {
         }
     }
 
-    private func delete(at offsets: IndexSet) async {
+    private func delete(_ toDelete: [ABSBookmark]) async {
         guard let itemId = viewModel.item?.id else { return }
-        let toDelete = offsets.map { bookmarks[$0] }
         for bookmark in toDelete {
             do {
                 try await viewModel.provider.deleteBookmark(itemId: itemId, time: bookmark.time)

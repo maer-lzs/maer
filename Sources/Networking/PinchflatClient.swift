@@ -105,14 +105,22 @@ enum PinchflatClient {
     /// existing OPML parser.
     static func fetchFeedURLs() async throws -> [String] {
         guard let base = serverURL, let host = base.host else { throw FetchError.unreachable }
+        return try await fetchFeedURLs(base: base, token: routeToken(host: host), login: credentials(host: host))
+    }
+
+    /// The same list asked with values handed in, so the form tries what was
+    /// typed before it stores anything.
+    static func fetchFeedURLs(base: URL, token: String?,
+                              login: (user: String, password: String)?) async throws -> [String] {
+        guard let host = base.host else { throw FetchError.unreachable }
         var comp = URLComponents(url: base.appendingPathComponent("sources/opml"),
                                  resolvingAgainstBaseURL: false)
-        if let token = routeToken(host: host), !token.isEmpty {
+        if let token, !token.isEmpty {
             comp?.setQuery([URLQueryItem(name: "route_token", value: token)])
         }
         guard let url = comp?.url else { throw FetchError.unreachable }
         var request = URLRequest(url: url, timeoutInterval: 15)
-        if let login = credentials(host: host) {
+        if let login {
             let raw = Data("\(login.user):\(login.password)".utf8).base64EncodedString()
             request.setValue("Basic \(raw)", forHTTPHeaderField: "Authorization")
         }

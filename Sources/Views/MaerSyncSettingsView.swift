@@ -17,8 +17,10 @@ struct MaerSyncSettingsView: View {
     @State private var serverURL = AppStorageKeys.maerSyncURLValue
     @State private var owner = AppStorageKeys.maerSyncOwnerValue
     @State private var secret = ""
-    /// Through the one reader of the access, never the token beside it.
-    @State private var signedIn = MaerSyncAccess.stored() != nil
+    /// Through the one reader of the access, never the token beside it. An
+    /// access that does not read yet (before the first unlock) is signed in,
+    /// not the form of a sign-in.
+    @State private var signedIn = MaerSyncAccess.read().servesFamilies
     @State private var refusal = MaerSyncCarriers.session.lastRefusal
     /// Whether the kind of that refusal rests until an update (`MaerSyncRefusalFooter`).
     @State private var refusalWaits = MaerSyncCarriers.session.refusalWaitsForUpdate
@@ -432,12 +434,13 @@ struct MaerSyncSettingsView: View {
 
     private func signIn(acceptingKey: String? = nil) {
         isWorking = true
+        let asked = serverURL
         Task {
             defer { isWorking = false }
             show(await LookupOccasion.deliberate {
-                await MaerSyncSignIn.perform(address: serverURL, owner: owner, password: secret,
+                await MaerSyncSignIn.perform(address: asked, owner: owner, password: secret,
                                              acceptingKey: acceptingKey)
-            })
+            }, asked: asked)
         }
     }
 
@@ -446,19 +449,21 @@ struct MaerSyncSettingsView: View {
     /// first in the section (the old one, or the operator's one-time password).
     private func changePassword() {
         isWorking = true
+        let asked = serverURL
         Task {
             defer { isWorking = false }
             // A press gets the answer of now, like the test and the sign-in,
             // even during the rest after a refused connection.
             show(await LookupOccasion.deliberate {
-                await MaerSyncSignIn.changePassword(address: serverURL, owner: owner, current: secret,
+                await MaerSyncSignIn.changePassword(address: asked, owner: owner, current: secret,
                                                     new: newPassword, repeated: repeatedPassword)
-            })
+            }, asked: asked)
         }
     }
 
-    /// One sentence for every outcome, whichever button asked.
-    private func show(_ outcome: MaerSyncSignIn.Outcome) {
+    /// One sentence for every outcome, whichever button asked. `asked`: the
+    /// address the question went to.
+    private func show(_ outcome: MaerSyncSignIn.Outcome, asked: String) {
         switch outcome {
         case .signedIn(let access, let account):
             newPassword = ""
@@ -484,7 +489,12 @@ struct MaerSyncSettingsView: View {
             heldKey = MaerSyncSignIn.heldKeyRead(forAddress: serverURL)
             setStatus(String(localized: "Signed in."), isError: false)
         case .keyChanged(let held, let offered):
-            keyChange = KeyChange(held: held, offered: offered, address: serverURL)
+            // The key belongs to the address that was asked. Typed over
+            // meanwhile, the event does not stand under the new one: an
+            // accept would pin the key there without asking that host.
+            if AskedStill.current(asked: asked, now: serverURL) {
+                keyChange = KeyChange(held: held, offered: offered, address: asked)
+            }
             setStatus(String(localized: "The service's key has changed. Nothing was sent."), isError: true)
         case .serviceHasNoKey:
             setStatus(String(localized: "The service has no key yet. Its operator starts it once so it makes one."), isError: true)

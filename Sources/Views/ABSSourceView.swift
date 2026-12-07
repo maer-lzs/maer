@@ -137,9 +137,9 @@ struct ABSSourceView: View {
         case .value(let libraries):
             availableLibraries = libraries.filter { !$0.isPodcast }
             librariesFailed = false
-            if selectedLibraryId.isEmpty || !availableLibraries.contains(where: { $0.id == selectedLibraryId }) {
-                selectedLibraryId = availableLibraries.first?.id ?? ""
-            }
+            // An empty answer keeps the choice; a list without it takes its first.
+            let kept = LibraryChoice.kept(selected: selectedLibraryId, answer: availableLibraries.map(\.id))
+            if kept != selectedLibraryId { selectedLibraryId = kept }
         case .failed:
             librariesFailed = availableLibraries.isEmpty
         case .cancelled:

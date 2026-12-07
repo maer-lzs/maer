@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+**Settings pages keep what you did not change.** Moving a switch while an
+address was half typed on the music server page could make Mär forget
+the password and the library of that server; addresses are now saved
+when you test, sync or leave the page. A switch you did not touch is
+left as your other device set it. Disconnecting gpodder turns it off.
+Pinchflat checks the server before it saves the address. The key of the
+sync service is kept for the address that was asked. A podcast with a
+login stays on your device instead of going to Audiobookshelf without it.
+Adding to a playlist keeps the server you picked and says when titles
+could not be added. Deleting a bookmark removes the one you swiped.
+Radio rows of an earlier country choice no longer arrive late, and
+automatic downloads no longer run twice at once or forget their episodes
+before the downloads on the device were read.
+
 **No crash from a number that cannot be counted.** Mär no longer closes
 when an import, a podcast, a server or the listening totals in iCloud
 send a length, a position or a count that is endless, undefined or too

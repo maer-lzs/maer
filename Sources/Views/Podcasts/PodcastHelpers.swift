@@ -363,6 +363,9 @@ enum PodcastAutoDownload {
     /// and is tried again. As long as the phases live, in memory.
     private static var begunThisSession: Set<String> = []
 
+    /// A run is going: a second one started meanwhile returns at once.
+    private static var isRunning = false
+
     /// Why the last run could not fetch an episode of this show. Shown in the
     /// show's settings next to the switch. A background job that fails must
     /// be findable where it was switched on.
@@ -386,6 +389,14 @@ enum PodcastAutoDownload {
     static func run(shows: [PodcastShow], router: ItemRouter = .live,
                     disk: any AutoDownloadDisk = DownloadManager.shared,
                     wifi: () async -> Bool = { await NetworkStatus.isOnWiFi() }) async {
+        // One run at a time: the page and the background refresh both start
+        // one, and two would delete and begin the same episodes side by side.
+        guard !isRunning else {
+            Logger.library.notice("AUTODOWNLOAD run already going: this one is skipped")
+            return
+        }
+        isRunning = true
+        defer { isRunning = false }
         let onWiFi = await wifi()
         if !onWiFi {
             Logger.library.notice("AUTODOWNLOAD no Wi-Fi: tidying only, nothing fetched (cellular is never used unattended)")
@@ -496,7 +507,12 @@ enum PodcastAutoDownload {
         }
         // An own partial folder stays own: without its entry it would count
         // as begun by hand after a launch, and the run would not go on.
-        let stillThere = Set(owned.filter { dm.isDownloaded(itemId: $0) || dm.hasPartialDownload(itemId: $0) })
+        // Before the disk was read nothing is known to be gone, and a
+        // download that just began has no file yet: both stay own.
+        let present = Set(owned.filter { dm.isDownloaded(itemId: $0) || dm.hasPartialDownload(itemId: $0) })
+        let begun = begunThisSession.union(owned.filter { dm.downloadPhase(itemId: $0) != nil })
+        let stillThere = PodcastAutoDownloadRules.stillOwned(owned: owned, present: present,
+                                                             scanned: dm.hasScanned, begun: begun)
         ownedByAutomation = PodcastAutoDownloadRules.forget(
             ownedByAutomation: owned, deleted: expired, stillDownloaded: stillThere)
     }
@@ -504,6 +520,8 @@ enum PodcastAutoDownload {
 
 /// What the automatic run asks of the downloads and does with them.
 protocol AutoDownloadDisk: AnyObject {
+    /// Whether the downloads on the disk were read since the launch.
+    var hasScanned: Bool { get }
     func isDownloaded(itemId: String) -> Bool
     func downloadPhase(itemId: String) -> DownloadManager.DownloadPhase?
     func hasPartialDownload(itemId: String) -> Bool

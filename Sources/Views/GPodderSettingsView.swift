@@ -14,6 +14,9 @@ struct GPodderSettingsView: View {
     @State private var username = AppStorageKeys.gpodderUsernameValue
     @State private var password = Self.storedPassword()
     @State private var enabled = AppStorageKeys.gpodderEnabledValue
+    /// The switch as the page last read or wrote it: leaving writes it only
+    /// when it changed on the page.
+    @State private var enabledAtOpen = AppStorageKeys.gpodderEnabledValue
     /// Exclusivity note (gpodder turned ABS-podcasts off, or vice versa).
     @State private var podcastServerNote: String?
 
@@ -67,6 +70,7 @@ struct GPodderSettingsView: View {
                     // server at a time; RSS untouched). Enabling gpodder turns ABS
                     // off, with a note so it's not surprising.
                     .onChange(of: enabled) {
+                        enabledAtOpen = enabled
                         if AppStorageKeys.setGpodderEnabled(enabled) {
                             podcastServerNote = String(localized: "Audiobookshelf podcasts were turned off: only one podcast server at a time.")
                         }
@@ -87,8 +91,9 @@ struct GPodderSettingsView: View {
                         // A press gets the answer of now, even during the
                         // rest after a refused connection.
                         var err = await LookupOccasion.deliberate { await GPodderSync.shared.testConnection() }
-                        // Only a WORKING address is remembered.
-                        if err == nil { KnownServers.remember(serverURL, service: .gpodder) }
+                        // Only a WORKING address is remembered: the stored
+                        // one the test asked, not what the field holds now.
+                        if err == nil { KnownServers.remember(AppStorageKeys.gpodderServerURLValue, service: .gpodder) }
                         if let failure = err { err = await AccessGuard.sentence(after: failure, address: serverURL) }
                         setStatus(err ?? String(localized: "Connected."), isError: err != nil)
                         isTesting = false
@@ -230,6 +235,10 @@ struct GPodderSettingsView: View {
             .confirmationDialog("Disconnect gpodder", isPresented: $confirmsDisconnect, titleVisibility: .visible) {
                 Button("Disconnect gpodder", role: .destructive) {
                     GPodderSync.shared.disconnect()
+                    // Disconnected is off: the switch writes it (and gives
+                    // Audiobookshelf podcasts their place back), and leaving
+                    // the page does not turn it on again.
+                    enabled = false
                     serverURL = ""
                     username = ""
                     password = ""
@@ -261,7 +270,13 @@ struct GPodderSettingsView: View {
         if !password.isEmpty {
             if !AppStorageKeys.setGpodderPassword(password) { sayNotStored() }
         }
-        AppStorageKeys.setGpodderEnabled(enabled)   // enforces gpodder↔ABS exclusivity
+        // Only a switch moved on this page is written (it enforces
+        // gpodder↔ABS exclusivity); one that came from the other device
+        // meanwhile stays.
+        if let write = SourcePageWrite.switchToWrite(readAtOpen: enabledAtOpen, onPage: enabled) {
+            AppStorageKeys.setGpodderEnabled(write)
+            enabledAtOpen = write
+        }
         if dropped { setStatus(ErrorSentence.encryptionDropped, isError: true) }
     }
 

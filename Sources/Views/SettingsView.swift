@@ -707,7 +707,9 @@ struct SettingsView: View {
             }
         }
         .onAppear {
-            maerSyncConfigured = MaerSyncAccess.stored() != nil
+            // An access that does not read yet is the service's all the
+            // same, as for the families: the iCloud switch stays locked.
+            maerSyncConfigured = MaerSyncAccess.read().servesFamilies
             maerSyncStanding = MaerSyncStandingReader.current().standing
         }
         .onChange(of: podcastICloudSync) { _, on in

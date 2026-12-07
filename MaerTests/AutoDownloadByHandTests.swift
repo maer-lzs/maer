@@ -23,6 +23,8 @@ struct AutoDownloadByHandTests {
         var downloaded: Set<String> = []
         var phases: [String: DownloadManager.DownloadPhase] = [:]
         var partials: Set<String> = []
+        /// The disk was read: the run's sweep may tell gone from not yet seen.
+        var hasScanned = true
         var asked: [String] = []
         var deleted: [String] = []
         /// What a download asked by the run does: whether it begins, and

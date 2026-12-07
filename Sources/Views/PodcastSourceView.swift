@@ -297,7 +297,11 @@ struct PodcastSourceView: View {
         // `hasPodcasts` is set by a read of the server: read first, or a
         // cold start subscribes here what the person wants on the server.
         await PodcastShowSources.readAbsShows()
-        if subscribeToServer, absPodcast.hasPodcasts {
+        // A feed with a login stays on the device: the server's subscription
+        // takes the address only, and the login typed for it would be kept
+        // here for nothing.
+        let withLogin = PodcastFeedAuth.credentials(feedKey: PodcastIdentity.feedKey(feedURL)) != nil
+        if subscribeToServer, absPodcast.hasPodcasts, FeedSubscribeWay.mayGoToServer(withLogin: withLogin) {
             if let error = await absPodcast.subscribeOnServer(feedURL: feedURL) {
                 subscribeError = error
                 return false
@@ -535,10 +539,23 @@ struct PodcastSourceView: View {
                 return
             }
             pinchflatURL = url.absoluteString
-            let kept = PinchflatClient.setServer(url: url,
-                                      routeToken: pinchflatToken.trimmingCharacters(in: .whitespaces),
-                                      user: pinchflatUser.trimmingCharacters(in: .whitespaces),
-                                      password: pinchflatPassword)
+            let typedToken = pinchflatToken.trimmingCharacters(in: .whitespaces)
+            let typedUser = pinchflatUser.trimmingCharacters(in: .whitespaces)
+            // Asked with what was typed first, a field left empty with what
+            // this host already keeps: nothing is stored before the server
+            // answered with a channel list.
+            let host = url.host ?? ""
+            let token = typedToken.isEmpty ? PinchflatClient.routeToken(host: host) : typedToken
+            let login = typedUser.isEmpty ? PinchflatClient.credentials(host: host)
+                                          : (user: typedUser, password: pinchflatPassword)
+            do {
+                _ = try await PinchflatClient.fetchFeedURLs(base: url, token: token, login: login)
+            } catch {
+                pinchflatStatus = await pinchflatSentence(for: error)
+                return
+            }
+            let kept = PinchflatClient.setServer(url: url, routeToken: typedToken, user: typedUser,
+                                                 password: pinchflatPassword)
             // Without the token the server would answer 401, and the form
             // would blame the server: it says what failed instead, and the
             // fields keep what was typed.
@@ -555,16 +572,25 @@ struct PodcastSourceView: View {
             // Only a WORKING address is remembered.
             KnownServers.remember(pinchflatURL, service: .pinchflat)
             pinchflatStatus = String(localized: "Connected: \(count) channels in the group.")
-        } catch PinchflatClient.FetchError.unauthorized {
-            pinchflatStatus = await AccessGuard.sentence(
+        } catch {
+            pinchflatStatus = await pinchflatSentence(for: error)
+        }
+    }
+
+    /// The sentence of a failed Pinchflat answer, for the try before storing
+    /// and for the mirror after it.
+    private func pinchflatSentence(for error: Error) async -> String {
+        switch error {
+        case PinchflatClient.FetchError.unauthorized:
+            return await AccessGuard.sentence(
                 after: ErrorSentence.with(String(localized: "The server rejected the token or login."), code: 401),
                 address: pinchflatURL)
-        } catch PinchflatClient.FetchError.badAnswer {
-            pinchflatStatus = await AccessGuard.sentence(after: String(localized: "The server answered, but not with a channel list."),
-                                                         address: pinchflatURL)
-        } catch {
+        case PinchflatClient.FetchError.badAnswer:
+            return await AccessGuard.sentence(after: String(localized: "The server answered, but not with a channel list."),
+                                              address: pinchflatURL)
+        default:
             // A mesh-only server being away is NORMAL, not an app defect.
-            pinchflatStatus = String(localized: "Server not reachable right now. Try again in your home network.")
+            return String(localized: "Server not reachable right now. Try again in your home network.")
         }
     }
 

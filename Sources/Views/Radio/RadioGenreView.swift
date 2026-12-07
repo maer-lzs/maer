@@ -233,6 +233,12 @@ struct RadioGenreView: View {
             result = RadioGenreCuration.withWorldCore(result, core: core,
                                                       deviceLanguage: deviceLanguage)
         }
+        // The page applies only the list it asked for: a run cancelled or
+        // overtaken by another genre or selection lands nothing.
+        guard !Task.isCancelled,
+              AskedStill.current(asked: key, now: RadioGenreCountries.loadKey(tag: tag, codes: effectiveCodes)) else {
+            return
+        }
         RadioProvider.shared.remember(result)   // keep them resolvable for play
         // Same rule as the browse rows: the logos are resolved from HERE, with
         // the data in hand. A genre page is exactly where stations appear that

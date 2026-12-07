@@ -91,6 +91,12 @@ struct RadioView: View {
     /// is not read directly by any surface any more.
     private var regionEffectiveCode: String? { effectiveCountryCode }
 
+    /// What a discovery run asks: the country of the popular row, the region
+    /// and its country. An answer lands only while this is still the same.
+    private var discoveryKey: String {
+        [nationalEffectiveCode ?? "-", chosenState ?? "-", regionEffectiveCode ?? "-"].joined(separator: "|")
+    }
+
     /// English country name for the Radio Browser states path.
     private var effectiveCountryName: String? {
         if let chosenCountryName, !chosenCountryName.isEmpty { return chosenCountryName }
@@ -644,10 +650,17 @@ struct RadioView: View {
         // country follows the cascade (choice beats guess).
         discoveryFailed = false
         regionalFailed = false
+        let asked = discoveryKey
         async let topTask = Self.nationalPopular(nationalEffectiveCode)
         async let regionTask = Self.stateStations(chosenState, countryCode: regionEffectiveCode)
         let (topResult, topFailed) = await topTask
         let (regionFetched, regionFailed) = await regionTask
+        // Only the answer to what is asked now lands: a run cancelled, or
+        // overtaken by another country or region, writes no rows and no cache.
+        guard !Task.isCancelled, AskedStill.current(asked: asked, now: discoveryKey) else {
+            Logger.library.notice("RADIO discovery overtaken: its answer is not applied")
+            return
+        }
         // A throw is not an end: the failed run does NOT count as loaded and
         // the next attempt is free. Rows that stand stay, cache included; with
         // none the section says so with a way back in.
@@ -764,10 +777,11 @@ struct RadioView: View {
                 Logger.library.notice("RADIO popular: NO country code — showing WORLD top-votes (\(world.count) stations)")
                 return (world, false)
             } catch {
-                // A cancelled run is not a failure (shared rule). The empty
-                // answer without the failed flag keeps the section quiet
-                // instead of booking a phantom error.
-                guard !error.isCancellation else { return ([], false) }
+                // A cancelled run applies nothing: the run that asked checks
+                // for it after the await and returns before any row or the
+                // cache is written. Answered as an empty success, a cancel
+                // that slipped through replaced the popular row with none.
+                guard !error.isCancellation else { return ([], true) }
                 Logger.library.error("RADIO world popular FAILED: \(String(describing: error), privacy: .public)")
                 return ([], true)
             }
