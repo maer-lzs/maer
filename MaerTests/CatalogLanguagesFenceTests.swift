@@ -93,8 +93,10 @@ struct CatalogLanguagesFenceTests {
     /// their forms (books, all played, refused twice, private feeds, the
     /// connected channels); the seventh, shows and episodes with a state,
     /// carries its forms per count in substitutions, which this reader
-    /// does not read, so it still stands here.
-    nonisolated static let countsWithOneForm = 56
+    /// does not read, so it still stands here. 57: the note of a rescued
+    /// bookmark queue (bookmarks sent, bookmarks kept) carries its forms
+    /// per count in substitutions the same way.
+    nonisolated static let countsWithOneForm = 57
 
     /// The keys with a counted number whose value in `language` has no
     /// plural forms.

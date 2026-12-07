@@ -25209,58 +25209,6 @@
         }
       }
     },
-    "Part of the bookmark queue could not be read. %lld bookmarks will be sent; %lld entries could not be read and stay on this device." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Part of the bookmark queue could not be read. %#@read@; %#@kept@."
-          },
-          "substitutions" : {
-            "kept" : {
-              "argNum" : 2,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "new",
-                      "value" : "%arg entry could not be read and stays on this device"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "new",
-                      "value" : "%arg entries could not be read and stay on this device"
-                    }
-                  }
-                }
-              }
-            },
-            "read" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "new",
-                      "value" : "%arg bookmark will be sent"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "new",
-                      "value" : "%arg bookmarks will be sent"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Parts" : {
       "comment" : "Title of the selector listing an audiobook's files/parts when it has no real chapters.",
       "localizations" : {
@@ -32883,6 +32831,250 @@
         }
       }
     },
+    "Some bookmarks waiting to be sent could not be read. %lld bookmarks will be sent; %lld stay on this device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Lesezeichen, die auf das Senden warten, konnten nicht gelesen werden. %#@read@; %#@kept@."
+          },
+          "substitutions" : {
+            "kept" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg bleibt auf diesem Gerät"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg bleiben auf diesem Gerät"
+                    }
+                  }
+                }
+              }
+            },
+            "read" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg Lesezeichen wird gesendet"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg Lesezeichen werden gesendet"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some bookmarks waiting to be sent could not be read. %#@read@; %#@kept@."
+          },
+          "substitutions" : {
+            "kept" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg stays on this device"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg stay on this device"
+                    }
+                  }
+                }
+              }
+            },
+            "read" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg bookmark will be sent"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg bookmarks will be sent"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudieron leer algunos marcadores pendientes de envío. %#@read@; %#@kept@."
+          },
+          "substitutions" : {
+            "kept" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "needs_review",
+                      "value" : "%arg se queda en este dispositivo"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "needs_review",
+                      "value" : "%arg se quedan en este dispositivo"
+                    }
+                  }
+                }
+              }
+            },
+            "read" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "needs_review",
+                      "value" : "se enviará %arg marcador"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "needs_review",
+                      "value" : "se enviarán %arg marcadores"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certains signets en attente d’envoi n’ont pas pu être lus. %#@read@ ; %#@kept@."
+          },
+          "substitutions" : {
+            "kept" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg reste sur cet appareil"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg restent sur cet appareil"
+                    }
+                  }
+                }
+              }
+            },
+            "read" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg signet sera envoyé"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg signets seront envoyés"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non è stato possibile leggere alcuni segnalibri in attesa di invio. %#@read@; %#@kept@."
+          },
+          "substitutions" : {
+            "kept" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "needs_review",
+                      "value" : "%arg resta su questo dispositivo"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "needs_review",
+                      "value" : "%arg restano su questo dispositivo"
+                    }
+                  }
+                }
+              }
+            },
+            "read" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "needs_review",
+                      "value" : "%arg segnalibro verrà inviato"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "needs_review",
+                      "value" : "%arg segnalibri verranno inviati"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Something went wrong. Please try again." : {
       "localizations" : {
         "de" : {
@@ -35565,12 +35757,30 @@
         }
       }
     },
-    "The bookmark queue could not be read. Its bookmarks stay on this device and are not sent for now." : {
+    "The bookmarks waiting to be sent could not be read. They stay on this device and are not sent for now." : {
       "localizations" : {
-        "en" : {
+        "de" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "The bookmark queue could not be read. Its bookmarks stay on this device and are not sent for now."
+            "state" : "translated",
+            "value" : "Die Lesezeichen, die auf das Senden warten, konnten nicht gelesen werden. Sie bleiben auf diesem Gerät und werden vorerst nicht gesendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudieron leer los marcadores pendientes de envío. Se quedan en este dispositivo y por ahora no se envían."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les signets en attente d’envoi n’ont pas pu être lus. Ils restent sur cet appareil et ne sont pas envoyés pour le moment."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non è stato possibile leggere i segnalibri in attesa di invio. Restano su questo dispositivo e per ora non vengono inviati."
           }
         }
       }

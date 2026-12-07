@@ -145,9 +145,9 @@ final class BookmarkQueue {
     /// The line of a rescue in the sync history. Pure.
     nonisolated static func rescueNote(read: Int, kept: Int) -> String {
         guard read > 0 else {
-            return String(localized: "The bookmark queue could not be read. Its bookmarks stay on this device and are not sent for now.")
+            return String(localized: "The bookmarks waiting to be sent could not be read. They stay on this device and are not sent for now.")
         }
-        return String(localized: "Part of the bookmark queue could not be read. \(read) bookmarks will be sent; \(kept) entries could not be read and stay on this device.")
+        return String(localized: "Some bookmarks waiting to be sent could not be read. \(read) bookmarks will be sent; \(kept) stay on this device.")
     }
 
     private func save(_ ops: [Operation]) {
