@@ -174,14 +174,22 @@ struct ITunesDirectory: PodcastDirectory {
         let languages = SuggestionLanguages.current()
         var perLanguage: [[PodcastSearchResult]] = []
         var queried: [String] = []
+        var answered = 0
         for language in languages.prefix(3) {
             for storefront in SuggestionLanguages.storefronts(for: language) {
                 queried.append(storefront)
-                perLanguage.append((try? await topPodcasts(storefront: storefront,
-                                                           genreId: genreId, limit: limit)) ?? [])
+                // bearable, because one storefront that fails leaves the others; all failing throws below
+                if let chart = try? await topPodcasts(storefront: storefront, genreId: genreId, limit: limit) {
+                    answered += 1
+                    perLanguage.append(chart)
+                } else {
+                    perLanguage.append([])
+                }
             }
         }
-        Logger.rss.notice("RECO charts genre=\(genreId.map(String.init) ?? "-", privacy: .public) storefronts=\(queried.joined(separator: ","), privacy: .public)")
+        Logger.rss.notice("RECO charts genre=\(genreId.map(String.init) ?? "-", privacy: .public) storefronts=\(queried.joined(separator: ","), privacy: .public) answered=\(answered)")
+        // Every storefront failing is a failure, not empty charts.
+        if DirectoryCharts.failed(answered: answered, asked: queried.count) { throw DirectoryCharts.AllFailed() }
         var seen = Set<String>()
         let mergedIds = HomeSections.interleave(perLanguage.map { $0.map(\.feedURL) }, limit: limit)
         let byFeed = Dictionary(perLanguage.flatMap { $0 }.map { ($0.feedURL, $0) },
