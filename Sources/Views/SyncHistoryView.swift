@@ -60,6 +60,13 @@ struct SyncHistoryView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    /// The guard note of an entry: a tripped guard or a rescue, with its shield.
+    static func guardNoteLine(_ note: String) -> some View {
+        Label(note, systemImage: "shield.lefthalf.filled")
+            .font(.caption)
+            .foregroundStyle(HintTone.color)
+    }
+
     private func row(_ entry: SyncHistoryEntry) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
@@ -82,9 +89,7 @@ struct SyncHistoryView: View {
                     .foregroundStyle(.tertiary)
             }
             if let guardNote = entry.guardNote {
-                Label(guardNote, systemImage: "shield.lefthalf.filled")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                Self.guardNoteLine(guardNote)
             }
             // Possible data loss: name exactly which feeds a sync removed, so a
             // suspected subscription loss is inspectable after the fact.

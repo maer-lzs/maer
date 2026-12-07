@@ -263,6 +263,8 @@ nonisolated enum UserChoiceCatalog {
         // Machine: sync/queue state
         "pendingBookmarkOps": .machine,
         "refusedBookmarkOps": .machine,
+        "unreadableBookmarkOps": .machine,
+        "rescuedBookmarkAside": .machine,
         "absPendingPlayedWrites": .machine,
         "gpodderEpisodeSince": .machine,
         "gpodderLastEpisodePush": .machine,

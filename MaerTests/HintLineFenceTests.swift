@@ -15,16 +15,47 @@ import Foundation
 @Suite struct HintLineFenceTests {
     /// The orange sites of `Sources/Views`, per file, with the reason.
     nonisolated static let orangeStock: [String: (count: Int, reason: String)] = [
-        "HintLine.swift": (1, "the building block itself"),
-        "RowsSettingsView.swift": (2, "notes of a row, text without a symbol, beside the row's other notes"),
-        "CatalogDetailExtras.swift": (1, "the import result in its row, beside the green and grey results"),
-        "SyncHistoryView.swift": (1, "the guard note of a history entry, in the entry's caption rhythm"),
         "ShowAccessRefusedBanner.swift": (1, "the symbol of a banner title, not a sentence"),
         "CoverGlyphStack.swift": (1, "the one alert tone of the marks (GlyphTone.alert): a failed download and a refused feed, no sentence"),
         "AbsSessionStateBanner.swift": (2, "the symbol of a banner title, orange only while a sign-in is asked for, and the key of a sign-in the keychain did not keep: both warn that the next start asks again"),
         // MediaType+Tint.swift left: the audiobooks' type colour is the
         // system's orange in the dark and SurfaceTint.tone in the light.
     ]
+
+    /// The sites that colour a hint in text with the one hint tone, per
+    /// file, with the reason. Text in a hint reads 4.5:1; the system's
+    /// orange did not in the light.
+    nonisolated static let toneStock: [String: (count: Int, reason: String)] = [
+        "HintLine.swift": (1, "the building block itself"),
+        "SyncHistoryView.swift": (1, "the guard note of a history entry, in the entry's caption rhythm"),
+        "RowsSettingsView.swift": (2, "notes of a row, text without a symbol, beside the row's other notes"),
+        "CatalogDetailExtras.swift": (1, "the import result in its row, beside the green and grey results"),
+    ]
+
+    nonisolated static func toneSites(in text: String) -> Int {
+        text.split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            .map { $0.matches(of: #/HintTone\.color(?![A-Za-z0-9_])/#).count }
+            .reduce(0, +)
+    }
+
+    @Test("every hint in text takes the one hint tone, and no file writes the tone's value by hand", .needsTheSources)
+    func everyHintTakesTheTone() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        var found: [String: Int] = [:]
+        var byHand: [String] = []
+        for url in SourceTree.files(under: root.appendingPathComponent("Sources")) where url.pathExtension == "swift" {
+            let text = try SourceTree.text(url)
+            let count = Self.toneSites(in: text)
+            if count > 0 { found[url.lastPathComponent, default: 0] += count }
+            if text.uppercased().contains("A35F00") { byHand.append(url.lastPathComponent) }
+        }
+        #expect(found == Self.toneStock.mapValues(\.count),
+                "a hint in text without the tone, or a site that left its entry: \(found.sorted { $0.key < $1.key })")
+        #expect(byHand.isEmpty, "the tone's value written by hand: \(byHand)")
+        #expect(Self.toneSites(in: ".foregroundStyle(HintTone.color)\n// HintTone.color") == 1)
+        #expect(Self.toneSites(in: "HintTone.colorful") == 0)
+    }
 
     /// Every `.orange` of a line that is no comment, each occurrence once:
     /// a colour in a conditional or a return counts as well as one in
@@ -46,7 +77,7 @@ import Foundation
             let count = Self.orangeSites(in: try SourceTree.text(url))
             if count > 0 { found[url.lastPathComponent, default: 0] += count }
         }
-        #expect(found["HintLine.swift"] == 1, "the fence read the views")
+        #expect(found["CoverGlyphStack.swift"] == 1, "the fence read the views")
         #expect(found == Self.orangeStock.mapValues(\.count),
                 "an orange site by hand, or one that left its entry: \(found.sorted { $0.key < $1.key })")
         // Calibration: a site counts, a comment that names it does not; a

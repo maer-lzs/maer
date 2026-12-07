@@ -25209,6 +25209,58 @@
         }
       }
     },
+    "Part of the bookmark queue could not be read. %lld bookmarks will be sent; %lld entries could not be read and stay on this device." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Part of the bookmark queue could not be read. %#@read@; %#@kept@."
+          },
+          "substitutions" : {
+            "kept" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "new",
+                      "value" : "%arg entry could not be read and stays on this device"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "new",
+                      "value" : "%arg entries could not be read and stay on this device"
+                    }
+                  }
+                }
+              }
+            },
+            "read" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "new",
+                      "value" : "%arg bookmark will be sent"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "new",
+                      "value" : "%arg bookmarks will be sent"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Parts" : {
       "comment" : "Title of the selector listing an audiobook's files/parts when it has no real chapters.",
       "localizations" : {
@@ -35509,6 +35561,16 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "L'app imposta questo header da sola."
+          }
+        }
+      }
+    },
+    "The bookmark queue could not be read. Its bookmarks stay on this device and are not sent for now." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The bookmark queue could not be read. Its bookmarks stay on this device and are not sent for now."
           }
         }
       }

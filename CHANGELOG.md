@@ -96,6 +96,19 @@ made on this device that your server refuses for good now stands in the
 book's list like any other, and you can delete it there. It was kept on
 the device but shown nowhere, and in rare cases it could be lost.
 
+**Hints in orange are easier to read in light mode.** The orange hint
+lines, the notes in the sync history and the notes beside a row and an
+import result used the system orange, which is hard to read on white.
+In light mode they now use a darker orange with the contrast text needs;
+in dark mode they stay as they were.
+
+**Bookmarks waiting to be sent survive an entry Mär cannot read.** When
+one entry of the bookmark queue could not be read, for example after
+going back to an older version of the app, the whole queue was set aside
+and none of its bookmarks was sent. Now every bookmark Mär can read is
+sent, the unreadable entries stay on your device and are tried again
+later, and the sync history says so.
+
 **New episodes are announced even with an older date.** A new episode
 whose date lay before the newest one you had seen never got a
 notification. Mär now remembers which episodes a show carried, so every
