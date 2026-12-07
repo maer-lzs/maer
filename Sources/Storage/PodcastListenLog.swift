@@ -66,14 +66,28 @@ final class PodcastListenLog {
     /// A hand-over that could not happen (rows unread, a rest not laid),
     /// tried again before every note and at every change of way, and the
     /// notes taken meanwhile, written once the log belongs to the account
-    /// they were heard under. In memory only: the log is derived from the
-    /// stands, so a note lost to a kill comes back at the next transition.
-    private var hold = HandOverHold<@MainActor () -> Void>()
+    /// they were heard under. The notes wait as data on the disk beside the
+    /// rests (`heldNotes`) and come back at the next start; a bulk pass
+    /// (backfill, rescan) waits in memory only (`passes`), because it runs
+    /// again at the next start anyway.
+    private var hold = HandOverHold<HeldNote>()
+    private var heldNotes: HeldNotes<HeldNote>?
+    /// The bulk passes a held note names, by its id.
+    private var passes: [UUID: @MainActor () -> Void] = [:]
     /// Waiting notes after their hand-over, written in chunks with a yield
     /// between them and one write at the end, like the bulk entry
     /// (`noteReconciled(batched:before:)`). A next hand-over writes what is left
     /// first, so no note lands under the account after.
-    private var replayQueue: [@MainActor () -> Void] = []
+    private var replayQueue: [HeldNote] = []
+
+    /// What waits for a held hand-over: the call, as data.
+    nonisolated enum HeldNote: Codable, Equatable, Sendable {
+        case played(guid: String, episodeTitle: String, showTitle: String, feedURL: String,
+                    duration: Double, playedAt: Double, synthesized: Bool)
+        case unplayed(guid: String, at: Double)
+        /// A bulk pass kept in memory (`passes`).
+        case pass(UUID)
+    }
     private var replaying: Task<Void, Never>?
     /// How many writes of the rows the notes asked for, for the witnesses.
     private(set) var rowWrites = 0
@@ -99,6 +113,35 @@ final class PodcastListenLog {
             self.entries = Self.adopted(read: read, run: self.entries)
         }
         keeper.mark = { [weak follower] in follower?.mark() }
+        heldNotes = database.restingShelf.map { HeldNotes(directory: $0.directory, family: Self.shelfFamily) }
+        if let kept = heldNotes?.restore(), kept != .init() {
+            hold = HandOverHold(kept: kept)
+            Logger.rss.notice("LISTENLOG hold read back waiting=\(kept.waiting.count) held=\(kept.target != nil)")
+        }
+    }
+
+    /// The hold as it stands now, on the disk (`HeldNotes.keep`); while
+    /// released notes still wait in the queue, the disk keeps them.
+    private func keepHold() {
+        guard replayQueue.isEmpty else { return }
+        heldNotes?.keep(hold.kept, label: "LISTENLOG")
+    }
+
+    /// A held note, run now.
+    private func run(_ note: HeldNote) {
+        switch note {
+        case let .played(guid, episodeTitle, showTitle, feedURL, duration, playedAt, synthesized):
+            upsertPlayed(guid: guid, episodeTitle: episodeTitle, showTitle: showTitle, feedURL: feedURL,
+                         duration: duration, playedAt: playedAt, synthesized: synthesized)
+        case let .unplayed(guid, at):
+            markUnplayed(guid: guid, at: at)
+        case let .pass(id):
+            if let pass = passes.removeValue(forKey: id) {
+                pass()
+            } else {
+                Logger.rss.notice("LISTENLOG a bulk pass of an earlier process is not run here; it runs again at its next start")
+            }
+        }
     }
 
     // MARK: - Owner (the log follows the account like every family)
@@ -140,13 +183,17 @@ final class PodcastListenLog {
         let handed = handOver(to: scope, previous: previous)
         guard handed else {
             hold.hold(scope: scope, previous: previous)
+            keepHold()
             return false
         }
         let (waited, elsewhere) = hold.handedOver(to: scope)
         if elsewhere > 0 {
             Logger.rss.notice("LISTENLOG notes wait for another account count=\(elsewhere) handedTo=\(scope, privacy: .private(mask: .hash))")
         }
-        guard !waited.isEmpty else { return true }
+        guard !waited.isEmpty else {
+            keepHold()
+            return true
+        }
         Logger.rss.notice("LISTENLOG notes written after the hand-over count=\(waited.count)")
         replayQueue += waited
         guard replaying == nil else { return true }
@@ -162,6 +209,7 @@ final class PodcastListenLog {
         guard !replayQueue.isEmpty else {
             replaying = nil
             persist()
+            keepHold()
             return false
         }
         replayNotes(min(200, replayQueue.count))
@@ -174,6 +222,7 @@ final class PodcastListenLog {
         guard !replayQueue.isEmpty else { return }
         replayNotes(replayQueue.count)
         persist()
+        keepHold()
     }
 
     private func replayNotes(_ count: Int) {
@@ -181,7 +230,7 @@ final class PodcastListenLog {
         replayQueue.removeFirst(chunk.count)
         let outer = suspendPersist
         suspendPersist = true
-        chunk.forEach { $0() }
+        chunk.forEach(run)
         suspendPersist = outer
     }
 
@@ -240,9 +289,10 @@ final class PodcastListenLog {
 
     /// Whether a note waits for a held hand-over: tried again first; while
     /// it still holds, the note is kept for after it.
-    private func waitsForHandOver(_ note: @escaping @MainActor () -> Void) -> Bool {
+    private func waitsForHandOver(_ note: HeldNote) -> Bool {
         followIfHeld()
         guard hold.keep(note) else { return false }
+        keepHold()
         Logger.rss.notice("LISTENLOG note waits for the hand-over waiting=\(self.hold.waiting.count)")
         return true
     }
@@ -282,7 +332,7 @@ final class PodcastListenLog {
     /// that never played has nothing to mark, and a line says so.
     func markUnplayed(guid: String, at ts: Double? = nil) {
         let stamp = ts ?? Date().timeIntervalSince1970 * 1000
-        if waitsForHandOver({ [weak self] in self?.markUnplayed(guid: guid, at: stamp) }) { return }
+        if waitsForHandOver(.unplayed(guid: guid, at: stamp)) { return }
         loadIfNeeded()
         guard var entry = entries[guid] else {
             guard keeper.startReadFailed else {
@@ -373,7 +423,10 @@ final class PodcastListenLog {
     /// While a hand-over is held the whole pass waits for it as one note,
     /// and `done` runs only once the pass ran.
     private func bulkPass(_ body: @escaping @MainActor () -> Void, done: (@MainActor () -> Void)? = nil) {
-        if waitsForHandOver({ [weak self] in self?.bulkPass(body, done: done) }) { return }
+        let id = UUID()
+        passes[id] = { [weak self] in self?.bulkPass(body, done: done) }
+        if waitsForHandOver(.pass(id)) { return }
+        passes[id] = nil
         loadIfNeeded()
         let outer = suspendPersist
         suspendPersist = true
@@ -397,10 +450,8 @@ final class PodcastListenLog {
     private func upsertPlayed(guid: String, episodeTitle: String, showTitle: String,
                               feedURL: String, duration: Double, playedAt: Double,
                               synthesized: Bool = false) {
-        if waitsForHandOver({ [weak self] in
-            self?.upsertPlayed(guid: guid, episodeTitle: episodeTitle, showTitle: showTitle, feedURL: feedURL,
-                               duration: duration, playedAt: playedAt, synthesized: synthesized)
-        }) { return }
+        if waitsForHandOver(.played(guid: guid, episodeTitle: episodeTitle, showTitle: showTitle, feedURL: feedURL,
+                                    duration: duration, playedAt: playedAt, synthesized: synthesized)) { return }
         loadIfNeeded()
         if var existing = entries[guid] {
             // Latest transition wins; a tombstone yields only to a NEWER play.
