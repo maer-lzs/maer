@@ -108,6 +108,11 @@ actor CoalescedFlights<Value: Sendable> {
             onHeldBack(key)
             throw FetchHeldBack()
         }
+        // A deliberate question that meets an automatic flight gets a flight
+        // of its own: the work takes the occasion of the caller that started
+        // it, so a deliberate one riding along waited out a host's rest as
+        // if nobody had asked. Deliberate callers share their own flight.
+        let flight = LookupOccasion.isDeliberate && automaticFlights.contains(key) ? key + Self.deliberateMark : key
         let id = UUID()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -116,21 +121,28 @@ actor CoalescedFlights<Value: Sendable> {
                     onLeft(key)
                     return
                 }
-                waiters[key, default: []].append(Waiter(id: id, continuation: continuation))
-                if !running.contains(key) {
-                    running.insert(key)
-                    Task { await self.fly(key: key, work: work) }
+                waiters[flight, default: []].append(Waiter(id: id, continuation: continuation))
+                if !running.contains(flight) {
+                    running.insert(flight)
+                    if flight == key, !LookupOccasion.isDeliberate { automaticFlights.insert(key) }
+                    Task { await self.fly(key: key, flight: flight, work: work) }
                 }
             }
         } onCancel: {
-            Task { await self.leave(key: key, id: id) }
+            Task { await self.leave(key: key, flight: flight, id: id) }
         }
     }
 
-    private func fly(key: String, work: @Sendable () async throws -> (Value, Int)) async {
+    /// The keys whose flight on its way was started by an automatic caller.
+    private var automaticFlights: Set<String> = []
+    /// Marks the flight of the deliberate callers beside an automatic one.
+    private static var deliberateMark: String { "\u{1}deliberate" }
+
+    private func fly(key: String, flight: String, work: @Sendable () async throws -> (Value, Int)) async {
         let result: Result<(Value, Int), Error>
         do { result = .success(try await work()) } catch { result = .failure(error) }
-        running.remove(key)
+        running.remove(flight)
+        if flight == key { automaticFlights.remove(key) }
         switch result {
         case .success(let (value, bytes)):
             // A deliberate question that succeeds inside the holdback ends it.
@@ -140,15 +152,15 @@ actor CoalescedFlights<Value: Sendable> {
             if holdsBack, FetchHoldback.starts(after: error) { failedAt[key] = now() }
         }
         let landed = result.map(\.0)
-        for waiter in waiters.removeValue(forKey: key) ?? [] {
+        for waiter in waiters.removeValue(forKey: flight) ?? [] {
             waiter.continuation.resume(with: landed)
         }
     }
 
-    private func leave(key: String, id: UUID) {
-        guard var list = waiters[key], let index = list.firstIndex(where: { $0.id == id }) else { return }
+    private func leave(key: String, flight: String, id: UUID) {
+        guard var list = waiters[flight], let index = list.firstIndex(where: { $0.id == id }) else { return }
         let waiter = list.remove(at: index)
-        waiters[key] = list.isEmpty ? nil : list
+        waiters[flight] = list.isEmpty ? nil : list
         waiter.continuation.resume(throwing: CancellationError())
         onLeft(key)
     }
