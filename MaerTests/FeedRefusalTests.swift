@@ -189,7 +189,9 @@ struct FeedRefusalTests {
     }
 
     /// A refused show beside another subscribed one: the old address is
-    /// refused for good, the other feed answers with `other`.
+    /// refused for good, the other feed answers with `other`. The other
+    /// is followed first: a free feed of a paid show followed after it is
+    /// its twin and not subscribed (`freeTwin`).
     private func refusedBeside(_ h: (subs: PodcastSubscriptions, defaults: UserDefaults, close: () -> Void),
                                other: @escaping (URL) -> PodcastShow) async throws -> (old: PodcastShow, otherURL: URL) {
         let run = UUID().uuidString.prefix(8)
@@ -201,8 +203,8 @@ struct FeedRefusalTests {
         h.subs._testFeedFetcher = { url in
             url.absoluteString.contains("other") ? .show(other(url)) : .show(Self.show(url, guidStem: "alt", episodes: 0..<4))
         }
-        try #require(await h.subs.subscribe(urlString: old.absoluteString, notesCloud: false))
         try #require(await h.subs.subscribe(urlString: otherURL.absoluteString, notesCloud: false))
+        try #require(await h.subs.subscribe(urlString: old.absoluteString, notesCloud: false))
         try #require(h.subs.shows.count == 2, "the precondition: both shows are subscribed")
         let oldShow = try #require(h.subs.shows.first { $0.feedURL == old.absoluteString })
         h.subs._testFeedFetcher = { url in url.absoluteString.contains("other") ? .show(other(url)) : .status(403) }

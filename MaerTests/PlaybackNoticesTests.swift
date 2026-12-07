@@ -136,7 +136,8 @@ struct PlaybackNoticesTests {
         }
         // Only held errors have words for the bar.
         let others: [PlaybackNotice] = [.saved, .serverAdopted, .localUsed, .queued, .offline, .conflict,
-                                        .downloadUnreadable, .syncFailed, .openFailed("x", .network), .waitingForNetwork]
+                                        .downloadUnreadable, .syncFailed, .openFailed("x", .network), .waitingForNetwork,
+                                        .bookmarkRefused]
         #expect(Set(others.map(\.kind)).union(held.map(\.kind)) == Set(PlaybackNotice.Kind.allCases))
         for notice in others { #expect(notice.barWords == nil, "\(notice.kind) speaks on the bar") }
         let wait = NoticeRule.answer(.waitingForNetwork)
