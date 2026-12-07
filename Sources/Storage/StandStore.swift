@@ -343,20 +343,24 @@ actor StandStore {
     }
 
     func allFlushed() async throws -> [String: [Double]] {
+        try await allFlushedCounted().rows
+    }
+
+    /// The flushed rows and how many did not read; a row that does not
+    /// read is said like in `all()`. Before, it was left out in silence.
+    func allFlushedCounted() async throws -> (rows: [String: [Double]], skipped: Int) {
         var out: [String: [Double]] = [:]
+        var skipped = 0
         for row in try await connection.query("SELECT item_id, position, flushed_at_ms FROM stand_flushed") {
             if let id = row["item_id"]?.string, let position = row["position"]?.double,
                let at = row["flushed_at_ms"]?.double {
                 out[id] = [position, at]
+            } else {
+                skipped += 1
             }
         }
-        return out
-    }
-
-    /// The flushed rows and how many did not read.
-    func allFlushedCounted() async throws -> (rows: [String: [Double]], skipped: Int) {
-        let rows = try await allFlushed()
-        return (rows, 0)
+        Self.sayRowsSkipped(skipped, by: "allFlushed")
+        return (out, skipped)
     }
 
     /// Brings the flushed table to the stock's entries, in one transaction.
