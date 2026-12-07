@@ -1322,15 +1322,21 @@ struct FeedAuthStartTests {
                                  by: "witness")
         #expect(runner.started, "the runner must be started by the housekeeping's way")
         #expect(runner.rounds == 1, "exactly one round at the start")
+        // The round ends off the main thread; its first listing wakes the
+        // runner once, by design (`theFirstListingIsWaitedFor` above).
+        // Counted from after that, so the wake is not taken for the change's.
+        await runner.settled()
+        let settled = runner.rounds
+        #expect(settled <= 2, "the start ran more than its round and the wake of the first listing: \(settled)")
         // The former string fence, lifted to behaviour: a local change
         // after the start (an adopted code) runs a round at once.
         _ = await runner.noteLocalChange(by: "witness")
-        #expect(runner.rounds == 2, "a local change runs a round at once")
+        #expect(runner.rounds == settled + 1, "a local change runs a round at once")
         // A second start (the switch turned on again) nudges a round, like
         // the six others, instead of doing nothing.
         runner.startIfConfigured(session: session(MaerSyncCarrierTests.FakeTransport(), access: access, defaults: defaults),
                                  by: "switch")
-        #expect(runner.rounds == 3, "a second start nudges a round")
+        #expect(runner.rounds == settled + 2, "a second start nudges a round")
     }
 
     /// The switch is asked on every round: turned off after the start, the
