@@ -121,8 +121,11 @@ struct CarPlayLayoutTests {
         let asked = car.components(separatedBy: ".failed").count - 1
         #expect(fetches == 6, "the car's fetches: \(fetches)")
         // Every fetch is asked once, the playlists twice: by the music
-        // tab's row of covers and by the page of all playlists.
-        #expect(asked == fetches + 1, "\(fetches) fetches, \(asked) ask whether theirs failed")
+        // tab's row of covers and by the page of all playlists. The
+        // rebuild asks the two kept answers once more, whether one failed
+        // and is to be asked again (`CarPlayRebuild.refetches`).
+        #expect(asked == fetches + 3, "\(fetches) fetches, \(asked) ask whether theirs failed")
+        #expect(car.contains("let lastFailed = recentAnswer?.failed == true || playlistsAnswer?.failed == true"))
         #expect(!car.contains("}.value"), "a fetch drops its failure")
         #expect(car.contains("CarPlayLayout.emptyNote(failed: failed)"), "the page does not ask the rule")
         #expect(car.contains("case .noAnswer: template.emptyViewTitleVariants = [Self.noAnswer]"),

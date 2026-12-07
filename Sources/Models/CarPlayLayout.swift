@@ -227,18 +227,26 @@ nonisolated enum CarPlayRebuild {
     /// the playing title changed, or the last answer failed. Play and pause
     /// rebuild from what the device holds.
     static func refetches(last: FetchKey?, now: FetchKey, lastFailed: Bool) -> Bool {
-        true
+        last != now || lastFailed
     }
 
     /// Whether the player's speed needs a new subscription: only for
     /// another player, not for every change of the title or the orders.
     static func resubscribes(current: ObjectIdentifier?, new: ObjectIdentifier?) -> Bool {
-        true
+        current != new
     }
 
     /// The size a picture goes to a row in: within `maximum`, its sides in
     /// proportion, never larger than it is.
     static func fitted(_ size: CGSize, within maximum: CGSize) -> CGSize {
-        size
+        guard size.width > 0, size.height > 0, size.width > maximum.width || size.height > maximum.height else {
+            return size
+        }
+        // The side that hits the limit takes it exactly; the other follows
+        // in proportion, multiplied before divided.
+        if maximum.width / size.width <= maximum.height / size.height {
+            return CGSize(width: maximum.width, height: size.height * maximum.width / size.width)
+        }
+        return CGSize(width: size.width * maximum.height / size.height, height: maximum.height)
     }
 }

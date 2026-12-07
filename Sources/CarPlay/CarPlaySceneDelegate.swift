@@ -32,8 +32,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private var roots: [CarPlayLayout.Tab: CPListTemplate] = [:]
     private var shownTabs: [CarPlayLayout.Tab] = []
     private var radioOnStart = false
-    /// The recently played albums of the rebuild that runs.
+    /// The server's recently played albums and playlists, kept across
+    /// rebuilds while the sources and the playing title stay
+    /// (`CarPlayRebuild.refetches`), and what they were asked under.
     private var recentAnswer: FetchAnswer<[LibraryItem]>?
+    private var playlistsAnswer: FetchAnswer<[MusicPlaylist]>?
+    private var answersKey: CarPlayRebuild.FetchKey?
     private var signals: Set<AnyCancellable> = []
     private var pendingRebuild: Task<Void, Never>?
     /// The first build after a connect, held so a disconnect ends it: a
@@ -47,6 +51,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private weak var upNextList: CPListTemplate?
     /// The speed of the player that plays now; a new player replaces it.
     private var rateSignal: AnyCancellable?
+    private var ratePlayer: ObjectIdentifier?
     // The stores the car reads, held once.
     private let session = AppSession.shared
     private let queue = PlayQueue.shared
@@ -92,6 +97,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     ) {
         signals.removeAll()
         rateSignal = nil
+        ratePlayer = nil
+        answersKey = nil
         connectTask?.cancel()
         connectTask = nil
         pendingRebuild?.cancel()
@@ -148,11 +155,19 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             .combineLatest(queue.$ids.combineLatest(queue.$running), context.$ids, session.playerCoordinator.$viewModel)
             .receive(on: RunLoop.main)
             .sink { [weak self] _, _, _, model in
-                self?.rateSignal = model?.$playbackRate
-                    .removeDuplicates()
-                    .receive(on: RunLoop.main)
-                    .sink { [weak self] _ in self?.updatePlayerExtras() }
-                self?.updatePlayerExtras()
+                guard let self else { return }
+                // One subscription per player; its current speed is already
+                // in the update below, so the subscription skips it.
+                let player = model.map(ObjectIdentifier.init)
+                if CarPlayRebuild.resubscribes(current: self.ratePlayer, new: player) {
+                    self.ratePlayer = player
+                    self.rateSignal = model?.$playbackRate
+                        .dropFirst()
+                        .removeDuplicates()
+                        .receive(on: RunLoop.main)
+                        .sink { [weak self] _ in self?.updatePlayerExtras() }
+                }
+                self.updatePlayerExtras()
             }
             .store(in: &signals)
     }
@@ -168,7 +183,16 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// stays keeps its template, so the car does not jump back to the top.
     private func rebuild() async {
         guard interfaceController != nil else { return }
-        recentAnswer = nil
+        // The server's answers stand while the sources and the playing
+        // title stay: play and pause rebuild from what the device holds.
+        let key = CarPlayRebuild.FetchKey(sources: session.sourcesVersion,
+                                          playing: session.playerCoordinator.activeItem?.id)
+        let lastFailed = recentAnswer?.failed == true || playlistsAnswer?.failed == true
+        if CarPlayRebuild.refetches(last: answersKey, now: key, lastFailed: lastFailed) {
+            recentAnswer = nil
+            playlistsAnswer = nil
+            answersKey = key
+        }
         coversAsked = 0
         // One line per rebuild that ran to its end: what it cost, for a count on a device.
         defer {
@@ -381,6 +405,16 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     private static let coverSide: CGFloat = 200
 
+    /// A row's picture in the size the car asks for
+    /// (`CPListItem.maximumImageSize`), its sides in proportion; a picture
+    /// that fits already goes as it is.
+    private static func rowImage(_ image: UIImage?) -> UIImage? {
+        guard let image else { return nil }
+        let size = CarPlayRebuild.fitted(image.size, within: CPListItem.maximumImageSize)
+        guard size != image.size else { return image }
+        return UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+    }
+
     /// A square of a cover's size with a symbol in it.
     private static func square(symbol name: String) -> UIImage {
         let side = coverSide
@@ -481,7 +515,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// The page of a group of device lists: a list opens its entries.
     private func pushLists(_ name: String, _ lists: [MaerPlaylists.Playlist]) {
         let rows = lists.prefix(Int(CPListTemplate.maximumItemCount)).map { list in
-            let row = CPListItem(text: list.name, detailText: nil, image: Self.listSymbol)
+            let row = CPListItem(text: list.name, detailText: nil, image: Self.rowImage(Self.listSymbol))
             row.accessoryType = .disclosureIndicator
             row.handler = { [weak self] _, completion in
                 Task { @MainActor [weak self] in
@@ -664,7 +698,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let images = await InOrderLoads.all(shows.map(\.artworkURL)) { [weak self] address in await self?.artwork(address) }
         var rows: [CPListItem] = []
         for (show, image) in zip(shows, images) {
-            let row = CPListItem(text: show.title, detailText: show.author, image: image)
+            let row = CPListItem(text: show.title, detailText: show.author, image: Self.rowImage(image))
             row.accessoryType = .disclosureIndicator
             row.handler = { [weak self] _, completion in
                 Task { @MainActor [weak self] in
@@ -679,8 +713,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     // MARK: - Music
 
-    /// The server's recently played albums, asked once per rebuild: Start
-    /// and the music tab read the one answer.
+    /// The server's recently played albums: Start and the music tab read
+    /// the one answer, kept across rebuilds while the sources and the
+    /// playing title stay (`CarPlayRebuild.refetches`).
     private func recentAlbums() async -> FetchAnswer<[LibraryItem]> {
         if let recentAnswer { return recentAnswer }
         guard AppStorageKeys.musicServerActive else { return .value([]) }
@@ -714,7 +749,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // The tab's order: the playlists on top, then what was heard.
         var listsFailed = false
         if CarPlayLayout.coversCarryNames {
-            let lists = await serverPlaylists()
+            let lists = await keptPlaylists()
             listsFailed = lists.failed
             let cards = await playlistTiles(SharedRows.musicPlaylists(server: lists.value ?? []))
             if !cards.isEmpty {
@@ -751,8 +786,17 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         return named
     }
 
+    /// The server's playlists for the tabs, kept across rebuilds while the
+    /// sources and the playing title stay; a cancelled rebuild keeps nothing.
+    private func keptPlaylists() async -> FetchAnswer<[MusicPlaylist]> {
+        if let playlistsAnswer { return playlistsAnswer }
+        let answer = await serverPlaylists()
+        if CarPlayRebuild.keepsAnswer(cancelled: Task.isCancelled) { playlistsAnswer = answer }
+        return answer
+    }
+
     /// The music tab's one playlist row; a list opens its titles.
-    /// The server's playlists, asked anew by every caller.
+    /// The server's playlists, asked anew for the page a person opens.
     private func serverPlaylists() async -> FetchAnswer<[MusicPlaylist]> {
         let provider = session.musicProvider
         guard AppStorageKeys.musicServerActive else { return .value([]) }
@@ -917,7 +961,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // The caller fits the stations to the list's limits.
         for station in stations {
             let image = await stationImage(station)
-            let row = CPListItem(text: RadioMapping.displayName(station.name), detailText: nil, image: image)
+            let row = CPListItem(text: RadioMapping.displayName(station.name), detailText: nil, image: Self.rowImage(image))
             row.handler = { [weak self] _, completion in
                 Task { @MainActor [weak self] in
                     RadioPlay.play(station, playerCoordinator: session.playerCoordinator)
@@ -946,7 +990,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     /// A routine or a mixed list: a tap plays it, as its card on Start.
     private func playlistRow(_ list: MaerPlaylists.Playlist) -> CPListItem {
-        let row = CPListItem(text: list.name, detailText: nil, image: UIImage(systemName: "music.note.list"))
+        let row = CPListItem(text: list.name, detailText: nil, image: Self.rowImage(UIImage(systemName: "music.note.list")))
         let id = list.id
         row.handler = { [weak self] _, completion in
             Task { @MainActor [weak self] in
@@ -971,7 +1015,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     /// A row that opens a page.
     private func pageRow(_ title: String, symbol: String, open: @escaping @MainActor () async -> Void) -> CPListItem {
-        let row = CPListItem(text: title, detailText: nil, image: UIImage(systemName: symbol))
+        let row = CPListItem(text: title, detailText: nil, image: Self.rowImage(UIImage(systemName: symbol)))
         row.accessoryType = .disclosureIndicator
         row.handler = { _, completion in
             Task { @MainActor in
@@ -1045,7 +1089,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // "Artist · Navidrome". Episodes carry none.
         let detail = [item.media?.metadata?.authorName, session.musicSourceLabel(forItemId: item.id)]
             .compactMap { $0 }.joined(separator: " · ")
-        let row = CPListItem(text: item.title, detailText: detail.isEmpty ? nil : detail, image: image)
+        let row = CPListItem(text: item.title, detailText: detail.isEmpty ? nil : detail, image: Self.rowImage(image))
         row.handler = { [weak self] _, completion in
             Task { @MainActor [weak self] in
                 await self?.openTitle(item)

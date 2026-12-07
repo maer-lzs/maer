@@ -8,7 +8,10 @@ appears in the car at once. After a restart, the Audiobooks tab stays
 until the iPhone is unlocked, and the car fills in once it is. Empty
 pages and tabs say so instead of staying blank. The radio tab keeps
 within what CarPlay allows on one list. When a source does not answer,
-the car says so again instead of showing an empty list.
+the car says so again instead of showing an empty list. Playing and
+pausing no longer make the car ask your music server again; it asks when
+the source or the playing title changes. Pictures in the car's lists come
+in the size CarPlay asks for.
 
 **Single sign-on returns to Mär's own address.** Signing in to an
 Audiobookshelf server with single sign-on now comes back to

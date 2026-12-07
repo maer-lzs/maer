@@ -105,7 +105,7 @@ struct CarPlayStackTests {
         let delegate = try FetchAnswerTests.squeezedSource("Sources/CarPlay/CarPlaySceneDelegate.swift")
         #expect(delegate.contains("connectTask?.cancel() connectTask = Task { await self.prepare() guard Self.isSame(self.interfaceController, interfaceController) else {"),
                 "the first build is not held, or does not ask after it prepared")
-        #expect(delegate.contains("signals.removeAll() rateSignal = nil connectTask?.cancel() connectTask = nil"),
+        #expect(delegate.contains("signals.removeAll() rateSignal = nil ratePlayer = nil answersKey = nil connectTask?.cancel() connectTask = nil"),
                 "a disconnect leaves the first build running")
         #expect(delegate.contains("guard interfaceController != nil, !Task.isCancelled else { return } let templates = layout.tabs.compactMap { roots[$0] }"),
                 "the rebuild sets the tab bar on a scene that is gone")
