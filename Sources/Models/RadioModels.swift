@@ -408,6 +408,13 @@ nonisolated enum ICYMetadata {
     }
 }
 
+extension Notification.Name {
+    /// A list of stations of the device changed (favourites, the last
+    /// heard, the stations entered by hand): a surface that shows them
+    /// reads them anew.
+    static let radioStationsChanged = Notification.Name("radioStationsChanged")
+}
+
 /// Local station lists. Favorites and manual stations (persisted), plus
 /// the last-heard ring. UserDefaults-backed like RecentSearches; stations are
 /// stored WHOLE (the catalog is volatile, favorites must survive it).

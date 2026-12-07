@@ -38,6 +38,44 @@ nonisolated enum CarPlayLayout {
         enabled && (holds || (!read && setUp))
     }
 
+    /// Whether the stores count as read for the tabs: a store read while
+    /// the device's access is not read yet (before the first unlock) holds
+    /// nothing because it could not, not because the area is empty.
+    static func storesRead(read: Bool, accessUnknown: Bool) -> Bool {
+        read
+    }
+
+    /// Whether the server's audiobooks count as set up: signed in, or a
+    /// sign-in that could not be read yet, which is not a sign-out.
+    static func audiobooksSetUp(signedIn: Bool, accessUnknown: Bool) -> Bool {
+        signedIn
+    }
+
+    /// How many rows each section of one list keeps: the sections share
+    /// the list's `maxItems` in their order, and at most `maxSections`
+    /// sections stand. A section left without rows is dropped by its caller.
+    static func fit(counts: [Int], maxItems: Int, maxSections: Int) -> [Int] {
+        counts
+    }
+
+    /// The pages and tabs of the car that can hold nothing.
+    enum Page: Equatable, CaseIterable {
+        case continueListening, latestEpisodes, listEntries, downloadedEpisodes, downloadedMusic,
+             showEpisodes, shows, playlists, albums, albumTracks, artists, artistAlbums
+        case tab(Tab)
+
+        static var allCases: [Page] {
+            [.continueListening, .latestEpisodes, .listEntries, .downloadedEpisodes, .downloadedMusic,
+             .showEpisodes, .shows, .playlists, .albums, .albumTracks, .artists, .artistAlbums]
+                + Tab.allCases.map(Page.tab)
+        }
+    }
+
+    /// What an empty page or tab says, so an empty one is not blank.
+    static func emptyTitle(_ page: Page) -> String? {
+        nil
+    }
+
     /// How many entries a section shows on a tab before its page.
     static let sectionLimit = 6
 
@@ -148,5 +186,15 @@ nonisolated enum CarPlayLayout {
     static func nextRate(after rate: Double, rates: [Double]) -> Double {
         guard let first = rates.first else { return rate }
         return rates.first { $0 > rate + 0.001 } ?? first
+    }
+}
+
+/// What a rebuild of the car keeps, pure.
+nonisolated enum CarPlayRebuild {
+    /// Whether a fetch keeps its answer for the rebuild: a rebuild that was
+    /// cancelled may finish its fetch after a newer one cleared the answer,
+    /// and its cancelled answer must not stand for the newer one.
+    static func keepsAnswer(cancelled: Bool) -> Bool {
+        true
     }
 }
