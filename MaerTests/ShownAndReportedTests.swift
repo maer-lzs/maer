@@ -146,9 +146,9 @@ struct ShownAndReportedTests {
         #expect(NetworkMonitor.takes(1, after: 0))
     }
 
-    /// S3: a sender that forgets the epoch must not turn its check off in
+    /// A sender that forgets the epoch must not turn its check off in
     /// silence, so none of the six carries a default for it.
-    @Test("S3: the six signatures that take the owner epoch carry no default for it", .needsTheSources)
+    @Test("the six signatures that take the owner epoch carry no default for it", .needsTheSources)
     func noEpochHasADefault() throws {
         let sites: [(String, String)] = [
             ("Sources/Networking/PodcastCloudSync.swift", "func sendState("),
