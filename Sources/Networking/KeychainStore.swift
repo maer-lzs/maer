@@ -114,6 +114,16 @@ nonisolated enum KeychainStore {
     /// the reading that would let a caller write an empty block over a full
     /// one, and a locked keychain is the state a background launch is most
     /// likely to be in.
+    /// The items of a listing under `prefix`, each read by the rule of
+    /// `read`. Pure.
+    static func listed(_ items: [(account: String, data: Data?)], prefix: String) -> [String: KeychainRead] {
+        var out: [String: KeychainRead] = [:]
+        for item in items where item.account.hasPrefix(prefix) {
+            if let data = item.data, let text = String(data: data, encoding: .utf8) { out[item.account] = .value(Secret(text)) }
+        }
+        return out
+    }
+
     static func values(withPrefix prefix: String) -> [String: String]? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

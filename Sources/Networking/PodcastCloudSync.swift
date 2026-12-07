@@ -449,10 +449,12 @@ final class PodcastCloudSync {
     /// asks for the freshest stand and writes nothing: a play is not a
     /// change of state, and the stand travels in the claim). `caller`
     /// names the writer in the pot's log line.
-    func reconcile(changedId id: String, pushing: Bool = true, caller: String = #function) {
-        guard AppStorageKeys.syncAcrossDevicesEnabled else { return }
-        guard Self.potCarries(id) else { return }
-        guard followsTheAccount() else { return }
+    /// Answers whether the round ran past its gates (switch, pot, account).
+    @discardableResult
+    func reconcile(changedId id: String, pushing: Bool = true, caller: String = #function) -> Bool {
+        guard AppStorageKeys.syncAcrossDevicesEnabled else { return false }
+        guard Self.potCarries(id) else { return false }
+        guard followsTheAccount() else { return false }
         let localArr = ListeningStore.backup(id, in: defaults)
         let cloudArr = carrier.stands()[id]
         switch Self.mergeSingle(local: localArr, cloud: cloudArr) {
@@ -484,6 +486,7 @@ final class PodcastCloudSync {
         case .none:
             break
         }
+        return true
     }
 }
 

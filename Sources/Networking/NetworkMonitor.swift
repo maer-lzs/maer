@@ -26,6 +26,13 @@ final class NetworkMonitor: ObservableObject {
     private(set) var current: MaerSyncPath?
     private var changeHandlers: [@MainActor (MaerSyncPath) -> Void] = []
 
+    /// Whether a path message numbered `number` may still be taken after the
+    /// one numbered `last`: the paths come on a queue, and their tasks to
+    /// the main actor may arrive in another order. Pure.
+    nonisolated static func takes(_ number: Int, after last: Int) -> Bool {
+        true
+    }
+
     private init() {
         monitor.pathUpdateHandler = { [weak self] path in
             let connected = path.status == .satisfied

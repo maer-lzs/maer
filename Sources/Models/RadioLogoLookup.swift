@@ -168,8 +168,14 @@ nonisolated enum RadioLogoLookup {
         ArtistPortraitLookup.claimFileName(fromEntityData: data, entity: entity, property: "P154")
     }
 
+    /// The text of a fetched page, for the search of its icon.
+    static func pageText(_ data: Data) -> String? {
+        String(data: data, encoding: .utf8)
+    }
+
     /// apple-touch-icon extraction. One light tag scan (the itunes:image
-    /// pattern), href resolved against the page URL; nil when absent.
+    /// pattern), href resolved against the page URL; nil when absent. The
+    /// page's text comes from `pageText`.
     /// Houses declare MANY sizes, and by convention the FIRST tag
     /// is often the smallest. Sportschau lists 57 first and 152 later, and
     /// taking the first put a mushy 57-px icon on every Bundesliga tile.

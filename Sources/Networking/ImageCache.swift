@@ -832,13 +832,21 @@ final class ImageCache {
             #if DEBUG
             dispatchPrecondition(condition: .notOnQueue(.main))
             #endif
-            for file in candidates {
-                if let data = try? Data(contentsOf: file) {
-                    return Self.decodedThumbnail(data, maxPixelSize: maxPixelSize).map { ($0, file) }
-                }
-            }
-            return nil
+            return Self.firstDecoded(candidates,
+                                     read: { try? Data(contentsOf: $0) },
+                                     decode: { Self.decodedThumbnail($0, maxPixelSize: maxPixelSize) })
         }.value
+    }
+
+    /// The first candidate that reads and decodes, with its file. Pure.
+    nonisolated static func firstDecoded<Image>(_ candidates: [URL], read: (URL) -> Data?,
+                                                decode: (Data) -> Image?) -> (Image, URL)? {
+        for file in candidates {
+            if let data = read(file) {
+                return decode(data).map { ($0, file) }
+            }
+        }
+        return nil
     }
 
     /// Cache first, NETWORK second. And it reports the SOURCE size alongside

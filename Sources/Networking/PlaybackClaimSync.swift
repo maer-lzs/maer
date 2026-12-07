@@ -188,15 +188,17 @@ final class PlaybackClaimSync: ObservableObject {
 
     /// Publishes/refreshes this device's claim. Called on play start and on
     /// every 30-s sync tick while playing. A claim that stops growing IS the
-    /// "stopped playing" signal, so no release marker is needed.
+    /// "stopped playing" signal, so no release marker is needed. Answers
+    /// whether the claim was written.
+    @discardableResult
     func claim(itemId: String, from writer: AnyObject? = nil,
                position: Double? = nil, duration: Double? = nil, title: String? = nil,
-               playAt: Double? = nil) {
-        if sharedMustStaySilent { return }
-        guard AppStorageKeys.syncAcrossDevicesEnabled else { return }
+               playAt: Double? = nil) -> Bool {
+        if sharedMustStaySilent { return false }
+        guard AppStorageKeys.syncAcrossDevicesEnabled else { return false }
         guard let lasting = deviceId() else {
             Logger.player.notice("CLAIM held: no lasting device id")
-            return
+            return false
         }
         let signpost = PerfSignpost.syncRound(.claim, signpostCarrier)
         defer { signpost.end() }
@@ -224,6 +226,7 @@ final class PlaybackClaimSync: ObservableObject {
         current = claim
         refreshHint()
         carrier.write(claim)
+        return true
     }
 
     /// Active withdrawal on pause: the hint on the other device

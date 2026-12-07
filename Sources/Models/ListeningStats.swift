@@ -135,15 +135,26 @@ final class ListeningStatsStore: ObservableObject {
                      history: any SyncHistoryStoring = SyncHistoryStore.shared,
                      identity: @escaping () -> String? = { nil }, shelf: RestingShelf? = nil,
                      firstStandLimit: Duration = ListeningStatsStore.firstStandLimit,
+                     planLimit: @escaping LimitPlanner = ListeningStatsStore.sleepThenRun,
                      deviceIds: StatsDeviceIds = .live) {
         self.init(carrier: carrier, database: database, history: history, startReadFails: false,
-                  identity: identity, shelf: shelf, firstStandLimit: firstStandLimit, deviceIds: deviceIds)
+                  identity: identity, shelf: shelf, firstStandLimit: firstStandLimit, planLimit: planLimit,
+                  deviceIds: deviceIds)
+    }
+
+    /// Plans a call after a duration; a witness hands in one it moves on itself.
+    typealias LimitPlanner = (Duration, @escaping @MainActor () -> Void) -> Void
+
+    /// The planner of the app: the call after the duration on the main actor.
+    nonisolated static func sleepThenRun(_ duration: Duration, _ run: @escaping @MainActor () -> Void) {
     }
 
     private init(carrier: any StatsCarrier, database: MaerDatabase, history: any SyncHistoryStoring, startReadFails: Bool,
                  identity: @escaping () -> String? = { nil }, shelf: RestingShelf? = nil,
                  firstStandLimit: Duration = ListeningStatsStore.firstStandLimit,
+                 planLimit: @escaping LimitPlanner = ListeningStatsStore.sleepThenRun,
                  deviceIds: StatsDeviceIds = .live) {
+        self.planLimit = planLimit
         self.carrier = carrier
         self.database = database
         self.history = history
@@ -363,6 +374,7 @@ final class ListeningStatsStore: ObservableObject {
     /// the far side delivers after it can be replaced by this device's pot.
     nonisolated static let firstStandLimit: Duration = .seconds(120)
     private let firstStandWait: Duration
+    private let planLimit: LimitPlanner
 
     /// Until when a start without rows holds its pot for the carrier's
     /// first state; nil while nothing is held. The limit is asked at the

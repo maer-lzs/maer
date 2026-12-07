@@ -225,7 +225,7 @@ final class GPodderClient {
                 try await Self.backoff(attempt)
                 return try await send(req, allowAuthRetry: allowAuthRetry, attempt: attempt + 1, repeatable: repeatable)
             }
-            throw GPodderError.network
+            throw Self.doorFailure(error)
         }
         guard let http = resp else { throw GPodderError.network }
         // 401 with plain basic auth: some servers (e.g. gpodder.net) first want
@@ -259,6 +259,11 @@ final class GPodderClient {
 
     /// Timeout / dropped connection / host unreachable are worth a retry; a clean
     /// "offline" is not (it fails fast and the app shows its offline state).
+    /// What a failure of the door becomes in this client. Pure.
+    nonisolated static func doorFailure(_ error: Error) -> Error {
+        GPodderError.network
+    }
+
     private static func isTransientURLError(_ error: Error) -> Bool {
         [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorCannotConnectToHost]
             .contains((error as NSError).code)

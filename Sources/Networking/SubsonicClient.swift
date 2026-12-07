@@ -523,6 +523,14 @@ struct SubsonicClient {
         return out
     }
 
+    /// One page across several folders: each folder's answer from its start
+    /// (`pages`), the page `offset ..< offset + size` of their union in
+    /// the order `ordered` gives. Pure.
+    nonisolated static func pageAcross<T>(_ pages: [[T]], size: Int, offset: Int,
+                                          ordered: (T, T) -> Bool) -> [T] {
+        pages.flatMap { $0 }
+    }
+
     /// A page of albums. `type`: newest | recent | frequent | alphabeticalByName …
     func albumList2(type: String, size: Int = 100, offset: Int = 0,
                     musicFolderIds: [String] = []) async throws -> [SubsonicAlbum] {

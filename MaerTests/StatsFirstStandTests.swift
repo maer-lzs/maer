@@ -242,6 +242,32 @@ struct StatsFirstStandTests {
         #expect(carrier.published.last?.secondsPerItem["rss:first-stand:limit"] == 30, "the next pause after the limit publishes")
     }
 
+    /// The limit ends the hold by itself, without a write or a change of the
+    /// far side after it: the hold plans its limit, and the witness moves
+    /// the planner on instead of waiting on the clock.
+    @Test("the limit ends the hold by itself, with no write and no change after it")
+    func theLimitEndsTheHoldByItself() async throws {
+        let restoreSwitch = SyncSwitchProbe.armOn()
+        defer { restoreSwitch() }
+        let (database, directory) = try Self.freshDatabase("first-stand-planned")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let carrier = LateCarrier()
+        var planned: [(Duration, @MainActor () -> Void)] = []
+        let stats = ListeningStatsStore(carrier: carrier, database: database,
+                                        history: ListeningStatsSyncTests.RecordingHistory(),
+                                        firstStandLimit: .seconds(3600),
+                                        planLimit: { duration, run in planned.append((duration, run)) })
+        stats.start()
+        stats.addSeconds(30, itemId: "rss:first-stand:planned")
+        stats.flush()
+        #expect(carrier.published.isEmpty, "the precondition: held at first")
+        #expect(planned.map(\.0) == [.seconds(3600)], "the hold planned no limit: \(planned.map(\.0))")
+        for (_, run) in planned { run() }
+        await stats.awaitPendingWrites()
+        #expect(carrier.published.last?.secondsPerItem["rss:first-stand:planned"] == 30,
+                "the limit came and the pot was not published")
+    }
+
     @Test("CloudKit: the own record from before is read before the new pot goes out")
     func cloudKitReadsTheOwnRecordFirst() async throws {
         let restoreSwitch = SyncSwitchProbe.armOn()

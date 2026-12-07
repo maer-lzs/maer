@@ -34,12 +34,19 @@ enum PodcastRefreshService {
             // `complete`, which `launchWork` calls on the main actor.
             nonisolated(unsafe) let bgTask = bg
             let work = launchWork(
-                run: {
-                    await run()
-                    schedule()
-                },
+                run: handlerWork(run: { await run() }, schedule: { schedule() }),
                 complete: { success in bgTask?.setTaskCompleted(success: success) })
             bg?.expirationHandler = { @Sendable in work.cancel() }
+        }
+    }
+
+    /// The work of one background launch: the refresh and the plan of the
+    /// next launch. Pure.
+    nonisolated static func handlerWork(run: @escaping @MainActor () async -> Void,
+                                        schedule: @escaping @MainActor () -> Void) -> @MainActor () async -> Void {
+        {
+            await run()
+            schedule()
         }
     }
 

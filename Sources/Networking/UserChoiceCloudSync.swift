@@ -559,6 +559,20 @@ final class UserChoiceCloudSync {
 
     // MARK: - Reconcile
 
+    /// The keys a round adopted, in the order the line names them; empty
+    /// when it adopted nothing, and then nothing is said. Pure.
+    nonisolated static func adoptedKeys(scalar: [String], favorites: Bool, searches: Bool, manualStations: Bool,
+                                        recents: Bool, plays: Bool, hidden: Bool, premium: Bool) -> [String] {
+        var keys = scalar
+        if favorites { keys.append("radioFavorites") }
+        if searches { keys.append("recentSearches") }
+        if recents { keys.append("radioRecents") }
+        if plays { keys.append("playlistPlays") }
+        if hidden { keys.append("continueHiddenMarkers") }
+        if premium { keys.append("premiumClassification") }
+        return keys
+    }
+
     func reconcile() {
         if sharedMustStaySilent { return }
         guard syncEnabled() else { return }
@@ -754,19 +768,12 @@ final class UserChoiceCloudSync {
             }
         }
 
-        let adoptedAnything = !adoptedScalarKeys.isEmpty || !adoptedFavorites.isEmpty
-            || !removedFavoriteIds.isEmpty || searchesTouched || recentsTouched || hiddenTouched
-            || premiumTouched || playsTouched
-        if adoptedAnything {
-            var keys = adoptedScalarKeys
-            if !adoptedFavorites.isEmpty || !removedFavoriteIds.isEmpty { keys.append("radioFavorites") }
-            if searchesTouched { keys.append("recentSearches") }
-            if recentsTouched { keys.append("radioRecents") }
-            if playsTouched { keys.append("playlistPlays") }
-            if hiddenTouched {
-                keys.append("continueHiddenMarkers")
-            }
-            if premiumTouched { keys.append("premiumClassification") }
+        let keys = Self.adoptedKeys(scalar: adoptedScalarKeys,
+                                    favorites: !adoptedFavorites.isEmpty || !removedFavoriteIds.isEmpty,
+                                    searches: searchesTouched, manualStations: manualStationsTouched,
+                                    recents: recentsTouched, plays: playsTouched, hidden: hiddenTouched,
+                                    premium: premiumTouched)
+        if !keys.isEmpty {
             if keys.contains(where: { $0 == PlayedTail.generalKey || $0.hasPrefix(PlayedTail.prefix) }) {
                 NotificationCenter.default.post(name: PlayedTail.didChange, object: nil)
             }
