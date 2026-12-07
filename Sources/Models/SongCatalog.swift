@@ -36,6 +36,11 @@ nonisolated struct SongCatalog: Codable, Equatable, Sendable {
     /// How many whole lists in a row came back short against the server's
     /// count and were not taken; nil in a list kept before it was counted.
     var shortWholes: Int? = nil
+    /// Songs were added and the list still holds fewer than the server
+    /// counts: a song was missed, and the next run loads the list whole
+    /// instead of taking the equal count for current. Nil in a list kept
+    /// before it was marked.
+    var shortOfCount: Bool? = nil
 }
 
 /// What to do with a kept song list before answering. Pure.
@@ -97,6 +102,7 @@ nonisolated enum SongCatalogRule {
     static func step(kept: SongCatalog?, count: Int?, lastScan: String?, now: Double) -> Step {
         guard let kept, !kept.entries.isEmpty else { return .whole }
         if now - kept.wholeAt >= Double(wholeEveryDays) * 86_400 { return .whole }
+        if kept.shortOfCount == true { return .whole }
         // A server that cannot say what changed is asked again in full
         // after a day; before that the list stands.
         guard let count else { return now - kept.wholeAt >= 86_400 ? .whole : .keep }
@@ -123,6 +129,9 @@ nonisolated enum SongCatalogRule {
         next.entries = byId.values.sorted { $0.id < $1.id }
         next.serverCount = count
         next.serverLastScan = lastScan
+        // The count is taken as the server says it; a list short of it is
+        // marked, so the equal count does not stand for current next time.
+        if let count, next.entries.count < count { next.shortOfCount = true }
         return next
     }
 }

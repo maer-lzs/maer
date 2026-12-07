@@ -140,8 +140,15 @@ struct ModelsKeepTests {
         defer { defaults.removePersistentDomain(forName: name) }
         defaults.set(7, forKey: ForeignMarks.importedKey)
         ForeignMarks.markImported("rss:new", in: defaults)
-        #expect(defaults.object(forKey: ForeignMarks.importedKey) as? Int == 7,
+        // Set aside, as the radio counts are: the old value stays readable
+        // under its aside key, and the new mark is kept.
+        #expect(defaults.object(forKey: CorruptStore.asideKey(ForeignMarks.importedKey)) as? Int == 7,
                 "the marks that did not read were written over: \(String(describing: defaults.object(forKey: ForeignMarks.importedKey)))")
+        #expect(defaults.stringArray(forKey: ForeignMarks.importedKey) == ["rss:new"])
+        defaults.removeObject(forKey: CorruptStore.asideKey(ForeignMarks.importedKey))
+        ForeignMarks.markImported("rss:second", in: defaults)
+        #expect(defaults.object(forKey: CorruptStore.asideKey(ForeignMarks.importedKey)) == nil,
+                "a readable list was set aside")
     }
 
     @Test("point 6: a server with a date that is no finite number is not taken, and a write that fails says so")
@@ -170,6 +177,12 @@ struct ModelsKeepTests {
         let data = try #require(defaults.data(forKey: RadioStore.mostPlayedKey))
         let kept = try JSONDecoder().decode([RadioStation].self, from: data)
         #expect(kept.count >= RadioStore.mostPlayedStoreCap - 1, "the list was cut over counts that did not read: \(kept.count)")
+        // The next play reads the counts again (only the new station has
+        // one): the stations without a count still stay.
+        RadioStore.recordPlay(RadioStation(id: "radio:rb:next", name: "Next", streamURL: "https://s/next"), defaults: defaults)
+        let again = try JSONDecoder().decode([RadioStation].self, from: try #require(defaults.data(forKey: RadioStore.mostPlayedKey)))
+        #expect(again.count == RadioStore.mostPlayedStoreCap, "the second play cut the list: \(again.count)")
+        #expect(Set(again.prefix(2).map(\.id)) == ["radio:rb:new", "radio:rb:next"], "the counted stations do not come first")
     }
 
     @Test("point 8: songs added without one the server counts do not take the server's count")
@@ -178,7 +191,12 @@ struct ModelsKeepTests {
                                       created: nil, played: nil, playCount: nil)
         let held = SongCatalog(entries: [entry], wholeAt: 1, serverCount: 1, serverLastScan: "a")
         let added = SongCatalogRule.adding([], to: held, count: 3, lastScan: "b")
-        #expect(added.serverCount != 3, "a list missing songs takes the server's count and counts as current")
+        let next = SongCatalogRule.step(kept: added, count: 3, lastScan: "b", now: 2)
+        #expect({ if case .whole = next { true } else { false } }(),
+                "a list missing songs takes the server's count and counts as current: \(next)")
+        let full = SongCatalogRule.adding([], to: held, count: 1, lastScan: "b")
+        #expect({ if case .keep = SongCatalogRule.step(kept: full, count: 1, lastScan: "b", now: 2) { true } else { false } }(),
+                "a list that holds the server's count is loaded again")
     }
 
     @Test("point 9: a foreign state without an enclosure matches no episode by its enclosure")

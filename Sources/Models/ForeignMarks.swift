@@ -156,6 +156,9 @@ nonisolated enum ForeignMarks {
 
     private static func store(_ ids: Set<String>, key: String, in defaults: UserDefaults,
                               watch: StampWatch, _ slots: inout [String: Held]) {
+        // A value that is no list read as none (`current`): set aside before
+        // the whole set is written over it, as the radio counts do.
+        CorruptStore.setAsideUnlessTexts(defaultsKey: key, defaults: defaults, label: "FOREIGN marks")
         defaults.set(Array(ids), forKey: key)
         watch.writing.withLock { $0 = true }
         defaults.set(UUID().uuidString, forKey: stampKey(key))

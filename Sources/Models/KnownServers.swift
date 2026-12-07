@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 
 /// The register of addresses that DEMONSTRABLY worked.
 ///
@@ -87,12 +88,18 @@ nonisolated enum KnownServers {
 
     /// Register an address. ONLY on a successful connection. Re-registering
     /// the same server, also under another spelling, refreshes the date
-    /// instead of creating a duplicate.
+    /// instead of creating a duplicate. A date that is no finite number (the
+    /// cloud hands its date in unchecked) is not taken: the encoder refuses
+    /// it, and the whole list would not be written.
     static func remember(_ url: String, service: KnownServer.Service,
                          now: Double = Date().timeIntervalSince1970,
                          defaults: UserDefaults = .standard) {
         let trimmed = normalized(url)
         guard !trimmed.isEmpty else { return }
+        guard now.isFinite else {
+            Logger.library.error("KNOWN servers: a date that is no finite number not taken")
+            return
+        }
         var list = all(defaults: defaults)
         if let index = list.firstIndex(where: { sameServer($0.url, trimmed) && $0.service == service }) {
             list[index].lastSuccessAt = now
@@ -211,8 +218,12 @@ nonisolated enum KnownServers {
     private static func write(_ list: [KnownServer], defaults: UserDefaults, removed: String? = nil) {
         CorruptStore.setAsideUnreadable([Stored].self, defaultsKey: storeKey, defaults: defaults,
                                         label: "KNOWN servers")
-        // bearable, because text and a finite date always encode
-        guard var data = try? JSONEncoder().encode(list) else { return }
+        // bearable, because text and a finite date always encode (`remember`
+        // takes no other), and a failure says so in its line.
+        guard var data = try? JSONEncoder().encode(list) else {
+            Logger.library.error("KNOWN servers not written: the list did not encode (count=\(list.count))")
+            return
+        }
         // Entries this build cannot read go back as they were.
         let unreadable = entries(defaults: defaults).compactMap(\.raw)
         if !unreadable.isEmpty,

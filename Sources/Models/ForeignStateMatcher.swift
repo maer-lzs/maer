@@ -92,7 +92,10 @@ nonisolated enum ForeignStateMatcher {
                     byLink[normalizeEnclosure(raw), default: []].append(target)
                 }
             }
-            byEnclosure[normalizeEnclosure(target.enclosureURL), default: []].append(target)
+            // As the guid and the link: an episode without an enclosure is
+            // no key, or a foreign state without one would land on it.
+            let enclosure = normalizeEnclosure(target.enclosureURL)
+            if !enclosure.isEmpty { byEnclosure[enclosure, default: []].append(target) }
             if let link = target.link, !link.isEmpty {
                 byLink[normalizeEnclosure(link), default: []].append(target)
             }

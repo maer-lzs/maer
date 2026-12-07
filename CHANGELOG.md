@@ -35,6 +35,13 @@ name, and the server listed the same iPhone twice. The name is now kept
 a second time on the device and is never made new while it cannot be
 read. Which account owns what you heard is kept the same way.
 
+**Lists keep what they hold when part of them cannot be read.** Your
+most played radio stations are no longer cut down to one when their play
+counts cannot be read. A song list that missed a song while adding new
+ones is loaded in full the next time, instead of counting as complete
+for a week. An episode without an audio address no longer takes the
+listening state of another app that has none either.
+
 **Wikimedia off means off for artist pictures too.** With Wikidata and
 Wikimedia Commons turned off under network services, artist pictures
 still asked Wikidata. They now look nowhere while the source is off.
