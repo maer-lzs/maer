@@ -1287,6 +1287,24 @@
     },
     "%lld feeds with a login not transferred: Audiobookshelf cannot sign in to them" : {
       "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Feed mit Anmeldung nicht übertragen: Audiobookshelf kann sich dort nicht anmelden"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Feeds mit Anmeldung nicht übertragen: Audiobookshelf kann sich dort nicht anmelden"
+                }
+              }
+            }
+          }
+        },
         "en" : {
           "variations" : {
             "plural" : {
@@ -1300,6 +1318,60 @@
                 "stringUnit" : {
                   "state" : "new",
                   "value" : "%lld feeds with a login not transferred: Audiobookshelf cannot sign in to them"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld feed con inicio de sesión no transferido: Audiobookshelf no puede iniciar sesión en él"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld feeds con inicio de sesión no transferidos: Audiobookshelf no puede iniciar sesión en ellos"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld flux avec identifiant non transféré : Audiobookshelf ne peut pas s’y connecter"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld flux avec identifiant non transférés : Audiobookshelf ne peut pas s’y connecter"
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld feed con accesso non trasferito: Audiobookshelf non può accedervi"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld feed con accesso non trasferiti: Audiobookshelf non può accedervi"
                 }
               }
             }
@@ -1820,6 +1892,24 @@
     },
     "%lld private feeds not transferred" : {
       "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld privater Feed nicht übertragen"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld private Feeds nicht übertragen"
+                }
+              }
+            }
+          }
+        },
         "en" : {
           "variations" : {
             "plural" : {
@@ -1833,6 +1923,60 @@
                 "stringUnit" : {
                   "state" : "new",
                   "value" : "%lld private feeds not transferred"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld feed privado no transferido"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld feeds privados no transferidos"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld flux privé non transféré"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld flux privés non transférés"
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld feed privato non trasferito"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld feed privati non trasferiti"
                 }
               }
             }
@@ -4969,10 +5113,34 @@
     },
     "Also transfer private feeds" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auch private Feeds übertragen"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "Also transfer private feeds"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Transferir también los feeds privados"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transférer aussi les flux privés"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trasferisci anche i feed privati"
           }
         }
       }
@@ -27379,10 +27547,34 @@
     },
     "Private and premium feeds carry your personal key in their address. Transferring them puts the key on the server, where every user of this library can see it. Feeds with a login stay on this device." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Private und Premium-Feeds tragen deinen persönlichen Schlüssel in ihrer Adresse. Übertragen heißt: Der Schlüssel liegt auf dem Server, und jeder Nutzer dieser Bibliothek kann ihn sehen. Feeds mit Anmeldung bleiben auf diesem Gerät."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "Private and premium feeds carry your personal key in their address. Transferring them puts the key on the server, where every user of this library can see it. Feeds with a login stay on this device."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Los feeds privados y premium llevan tu clave personal en su dirección. Al transferirlos, la clave queda en el servidor, donde cualquier usuario de esta biblioteca puede verla. Los feeds con inicio de sesión se quedan en este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les flux privés et premium portent votre clé personnelle dans leur adresse. En les transférant, la clé se retrouve sur le serveur, où chaque utilisateur de cette bibliothèque peut la voir. Les flux avec identifiant restent sur cet appareil."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "I feed privati e premium contengono la tua chiave personale nell’indirizzo. Trasferendoli, la chiave finisce sul server, dove ogni utente di questa libreria può vederla. I feed con accesso restano su questo dispositivo."
           }
         }
       }
