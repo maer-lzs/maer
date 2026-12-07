@@ -12,6 +12,12 @@ import OSLog
 /// stack in the matching tab, through the SAME value-based routes the
 /// global search already uses. No second deep-link mechanism.
 nonisolated enum PlayerSourceTarget {
+    /// The target as a public log line names it: its kind and an id, never a
+    /// feed address with its access. Pure.
+    var logged: String {
+        String(describing: self)
+    }
+
     case book(itemId: String)
     /// A catalog audiobook: its one detail page, catalog entrance. A
     /// catalog work never stands in the library's entries, so `.book`

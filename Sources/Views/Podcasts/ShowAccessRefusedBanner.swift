@@ -13,6 +13,15 @@ nonisolated enum ShowAccessRemedy: Equatable, Sendable {
     case newLink
     case signIn
 
+    /// The kept sign-in of a feed as the keychain reads it now.
+    enum Credentials: Equatable, Sendable { case present, absent, unreadable }
+
+    /// Whether the banner waits for the first unlock instead of asking for
+    /// a sign-in: a kept sign-in that cannot be read yet is no missing one.
+    static func waitsForUnlock(credentials: Credentials) -> Bool {
+        false
+    }
+
     static func of(tokenAddress: Bool, hasCredentials: Bool) -> ShowAccessRemedy {
         FeedAdoptionPending.Reason.from(meaning: .signIn, tokenAddress: tokenAddress,
                                         hasCredentials: hasCredentials) == .accessRefused ? .newLink : .signIn

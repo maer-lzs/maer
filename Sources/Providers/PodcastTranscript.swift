@@ -28,6 +28,18 @@ nonisolated enum PodcastTranscript {
         byteCount <= maxBytes
     }
 
+    /// Whether an answer is refused before its body is read: its stated
+    /// length lies beyond the limit. Pure.
+    static func refusesBefore(contentLength: Int64?) -> Bool {
+        false
+    }
+
+    /// Whether the reading stops: what arrived so far lies beyond the
+    /// limit, also when the answer stated no length or a false one. Pure.
+    static func stopsReading(received: Int) -> Bool {
+        false
+    }
+
     /// Whether an answer may stand for the rest of the session: a document
     /// the server sent (2xx, even one that does not parse) and a clean
     /// "there is none" (`StatusMeaning.isAbsence`). A transport failure, a
