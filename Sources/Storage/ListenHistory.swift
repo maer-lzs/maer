@@ -307,7 +307,9 @@ final class ListenHistory {
                 loaded = true
                 startRead = .background
                 if let rows = keeper.started(with: read) {
-                    entries = rows
+                    // Through the same rule as the two other ways in: a
+                    // Gutenberg author reads as a name here too.
+                    entries = rows.mapValues(Self.readable)
                     let ms = Int(Date().timeIntervalSince(started) * 1000)
                     Logger.library.notice("HISTORY start off the main thread: entries=\(rows.count) ms=\(ms)")
                 }

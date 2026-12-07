@@ -80,7 +80,8 @@ MP3 is no longer taken for a converted file when the server names the
 type differently. With LibriVox switched off, the app no longer loads
 its catalogue at start. A chapter without an end is left out. Lyrics,
 server extensions and error messages from a Subsonic server still load
-when one entry has an unexpected form.
+when one entry has an unexpected form. The listening history shows the
+authors of Project Gutenberg books by name after every start.
 
 **Wikimedia off means off for artist pictures too.** With Wikidata and
 Wikimedia Commons turned off under network services, artist pictures
