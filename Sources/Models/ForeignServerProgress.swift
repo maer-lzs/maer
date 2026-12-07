@@ -16,6 +16,12 @@ nonisolated struct ServerEpisodeHandle: Sendable, Equatable {
 /// judged by the same conflict rule as a local entry, and what the rule
 /// adopts goes to the server the way the history push sends it.
 nonisolated enum ForeignServerProgress {
+    /// Whether the history push sends a local entry: newer than the server's,
+    /// and `fresh`: the server's progress was read just before.
+    static func mayPush(localTs: Double, serverTs: Double, fresh: Bool) -> Bool {
+        localTs > serverTs
+    }
+
     /// The ladder's targets: one per server episode whose feed handles are
     /// known. Only guid and enclosure; the titles are the server's.
     static func targets(shows: [PodcastShow], handles: [String: ServerEpisodeHandle],

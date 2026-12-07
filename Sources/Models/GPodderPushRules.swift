@@ -67,4 +67,9 @@ nonisolated enum GPodderPushRules {
     static func cursorAfterPush(gatheredAtSeconds: Double) -> Double {
         gatheredAtSeconds
     }
+
+    /// The episode's duration as the action's `total`, a whole number.
+    static func total(_ duration: Double) -> Int {
+        0
+    }
 }

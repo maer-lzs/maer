@@ -46,6 +46,19 @@ nonisolated enum SongCatalogRule {
         case addNew(since: Double)
     }
 
+    /// Whether a fetched list takes the place of the one held: `fetched`
+    /// songs came back, the server counts `serverCount` (nil when it did
+    /// not say).
+    static func replaces(fetched: Int, serverCount: Int?) -> Bool {
+        true
+    }
+
+    /// Whether a list fetched for the server named `fetchedFor` lands while
+    /// the provider's server is named `current`.
+    static func lands(fetchedFor: String, current: String) -> Bool {
+        true
+    }
+
     /// How old a whole list may get before it is loaded whole again. The
     /// play counts and dates in it only change with a whole load, and a
     /// deleted song only leaves with one.

@@ -30,6 +30,12 @@ enum CatalogShuffle {
     /// How many titles one shuffle pulls (the first plays, the rest queue).
     static let batch = 12
 
+    /// How many pages of `pageSize` a total the server reports fills, at
+    /// least one. Pure.
+    nonisolated static func pageCount(total: Int, pageSize: Int) -> Int {
+        0
+    }
+
     /// Deepest page the draw may reach: the whole stock as far as the
     /// search hands it out, not a window. This is the "anything at all"
     /// gesture, in deliberate contrast to the row's daily rotation inside

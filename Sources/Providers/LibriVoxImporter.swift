@@ -21,6 +21,12 @@ import OSLog
 /// is per item and may be missing.
 @MainActor
 final class LibriVoxImporter: ObservableObject {
+    /// The folder an import of book `bookId` downloads into, below `base`;
+    /// the import removes it when it ends. Pure.
+    nonisolated static func importFolder(bookId: String, in base: URL) -> URL {
+        base.appendingPathComponent("librivox-import-\(bookId)", isDirectory: true)
+    }
+
     static let shared = LibriVoxImporter()
     private init() {}
 

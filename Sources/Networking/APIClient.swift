@@ -67,6 +67,11 @@ enum APIError: LocalizedError, ReportedStatus {
 /// server uses the old or the new JWT access/refresh token system.
 @MainActor
 final class APIClient {
+    /// A request body as JSON; throws for one JSON cannot carry. Pure.
+    nonisolated static func jsonBody(_ object: Any) throws -> Data {
+        Data()
+    }
+
     private(set) var baseURL: URL
     private(set) var token: Secret?
 

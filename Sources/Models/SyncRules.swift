@@ -179,6 +179,7 @@ nonisolated enum SyncRules {
         queuedIsFinished: Bool,
         duration: Double,
         server: BookProgress?,
+        serverKnown: Bool = true,
         tolerance: Double = 5
     ) -> QueuedFate {
         guard !queuedIsFinished, let server else { return .send }

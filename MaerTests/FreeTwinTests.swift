@@ -322,5 +322,54 @@ struct FreeTwinTests {
         #expect(speicher.components(separatedBy: "rememberFreeTwin(").count == 4,
                 "die Erklaerung und zwei Stellen, an denen die freie Adresse gesehen wird")
     }
+
+    /// Package 6, point 4: the target of the move was "the first show that
+    /// was not there before"; a show subscribed elsewhere while the follow
+    /// waited became the target, and the paid show left with its stands.
+    @Test("a show subscribed elsewhere while the free twin is fetched is not the target of the move")
+    func aConcurrentSubscriptionIsNoTarget() async throws {
+        let h = try harness("ja-nebenher")
+        defer { h.close() }
+        let f = try feeds()
+        let other = try #require(URL(string: "https://other.example/\(UUID().uuidString.prefix(8))/feed.xml"))
+        var now = 1_000_000.0
+        h.subs.clock = { now }
+        await h.subs.ensureLoaded()
+        h.subs._testFeedFetcher = { url in
+            .show(FeedRefusalTests.show(url, guidStem: url.absoluteString.contains("paid") ? "paid" : "free", episodes: 0..<4))
+        }
+        try #require(await h.subs.subscribe(urlString: f.free.absoluteString, notesCloud: false))
+        try #require(await h.subs.subscribe(urlString: f.paid.absoluteString, notesCloud: false))
+        let paid = try #require(h.subs.shows.first { $0.feedURL == f.paid.absoluteString })
+        h.subs._testFeedFetcher = { url in
+            url.absoluteString.contains("paid")
+                ? .status(403) : .show(FeedRefusalTests.show(url, guidStem: "free", episodes: 0..<4))
+        }
+        for _ in 0..<3 { await h.subs.refreshAll(); now += day / 2 }
+        try #require(h.subs.isAccessRefused(paid))
+        h.defaults.set(f.free.absoluteString, forKey: AppStorageKeys.podcastFreeTwin(paid.id))
+        ListeningStore.store("rss:paid-1", entry: [400, 1_700_000_000_000, 3000], in: h.defaults)
+        // While the free feed is fetched, another show is subscribed elsewhere.
+        let subs = h.subs
+        final class Once { var done = false }
+        let once = Once()
+        subs._testFeedFetcher = { url in
+            if url.absoluteString.contains("other") {
+                return .show(FeedRefusalTests.otherShow(url, guidStem: "other"))
+            }
+            if !once.done {
+                once.done = true
+                _ = await subs.subscribe(urlString: other.absoluteString, notesCloud: false)
+            }
+            return .show(FeedRefusalTests.show(url, guidStem: "free", episodes: 0..<4))
+        }
+
+        #expect(await subs.switchToFreeTwin(showId: paid.id, notesCloud: false))
+
+        #expect(once.done, "the precondition: the other show was subscribed during the fetch")
+        #expect(subs.shows.contains { $0.feedURL == other.absoluteString }, "the show subscribed elsewhere left")
+        #expect(ListeningStore.backup("rss:other-1", in: h.defaults) == nil, "the paid stands went to the show subscribed elsewhere")
+        #expect(ListeningStore.backup("rss:free-1", in: h.defaults)?.first == 400, "the free twin did not take the stands")
+    }
 }
 #endif
