@@ -191,7 +191,7 @@ struct FeedRefusalTests {
     /// A refused show beside another subscribed one: the old address is
     /// refused for good, the other feed answers with `other`.
     private func refusedBeside(_ h: (subs: PodcastSubscriptions, defaults: UserDefaults, close: () -> Void),
-                               other: @escaping @Sendable (URL) -> PodcastShow) async throws -> (old: PodcastShow, otherURL: URL) {
+                               other: @escaping (URL) -> PodcastShow) async throws -> (old: PodcastShow, otherURL: URL) {
         let run = UUID().uuidString.prefix(8)
         let old = try #require(URL(string: "https://paid.example/\(run)/feed?token=alt"))
         let otherURL = try #require(URL(string: "https://other.example/\(run)/feed.xml"))
