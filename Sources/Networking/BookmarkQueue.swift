@@ -277,7 +277,7 @@ final class BookmarkQueue {
         var unreadable: [Data] = []
         for entry in entries {
             // bearable, because an element of a parsed JSON list always serializes again
-            guard let raw = try? JSONSerialization.data(withJSONObject: entry, options: [.fragmentsAllowed]) else { continue }
+            guard let raw = try? JSONBody.data(entry, options: [.fragmentsAllowed]) else { continue }
             // bearable, because an entry that does not read is kept raw
             if let op = try? JSONDecoder().decode(Operation.self, from: raw) {
                 ops.append(op)
