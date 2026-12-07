@@ -254,6 +254,28 @@ struct ListeningStatsSyncTests {
         #expect(history.entries.count == 1)
     }
 
+    /// Package 5b, sibling of point 6: a save held over an unread table
+    /// ended with nothing queued; only a later save took the seconds along.
+    @Test("a save held over an unread table goes again when the chain is next awaited, without a second save")
+    @MainActor
+    func aHeldSaveGoesAgain() async throws {
+        let directory = try NavidromeRekeyTests.temporaryDirectory("stats-again")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = try await NavidromeRekeyTests.unreadableDatabase(
+            ["stats_item"], at: directory.appendingPathComponent("maer.sqlite").path)
+        let stats = ListeningStatsStore(carrier: KeyValueStatsCarrier(store: InMemoryCloudStore()),
+                                        database: database, history: RecordingHistory())
+        stats.addSeconds(5, itemId: "radio:rb:again")
+        await stats.awaitPendingWrites()
+        #expect(stats.rowsHeld, "the precondition: the save held")
+        let connection = try database.connection()
+        try await connection.execute("DROP TABLE stats_item")
+        _ = try await connection.checkpoint()
+        await stats.awaitPendingWrites()
+        let rows = try KeyedRowStore<Int>.loadNow(table: .statsItem, reader: try #require(try database.readerNow())).rows
+        #expect(rows["radio:rb:again"] == 5, "the held save was not taken again: \(rows)")
+    }
+
     /// The rebuild after the read: per unread table its rows plus what the
     /// run counted above the held pot; a table read at the start stays.
     @Test("after reading: rows plus what was counted above the pot, a read table stays")

@@ -217,6 +217,24 @@ struct ListenHistoryStoreTests {
         #expect(top == 1_700_000_200_000, "the row does not carry the latest hearing")
     }
 
+    /// Package 5b, point 11: the start on the main thread and a read after
+    /// a failed start take every entry through `readable`; the start off the
+    /// main thread took the rows as they lay.
+    @Test("the page read off the main thread shows a Gutenberg author readable like the other two ways")
+    func theOffMainReadTakesTheReadableRule() async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let raw = ListenHistory.Entry(id: "gut:9272", family: .book, title: "Gulliver",
+                                      subtitle: "Swift, Jonathan, 1667-1745", heardAt: 1_700_000_000_000)
+        let rows = try await KeyedRowStore<ListenHistory.Entry>(connection: try rig.database.connection(), table: .listenHistory)
+        _ = try await rows.apply(previous: [:], current: [raw.id: raw])
+        #expect(ListenHistory.readable(raw).subtitle == "Jonathan Swift", "the precondition: the rule reads the author")
+        let later = ListenHistory(database: rig.database, identity: { nil })
+        let page = await later.historyOffMain(.book)
+        #expect(later.startRead == .background, "the precondition: the page read off the main thread")
+        #expect(page.first?.subtitle == "Jonathan Swift", "the read off the main thread took the row as it lay: \(page.map(\.subtitle))")
+    }
+
     @Test("the page reads off the main thread the same list as the store; afterwards a listen is appended on top, without a second read")
     func thePageReadsOffTheMainThread() async throws {
         let rig = try rig()

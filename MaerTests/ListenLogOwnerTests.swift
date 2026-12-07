@@ -249,5 +249,21 @@ struct ListenLogOwnerTests {
         #expect(try code("Sources/ViewModels/AppHousekeeping.swift").contains("PodcastListenLog.shared.followAtStart()"),
                 "the log is not built and followed at start")
     }
+
+    /// Package 5b, sibling of point 4: a note that waits for a held
+    /// hand-over lived in memory only and went with the process.
+    @Test("a note waiting for a held hand-over survives the process and lands with B after the hand-over")
+    func aWaitingNoteSurvivesTheProcess() async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let ofB = "rss:kept:\(UUID().uuidString.prefix(6)):b"
+        let (_, handed) = try await heldSwitch(rig) { log in hear(log, ofB, at: 1_700_000_200_000) }
+        #expect(!handed, "the precondition: the switch to B held")
+        // The process ends; the rows read at the next start.
+        let again = PodcastListenLog(database: rig.database, identity: { "account-b" })
+        #expect(again.follow(owner: "account-b", previous: "account-a"), "the precondition: the switch goes over read rows")
+        await again.awaitPendingWrites()
+        #expect(heard(again).contains(ofB), "the note heard under B went with the process: \(heard(again))")
+    }
 }
 #endif

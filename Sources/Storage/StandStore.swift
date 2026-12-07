@@ -353,6 +353,12 @@ actor StandStore {
         return out
     }
 
+    /// The flushed rows and how many did not read.
+    func allFlushedCounted() async throws -> (rows: [String: [Double]], skipped: Int) {
+        let rows = try await allFlushed()
+        return (rows, 0)
+    }
+
     /// Brings the flushed table to the stock's entries, in one transaction.
     /// With `among`, only those rows can go: the ones that were there when
     /// the caller read the stock; a row that arrived since stays. An entry
