@@ -40,7 +40,9 @@ most played radio stations are no longer cut down to one when their play
 counts cannot be read. A song list that missed a song while adding new
 ones is loaded in full the next time, instead of counting as complete
 for a week. An episode without an audio address no longer takes the
-listening state of another app that has none either.
+listening state of another app that has none either. A recent search
+that began like a name of the app's test data is no longer removed on
+all your devices.
 
 **Wikimedia off means off for artist pictures too.** With Wikidata and
 Wikimedia Commons turned off under network services, artist pictures

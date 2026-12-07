@@ -950,7 +950,9 @@ final class UserChoiceCloudSync {
         for station in manual where UserChoiceCatalog.isHarnessSeed(id: station.id) {
             RadioStore.removeManual(station.id, defaults: defaults)
         }
-        Logger.library.notice("CHOICE seed entry dropped id=\(key, privacy: .public)")
+        // The family only: the key can carry what a person entered.
+        let family = UserChoiceCatalog.family(ofCloudKey: key) ?? "none"
+        Logger.library.notice("CHOICE seed entry dropped family=\(family, privacy: .public)")
     }
 
     private func adoptMembership(_ element: String, present: Bool, listKey: String) {

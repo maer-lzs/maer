@@ -41,8 +41,13 @@ struct ModelsKeepTests {
     func aSearchIsNoSeed() throws {
         #expect(!UserChoiceCatalog.isHarnessSeed(cloudKey: "recentSearch.seed-book thriller"),
                 "a search term is removed on every device as a leftover of the test bench")
-        #expect(UserChoiceCatalog.isHarnessSeed(cloudKey: UserChoiceCatalog.favoritePrefix + "seed-book-1"),
-                "the precondition: a seeded favorite still is one")
+        #expect(UserChoiceCatalog.isHarnessSeed(cloudKey: UserChoiceCatalog.favoritePrefix + "radio:rb:seed-1"),
+                "the precondition: a seeded station with its namespace still is one")
+        // Only an id with a namespace is a seed: a bare name stays, in every family.
+        for family in UserChoiceCatalog.familyPrefixes {
+            #expect(!UserChoiceCatalog.isHarnessSeed(cloudKey: family + "seed-book-1"), "\(family): a bare name counts as a seed")
+        }
+        #expect(UserChoiceCatalog.family(ofCloudKey: UserChoiceCatalog.searchPrefix + "x") == UserChoiceCatalog.searchPrefix)
         let cloud = try source("Sources/Networking/UserChoiceCloudSync.swift")
         #expect(!cloud.contains("id=\\(key, privacy: .public)"), "the line of a dropped seed names the whole key in clear")
     }

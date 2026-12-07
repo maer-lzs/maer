@@ -16,14 +16,16 @@ struct HarnessSeedFenceTests {
     func seedIdsAreRecognised() {
         for id in ["radio:manual:seed-1", "radio:manual:seed-2", "radio:rb:seed-pop-1",
                    "sub:album:seed-3", "sub:song:seed-song-1", "lva:seed-classic-2",
-                   "lv:seed-book", "rss:seed:ep-1", "seed-book-1", "seed-playlist-2",
-                   "seed-artist-1", "seed-show", "filler-show-4"] {
+                   "lv:seed-book", "rss:seed:ep-1"] {
             #expect(UserChoiceCatalog.isHarnessSeed(id: id), "\(id) is a harness leftover")
         }
-        // Real ids of the sources, none of them a seed.
+        // Real ids of the sources, none of them a seed. The bare forms are
+        // no seed either since 07.12.2026: without a namespace a real title
+        // or a search could be called so, and the consequence is a deletion.
         for id in ["radio:manual:swr3", "radio:rb:1a2b3c", "sub:album:1234",
                    "rss:9f8e7d:https://example.org/ep/7", "lva:mobydick_1006_librivox",
-                   "abs:0f1e2d", "jam:998877", "seeds-of-change", "Seedorf Radio"] {
+                   "abs:0f1e2d", "jam:998877", "seeds-of-change", "Seedorf Radio",
+                   "seed-book-1", "seed-playlist-2", "seed-artist-1", "seed-show", "filler-show-4"] {
             #expect(!UserChoiceCatalog.isHarnessSeed(id: id), "\(id) is a real id")
         }
     }
@@ -46,7 +48,7 @@ struct HarnessSeedFenceTests {
         }
         // And the anchored forms still are seeds.
         for seed in ["radio:manual:seed-2", "rss:seed:ep-1", "sub:album:seed-3",
-                     "lva:seed-classic-2", "seed-book-1", "filler-show-4"] {
+                     "lva:seed-classic-2"] {
             #expect(UserChoiceCatalog.isHarnessSeed(id: seed), "\(seed) is a harness leftover")
         }
     }
