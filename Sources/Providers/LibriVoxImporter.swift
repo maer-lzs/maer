@@ -63,6 +63,11 @@ final class LibriVoxImporter: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var activeBookId: String?
     private var task: Task<Void, Never>?
+    /// The number of the latest import: an import's end clears the handle
+    /// only while it is still its own. Before, an import cancelled and
+    /// followed by a new one cleared the new one's handle at its end, and
+    /// the new one could no longer be cancelled.
+    private var runs = 0
 
     /// The phase as the SHARED download ring reads it.
     /// Nil = no ring at all, a fraction = the download part n of m, and -1 =
@@ -131,9 +136,11 @@ final class LibriVoxImporter: ObservableObject {
         guard !busy else { return }
         activeBookId = itemId
         phase = .checking
+        runs += 1
+        let run = runs
         task = Task { [weak self] in
             await self?.run(book: book, libraryId: libraryId, folderId: folderId)
-            self?.task = nil
+            if self?.runs == run { self?.task = nil }
         }
     }
 
@@ -146,6 +153,8 @@ final class LibriVoxImporter: ObservableObject {
         guard !busy else { return }
         activeBookId = itemId
         phase = .checking
+        runs += 1
+        let run = runs
         task = Task { [weak self] in
             let answer = await ImportFolder.resolve(listed: library.folders) {
                 try await AppSession.shared.apiClient.fetchLibraryFolders(libraryId: library.id)
@@ -163,7 +172,7 @@ final class LibriVoxImporter: ObservableObject {
                 Logger.library.notice("LIBRIVOX folder lookup failed")
                 self.phase = .failed(String(localized: "The library could not be reached. Check the server and try again."))
             }
-            self.task = nil
+            if self.runs == run { self.task = nil }
         }
     }
 
