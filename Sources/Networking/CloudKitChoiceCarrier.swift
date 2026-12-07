@@ -281,7 +281,9 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
     private func sendNow(by caller: String) async -> Int {
         guard !stopped, !fellBack, zoneReady else { return 0 }
         var written = 0
-        while !queue.isEmpty || !removals.isEmpty {
+        // The stop is asked on every batch: a carrier stopped while its
+        // `modify` hung sent the next batch after it came back.
+        while !stopped, !queue.isEmpty || !removals.isEmpty {
             let batchKeys = Array(queue.keys.prefix(CloudZoneLimits.batch))
             let records = batchKeys.compactMap { queue[$0] }
             let removeKeys = Array(removals.prefix(max(0, CloudZoneLimits.batch - records.count)))

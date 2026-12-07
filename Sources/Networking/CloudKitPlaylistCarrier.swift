@@ -248,7 +248,9 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
     private func flushNow(by caller: String) async -> Int {
         guard !stopped, !fellBack, zoneReady else { return 0 }
         var written = 0
-        while !queue.isEmpty {
+        // The stop is asked on every batch: a carrier stopped while its
+        // `modify` hung sent the next batch after it came back.
+        while !stopped, !queue.isEmpty {
             let batchIds = Array(queue.keys.prefix(CloudZoneLimits.batch))
             let records = batchIds.compactMap { queue[$0] }
             do {
