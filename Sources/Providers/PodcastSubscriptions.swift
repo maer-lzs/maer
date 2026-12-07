@@ -1301,13 +1301,28 @@ final class PodcastSubscriptions: ObservableObject {
     /// save.
     func retryAdoption(feedKey: String) {
         guard let entry = feedsNotFollowed[feedKey] else { return }
-        FeedAdoptionPending.clear(feedKey: feedKey, defaults: defaults)
-        feedsNotFollowed = FeedAdoptionPending.pending(defaults: defaults)
         Task { [weak self] in
             guard let self else { return }
             let answer = await self.subscribeUnlessOnServer(urlString: entry.feedURL, notesCloud: false, adopting: true,
                                                             isSingleUserAct: false)
+            // The mark goes once the feed is followed here or held on the
+            // server; a refusal marks again on its own, every other answer
+            // (not asked, set out, kept apart) keeps it. Before, the mark
+            // went before the attempt, and such an answer left the feed
+            // with none.
+            if Self.retryClearsMark(answer) {
+                FeedAdoptionPending.clear(feedKey: feedKey, defaults: self.defaults)
+                self.feedsNotFollowed = FeedAdoptionPending.pending(defaults: self.defaults)
+            }
             Logger.rss.notice("SUBSCRIBE cloud adoption retried: \(feedKey, privacy: .private(mask: .hash)) answer=\(answer.logName, privacy: .public)")
+        }
+    }
+
+    /// Whether a retried adoption's answer takes the feed's mark away. Pure.
+    nonisolated static func retryClearsMark(_ answer: LocalSubscription) -> Bool {
+        switch answer {
+        case .subscribed, .subscribedUnchecked, .onServer: true
+        case .notSubscribed, .setOut, .keptApart: false
         }
     }
 
