@@ -684,6 +684,20 @@ final class PodcastSubscriptions: ObservableObject {
         }
     }
 
+    /// The feed was read whole with its access and carries no block tag:
+    /// the mark goes, here and for the account (`FeedBlockMark.clear`).
+    nonisolated static func clearFeedBlocked(_ feedURL: String,
+                                             defaults: UserDefaults = .standard) {
+        var keys = blockedFeedKeys(defaults: defaults)
+        let key = PodcastIdentity.feedKey(feedURL)
+        guard keys.remove(key) != nil else { return }
+        defaults.set(Array(keys).sorted(), forKey: AppStorageKeys.blockedFeedKeys)
+        Logger.rss.notice("PREMIUM feed-blocked signal cleared: \(PodcastIdentity.shownFeedAddress(feedURL), privacy: .public)")
+        Task { @MainActor in
+            UserChoiceCloudSync.shared.noteFeedUnblock(key)
+        }
+    }
+
     nonisolated static func isFeedBlocked(_ feedURL: String,
                                           defaults: UserDefaults = .standard) -> Bool {
         blockedFeedKeys(defaults: defaults).contains(PodcastIdentity.feedKey(feedURL))
@@ -2869,16 +2883,20 @@ final class PodcastSubscriptions: ObservableObject {
             return .failed(.unreachable)
         }
         if let status = http?.statusCode, !(200...299).contains(status) { return .status(status) }
-        // The channel-level block tag travels with the feed.
-        // Record it while we hold the bytes (no second request). Only a
-        // POSITIVE finding is stored; an unreadable/short body must not
-        // clear an earlier one.
+        // The channel-level block tag travels with the feed, recorded while
+        // we hold the bytes (no second request), by the one rule: only a
+        // fetch with access speaks, a whole read without the tag clears the
+        // mark, an unreadable body says nothing (`FeedBlockMark`).
         let head = String(decoding: data.prefix(FeedArtworkLookup.headByteCount), as: UTF8.self)
-        if PodcastFeedBlock.isBlocked(feedHead: head) {
-            noteFeedBlocked(feedURL.absoluteString)
-        }
         let parser = RSSFeedParser(feedURL: feedURL.absoluteString)
-        guard let show = parser.parse(data) else { return .failed(.unreadable) }
+        let show = parser.parse(data)
+        switch FeedBlockMark.after(blocked: PodcastFeedBlock.isBlocked(feedHead: head),
+                                   withAccess: sendsAccess, read: show != nil) {
+        case .note: noteFeedBlocked(feedURL.absoluteString)
+        case .clear: clearFeedBlocked(feedURL.absoluteString)
+        case .keep: break
+        }
+        guard let show else { return .failed(.unreadable) }
         return .show(show)
     }
 }
