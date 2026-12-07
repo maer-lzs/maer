@@ -229,13 +229,9 @@ nonisolated final class RedirectGuard: NSObject, URLSessionTaskDelegate, Sendabl
         return RedirectGuard(allows: { isSameOrigin($0, as: base) })
     }
 
-    /// Same scheme, host (case aside) and port, the default port of the
-    /// scheme filled in.
+    /// Same scheme, host (case aside) and port (`URLOrigin.same`).
     static func isSameOrigin(_ target: URL, as base: URL) -> Bool {
-        func port(_ url: URL) -> Int? { url.port ?? (url.scheme?.lowercased() == "https" ? 443 : url.scheme?.lowercased() == "http" ? 80 : nil) }
-        return target.scheme?.lowercased() == base.scheme?.lowercased()
-            && target.host?.lowercased() == base.host?.lowercased()
-            && port(target) == port(base)
+        URLOrigin.same(target, base)
     }
 
     var refused: Bool { refusals.withLock { $0 > 0 } }
@@ -252,6 +248,11 @@ nonisolated final class RedirectGuard: NSObject, URLSessionTaskDelegate, Sendabl
             completionHandler(nil)
             return
         }
-        completionHandler(ServerHeaders.redirected(request, from: response.url, entries: serverHeaders))
+        // The first request's access comes back on its own origin only.
+        let first = task.originalRequest
+        let access = first?.url.flatMap { origin in
+            first?.value(forHTTPHeaderField: "Authorization").map { (origin: origin, value: $0) }
+        }
+        completionHandler(ServerHeaders.redirected(request, from: response.url, entries: serverHeaders, access: access))
     }
 }
