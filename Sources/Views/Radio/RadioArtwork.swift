@@ -157,9 +157,12 @@ struct RadioArtwork: View {
         await faviconProbe(for: url, stationID: stationID).face
     }
 
-    /// Whether a picture that did not come counts against its address. Pure.
+    /// Whether a picture that did not come counts against its address: only
+    /// a load that ran to its answer while the network was up. A tile that
+    /// left before its stay was over, or a cancelled load, says nothing
+    /// about the address; two of them used to re-decide a good logo. Pure.
     nonisolated static func countsAsDisplayFailure(cancelled: Bool, connected: Bool) -> Bool {
-        connected
+        connected && !cancelled
     }
 
     /// The probe keeps what the gate rejects: `face` passed the gate, `small`
