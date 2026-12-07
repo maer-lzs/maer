@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A bookmark the server refused can be seen and deleted.** A bookmark
+made on this device that your server refuses for good now stands in the
+book's list like any other, and you can delete it there. It was kept on
+the device but shown nowhere, and in rare cases it could be lost.
+
 **New episodes are announced even with an older date.** A new episode
 whose date lay before the newest one you had seen never got a
 notification. Mär now remembers which episodes a show carried, so every

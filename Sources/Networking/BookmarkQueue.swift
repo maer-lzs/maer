@@ -108,8 +108,13 @@ final class BookmarkQueue {
         var failedItemIds: Set<String> = []
         var sent: [Operation] = []
         var refused: [Operation] = []
+        // Kept as refused already, but still queued (the queue could not be
+        // written after they were kept): never sent again, and they leave
+        // the queue with this flush.
+        let keptBefore = refusedOps()
+        let stillQueued = ops.filter { keptBefore.contains($0) }
 
-        for op in ops {
+        for op in Self.toSend(pending: ops, refused: keptBefore) {
             guard !failedItemIds.contains(op.itemId) else { continue }
             do {
                 switch op {
@@ -144,13 +149,13 @@ final class BookmarkQueue {
                 failedItemIds.insert(op.itemId)
             }
         }
-        var current = pendingOps()
-        for op in refused {
-            if let index = current.firstIndex(of: op) { current.remove(at: index) }
-        }
-        save(Self.afterFlush(current: current, sent: sent))
-        guard !refused.isEmpty else { return }
-        keepRefused(refused)
+        // First keep the refused, then write the queue without them: written
+        // the other way round, a keep that failed lost them for good. A keep
+        // that fails leaves them queued; they are refused again next time.
+        let kept = refused.isEmpty || keepRefused(refused)
+        let queued = pendingOps().filter { !stillQueued.contains($0) }
+        save(Self.pendingAfterFlush(current: queued, sent: sent, refused: refused, refusedKept: kept))
+        guard !refused.isEmpty, kept else { return }
         history.append(SyncHistory.entry(
             service: .absProgress, direction: .up, counters: [], duration: 0,
             error: String(localized: "The server refused a bookmark made on this device. It stays on this device and is not sent again."),
@@ -165,14 +170,30 @@ final class BookmarkQueue {
         return StatusMeaning.from(status: status) == .server
     }
 
-    /// The refused operations join the ones kept before.
-    private func keepRefused(_ ops: [Operation]) {
+    /// The refused operations join the ones kept before. Answers whether
+    /// they are kept: read back, every one of them stands in the list.
+    private func keepRefused(_ ops: [Operation]) -> Bool {
         // A list kept before that does not read goes aside first, so the
         // write that follows keeps it recoverable instead of replacing it.
         CorruptStore.setAsideUnreadable([Operation].self, defaultsKey: AppStorageKeys.refusedBookmarkOps,
                                         defaults: AppStorageKeys.store, label: "refused bookmarks")
+        // bearable, because a failure is said in its line and the refused stay queued
+        guard let data = try? JSONEncoder().encode(refusedOps() + ops) else {
+            Logger.library.error("refused bookmarks not kept: the list did not encode, they stay queued")
+            return false
+        }
+        AppStorageKeys.set(data, for: AppStorageKeys.refusedBookmarkOps)
+        let back = refusedOps()
+        return ops.allSatisfy { back.contains($0) }
+    }
+
+    /// Removes the refused bookmark at `time` of `itemId` on this device; the
+    /// server never held it, so nothing is sent. False when none stands there.
+    func forgetRefused(itemId: String, time: Double) -> Bool {
+        guard let rest = Self.withoutRefused(refusedOps(), itemId: itemId, time: time) else { return false }
         // bearable, because a list of Codable cases with text and numbers always encodes
-        AppStorageKeys.set(try? JSONEncoder().encode(refusedOps() + ops), for: AppStorageKeys.refusedBookmarkOps)
+        AppStorageKeys.set(try? JSONEncoder().encode(rest), for: AppStorageKeys.refusedBookmarkOps)
+        return true
     }
 
     /// Whether a refused delete is done all the same: the server says the
@@ -192,7 +213,7 @@ final class BookmarkQueue {
     nonisolated static func pendingAfterFlush(current: [Operation], sent: [Operation], refused: [Operation],
                                               refusedKept: Bool) -> [Operation] {
         var out = current
-        for op in refused {
+        for op in refused where refusedKept {
             if let index = out.firstIndex(of: op) { out.remove(at: index) }
         }
         return afterFlush(current: out, sent: sent)
@@ -202,7 +223,7 @@ final class BookmarkQueue {
     /// again, also when the queue could not be written after it was kept.
     /// Pure.
     nonisolated static func toSend(pending: [Operation], refused: [Operation]) -> [Operation] {
-        pending
+        pending.filter { !refused.contains($0) }
     }
 
     /// The bookmarks a book's sheet shows: the server's last list, the
@@ -211,6 +232,9 @@ final class BookmarkQueue {
     nonisolated static func shown(cached: [ABSBookmark], pending: [Operation], refused: [Operation],
                                   itemId: String) -> [ABSBookmark] {
         var bookmarks = cached
+        for case .create(let id, let time, let title) in refused where id == itemId {
+            bookmarks.append(ABSBookmark(libraryItemId: id, title: title, time: time, createdAt: nil))
+        }
         for op in pending where op.itemId == itemId {
             switch op {
             case .create(let id, let time, let title):
@@ -226,7 +250,13 @@ final class BookmarkQueue {
     /// `itemId`; nil when no refused bookmark stands there. Deleting it
     /// removes it here only: the server never held it. Pure.
     nonisolated static func withoutRefused(_ refused: [Operation], itemId: String, time: Double) -> [Operation]? {
-        nil
+        guard let index = refused.firstIndex(where: {
+            if case .create(let id, let at, _) = $0 { return id == itemId && sameSecond(at, time) }
+            return false
+        }) else { return nil }
+        var rest = refused
+        rest.remove(at: index)
+        return rest
     }
 
     nonisolated static func afterFlush(current: [Operation], sent: [Operation]) -> [Operation] {
@@ -253,16 +283,10 @@ final class BookmarkQueue {
 
     /// Cache + pending ops combined: what the user should see offline as the
     /// current state (optimistic).
+    /// The refused bookmarks of the book stand there like any other, so
+    /// they can be seen and deleted.
     func effectiveBookmarks(forItemId itemId: String) -> [ABSBookmark] {
-        var bookmarks = cachedBookmarks(forItemId: itemId)
-        for op in pendingOps() where op.itemId == itemId {
-            switch op {
-            case .create(let id, let time, let title):
-                bookmarks.append(ABSBookmark(libraryItemId: id, title: title, time: time, createdAt: nil))
-            case .delete(_, let time):
-                bookmarks.removeAll { Self.sameSecond($0.time, time) }
-            }
-        }
-        return bookmarks.sorted { $0.time < $1.time }
+        Self.shown(cached: cachedBookmarks(forItemId: itemId), pending: pendingOps(), refused: refusedOps(),
+                   itemId: itemId)
     }
 }

@@ -142,17 +142,21 @@ struct BookmarksSheet: View {
     private func delete(at offsets: IndexSet) async {
         guard let itemId = viewModel.item?.id else { return }
         let toDelete = offsets.map { bookmarks[$0] }
+        let queue = BookmarkQueue.shared
         for bookmark in toDelete {
+            // A bookmark the server refused lives on this device only: it
+            // goes here, and the server, which never held it, is not asked.
+            if queue.forgetRefused(itemId: itemId, time: bookmark.time) { continue }
             do {
                 try await viewModel.provider.deleteBookmark(itemId: itemId, time: bookmark.time)
             } catch {
-                BookmarkQueue.shared.enqueue(.delete(itemId: itemId, time: bookmark.time))
+                queue.enqueue(.delete(itemId: itemId, time: bookmark.time))
                 isOfflineView = true
             }
         }
         if isOfflineView {
             // Effective view filters the queued deletes out of the cached list.
-            bookmarks = BookmarkQueue.shared.effectiveBookmarks(forItemId: itemId)
+            bookmarks = queue.effectiveBookmarks(forItemId: itemId)
         } else {
             await reload()
         }
