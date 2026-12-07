@@ -20,8 +20,11 @@ import UIKit
 final class LocalLibrary: ObservableObject {
     /// The end of a chapter that starts at `start` and lasts `duration`
     /// (a file's length, read from the file). Pure.
+    /// A length that cannot be counted (`UsableDuration`) adds nothing, so
+    /// the chapter ends where it starts; before, an endless file gave an
+    /// endless chapter end.
     nonisolated static func chapterEnd(start: Double, duration: Double) -> Double {
-        start + duration
+        start + (UsableDuration.of(duration) ?? 0)
     }
 
     static let shared = LocalLibrary(
@@ -271,10 +274,10 @@ final class LocalLibrary: ObservableObject {
                 chapters.append(ABSChapter(
                     id: index,
                     start: offset,
-                    end: offset + dur,
+                    end: Self.chapterEnd(start: offset, duration: dur),
                     title: URL(fileURLWithPath: file).deletingPathExtension().lastPathComponent
                 ))
-                offset += dur.isFinite ? dur : 0
+                offset = Self.chapterEnd(start: offset, duration: dur)
             }
         }
 
