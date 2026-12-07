@@ -147,6 +147,10 @@ final class ListeningStatsStore: ObservableObject {
 
     /// The planner of the app: the call after the duration on the main actor.
     nonisolated static func sleepThenRun(_ duration: Duration, _ run: @escaping @MainActor () -> Void) {
+        Task { @MainActor in
+            await WaitLimit.pause(duration)
+            run()
+        }
     }
 
     private init(carrier: any StatsCarrier, database: MaerDatabase, history: any SyncHistoryStoring, startReadFails: Bool,
@@ -366,7 +370,20 @@ final class ListeningStatsStore: ObservableObject {
     /// for the id.
     private func firstStandMayEnd() -> Bool {
         guard let until = firstStandUntil, lastingDeviceId() != nil else { return false }
-        return carrier.hasDeliveredFirst || ContinuousClock.now >= until
+        return carrier.hasDeliveredFirst || firstStandLimitCame || ContinuousClock.now >= until
+    }
+
+    /// Set when the planned limit came; the hold ends then by itself, with
+    /// no write and no change of the far side after it.
+    private var firstStandLimitCame = false
+    /// The number of the hold the planned limit belongs to: a limit planned
+    /// for an earlier hold (another carrier, a start before) ends no later one.
+    private var firstStandHoldNumber = 0
+
+    private func firstStandLimitArrived(hold: Int) {
+        guard firstStandUntil != nil, hold == firstStandHoldNumber else { return }
+        firstStandLimitCame = true
+        if firstStandMayEnd() { endFirstStandHold(by: "limit") }
     }
 
     /// How long a start without rows holds its pot for a carrier that does
@@ -396,6 +413,12 @@ final class ListeningStatsStore: ObservableObject {
     /// or the limit passed; then the own pot is taken back as at a start.
     private func holdForFirstStand() {
         firstStandUntil = ContinuousClock.now + firstStandWait
+        firstStandLimitCame = false
+        // The limit ends the hold by itself: before, it was asked only at
+        // the next write or change, and without one the hold outlasted it.
+        firstStandHoldNumber += 1
+        let hold = firstStandHoldNumber
+        planLimit(firstStandWait) { [weak self] in self?.firstStandLimitArrived(hold: hold) }
         if case .fresh = rowBase, !publishedOrAddedPot { heldStartAddsPot = true } else { heldStartAddsPot = false }
         Logger.library.notice("STATS publish held: the carrier=\(self.carrier.name, privacy: .public) has not delivered its first state")
     }
