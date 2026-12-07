@@ -238,10 +238,17 @@ final class LibriVoxImporter: ObservableObject {
             if PathComponent.isInside(tempDir, temporary) { try? FileManager.default.removeItem(at: tempDir) }
         }
 
+        // Sections the catalog names without an address are counted and
+        // said; before, they fell out of the upload in silence.
+        var withoutAddress = 0
         for (index, section) in sections.enumerated() {
             if Task.isCancelled { return }
             phase = .downloading(section: index + 1, of: sections.count)
-            guard let remote = URL(string: section.listen_url ?? "") else { continue }
+            guard let remote = URL(string: section.listen_url ?? "") else {
+                withoutAddress += 1
+                Logger.library.error("LIBRIVOX section without an address skipped section=\(index + 1) of=\(sections.count)")
+                continue
+            }
             do {
                 let (downloaded, _) = try await HTTP.download(from: remote, lane: .mass)
                 let name = Self.sectionFileName(index: index, remote: remote)
@@ -262,6 +269,9 @@ final class LibriVoxImporter: ObservableObject {
                 phase = .failed(String(localized: "Download failed. Check your connection and try again."))
                 return
             }
+        }
+        if withoutAddress > 0 {
+            Logger.library.error("LIBRIVOX import goes on without \(withoutAddress) of \(sections.count) sections, they had no address")
         }
 
         if Task.isCancelled { return }
