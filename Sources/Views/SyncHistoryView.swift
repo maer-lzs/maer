@@ -64,7 +64,7 @@ struct SyncHistoryView: View {
     static func guardNoteLine(_ note: String) -> some View {
         Label(note, systemImage: "shield.lefthalf.filled")
             .font(.caption)
-            .foregroundStyle(.orange)
+            .foregroundStyle(HintTone.color)
     }
 
     private func row(_ entry: SyncHistoryEntry) -> some View {

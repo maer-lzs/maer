@@ -128,7 +128,7 @@ private struct RowToggleRow: View {
             // switch lives; the surfaces stay quiet on purpose (the
             // absence is the user's own source choice).
             Text(verbatim: unsourced)
-                .font(.caption).foregroundStyle(.orange)
+                .font(.caption).foregroundStyle(HintTone.color)
         }
         if let subline = AppRows.subline(row, podcastIndexConfigured: AppStorageKeys.podcastIndexConfigured) {
             Text(verbatim: subline)
@@ -138,7 +138,7 @@ private struct RowToggleRow: View {
             // The rule acted; it says so where it acted. Visible, with
             // its reason, never silent.
             Text("Turned off with it: \(note.joined(separator: " · ")). No visible row was using it.")
-                .font(.caption).foregroundStyle(.orange)
+                .font(.caption).foregroundStyle(HintTone.color)
         }
     }
 }

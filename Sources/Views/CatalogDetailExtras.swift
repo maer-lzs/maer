@@ -170,7 +170,7 @@ struct LibriVoxTakeoverSection: View {
             // The retry path. Back to the menu on demand.
             VStack(spacing: 6) {
                 Label(message, systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.caption).foregroundStyle(HintTone.color)
                 RetryPill { importer.reset() }
             }
         default:

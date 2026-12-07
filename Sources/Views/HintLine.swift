@@ -7,7 +7,7 @@ import SwiftUI
 
 /// THE orange hint line of a section: a sentence that says why something
 /// does not work as one would expect, with its symbol; the sentence in the
-/// footnote size, sentence and symbol in orange. It stood by hand in ten
+/// footnote size, sentence and symbol in the hint tone (`HintTone`). It stood by hand in ten
 /// places, and the copies drifted in size (footnote, caption, body) and in
 /// colour (the whole line, or the symbol alone).
 ///
@@ -32,6 +32,6 @@ struct HintLine<Content: View>: View {
             Image(systemName: systemImage)
         }
         .labelStyle(RowLabelStyle())
-        .foregroundStyle(.orange)
+        .foregroundStyle(HintTone.color)
     }
 }
