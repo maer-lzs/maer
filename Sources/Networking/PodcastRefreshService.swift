@@ -40,13 +40,15 @@ enum PodcastRefreshService {
         }
     }
 
-    /// The work of one background launch: the refresh and the plan of the
-    /// next launch. Pure.
+    /// The work of one background launch: first the plan of the next
+    /// launch, then the refresh. A run that does not come back (iOS ended
+    /// the launch, the work hangs) planned nothing before, and the nightly
+    /// refresh stopped until the app came to the foreground. Pure.
     nonisolated static func handlerWork(run: @escaping @MainActor () async -> Void,
                                         schedule: @escaping @MainActor () -> Void) -> @MainActor () async -> Void {
         {
-            await run()
             schedule()
+            await run()
         }
     }
 
