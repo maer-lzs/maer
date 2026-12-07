@@ -259,10 +259,23 @@ final class GPodderClient {
 
     /// Timeout / dropped connection / host unreachable are worth a retry; a clean
     /// "offline" is not (it fails fast and the app shows its offline state).
-    /// What a failure of the door becomes in this client. Pure.
+    /// What a failure of the door becomes in this client: a cancellation, a
+    /// host's rest (`EndedUnasked`) and a failed TLS stay what they are, so
+    /// a cancelled round says nothing and a refused certificate is named;
+    /// only the rest is `network`. Every failure used to become `network`.
+    /// Pure.
     nonisolated static func doorFailure(_ error: Error) -> Error {
-        GPodderError.network
+        if error.isCancellation || error is EndedUnasked { return error }
+        if let url = error as? URLError, Self.tlsCodes.contains(url.code) { return error }
+        return GPodderError.network
     }
+
+    /// The failures of a secure connection, kept as they are.
+    nonisolated private static let tlsCodes: Set<URLError.Code> = [
+        .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+        .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid, .clientCertificateRejected,
+        .clientCertificateRequired,
+    ]
 
     private static func isTransientURLError(_ error: Error) -> Bool {
         [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorCannotConnectToHost]
