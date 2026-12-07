@@ -116,7 +116,8 @@ struct PrivateFeedsSwitchTests {
         #expect(sync.contains("AppStorageKeys.absPrivateFeeds(server:"), "the pass does not read the switch")
         #expect(sync.contains("decide(reason: PodcastSubscriptions.homeReason(show.feedURL)"), "the pass does not decide by the reasons")
         let page = try FetchAnswerTests.squeezedSource("Sources/Views/PodcastSourceView.swift")
-        #expect(page.contains("Toggle(\"Also transfer private feeds\""), "the page carries no switch")
+        #expect(page.contains("AppSwitch(isOn: privateFeedsBinding) { Text(\"Also transfer private feeds\") }"),
+                "the page carries no switch of its own form")
     }
 }
 #endif
