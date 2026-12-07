@@ -8,13 +8,21 @@ import Foundation
 /// A name from outside (an id, an address) as one component of a path on
 /// this device. Pure.
 nonisolated enum PathComponent {
-    /// `name` when it is one name, nil otherwise.
+    /// `name` when it is one name: not empty, not `.` or `..`, no separator
+    /// and no control character. Nil otherwise; the caller then names the
+    /// place itself, never with the name it was given.
     static func safe(_ name: String) -> String? {
-        name
+        guard !name.isEmpty, name != ".", name != "..", !name.contains("/") else { return nil }
+        guard !name.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else { return nil }
+        return name
     }
 
-    /// Whether `url` lies below `base`, both resolved.
+    /// Whether `url` lies below `base`, both resolved (dot names and
+    /// links); `base` itself is not below itself. Asked before a removal.
     static func isInside(_ url: URL, _ base: URL) -> Bool {
-        true
+        let inner = url.standardizedFileURL.resolvingSymlinksInPath().path
+        let outer = base.standardizedFileURL.resolvingSymlinksInPath().path
+        let prefix = outer.hasSuffix("/") ? outer : outer + "/"
+        return inner.hasPrefix(prefix) && inner.count > prefix.count
     }
 }

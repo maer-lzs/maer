@@ -21,17 +21,27 @@ import OSLog
 /// is per item and may be missing.
 @MainActor
 final class LibriVoxImporter: ObservableObject {
-    /// The folder an import of book `bookId` downloads into, below `base`;
-    /// the import removes it when it ends. Pure.
+    /// The folder an import of book `bookId` downloads into, one name
+    /// directly below `base`; the import removes it when it ends. The id
+    /// comes from the catalog: one that is no single name (`PathComponent`)
+    /// names the folder by its hash. Before, an id with `..` or `/` led the
+    /// folder, and its removal, out of its place. Pure.
     nonisolated static func importFolder(bookId: String, in base: URL) -> URL {
-        base.appendingPathComponent("librivox-import-\(bookId)", isDirectory: true)
+        let name = PathComponent.safe("librivox-import-\(bookId)")
+            ?? "librivox-import-\(PodcastIdentity.stableHash(bookId))"
+        return base.appendingPathComponent(name, isDirectory: true)
     }
 
     /// The file name of section `index` (from 0) downloaded from `remote`;
     /// the import removes a file of that name before it moves the download
-    /// there. Pure.
+    /// there. The last component of an address decodes `%2F` into a
+    /// separator: a name that is no single name falls back to the number
+    /// and the extension. Pure.
     nonisolated static func sectionFileName(index: Int, remote: URL) -> String {
-        String(format: "%03d", index + 1) + "-" + remote.lastPathComponent
+        let number = String(format: "%03d", index + 1)
+        if let name = PathComponent.safe(number + "-" + remote.lastPathComponent) { return name }
+        let ext = PathComponent.safe(remote.pathExtension).map { "." + $0 } ?? ""
+        return number + ext
     }
 
     static let shared = LibriVoxImporter()
@@ -211,10 +221,13 @@ final class LibriVoxImporter: ObservableObject {
         }
 
         var files: [(filename: String, url: URL)] = []
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("librivox-import-\(book.id)", isDirectory: true)
+        let temporary = FileManager.default.temporaryDirectory
+        let tempDir = Self.importFolder(bookId: book.id, in: temporary)
         try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tempDir) }
+        defer {
+            // Removed only below the temporary folder, resolved.
+            if PathComponent.isInside(tempDir, temporary) { try? FileManager.default.removeItem(at: tempDir) }
+        }
 
         for (index, section) in sections.enumerated() {
             if Task.isCancelled { return }
@@ -222,8 +235,12 @@ final class LibriVoxImporter: ObservableObject {
             guard let remote = URL(string: section.listen_url ?? "") else { continue }
             do {
                 let (downloaded, _) = try await HTTP.download(from: remote, lane: .mass)
-                let name = String(format: "%03d", index + 1) + "-" + (remote.lastPathComponent)
+                let name = Self.sectionFileName(index: index, remote: remote)
                 let local = tempDir.appendingPathComponent(name)
+                guard PathComponent.isInside(local, tempDir) else {
+                    Logger.library.error("LIBRIVOX section file refused outside the import folder")
+                    continue
+                }
                 try? FileManager.default.removeItem(at: local)
                 try FileManager.default.moveItem(at: downloaded, to: local)
                 files.append((filename: name, url: local))
