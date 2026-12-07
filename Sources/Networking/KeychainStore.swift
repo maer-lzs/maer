@@ -152,14 +152,17 @@ nonisolated enum KeychainStore {
         // set (the sign-ins of the feeds travel as one block) would delete
         // it on the other devices. Such a listing answers nil, as a
         // keychain that cannot be listed does.
-        var out: [String: String] = [:]
-        var undecodable = 0
-        for (account, read) in listed(items, prefix: prefix) {
+        // The rule decides; the values are taken from the bytes, so no
+        // secret is revealed here beside the stock of the fence.
+        let undecodable = listed(items, prefix: prefix).values.filter { read in
             switch read {
-            case .value(let secret): out[account] = secret.reveal()
-            case .undecodable, .unreadable: undecodable += 1
-            case .missing: break
+            case .value, .missing: return false
+            case .undecodable, .unreadable: return true
             }
+        }.count
+        var out: [String: String] = [:]
+        for item in items where item.account.hasPrefix(prefix) {
+            if let data = item.data, let value = String(data: data, encoding: .utf8) { out[item.account] = value }
         }
         guard undecodable == 0 else {
             Logger.library.error("keychain listing holds \(undecodable) items that do not decode; read as not listable")
