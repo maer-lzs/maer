@@ -934,8 +934,33 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
 
     // MARK: - Progress (scrobble; playlist continue = local backups only)
 
+    /// Whether the books' stands were read by the listing of this call.
+    private var booksReadNow = false
+
+    /// A book's stand is the server's only when the books listing read in
+    /// the last `fetchAllProgress`; playlists and albums carry the local
+    /// fallback, which is always at hand. Before, a book without a listing
+    /// had no entry and was sent over, and one listed long ago counted as
+    /// the server's.
+    func progressKnown(itemId: String) async -> Bool {
+        booksReadNow || itemId.hasPrefix(Self.itemId(playlistId: "")) || cachedAlbumItems.contains { $0.id == itemId }
+    }
+
     func fetchAllProgress() async throws -> [String: BookProgress] {
         guard client != nil else { return [:] }
+        // The books' stands come from their listing: it is read now.
+        let booksViewId = AppStorageKeys.jellyfinBooksViewIdValue
+        if booksViewId.isEmpty {
+            booksReadNow = true
+        } else {
+            do {
+                _ = try await fetchLibraryItems(libraryId: Self.libraryId(booksViewId: booksViewId))
+                booksReadNow = true
+            } catch {
+                booksReadNow = false
+                Logger.music.notice("JELLYFIN book stands not read, queued book stands held: \(FailureReason.of(error), privacy: .public)")
+            }
+        }
         let playlists = (try? await allPlaylists()) ?? []
         var result: [String: BookProgress] = [:]
         for pl in playlists {

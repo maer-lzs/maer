@@ -33,6 +33,15 @@ extension SyncQueueStorage {
 protocol ProgressSyncAPI {
     func fetchAllProgress() async throws -> [String: BookProgress]
     func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws
+    /// Whether the last `fetchAllProgress` read the server's stand of
+    /// `itemId` now, so a missing entry means none on the server. A source
+    /// whose answer for a kind comes from an earlier listing says no while
+    /// that listing did not read.
+    func progressKnown(itemId: String) async -> Bool
+}
+
+extension ProgressSyncAPI {
+    func progressKnown(itemId: String) async -> Bool { true }
 }
 
 /// Which server answers for ONE queued title, and under which name.
@@ -557,6 +566,7 @@ final class SyncQueue {
                 queuedIsFinished: update.isFinished,
                 duration: update.duration,
                 server: serverProgress[itemId],
+                serverKnown: await apiClient.progressKnown(itemId: itemId),
                 tolerance: reconcileThreshold
             ) {
             case .drop:

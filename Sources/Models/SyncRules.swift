@@ -173,7 +173,10 @@ nonisolated enum SyncRules {
     /// write without a known duration sends no fraction, so the server keeps
     /// the old one while its time moves on. A finished update is a status
     /// decision and always goes out; without a server entry there is nothing
-    /// to overwrite.
+    /// to overwrite. A stand whose server entry was not read now
+    /// (`serverKnown` false: an entry from an earlier listing, or none
+    /// because the listing did not read) holds; before, it was sent over a
+    /// server nobody asked.
     static func queuedFate(
         queuedTime: Double,
         queuedIsFinished: Bool,
@@ -182,7 +185,9 @@ nonisolated enum SyncRules {
         serverKnown: Bool = true,
         tolerance: Double = 5
     ) -> QueuedFate {
-        guard !queuedIsFinished, let server else { return .send }
+        if queuedIsFinished { return .send }
+        guard serverKnown else { return .hold }
+        guard let server else { return .send }
         guard let serverTime = server.currentTime ?? (duration > 0 ? server.fraction * duration : nil)
         else { return .hold }
         return serverTime > queuedTime + tolerance ? .drop : .send
