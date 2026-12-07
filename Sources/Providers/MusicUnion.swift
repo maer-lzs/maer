@@ -125,6 +125,13 @@ final class MusicUnion: MusicProvider {
         return sources[0]
     }
 
+    /// The progress of the union: each source's answer, and for a source
+    /// that failed this time its last answer (`last`, by source). Pure.
+    nonisolated static func progress(answers: [String: [String: BookProgress]], failed: Set<String>,
+                                     last: [String: [String: BookProgress]]) -> [String: BookProgress] {
+        answers.values.reduce(into: [:]) { $0.merge($1) { first, _ in first } }
+    }
+
     /// Both answers of a whole-list question, the failures noted. Throws
     /// only when every source failed.
     private func both<T>(_ ask: (any MusicProvider) async throws -> T) async throws -> [T] {

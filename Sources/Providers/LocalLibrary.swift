@@ -18,6 +18,12 @@ import UIKit
 /// `local_library`.
 @MainActor
 final class LocalLibrary: ObservableObject {
+    /// The end of a chapter that starts at `start` and lasts `duration`
+    /// (a file's length, read from the file). Pure.
+    nonisolated static func chapterEnd(start: Double, duration: Double) -> Double {
+        start + duration
+    }
+
     static let shared = LocalLibrary(
         database: MaerDatabase.shared,
         audioDir: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]

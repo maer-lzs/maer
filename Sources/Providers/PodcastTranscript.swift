@@ -13,6 +13,16 @@ import OSLog
 /// panel idiom). Pure + tested; an unparseable document yields nil and the
 /// player entry simply stays away (no false affordance).
 nonisolated enum PodcastTranscript {
+    /// Whether a transcript address from a feed is fetched at all. Pure.
+    static func fetchable(_ url: URL) -> Bool {
+        true
+    }
+
+    /// Whether a transcript of `byteCount` bytes is read. Pure.
+    static func accepts(byteCount: Int) -> Bool {
+        true
+    }
+
     /// Whether an answer may stand for the rest of the session: a document
     /// the server sent (2xx, even one that does not parse) and a clean
     /// "there is none" (`StatusMeaning.isAbsence`). A transport failure, a

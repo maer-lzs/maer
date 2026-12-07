@@ -14,6 +14,14 @@ import OSLog
 /// downweighted). Already-subscribed excluded; cached.
 @MainActor
 final class PodcastRecommendationsStore: ObservableObject {
+    /// What a refresh does with its pool: `failedQueries` of its questions
+    /// did not answer, `held` results stand now, `sameRound`: no change of
+    /// language came while it ran. Whether it takes the pool and whether
+    /// it stamps it fresh. Pure.
+    nonisolated static func lands(failedQueries: Int, held: Int, sameRound: Bool) -> (take: Bool, stamp: Bool) {
+        (true, true)
+    }
+
     static let shared = PodcastRecommendationsStore()
     private init() {}
 
