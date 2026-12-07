@@ -138,10 +138,39 @@ struct ProviderStateTests {
     @Test("point 17: the import folder stays below its place, whatever the book's id")
     func theImportFolderStaysBelow() {
         let base = URL(fileURLWithPath: "/tmp/imports", isDirectory: true)
-        let folder = LibriVoxImporter.importFolder(bookId: "../../etc", in: base)
-        #expect(folder.standardized.path.hasPrefix(base.path + "/"), "the folder leaves its place: \(folder.standardized.path)")
-        #expect(!folder.lastPathComponent.contains("/") && !folder.lastPathComponent.contains(".."))
+        for id in ["../../etc", "../../../etc", "a/b"] {
+            let folder = LibriVoxImporter.importFolder(bookId: id, in: base)
+            #expect(folder.standardized.deletingLastPathComponent().path == base.standardized.path,
+                    "the folder of \(id.debugDescription) is not one name in its place: \(folder.standardized.path)")
+        }
         #expect(LibriVoxImporter.importFolder(bookId: "12345", in: base).lastPathComponent == "librivox-import-12345")
+    }
+
+    /// Package 6, point 17, the sibling measured with it: a section's file
+    /// name was the address's last component, which decodes `%2F` into a
+    /// separator (measured: `a%2F..%2F..%2Fevil.mp3` gives `a/../../evil.mp3`);
+    /// the import removes a file of that name before it moves the download.
+    @Test("point 17: a section's file name stays one name in the import folder, whatever its address")
+    func theSectionFileStaysInTheFolder() throws {
+        let hostile = try #require(URL(string: "https://archive.example/a%2F..%2F..%2Fevil.mp3"))
+        let name = LibriVoxImporter.sectionFileName(index: 0, remote: hostile)
+        #expect(!name.contains("/") && name != "." && name != ".." && !name.isEmpty,
+                "a section's file name leaves the import folder: \(name)")
+        let plain = try #require(URL(string: "https://archive.example/files/chapter_01.mp3"))
+        #expect(LibriVoxImporter.sectionFileName(index: 0, remote: plain) == "001-chapter_01.mp3")
+    }
+
+    @Test("the one rule of a path component: one name, never a separator, a dot name, nothing or a control character")
+    func aPathComponentIsOneName() {
+        #expect(PathComponent.safe("chapter_01.mp3") == "chapter_01.mp3")
+        #expect(PathComponent.safe("librivox-import-12345") == "librivox-import-12345")
+        for bad in ["", ".", "..", "a/b", "../x", "a\u{0}b", "a\nb", "a\u{7F}b", "/"] {
+            #expect(PathComponent.safe(bad) == nil, "\(bad.debugDescription) passes as one name")
+        }
+        let base = URL(fileURLWithPath: "/tmp/imports", isDirectory: true)
+        #expect(PathComponent.isInside(base.appendingPathComponent("a", isDirectory: true), base))
+        #expect(!PathComponent.isInside(base.appendingPathComponent("../b", isDirectory: true), base))
+        #expect(!PathComponent.isInside(base, base), "the folder itself is not below itself")
     }
 
     @Test("point 17: the import takes its folder by the rule and says a section without an address", .needsTheSources)

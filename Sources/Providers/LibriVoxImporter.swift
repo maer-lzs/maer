@@ -27,6 +27,13 @@ final class LibriVoxImporter: ObservableObject {
         base.appendingPathComponent("librivox-import-\(bookId)", isDirectory: true)
     }
 
+    /// The file name of section `index` (from 0) downloaded from `remote`;
+    /// the import removes a file of that name before it moves the download
+    /// there. Pure.
+    nonisolated static func sectionFileName(index: Int, remote: URL) -> String {
+        String(format: "%03d", index + 1) + "-" + remote.lastPathComponent
+    }
+
     static let shared = LibriVoxImporter()
     private init() {}
 
