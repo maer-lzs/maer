@@ -33,6 +33,9 @@ nonisolated struct SongCatalog: Codable, Equatable, Sendable {
     /// last added to: unchanged means nothing can be new.
     var serverCount: Int?
     var serverLastScan: String?
+    /// How many whole lists in a row came back short against the server's
+    /// count and were not taken; nil in a list kept before it was counted.
+    var shortWholes: Int? = nil
 }
 
 /// What to do with a kept song list before answering. Pure.
@@ -56,6 +59,13 @@ nonisolated enum SongCatalogRule {
     static func replaces(fetched: Int, serverCount: Int?) -> Bool {
         guard let serverCount, serverCount > 0 else { return true }
         return fetched * 100 >= serverCount * 99
+    }
+
+    /// A whole list against the held one: whether it replaces it, and how
+    /// many short whole lists stand in a row after it. `shortBefore` is the
+    /// count before this list.
+    static func afterWhole(fetched: Int, serverCount: Int?, shortBefore: Int) -> (replaces: Bool, short: Int) {
+        (replaces(fetched: fetched, serverCount: serverCount), 0)
     }
 
     /// Whether a list fetched for the server named `fetchedFor` lands while

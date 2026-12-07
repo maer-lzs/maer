@@ -90,6 +90,30 @@ struct ProviderStateTests {
         #expect(!SongCatalogRule.replaces(fetched: 400, serverCount: 1000), "a page that broke off short replaced the catalog")
     }
 
+    /// Point 12, the decision on it: the hundredth stands, but not for ever.
+    /// A server whose search always gives less than its count kept its old
+    /// list for good; after three short whole lists in a row the new one is
+    /// taken, and a full list counts again from nothing.
+    @Test("point 12: three short whole lists in a row replace the held one, a full list counts from nothing")
+    func threeShortListsInARowReplace() {
+        let short = (fetched: 900, count: 1000)
+        let first = SongCatalogRule.afterWhole(fetched: short.fetched, serverCount: short.count, shortBefore: 0)
+        #expect(first.replaces == false && first.short == 1, "the first short list: \(first)")
+        let second = SongCatalogRule.afterWhole(fetched: short.fetched, serverCount: short.count, shortBefore: 1)
+        #expect(second.replaces == false && second.short == 2, "the second short list: \(second)")
+        let third = SongCatalogRule.afterWhole(fetched: short.fetched, serverCount: short.count, shortBefore: 2)
+        #expect(third.replaces && third.short == 0, "the third short list in a row is not taken: \(third)")
+        let full = SongCatalogRule.afterWhole(fetched: 1000, serverCount: 1000, shortBefore: 2)
+        #expect(full.replaces && full.short == 0, "a full list does not count from nothing: \(full)")
+    }
+
+    @Test("point 12: the catalog counts its short whole lists by the rule and keeps the count", .needsTheSources)
+    func theCatalogCountsItsShortLists() throws {
+        let subsonic = try source("Sources/Providers/SubsonicProvider.swift")
+        #expect(subsonic.contains("SongCatalogRule.afterWhole(") && subsonic.contains("shortWholes"),
+                "the catalog keeps a short list's refusal without counting it")
+    }
+
     @Test("point 13: a catalog lands only under the server it was fetched for")
     func aCatalogLandsUnderItsServer() {
         #expect(SongCatalogRule.lands(fetchedFor: "a", current: "a"))
