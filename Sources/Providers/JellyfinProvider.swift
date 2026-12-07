@@ -299,6 +299,15 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             Logger.music.notice("jellyfin libraries not readable, keeping the last known answer")
             return
         }
+        // The client changed while it asked: its answer is not the new
+        // server's, and the run for the new client found the latch and
+        // returned, so it asks again once this one ends. Before, the old
+        // client's books library was written for the new server.
+        guard self.client === client else {
+            Logger.music.notice("jellyfin libraries answer of a former client not kept, asked again")
+            Task { await self.refreshKnownLibraries() }
+            return
+        }
         let booksViewId = Self.booksView(in: views)?.id ?? ""
         guard booksViewId != AppStorageKeys.jellyfinBooksViewIdValue else { return }
         AppStorageKeys.jellyfinBooksViewIdValue = booksViewId
