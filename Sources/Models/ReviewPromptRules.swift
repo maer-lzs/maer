@@ -29,8 +29,9 @@ nonisolated enum ReviewPromptRules {
     /// Whether the end of an item marks the prompt as due. Only a book or a
     /// podcast episode heard to its natural end does; the end of a chapter
     /// played as an entry ends no book.
-    static func marksDue(family: MediaFamily, endedAsEntry: Bool) -> Bool {
+    static func marksDue(itemId: String, markedForm: ProgressMark.StartedForm?, endedAsEntry: Bool) -> Bool {
         guard !endedAsEntry else { return false }
+        let family = MediaFamily.of(itemId)
         return family == .book || family == .podcast
     }
 

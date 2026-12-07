@@ -16,8 +16,8 @@ enum ReviewPromptBook {
 
     /// The natural end of an item. Marks the prompt as due when the rule
     /// says so; nothing is shown here, in the background or in the car.
-    static func noteNaturalEnd(itemId: String, endedAsEntry: Bool) {
-        guard ReviewPromptRules.marksDue(family: MediaFamily.of(itemId), endedAsEntry: endedAsEntry) else { return }
+    static func noteNaturalEnd(itemId: String, markedForm: ProgressMark.StartedForm?, endedAsEntry: Bool) {
+        guard ReviewPromptRules.marksDue(itemId: itemId, markedForm: markedForm, endedAsEntry: endedAsEntry) else { return }
         AppStorageKeys.reviewPromptIsDue = true
     }
 
