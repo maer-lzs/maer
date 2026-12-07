@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import Synchronization
 @testable import Maer
 
 /// Package 7, points 1 to 9: models that overflow, or write over what they
@@ -60,13 +61,77 @@ struct ModelsKeepTests {
 
     @Test("points 3 and 4: the device ids and the stock owner ask the rule", .needsTheSources)
     func theNamesAskTheRule() throws {
-        let keys = try source("Sources/Models/AppStorageKeys.swift")
+        let keys = try source("Sources/Networking/AppStorageKeys+Identity.swift")
         for head in ["static var gpodderDeviceIdValue: String", "static var jellyfinDeviceIdValue: String"] {
             let start = try #require(keys.range(of: head), "\(head) is gone")
-            #expect(keys[start.upperBound...].prefix(600).contains("StoredIdentity.decide("), "\(head) makes a new id when it reads none")
+            #expect(keys[start.upperBound...].prefix(600).contains("StoredIdentity.resolve("), "\(head) makes a new id when it reads none")
         }
-        #expect(try source("Sources/Models/StockOwner.swift").contains("StoredIdentity.decide("),
+        #expect(try source("Sources/Models/StockOwner.swift").contains("StoredIdentity.settled("),
                 "the stock owner is written when it reads none")
+        let followers = try source("Sources/Networking/AccessFollowers.swift")
+        #expect(followers.contains("StockOwner.read(in: defaults, shelf: shelf) == .none"),
+                "an owner that is held is taken as none at enrolling")
+        #expect(followers.contains("if read == .held {"), "a held owner judges a change of account")
+    }
+
+    /// A keychain of the witness's own.
+    final class Shelf: Sendable {
+        let items = Mutex<[String: String]>([:])
+        let readable = Mutex(true)
+        var shelf: IdentityShelf {
+            IdentityShelf(read: { key in
+                guard self.readable.withLock({ $0 }) else { return .unreadable }
+                return self.items.withLock { $0[key] }.map { .value($0) } ?? .missing
+            }, write: { value, key in
+                self.items.withLock { $0[key] = value }
+                return true
+            })
+        }
+    }
+
+    @Test("points 3 and 4: a name only in the keychain comes back, a name nowhere readable is held, a new one goes to both places")
+    func theSecondPlaceKeepsTheName() throws {
+        let (defaults, name) = try suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let kept = Shelf()
+        func resolve() -> String? {
+            StoredIdentity.resolve(defaultsKey: "id", shelfKey: "id", label: "witness",
+                                   defaults: defaults, shelf: kept.shelf) { "new" }
+        }
+        kept.readable.withLock { $0 = false }
+        #expect(resolve() == nil, "a name was made while nothing reads")
+        #expect(defaults.object(forKey: "id") == nil, "a held name wrote the defaults")
+        kept.readable.withLock { $0 = true }
+        kept.items.withLock { $0["id"] = "k" }
+        #expect(resolve() == "k", "the keychain's name did not come back")
+        #expect(defaults.string(forKey: "id") == "k")
+        // Data: a number would read as text (`string(forKey:)` turns it into one).
+        defaults.set(Data([7]), forKey: "id")
+        kept.items.withLock { $0 = [:] }
+        #expect(resolve() == nil, "a value that is no text was made new")
+        #expect(defaults.data(forKey: "id") == Data([7]))
+        defaults.removeObject(forKey: "id")
+        #expect(resolve() == "new")
+        #expect(kept.items.withLock { $0["id"] } == "new", "a new name is not kept in the keychain")
+        defaults.set("old", forKey: "id")
+        _ = resolve()
+        #expect(kept.items.withLock { $0["id"] } == "old", "a name of the defaults does not reach the keychain")
+    }
+
+    @Test("point 3: an owner that does not read is held, never none; a store of its own has no keychain")
+    func aHeldOwnerIsNotNone() throws {
+        let (defaults, name) = try suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let kept = Shelf()
+        kept.readable.withLock { $0 = false }
+        #expect(StockOwner.read(in: defaults, shelf: kept.shelf) == .held)
+        kept.readable.withLock { $0 = true }
+        #expect(StockOwner.read(in: defaults, shelf: kept.shelf) == .none)
+        StockOwner.setOwner("scope-a", in: defaults, shelf: kept.shelf)
+        defaults.removeObject(forKey: StockOwner.key)
+        #expect(StockOwner.read(in: defaults, shelf: kept.shelf) == .owner("scope-a"), "the owner in the keychain is lost")
+        #expect(AppStorageKeys.identityShelf(for: defaults).read(StoredIdentity.ShelfKey.stockOwner) == .missing,
+                "a store of its own reaches the device's keychain")
     }
 
     @Test("point 5: marks that do not read are not written over")

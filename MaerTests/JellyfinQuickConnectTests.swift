@@ -172,7 +172,7 @@ struct JellyfinQuickConnectTests {
         AppStorageKeys.jellyfinUsernameValue = "someone-else"
         AppStorageKeys.setJellyfinPassword("passwort-des-anderen")
         AppStorageKeys.setJellyfinToken("")
-        let client = JellyfinProvider.quickConnectClient(address: server.address)
+        let client = try #require(JellyfinProvider.quickConnectClient(address: server.address))
         let start = try await client.quickConnectStart()
         _ = await client.quickConnectAnswer(secret: start.secret)
         let failure = await JellyfinProvider.finishQuickConnect(client: client, secret: start.secret) { user in

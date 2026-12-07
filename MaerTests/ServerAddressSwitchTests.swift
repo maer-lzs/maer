@@ -248,11 +248,11 @@ struct ServerAddressSwitchTests {
         AppStorageKeys.jellyfinUsernameValue = "hoerer"
         AppStorageKeys.setJellyfinToken("token-of-a")
         AppStorageKeys.jellyfinUserIdValue = "user-of-a"
-        let before = try #require(JellyfinProvider.storedClient().imageURL(itemId: "x", maxWidth: 80))
+        let before = try #require(JellyfinProvider.storedClient()?.imageURL(itemId: "x", maxWidth: 80))
         #expect(before.absoluteString.contains("token-of-a"), "the precondition: the client of A carries its token")
 
         saveJellyfin("https://jf.b.example")
-        let client = JellyfinProvider.storedClient()
+        let client = try #require(JellyfinProvider.storedClient())
         #expect(client.imageURL(itemId: "x", maxWidth: 80) == nil, "an image address of B with the token of A")
         #expect(client.streamURL(songId: "x") == nil, "a stream address of B with the token of A")
         #expect((AppStorageKeys.jellyfinStoredToken == nil) && AppStorageKeys.jellyfinUserIdValue.isEmpty,
@@ -269,31 +269,31 @@ struct ServerAddressSwitchTests {
         AppStorageKeys.jellyfinUserIdValue = "user-of-a"
 
         saveJellyfin("https://jf.a.example")
-        let image = try #require(JellyfinProvider.storedClient().imageURL(itemId: "x", maxWidth: 80))
+        let image = try #require(JellyfinProvider.storedClient()?.imageURL(itemId: "x", maxWidth: 80))
         #expect(image.host == "jf.a.example" && image.absoluteString.contains("token-of-a"))
         #expect(AppStorageKeys.jellyfinStoredToken == "token-of-a" && AppStorageKeys.jellyfinUserIdValue == "user-of-a")
     }
 
     @Test("Jellyfin: the callback of a client of A writes nothing after the switch, at the same server it does")
-    func aFormerClientKeepsNothingAfterTheSwitch() {
+    func aFormerClientKeepsNothingAfterTheSwitch() throws {
         let stand = JellyfinStand()
         defer { stand.restore() }
         AppStorageKeys.jellyfinServerURLValue = "https://jf.a.example"
         AppStorageKeys.jellyfinUsernameValue = "hoerer"
         AppStorageKeys.setJellyfinToken("token-of-a")
         AppStorageKeys.jellyfinUserIdValue = "user-of-a"
-        let former = JellyfinProvider.storedClient()
+        let former = try #require(JellyfinProvider.storedClient())
 
         saveJellyfin("https://jf.b.example")
         // The client of A signs in anew at A while a task still runs.
         former.onTokenRefresh?("fresh-token-of-a", "user-of-a")
         #expect((AppStorageKeys.jellyfinStoredToken == nil) && AppStorageKeys.jellyfinUserIdValue.isEmpty,
                 "the fresh access of A was stored after the switch")
-        #expect(JellyfinProvider.storedClient().imageURL(itemId: "x", maxWidth: 80) == nil,
+        #expect(try #require(JellyfinProvider.storedClient()).imageURL(itemId: "x", maxWidth: 80) == nil,
                 "the next client of B carries the access of A")
 
         // The current server's own fresh sign-in is kept.
-        let current = JellyfinProvider.storedClient()
+        let current = try #require(JellyfinProvider.storedClient())
         current.onTokenRefresh?("token-of-b", "user-of-b")
         #expect(AppStorageKeys.jellyfinStoredToken == "token-of-b" && AppStorageKeys.jellyfinUserIdValue == "user-of-b")
     }

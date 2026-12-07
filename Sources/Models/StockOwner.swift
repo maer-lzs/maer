@@ -36,11 +36,38 @@ nonisolated enum StockOwner {
         return owner == now ? .none : .switched(from: owner, to: now)
     }
 
-    static func owner(in defaults: UserDefaults) -> String? {
-        defaults.string(forKey: key)
+    /// What the device knows of the owner now.
+    enum Read: Equatable {
+        case owner(String)
+        /// No owner in either place: the next sign-in takes the stock.
+        case none
+        /// Nothing reads now (before the first unlock, or a value that is no
+        /// text): no owner is written and no switch is judged.
+        case held
     }
 
-    static func setOwner(_ scope: String, in defaults: UserDefaults) {
-        defaults.set(scope, forKey: key)
+    /// The owner, also from its second place in the keychain
+    /// (`StoredIdentity`); before, a nil read made the signed-in account the
+    /// owner without a switch. The shelf comes from the caller
+    /// (`AppStorageKeys.identityShelf(for:)`, beside the keychain).
+    static func read(in defaults: UserDefaults, shelf: IdentityShelf) -> Read {
+        switch StoredIdentity.settled(defaultsKey: key, shelfKey: StoredIdentity.ShelfKey.stockOwner, label: "stock owner",
+                                      defaults: defaults, shelf: shelf) {
+        case .use(let owner), .restore(let owner): return .owner(owner)
+        case .hold: return .held
+        case .create: return .none
+        }
+    }
+
+    /// The owner, nil when there is none or it is held; for the callers
+    /// that only name the former owner.
+    static func owner(in defaults: UserDefaults, shelf: IdentityShelf) -> String? {
+        if case .owner(let owner) = read(in: defaults, shelf: shelf) { return owner }
+        return nil
+    }
+
+    static func setOwner(_ scope: String, in defaults: UserDefaults, shelf: IdentityShelf) {
+        StoredIdentity.store(scope, defaultsKey: key, shelfKey: StoredIdentity.ShelfKey.stockOwner,
+                             defaults: defaults, shelf: shelf)
     }
 }

@@ -110,6 +110,7 @@ struct SecretRevealFenceTests {
     /// The files that take a secret out, with the count and the reason.
     nonisolated static let stock: [String: (count: Int, reason: String)] = [
         "APIClient.swift": (2, "the Audiobookshelf token in the Bearer header and in the media addresses"),
+        "AppStorageKeys+Identity.swift": (1, "a device id or the stock owner read back from the keychain, which hands every item out as a secret"),
         "AuthViewModel.swift": (4, "the stored server address read three times, and the token into the keychain after a sign-in"),
         "DeviceLinkCodeStore.swift": (1, "the code of the device link, checked and handed on"),
         "FeedAuthBlock.swift": (2, "the password of a private feed into the sealed block and into its keychain line"),

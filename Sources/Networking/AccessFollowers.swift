@@ -117,16 +117,21 @@ final class AccessRegister {
          onSwitch: @escaping () -> Void = {}) {
         self.identity = identity
         self.defaults = defaults
+        self.shelf = AppStorageKeys.identityShelf(for: defaults)
         self.onSwitch = onSwitch
     }
+
+    /// The owner's second place, the keychain only for the app's own store.
+    private let shelf: IdentityShelf
 
     func enroll<Follower: AccessFollower>(_ follower: Follower) -> Follower {
         entries.removeAll { $0.follower == nil || $0.follower === follower }
         entries.append(Entry(follower: follower))
         // A device signed in before the owner was kept: its stock is the
-        // account's it is signed in with, no switch.
-        if StockOwner.owner(in: defaults) == nil, let now = identity() {
-            StockOwner.setOwner(now, in: defaults)
+        // account's it is signed in with, no switch. Only when no owner is
+        // kept in either place: an owner that does not read now is held.
+        if StockOwner.read(in: defaults, shelf: shelf) == .none, let now = identity() {
+            StockOwner.setOwner(now, in: defaults, shelf: shelf)
         }
         return follower
     }
@@ -145,14 +150,22 @@ final class AccessRegister {
         let now = identity()
         let signedIn = now != nil
         // Against the stock's owner, not against the last account seen:
-        // A, signed out, then B is a switch too.
-        let previous = StockOwner.owner(in: defaults)
+        // A, signed out, then B is a switch too. An owner that does not read
+        // now judges nothing: the stock of A would go to B without a switch.
+        // The access is unreadable then as well, and the restart at the
+        // first unlock follows again.
+        let read = StockOwner.read(in: defaults, shelf: shelf)
+        if read == .held {
+            Logger.library.notice("MAERSYNC access change held by=\(caller, privacy: .public): the stock owner reads nowhere now")
+            return
+        }
+        let previous: String? = if case .owner(let owner) = read { owner } else { nil }
         let change = StockOwner.change(owner: previous, now: now)
         let identityChanged = (restart && signedIn) || change.isSwitch
         // Before the stock moves: the stand of what plays lands in the
         // account it was played in, and nothing of it reaches the next.
         if change.isSwitch { onSwitch() }
-        if let now { StockOwner.setOwner(now, in: defaults) }
+        if let now { StockOwner.setOwner(now, in: defaults, shelf: shelf) }
         // The stock follows the account before any carrier starts again,
         // with the sync switch off as well; in the order the runners
         // enrolled, the subscriptions inside the choices, before them.
@@ -168,7 +181,7 @@ final class AccessRegister {
     /// An accepted key change names the same account: the stock moves
     /// with it, no switch.
     func carry(to scope: String) {
-        StockOwner.setOwner(scope, in: defaults)
+        StockOwner.setOwner(scope, in: defaults, shelf: shelf)
     }
 }
 

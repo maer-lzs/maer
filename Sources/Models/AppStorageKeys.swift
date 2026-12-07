@@ -207,13 +207,8 @@ nonisolated enum AppStorageKeys {
         return KeychainStore.save(value, forKey: KeychainKey.gpodderPassword)
     }
 
-    /// Stable device id for gpodder sync (created once, then fixed).
-    static var gpodderDeviceIdValue: String {
-        if let id = UserDefaults.standard.string(forKey: "gpodderDeviceId"), !id.isEmpty { return id }
-        let id = "maer-" + UUID().uuidString.prefix(8).lowercased()
-        UserDefaults.standard.set(id, forKey: "gpodderDeviceId")
-        return id
-    }
+    // The gpodder device id stands with the keychain's side of the door
+    // (`AppStorageKeys+Identity.swift`, Networking).
 
     static var gpodderConfigured: Bool {
         !gpodderServerURLValue.isEmpty && !gpodderUsernameValue.isEmpty && !(gpodderStoredPassword?.isEmpty ?? true)
@@ -309,13 +304,8 @@ nonisolated enum AppStorageKeys {
         get { UserDefaults.standard.string(forKey: jellyfinUserId) ?? "" }
         set { UserDefaults.standard.set(newValue, forKey: jellyfinUserId) }
     }
-    /// Stable per-install device id (Jellyfin session identity).
-    static var jellyfinDeviceIdValue: String {
-        if let existing = UserDefaults.standard.string(forKey: jellyfinDeviceId) { return existing }
-        let fresh = UUID().uuidString
-        UserDefaults.standard.set(fresh, forKey: jellyfinDeviceId)
-        return fresh
-    }
+    // The Jellyfin device id stands with the keychain's side of the door
+    // (`AppStorageKeys+Identity.swift`, Networking).
     /// Password + access token → keychain (credentials, never UserDefaults).
     /// Read as secrets, nil when none is stored.
     static var jellyfinStoredPassword: Secret? {

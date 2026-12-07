@@ -94,16 +94,18 @@ final class GPodderSync {
         return String(localized: "Please fill in server, username and password.")
     }
 
-    /// Build the config from the stored credentials (nil if incomplete).
+    /// Build the config from the stored credentials (nil if incomplete, or
+    /// while the device id reads nowhere).
     private var config: GPodderConfig? {
         guard AppStorageKeys.gpodderConfigured,
               let url = Self.baseURL(from: AppStorageKeys.gpodderServerURLValue),
-              let password = AppStorageKeys.gpodderStoredPassword else { return nil }
+              let password = AppStorageKeys.gpodderStoredPassword,
+              let deviceId = AppStorageKeys.gpodderDeviceIdValue else { return nil }
         return GPodderConfig(
             baseURL: url,
             username: AppStorageKeys.gpodderUsernameValue,
             password: password,
-            deviceId: AppStorageKeys.gpodderDeviceIdValue
+            deviceId: deviceId
         )
     }
 

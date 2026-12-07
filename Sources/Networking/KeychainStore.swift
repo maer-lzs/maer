@@ -233,6 +233,8 @@ nonisolated enum KeychainKey {
     static let jellyfinPassword = "jellyfinPassword"
     static let jellyfinToken = "jellyfinToken"
     static let maerSyncToken = "maerSyncToken"
+    // The second places of the names this device keeps for itself stand
+    // beside their rule (`StoredIdentity.ShelfKey`).
 }
 
 /// Whether a failure of a key is the first in this run: the line is

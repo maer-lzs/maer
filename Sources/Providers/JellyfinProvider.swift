@@ -176,10 +176,12 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     }
 
     /// A client for a Quick Connect sign-in at `address`: no user, no
-    /// password, no token of the stored account.
-    static func quickConnectClient(address: String) -> JellyfinClient {
-        JellyfinClient(serverURL: address, username: "", password: nil,
-                       deviceId: AppStorageKeys.jellyfinDeviceIdValue, accessToken: nil, userId: nil)
+    /// password, no token of the stored account. Nil while the device id
+    /// reads nowhere.
+    static func quickConnectClient(address: String) -> JellyfinClient? {
+        guard let deviceId = AppStorageKeys.jellyfinDeviceIdValue else { return nil }
+        return JellyfinClient(serverURL: address, username: "", password: nil,
+                              deviceId: deviceId, accessToken: nil, userId: nil)
     }
 
     /// Trades an approved Quick Connect secret and keeps the account. The
@@ -233,15 +235,17 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     /// the access the server handed out, if any is kept. A fresh sign-in is
     /// kept only while its server is still the stored one: a client of the
     /// former server lives on in running tasks after a switch, and the
-    /// access it gets there must not reach the next client.
-    static func storedClient() -> JellyfinClient {
+    /// access it gets there must not reach the next client. Nil while the
+    /// device id reads nowhere: a new one would be a new device.
+    static func storedClient() -> JellyfinClient? {
+        guard let deviceId = AppStorageKeys.jellyfinDeviceIdValue else { return nil }
         let builtFor = AppStorageKeys.jellyfinServerURLValue
         let builtUser = AppStorageKeys.jellyfinUsernameValue
         let client = JellyfinClient(
             serverURL: builtFor,
             username: builtUser,
             password: AppStorageKeys.jellyfinStoredPassword,
-            deviceId: AppStorageKeys.jellyfinDeviceIdValue,
+            deviceId: deviceId,
             accessToken: AppStorageKeys.jellyfinStoredToken.flatMap { $0.isEmpty ? nil : $0 },
             userId: AppStorageKeys.jellyfinUserIdValue.isEmpty ? nil : AppStorageKeys.jellyfinUserIdValue,
             passwordUnknown: KeychainStore.read(forKey: KeychainKey.jellyfinPassword) == .unreadable,
@@ -274,9 +278,13 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         if accessUnknown {
             client = nil
             Logger.music.notice("JELLYFIN sign-in unreadable until the device is unlocked: no client, nothing asked")
-        } else if configured {
-            let client = Self.storedClient()
+        } else if configured, let client = Self.storedClient() {
             self.client = client
+        } else if configured {
+            // The device id reads nowhere yet: held like an unreadable sign-in.
+            accessUnknown = true
+            client = nil
+            Logger.music.notice("JELLYFIN device id unreadable until the device is unlocked: no client, nothing asked")
         } else {
             client = nil
         }

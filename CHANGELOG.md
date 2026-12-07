@@ -29,6 +29,12 @@ episode that was not there before counts as new.
 failed later. The service page now says at once to enter the address of
 the service without a path.
 
+**Your device stays one device for gpodder and Jellyfin.** When the
+app started before the device was unlocked, it could give itself a new
+name, and the server listed the same iPhone twice. The name is now kept
+a second time on the device and is never made new while it cannot be
+read. Which account owns what you heard is kept the same way.
+
 **Wikimedia off means off for artist pictures too.** With Wikidata and
 Wikimedia Commons turned off under network services, artist pictures
 still asked Wikidata. They now look nowhere while the source is off.

@@ -194,7 +194,8 @@ extension ShelfLog {
     /// device's stock owner; signed out, it stays with the stock.
     func followAtStart() {
         guard let scope = identity() else { return }
-        follow(owner: scope, previous: StockOwner.owner(in: .standard))
+        follow(owner: scope, previous: StockOwner.owner(in: .standard,
+                                                        shelf: AppStorageKeys.identityShelf(for: .standard)))
     }
 
     /// The log follows a change of account at the moment of the change.
