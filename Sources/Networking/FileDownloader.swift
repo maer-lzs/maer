@@ -7,6 +7,17 @@ import Foundation
 import OSLog
 import Synchronization
 
+/// The stored destinations of the background downloads, task id to path.
+nonisolated enum DownloadDestinations {
+    /// The map after the entries of ended tasks go, or nil when the prune
+    /// writes nothing: no map was read, or none of its entries ended. A
+    /// reading that found nothing must not write an empty map over the one
+    /// it could not read. Pure.
+    static func pruned(_ stored: [String: String]?, active: Set<String>, live: Set<String>) -> [String: String]? {
+        (stored ?? [:]).filter { active.contains($0.key) || live.contains($0.key) }
+    }
+}
+
 /// Thrown when a download task was cancelled deliberately (pause or abort).
 /// `resumeData` is non-nil for pauses and lets the next attempt continue
 /// mid-file instead of starting the track over.

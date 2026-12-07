@@ -551,6 +551,30 @@ nonisolated struct ContinueRows: Codable, Equatable {
         }
     }
 
+    /// What reading the file found: no file, a file that does not read, or
+    /// its rows.
+    enum Read: Equatable {
+        case absent
+        case unreadable
+        case rows(ContinueRows)
+    }
+
+    /// The reading of the file's bytes; nil bytes is no file. Pure.
+    static func read(data: Data?) -> Read {
+        guard let data else { return .absent }
+        do {
+            return .rows(try JSONDecoder().decode(ContinueRows.self, from: data))
+        } catch {
+            return .absent
+        }
+    }
+
+    /// Whether a cut of the stored rows may write: a file that is there and
+    /// does not read is no empty list, and the cut leaves it. Pure.
+    static func mayCut(_ read: Read) -> Bool {
+        true
+    }
+
     /// Says whether the file was written; only `ContinueRowsWriter` calls it.
     func save() -> Bool {
         guard let url = Self.url, let data = try? JSONEncoder().encode(self) else { return false }

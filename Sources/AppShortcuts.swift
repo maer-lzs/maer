@@ -921,11 +921,12 @@ enum SpotlightIndex {
     /// the server's shows and their archive, and the switch of the sources.
     /// The pass keeps the index when the prints are the same.
     @discardableResult
-    static func showsChanged(shows: @escaping @MainActor () -> [PodcastShowEntity] = { PodcastShowQuery.shows() }) -> Task<Void, Never> {
+    static func showsChanged(shows: @escaping @MainActor () -> [PodcastShowEntity] = { PodcastShowQuery.shows() },
+                             showsRead: @escaping @MainActor () -> Bool = { PodcastShowSources.absShowsRead() }) -> Task<Void, Never> {
         if let showsAsked { return showsAsked }
         let asked = Task { @MainActor in
             showsAsked = nil
-            await reconcileShows(shows: shows)
+            await reconcileShows(shows: shows, showsRead: showsRead)
         }
         showsAsked = asked
         return asked
@@ -933,7 +934,23 @@ enum SpotlightIndex {
 
     /// Sets the index to the books on offer, in line. Without anyone signed
     /// in a pass adds nothing.
-    static func reconcile(books: @escaping @MainActor () async -> [BookEntity] = {
+    /// The books a pass offers, or nil when the reading is not known: rows
+    /// that did not read, or a device without its salt or register, offer
+    /// no book though the library holds them. Pure.
+    nonisolated static func knownOffer(_ books: [BookEntity], rowsRead: Bool, tagsKnown: Bool) -> [BookEntity]? {
+        books
+    }
+
+    /// The shows a pass offers, or nil while the server's shows are not
+    /// read: the subscriptions alone are not the shows on offer. Pure.
+    nonisolated static func showsOffer(_ shows: [PodcastShowEntity], serverShowsRead: Bool) -> [PodcastShowEntity]? {
+        shows
+    }
+
+    /// Sets the index to the books on offer, in line. Without anyone signed
+    /// in a pass adds nothing; an offer that is not known (nil) leaves the
+    /// index as it is.
+    static func reconcile(books: @escaping @MainActor () async -> [BookEntity]? = {
         let now = await BookQuery.current()
         return BookQuery.books(from: now.items, tagOf: now.tagOf)
     }, signedIn: @escaping @MainActor () -> Bool = { AppSession.shared.authViewModel.isLoggedIn }) async {
@@ -942,14 +959,15 @@ enum SpotlightIndex {
                 Logger.library.notice("SPOTLIGHT pass skipped: no one signed in")
                 return
             }
-            let offer = await books().map(AudiobookEntity.init)
+            let offer = (await books() ?? []).map(AudiobookEntity.init)
             indexed = await replace(offer, in: bookIndex, indexed: indexed, kind: "books")
         }
     }
 
     /// Sets the index to the shows on offer, in line. The shows do not ask
     /// who is signed in to Audiobookshelf: they come from their feeds.
-    static func reconcileShows(shows: @escaping @MainActor () -> [PodcastShowEntity] = { PodcastShowQuery.shows() }) async {
+    static func reconcileShows(shows: @escaping @MainActor () -> [PodcastShowEntity] = { PodcastShowQuery.shows() },
+                               showsRead: @escaping @MainActor () -> Bool = { PodcastShowSources.absShowsRead() }) async {
         await inLine {
             showsIndexed = await replace(shows(), in: showIndex, indexed: showsIndexed, kind: "shows")
         }

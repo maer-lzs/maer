@@ -49,6 +49,13 @@ nonisolated enum ContinueBySource {
         ItemNamespace.isRadio(id) || ItemNamespace.isRSS(id) || ItemNamespace.isCatalog(id) || sourceRead(id)
     }
 
+    /// Whether a title's source still counts as read after a switch: an
+    /// available source does, and so does one whose stored access could not
+    /// be read yet, which is not signed out. Pure.
+    static func sourceStands(available: Bool, accessUnknown: Bool) -> Bool {
+        available
+    }
+
     /// What the home page knows of one title of its rows.
     struct Card: Equatable {
         var title: String

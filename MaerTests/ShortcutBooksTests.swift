@@ -761,12 +761,12 @@ struct ShortcutBooksTests {
 
         var name = "Eins"
         let offer: @MainActor () -> [PodcastShowEntity] = { [PodcastShowEntity(id: "s1", title: name)] }
-        await SpotlightIndex.reconcileShows(shows: { [] })
+        await SpotlightIndex.reconcileShows(shows: { [] }, showsRead: { true })
         shows.calls = []
-        await SpotlightIndex.reconcileShows(shows: offer)
-        await SpotlightIndex.reconcileShows(shows: offer)
+        await SpotlightIndex.reconcileShows(shows: offer, showsRead: { true })
+        await SpotlightIndex.reconcileShows(shows: offer, showsRead: { true })
         name = "Eins neu"
-        await SpotlightIndex.reconcileShows(shows: offer)
+        await SpotlightIndex.reconcileShows(shows: offer, showsRead: { true })
         #expect(shows.calls == ["remove", "add Eins", "remove", "add Eins neu"], "\(shows.calls)")
     }
 
@@ -790,7 +790,7 @@ struct ShortcutBooksTests {
         var absShows: [PodcastShow] = []
         let offer: @MainActor () -> [PodcastShowEntity] = { PodcastShowQuery.offer(PodcastShowMerge.merge(abs: absShows, rss: [feed])) }
 
-        await SpotlightIndex.reconcileShows(shows: { [] })
+        await SpotlightIndex.reconcileShows(shows: { [] }, showsRead: { true })
         shows.calls = []
         await SpotlightIndex.showsChanged(shows: offer).value
         #expect(shows.calls == ["remove", "add k1"], "before the server's shows are read the feed stands: \(shows.calls)")
@@ -821,14 +821,14 @@ struct ShortcutBooksTests {
         var offer = [PodcastShowEntity(id: "s1", title: "Eins"), PodcastShowEntity(id: "s2", title: "Zwei")]
         let current: @MainActor () -> [PodcastShowEntity] = { offer }
 
-        await SpotlightIndex.reconcileShows(shows: { [] })
+        await SpotlightIndex.reconcileShows(shows: { [] }, showsRead: { true })
         shows.calls = []
-        await SpotlightIndex.reconcileShows(shows: current)
+        await SpotlightIndex.reconcileShows(shows: current, showsRead: { true })
         #expect(shows.calls == ["remove", "add s1,s2"], "the shows on offer replace their index")
-        await SpotlightIndex.reconcileShows(shows: current)
+        await SpotlightIndex.reconcileShows(shows: current, showsRead: { true })
         #expect(shows.calls == ["remove", "add s1,s2"], "the same shows change nothing")
         offer = [offer[1]]
-        await SpotlightIndex.reconcileShows(shows: current)
+        await SpotlightIndex.reconcileShows(shows: current, showsRead: { true })
         #expect(shows.calls == ["remove", "add s1,s2", "remove", "add s2"], "a show that left goes out")
         books.calls = []
         await SpotlightIndex.forget()
@@ -836,9 +836,9 @@ struct ShortcutBooksTests {
         #expect(shows.calls.count == 4, "the sign out leaves the shows: \(shows.calls)")
         shows.failAdd = true
         offer = [PodcastShowEntity(id: "s3", title: "Drei")]
-        await SpotlightIndex.reconcileShows(shows: current)
+        await SpotlightIndex.reconcileShows(shows: current, showsRead: { true })
         shows.failAdd = false
-        await SpotlightIndex.reconcileShows(shows: current)
+        await SpotlightIndex.reconcileShows(shows: current, showsRead: { true })
         #expect(Array(shows.calls.suffix(3)) == ["remove", "remove", "add s3"], "after a failure the next pass sets the shows again")
     }
 
