@@ -80,6 +80,31 @@ struct CarrierStandRowsTests {
         #expect(defaults.object(forKey: "cloudStandMirror") == nil)
     }
 
+    /// Package 5, point 8: the move asked only whether the start failed as
+    /// a whole; a row that did not decode was missing from what the rows
+    /// held, and the blob's value for the same entry was written over it.
+    @Test("a move over a row that does not decode does not write the blob's value over it")
+    func aMoveLeavesAnUndecodedRow() async throws {
+        let (defaults, suite, path) = try place()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = CarrierStandRows(database: MaerDatabase(path: path), defaults: defaults)
+        first.set("cloudStandMirror", ["rss:b": [5, 500]])
+        await first.awaitPendingWrites()
+        let key = "cloudStandMirror\u{1F}rss:a"
+        try await MaerDatabase(path: path).connection().run(
+            "INSERT OR REPLACE INTO \(KeyedRowStore<[Double]>.Table.carrierStand.rawValue) (key, payload) VALUES (?, ?)",
+            [.text(key), .blob(Data("a newer form".utf8))])
+        // A move broken off before: the blob is found again.
+        defaults.removeObject(forKey: CarrierStandRows.movedKey)
+        defaults.set(try blob(["rss:a": [1, 100]]), forKey: "cloudStandMirror")
+
+        let again = CarrierStandRows(database: MaerDatabase(path: path), defaults: defaults)
+        await again.awaitPendingWrites()
+        let reader = try #require(try MaerDatabase(path: path).readerNow())
+        let raw = try KeyedRowStore<[Double]>.undecodedNow(table: .carrierStand, reader: reader)
+        #expect(raw[key] == Data("a newer form".utf8), "the blob's value was written over the row that did not decode")
+    }
+
     @Test("an owner writes only its rows; renaming carries them to the new name")
     func oneOwnerLeavesTheOthers() async throws {
         let (defaults, suite, path) = try place()

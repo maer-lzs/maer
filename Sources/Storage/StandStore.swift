@@ -115,6 +115,7 @@ actor StandStore {
     /// its mark (`OwnerMark`), landing together or not at all.
     func replaceTravelling(backups: [String: [Double]], flushed: [String: [Double]],
                            raw: [ListeningStore.RawStand] = [],
+                           rawFlushed: [ListeningStore.RawStand] = [],
                            travels: @Sendable (String) -> Bool,
                            also: [SQLiteConnection.Statement]) async throws {
         let standIds = try await connection.query("SELECT item_id FROM stand").compactMap { $0["item_id"]?.string }

@@ -612,5 +612,46 @@ struct RowKeeperTests {
         // The totals' chain writes to the rows: the app's two ends wait for it.
         #expect(statsCode.contains("RowKeepers.register(owner: self)"), "the totals' chain is not waited on at the app's ends")
     }
+
+    /// Package 5, point 5: the rows a hand-over carries (`also`) went only
+    /// with the one write that carried them; when it did not land, the
+    /// next write went without them, and the mark landed beside it.
+    @Test("rows carried by a write that did not land go with the next write")
+    func carriedRowsGoWithTheNextWrite() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("keeper-carry-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path)
+        let keeper = RowKeeper<[String]>(database: database, table: .playQueue, label: "PROBE-CARRY")
+        let carried = keeper.carriedRows(leaving: [:], coming: ["raw": try JSONEncoder().encode(["r"])], kept: [])
+        keeper.write(emptying: .allowed, also: carried) { ["k": ["a"]] }
+        await keeper.awaitPendingWrites()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        keeper.write(emptying: .refused) { ["k": ["a", "b"]] }
+        await keeper.awaitPendingWrites()
+        let reader = try #require(try database.readerNow())
+        let read = try KeyedRowStore<[String]>.loadNow(table: .playQueue, reader: reader)
+        #expect(read.rows["k"] == ["a", "b"], "the precondition: the second write landed")
+        #expect(read.rows["raw"] == ["r"], "the carried row went with the write that did not land")
+    }
+
+    /// Package 5, point 6: a write held because the rows did not read ended
+    /// with nothing queued; only a later write took the memory along.
+    @Test("a write held over unread rows goes again when the chain is next awaited, without a second write")
+    func aHeldWriteGoesAgain() async throws {
+        let (database, directory) = try database()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try await unreadable("stats_day", in: database)
+        let keeper = RowKeeper<Int>(database: database, table: .statsDay, label: "WITNESS-HELD")
+        #expect(keeper.startNow() == nil && keeper.startReadFailed, "the precondition: the start read failed")
+        let memory = Memory()
+        memory.rows = ["run": 5]
+        keeper.adopt = { read in memory.rows = RowKeeper.union(read: read, run: memory.rows) }
+        keeper.write(emptying: .refused) { memory.rows }
+        await keeper.awaitPendingWrites()
+        try await healed(.statsDay, rows: ["read": 3], in: database)
+        await keeper.awaitPendingWrites()
+        #expect(try rows(database).rows == ["read": 3, "run": 5], "the held write was not taken again")
+    }
 }
 #endif

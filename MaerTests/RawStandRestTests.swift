@@ -101,6 +101,38 @@ struct RawStandRestTests {
         #expect(read.rawRows.isEmpty)
     }
 
+    /// Package 5, point 1: the rows of `stand_flushed` were still read only
+    /// when whole; one that did not read counted as skipped, and the change
+    /// of account deleted it with the rows of the account that left.
+    @Test("an unreadable row of the flushed stands rests with its account and comes back with it")
+    func theRawFlushedRowTravelsAndComesBack() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let (store, connection, loadNow, file) = try await fileTable()
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await plant(connection)
+        try await connection.run("INSERT INTO stand_flushed (item_id, position, flushed_at_ms) VALUES (?, ?, ?)",
+                                 [.text("rss:a"), .real(10), .real(1)])
+        try await connection.run("INSERT INTO stand_flushed (item_id, position, flushed_at_ms) VALUES (?, ?, ?)",
+                                 [.text("rss:gone"), .text("x"), .real(2)])
+        #expect(try loadNow().rawFlushed.map(\.itemId) == ["rss:gone"], "the start does not keep the row raw")
+        defaults.set(true, forKey: ListeningStore.movedKey)
+        ListeningStore.installTable(for: defaults, load: { try loadNow() as ListeningStore.Stock? })
+        let rss: @Sendable (String) -> Bool = { $0.hasPrefix("rss:") }
+        let restOfA = ListeningStore.resting(where: rss, in: defaults)
+        #expect(restOfA.rawFlushed.map(\.itemId) == ["rss:gone"], "the raw flushed row does not rest with its account")
+        ListeningStore.replaceForNewOwner(with: nil, where: rss, in: defaults)
+        let inB = ListeningStore.resting(where: rss, in: defaults)
+        try await store.replaceTravelling(backups: inB.backups, flushed: inB.flushed, raw: inB.rawRows,
+                                          rawFlushed: inB.rawFlushed, travels: rss, also: [])
+        ListeningStore.replaceForNewOwner(with: restOfA, where: rss, in: defaults)
+        let backInA = ListeningStore.resting(where: rss, in: defaults)
+        try await store.replaceTravelling(backups: backInA.backups, flushed: backInA.flushed, raw: backInA.rawRows,
+                                          rawFlushed: backInA.rawFlushed, travels: rss, also: [])
+        let flushedRows = try await connection.query("SELECT item_id, position FROM stand_flushed WHERE item_id = 'rss:gone'")
+        #expect(flushedRows.first?["position"]?.string == "x", "the raw flushed row did not come back as it lay")
+    }
+
     @Test("a rest in the old form reads as before, and a raw part this build cannot read is skipped, not the rest")
     func oldAndForeignRestsRead() throws {
         let old = Data(#"{"backups":{"rss:a":[12,1]},"flushed":{}}"#.utf8)

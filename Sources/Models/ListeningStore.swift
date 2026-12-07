@@ -86,6 +86,9 @@ nonisolated enum ListeningStore {
         /// account is written in a row, so at a change of account they rest
         /// with the account they came from (`Resting.rawRows`).
         var rawRows: [RawStand] = []
+        /// The rows of `stand_flushed` that did not read, by their id, as
+        /// they lie (the moment in `updatedAtMs`); they rest the same way.
+        var rawFlushed: [RawStand] = []
     }
 
     /// A stand row that does not read, as text, by its id: what the table
@@ -734,11 +737,15 @@ nonisolated enum ListeningStore {
         /// of the older form has none; a raw part this build cannot read is
         /// skipped, never the whole rest.
         var rawRows: [RawStand] = []
+        /// Rows of `stand_flushed` that did not read, resting with this account.
+        var rawFlushed: [RawStand] = []
 
-        init(backups: [String: [Double]] = [:], flushed: [String: [Double]] = [:], rawRows: [RawStand] = []) {
+        init(backups: [String: [Double]] = [:], flushed: [String: [Double]] = [:], rawRows: [RawStand] = [],
+             rawFlushed: [RawStand] = []) {
             self.backups = backups
             self.flushed = flushed
             self.rawRows = rawRows
+            self.rawFlushed = rawFlushed
         }
 
         init(from decoder: Decoder) throws {
@@ -746,6 +753,7 @@ nonisolated enum ListeningStore {
             backups = try container.decodeIfPresent([String: [Double]].self, forKey: .backups) ?? [:]
             flushed = try container.decodeIfPresent([String: [Double]].self, forKey: .flushed) ?? [:]
             rawRows = (try? container.decodeIfPresent([RawStand].self, forKey: .rawRows)) ?? []
+            rawFlushed = (try? container.decodeIfPresent([RawStand].self, forKey: .rawFlushed)) ?? []
         }
     }
 
