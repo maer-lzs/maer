@@ -37,7 +37,7 @@ struct ModelsKeepTests {
         #expect(added.secondsPerItem["t"] == 60 + ListeningStatsSync.secondsPerDayLimit)
     }
 
-    @Test("point 2: a search term is never a leftover of the test bench, and the line names no search term")
+    @Test("point 2: a search term is never a leftover of the test bench, and the line names no search term", .needsTheSources)
     func aSearchIsNoSeed() throws {
         #expect(!UserChoiceCatalog.isHarnessSeed(cloudKey: "recentSearch.seed-book thriller"),
                 "a search term is removed on every device as a leftover of the test bench")
@@ -156,7 +156,7 @@ struct ModelsKeepTests {
                 "a readable list was set aside")
     }
 
-    @Test("point 6: a server with a date that is no finite number is not taken, and a write that fails says so")
+    @Test("point 6: a server with a date that is no finite number is not taken, and a write that fails says so", .needsTheSources)
     func anEndlessDateIsNotTaken() throws {
         let (defaults, name) = try suite()
         defer { defaults.removePersistentDomain(forName: name) }
