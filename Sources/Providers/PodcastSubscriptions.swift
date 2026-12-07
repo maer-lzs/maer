@@ -711,7 +711,20 @@ final class PodcastSubscriptions: ObservableObject {
                                        defaults: UserDefaults = AppStorageKeys.store,
                                        ownHosts: Set<String>? = nil,
                                        access: (String) -> PodcastFeedAuth.Access = { PodcastFeedAuth.access(feedKey: $0) }) -> HomeReason? {
-        nil
+        let key = PodcastIdentity.feedKey(feedURL)
+        let trimmed = feedURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsed = URLComponents(string: trimmed.contains("://") ? trimmed : "https://" + trimmed)
+        if parsed?.user != nil || parsed?.password != nil { return .login }
+        if mirroredFeedKeys(defaults: defaults).contains(key) { return .mirrored }
+        if let host = parsed?.host?.lowercased(), (ownHosts ?? KnownServers.ownHosts()).contains(host) {
+            return .ownServer
+        }
+        switch access(key) {
+        case .present, .unknown: return .login
+        case .absent: break
+        }
+        if PodcastFeedAddress.carriesAccess(feedURL) { return .accessInAddress }
+        return premiumAnswer(feedURL, defaults: defaults) != false ? .premium : nil
     }
 
     /// Whether a feed address stays with the device and its own source:

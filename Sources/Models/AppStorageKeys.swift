@@ -1010,11 +1010,15 @@ nonisolated enum AppStorageKeys {
 
     /// Whether the mirror transfers private feeds to this server.
     static func absPrivateFeeds(server: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
-        false
+        (defaults.stringArray(forKey: absPrivateFeedsServers) ?? []).contains(ABSServerScope.identity(of: server))
     }
 
     /// Turns the transfer of private feeds on or off for this server only.
     static func setAbsPrivateFeeds(_ on: Bool, server: String, defaults: UserDefaults = AppStorageKeys.store) {
+        let identity = ABSServerScope.identity(of: server)
+        var servers = (defaults.stringArray(forKey: absPrivateFeedsServers) ?? []).filter { $0 != identity }
+        if on { servers.append(identity) }
+        defaults.set(servers.isEmpty ? nil : servers, forKey: absPrivateFeedsServers)
     }
 
     /// Notes a sign-in at `server`. Another server than the one signed in

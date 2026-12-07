@@ -46,28 +46,39 @@ enum PodcastSubscriptionSync {
             if reactivated > 0 { lines.append(String(localized: "\(reactivated) reactivated")) }
             if alreadySynced > 0 { lines.append(String(localized: "\(alreadySynced) already synced")) }
             if !failed.isEmpty { lines.append(String(localized: "\(failed.count) failed")) }
+            if keptPrivate > 0 { lines.append(String(localized: "\(keptPrivate) private feeds not transferred")) }
+            if keptLogin > 0 {
+                lines.append(String(localized: "\(keptLogin) feeds with a login not transferred: Audiobookshelf cannot sign in to them"))
+            }
             if lines.isEmpty { lines.append(String(localized: "Nothing to sync.")) }
             return lines.joined(separator: "\n")
         }
     }
 
-    /// Whether a pass creates a local show on the server: never a feed that
-    /// stays home (access in its address or its keychain, premium, the
-    /// person's own server), and nothing while the last refresh missed a
-    /// show, since a show missing for that reason is still there and
-    /// would be created a second time.
-    nonisolated static func mayCreate(staysHome: Bool, refreshMissed: Int) -> Bool {
-        !staysHome && refreshMissed == 0
-    }
-
-    /// What a pass does with a local show not yet on the server.
+    /// What a pass does with a local show not yet on the server. Nothing is
+    /// created while the last refresh missed a show, since a show missing
+    /// for that reason is still there and would be created a second time.
     nonisolated enum Decision: Equatable, Sendable {
         case create, keptPrivate, keptLogin, keptOther, heldBack
     }
 
+    /// The decision by the feed's one reason to stay home and the switch of
+    /// the server. A feed on the person's own server or from Pinchflat stays
+    /// always. A private feed stays while the switch is off. On, a feed
+    /// with its access in the address or premium by another sign goes; a
+    /// feed with a login stays, because Audiobookshelf has no field for a
+    /// login: it would carry the password in the address, show it to every
+    /// user of the library and write it into its log, and load the
+    /// episodes without it. Nothing is created after a refresh that missed
+    /// a show.
     nonisolated static func decide(reason: PodcastSubscriptions.HomeReason?, includePrivate: Bool,
                                    refreshMissed: Int) -> Decision {
-        if reason != nil { return .keptOther }
+        switch reason {
+        case .ownServer, .mirrored: return .keptOther
+        case .login: return includePrivate ? .keptLogin : .keptPrivate
+        case .accessInAddress, .premium: guard includePrivate else { return .keptPrivate }
+        case nil: break
+        }
         return refreshMissed == 0 ? .create : .heldBack
     }
 
@@ -92,6 +103,8 @@ enum PodcastSubscriptionSync {
         guard abs.hasPodcasts else { return report }
         // Load the real server state first, otherwise we might create duplicates.
         await abs.refresh()
+        // The switch of the server this pass writes to.
+        let includePrivate = AppStorageKeys.absPrivateFeeds(server: AppStorageKeys.string(AppStorageKeys.absSignedInServer) ?? "")
 
         // Index server feeds (active + archived) normalized.
         var serverByURL: [String: PodcastShow] = [:]
@@ -117,9 +130,13 @@ enum PodcastSubscriptionSync {
                 }
                 continue
             }
-            guard mayCreate(staysHome: PodcastSubscriptions.staysHome(show.feedURL), refreshMissed: abs.lastRefreshMissed) else {
-                if PodcastSubscriptions.staysHome(show.feedURL) { report.keptHome += 1 } else { report.heldBack += 1 }
-                continue
+            switch decide(reason: PodcastSubscriptions.homeReason(show.feedURL), includePrivate: includePrivate,
+                          refreshMissed: abs.lastRefreshMissed) {
+            case .create: break
+            case .keptPrivate: report.keptPrivate += 1; report.keptHome += 1; continue
+            case .keptLogin: report.keptLogin += 1; report.keptHome += 1; continue
+            case .keptOther: report.keptHome += 1; continue
+            case .heldBack: report.heldBack += 1; continue
             }
             // Push our high-resolution feed cover (itunes:image) to the server
             // too. ABS otherwise often pulls the smaller RSS <image> on create.

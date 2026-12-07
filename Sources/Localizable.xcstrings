@@ -1285,6 +1285,28 @@
         }
       }
     },
+    "%lld feeds with a login not transferred: Audiobookshelf cannot sign in to them" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld feed with a login not transferred: Audiobookshelf cannot sign in to it"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld feeds with a login not transferred: Audiobookshelf cannot sign in to them"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld GB" : {
       "shouldTranslate" : false
     },
@@ -1789,6 +1811,28 @@
                 "stringUnit" : {
                   "state" : "needs_review",
                   "value" : "%lld feed privati non esportati perché contengono link di accesso personali o provengono dal tuo server. Anche i loro stati di ascolto restano esclusi."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld private feeds not transferred" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld private feed not transferred"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld private feeds not transferred"
                 }
               }
             }
@@ -4919,6 +4963,16 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Già iscritto"
+          }
+        }
+      }
+    },
+    "Also transfer private feeds" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Also transfer private feeds"
           }
         }
       }
@@ -27319,6 +27373,16 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Privato"
+          }
+        }
+      }
+    },
+    "Private and premium feeds carry your personal key in their address. Transferring them puts the key on the server, where every user of this library can see it. Feeds with a login stay on this device." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Private and premium feeds carry your personal key in their address. Transferring them puts the key on the server, where every user of this library can see it. Feeds with a login stay on this device."
           }
         }
       }
