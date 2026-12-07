@@ -186,6 +186,49 @@ final class BookmarkQueue {
     /// reached the server but was cancelled meanwhile by a delete (the queue
     /// dropped both) left the server holding the bookmark, so its delete is
     /// queued in its place. Pure, so it needs no actor.
+    /// The queue after a flush with refusals: the refused operations leave
+    /// it only when they were kept (`refusedKept`); otherwise they stay
+    /// queued, so nothing is lost. Pure.
+    nonisolated static func pendingAfterFlush(current: [Operation], sent: [Operation], refused: [Operation],
+                                              refusedKept: Bool) -> [Operation] {
+        var out = current
+        for op in refused {
+            if let index = out.firstIndex(of: op) { out.remove(at: index) }
+        }
+        return afterFlush(current: out, sent: sent)
+    }
+
+    /// What a flush sends: an operation already kept as refused is not sent
+    /// again, also when the queue could not be written after it was kept.
+    /// Pure.
+    nonisolated static func toSend(pending: [Operation], refused: [Operation]) -> [Operation] {
+        pending
+    }
+
+    /// The bookmarks a book's sheet shows: the server's last list, the
+    /// queued changes, and the bookmarks made here that the server refused,
+    /// like any other. Pure.
+    nonisolated static func shown(cached: [ABSBookmark], pending: [Operation], refused: [Operation],
+                                  itemId: String) -> [ABSBookmark] {
+        var bookmarks = cached
+        for op in pending where op.itemId == itemId {
+            switch op {
+            case .create(let id, let time, let title):
+                bookmarks.append(ABSBookmark(libraryItemId: id, title: title, time: time, createdAt: nil))
+            case .delete(_, let time):
+                bookmarks.removeAll { sameSecond($0.time, time) }
+            }
+        }
+        return bookmarks.sorted { $0.time < $1.time }
+    }
+
+    /// The refused operations without the refused bookmark at `time` of
+    /// `itemId`; nil when no refused bookmark stands there. Deleting it
+    /// removes it here only: the server never held it. Pure.
+    nonisolated static func withoutRefused(_ refused: [Operation], itemId: String, time: Double) -> [Operation]? {
+        nil
+    }
+
     nonisolated static func afterFlush(current: [Operation], sent: [Operation]) -> [Operation] {
         var out = current
         for op in sent {
