@@ -31,6 +31,11 @@ struct WatchProbeApartTests {
         #expect(probe.contains("INFOPLIST_KEY_WKWatchOnly = YES"))
         #expect(probe.contains("PRODUCT_BUNDLE_IDENTIFIER = fm.maer.probe;"))
         #expect(!probe.contains("PRODUCT_BUNDLE_IDENTIFIER = fm.maer.app"))
+        // The form of the watch-only template: an iOS container carries the
+        // watch app, so its archive can go to App Store Connect.
+        #expect(probe.contains("com.apple.product-type.application.watchapp2-container"))
+        #expect(probe.contains("PRODUCT_BUNDLE_IDENTIFIER = fm.maer.probe.watchkitapp;"))
+        #expect(probe.contains("Embed Watch Content"))
     }
 
     @Test("the measuring app says in both configurations that it uses only the system's encryption", .needsTheSources)

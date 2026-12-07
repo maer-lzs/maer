@@ -6,8 +6,37 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		A1F0000000000000000000A3 /* WatchProbe Watch App.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = A1F0000000000000000000A1 /* WatchProbe Watch App.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A1F0000000000000000000A4 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1F000000000000000000011 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A1F0000000000000000000E1;
+			remoteInfo = "WatchProbe Watch App";
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A1F0000000000000000000C4 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				A1F0000000000000000000A3 /* WatchProbe Watch App.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
-		A1F0000000000000000000A1 /* WatchProbe.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WatchProbe.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1F0000000000000000000A1 /* WatchProbe Watch App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "WatchProbe Watch App.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1F0000000000000000000A2 /* WatchProbe.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WatchProbe.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -36,7 +65,8 @@
 		A1F0000000000000000000D2 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				A1F0000000000000000000A1 /* WatchProbe.app */,
+				A1F0000000000000000000A1 /* WatchProbe Watch App.app */,
+				A1F0000000000000000000A2 /* WatchProbe.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -44,9 +74,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		A1F0000000000000000000E1 /* WatchProbe */ = {
+		A1F0000000000000000000E1 /* WatchProbe Watch App */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = A1F0000000000000000000F2 /* Build configuration list for PBXNativeTarget "WatchProbe" */;
+			buildConfigurationList = A1F0000000000000000000F2 /* Build configuration list for PBXNativeTarget "WatchProbe Watch App" */;
 			buildPhases = (
 				A1F0000000000000000000C2 /* Sources */,
 				A1F0000000000000000000C1 /* Frameworks */,
@@ -59,10 +89,27 @@
 			fileSystemSynchronizedGroups = (
 				A1F0000000000000000000B1 /* WatchProbe */,
 			);
+			name = "WatchProbe Watch App";
+			productName = "WatchProbe Watch App";
+			productReference = A1F0000000000000000000A1 /* WatchProbe Watch App.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A1F0000000000000000000E2 /* WatchProbe */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1F0000000000000000000F3 /* Build configuration list for PBXNativeTarget "WatchProbe" */;
+			buildPhases = (
+				A1F0000000000000000000C5 /* Resources */,
+				A1F0000000000000000000C4 /* Embed Watch Content */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A1F0000000000000000000A5 /* PBXTargetDependency */,
+			);
 			name = WatchProbe;
 			productName = WatchProbe;
-			productReference = A1F0000000000000000000A1 /* WatchProbe.app */;
-			productType = "com.apple.product-type.application";
+			productReference = A1F0000000000000000000A2 /* WatchProbe.app */;
+			productType = "com.apple.product-type.application.watchapp2-container";
 		};
 /* End PBXNativeTarget section */
 
@@ -88,13 +135,21 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				A1F0000000000000000000E1 /* WatchProbe */,
+				A1F0000000000000000000E2 /* WatchProbe */,
+				A1F0000000000000000000E1 /* WatchProbe Watch App */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		A1F0000000000000000000C3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1F0000000000000000000C5 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -112,6 +167,14 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A1F0000000000000000000A5 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A1F0000000000000000000E1 /* WatchProbe Watch App */;
+			targetProxy = A1F0000000000000000000A4 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		A1F000000000000000000021 /* Debug */ = {
@@ -157,9 +220,9 @@
 				INFOPLIST_KEY_WKApplication = YES;
 				INFOPLIST_KEY_WKWatchOnly = YES;
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = fm.maer.probe;
+				PRODUCT_BUNDLE_IDENTIFIER = fm.maer.probe.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SKIP_INSTALL = NO;
+				SKIP_INSTALL = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				TARGETED_DEVICE_FAMILY = 4;
@@ -179,12 +242,47 @@
 				INFOPLIST_KEY_WKApplication = YES;
 				INFOPLIST_KEY_WKWatchOnly = YES;
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = fm.maer.probe;
+				PRODUCT_BUNDLE_IDENTIFIER = fm.maer.probe.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SKIP_INSTALL = NO;
+				SKIP_INSTALL = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Release;
+		};
+		A1F000000000000000000025 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = WA68UQ6KAH;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Mär Messung";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = fm.maer.probe;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A1F000000000000000000026 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = WA68UQ6KAH;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Mär Messung";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = fm.maer.probe;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
 		};
@@ -200,11 +298,20 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		A1F0000000000000000000F2 /* Build configuration list for PBXNativeTarget "WatchProbe" */ = {
+		A1F0000000000000000000F2 /* Build configuration list for PBXNativeTarget "WatchProbe Watch App" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				A1F000000000000000000023 /* Debug */,
 				A1F000000000000000000024 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1F0000000000000000000F3 /* Build configuration list for PBXNativeTarget "WatchProbe" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1F000000000000000000025 /* Debug */,
+				A1F000000000000000000026 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
