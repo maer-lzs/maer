@@ -66,9 +66,20 @@ final class ListenHistory {
     /// A hand-over that could not happen (rows unread, a rest not laid),
     /// tried again before every entry and at every change of way, and the
     /// entries taken meanwhile, written once the history belongs to the
-    /// account they were heard under. In memory only, like the listen log.
-    private var hold = HandOverHold<@MainActor () -> Void>()
+    /// account they were heard under. Kept on the disk beside the rests
+    /// (`heldNotes`) and made again from there at the next start; before,
+    /// it lived in memory only and went with the process.
+    private var hold = HandOverHold<HeldNote>()
+    private let heldNotes: HeldNotes<HeldNote>?
+    /// What the disk holds of the hold, so an unchanged hold is not written again.
+    private var keptOnDisk = HeldNotes<HeldNote>.Snapshot()
     nonisolated static let shelfFamily = "listen-history"
+
+    /// What waits for a held hand-over: the call, as data.
+    nonisolated enum HeldNote: Codable, Equatable, Sendable {
+        case heard(id: String, family: Family, title: String, subtitle: String, at: Double)
+        case unheard(id: String, at: Double)
+    }
 
     init(database: MaerDatabase = .shared, identity: @escaping () -> String? = { AccessFollowers.identity }) {
         self.database = database
@@ -76,6 +87,12 @@ final class ListenHistory {
         keeper = RowKeeper(database: database, table: .listenHistory, label: "HISTORY", logsSaves: true)
         let follower = database.restingShelf.map { ShelfFollower(family: Self.shelfFamily, shelf: $0, label: "HISTORY") }
         self.follower = follower
+        heldNotes = database.restingShelf.map { HeldNotes(directory: $0.directory, family: Self.shelfFamily) }
+        if let kept = heldNotes?.load(), kept != .init() {
+            hold = HandOverHold(kept: kept)
+            keptOnDisk = kept
+            Logger.library.notice("HISTORY hold read back waiting=\(kept.waiting.count) held=\(kept.target != nil)")
+        }
         // Rows read after a failed start join by the history's own rule: a
         // tombstone yields only to a newer hearing (`merged`).
         keeper.adopt = { [weak self] read in
@@ -252,6 +269,7 @@ final class ListenHistory {
     func follow(owner scope: String, previous: String? = nil) -> Bool {
         guard handOver(to: scope, previous: previous) else {
             hold.hold(scope: scope, previous: previous)
+            keepHold()
             return false
         }
         let (waited, elsewhere) = hold.handedOver(to: scope)
@@ -260,9 +278,36 @@ final class ListenHistory {
         }
         if !waited.isEmpty {
             Logger.library.notice("HISTORY entries written after the hand-over count=\(waited.count)")
-            waited.forEach { $0() }
+            waited.forEach(run)
         }
+        // After the entries are in the memory and their write is queued.
+        keepHold()
         return true
+    }
+
+    /// A held call, run now.
+    private func run(_ note: HeldNote) {
+        switch note {
+        case let .heard(id, family, title, subtitle, at):
+            noteHeard(id: id, family: family, title: title, subtitle: subtitle, at: at)
+        case let .unheard(id, at):
+            markUnheard(id: id, at: at)
+        }
+    }
+
+    /// The hold as it stands now, on the disk; a failed write says so and
+    /// leaves the hold in memory as before.
+    private func keepHold() {
+        guard let heldNotes else { return }
+        let kept = hold.kept
+        // A hand-over tried again and held again changes nothing to write.
+        guard kept != keptOnDisk else { return }
+        do {
+            try heldNotes.save(kept)
+            keptOnDisk = kept
+        } catch {
+            Logger.library.error("HISTORY hold not kept on disk: \(FailureReason.of(error), privacy: .public)")
+        }
     }
 
     private func handOver(to scope: String, previous: String?) -> Bool {
@@ -317,9 +362,10 @@ final class ListenHistory {
 
     /// Whether an entry waits for a held hand-over: tried again first;
     /// while it still holds, the entry is kept for after it.
-    private func waitsForHandOver(_ entry: @escaping @MainActor () -> Void) -> Bool {
+    private func waitsForHandOver(_ entry: HeldNote) -> Bool {
         followIfHeld()
         guard hold.keep(entry) else { return false }
+        keepHold()
         Logger.library.notice("HISTORY entry waits for the hand-over waiting=\(self.hold.waiting.count)")
         return true
     }
@@ -330,9 +376,7 @@ final class ListenHistory {
     /// and moves to the top; a tombstone yields only to a newer hearing.
     func noteHeard(id: String, family: Family, title: String, subtitle: String,
                    at: Double = Date().timeIntervalSince1970 * 1000) {
-        if waitsForHandOver({ [weak self] in
-            self?.noteHeard(id: id, family: family, title: title, subtitle: subtitle, at: at)
-        }) { return }
+        if waitsForHandOver(.heard(id: id, family: family, title: title, subtitle: subtitle, at: at)) { return }
         loadIfNeeded()
         let heard = Entry(id: id, family: family, title: title, subtitle: subtitle, heardAt: at)
         let next = entries[id].map { Self.merged(read: $0, run: heard) } ?? heard
@@ -345,7 +389,7 @@ final class ListenHistory {
     /// "Finished" taken back: the entry stays, flagged, and leaves the page
     /// until a newer hearing.
     func markUnheard(id: String, at: Double = Date().timeIntervalSince1970 * 1000) {
-        if waitsForHandOver({ [weak self] in self?.markUnheard(id: id, at: at) }) { return }
+        if waitsForHandOver(.unheard(id: id, at: at)) { return }
         loadIfNeeded()
         guard var entry = entries[id] else { return }
         entry.unheardAt = max(entry.unheardAt ?? 0, at)

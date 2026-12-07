@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 
 /// What a log holds while its hand-over to an account waits (`HandOverHold`),
 /// on the disk: one file per family beside the rests of the shelf
@@ -31,13 +32,35 @@ nonisolated struct HeldNotes<Note: Codable & Equatable> {
     /// Where a write lies until it is whole.
     var inFlight: URL { file.appendingPathExtension("writing") }
 
-    /// The kept hold; empty when none is kept.
+    /// The kept hold; empty when none is kept or the file does not read
+    /// (a write broken off lies at `inFlight`, never here).
     func load() -> Snapshot {
-        Snapshot()
+        guard let data = try? Data(contentsOf: file) else { return Snapshot() }
+        do {
+            return try JSONDecoder().decode(Snapshot.self, from: data)
+        } catch {
+            Logger.library.error("HELD \(file.lastPathComponent, privacy: .public) does not read: \(FailureReason.of(error), privacy: .public)")
+            return Snapshot()
+        }
     }
 
-    /// Keeps `snapshot`; `writing` puts the bytes at the place it is given.
+    /// Keeps `snapshot`, whole or not at all: the bytes go to `inFlight`
+    /// first (`writing` puts them at the place it is given), then the file
+    /// takes their place in one rename. An empty hold removes the file.
     func save(_ snapshot: Snapshot,
               writing: (URL, Data) throws -> Void = { url, data in try data.write(to: url) }) throws {
+        let manager = FileManager.default
+        if snapshot == Snapshot() {
+            try? manager.removeItem(at: file)
+            return
+        }
+        try manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? manager.removeItem(at: inFlight)
+        try writing(inFlight, try JSONEncoder().encode(snapshot))
+        if manager.fileExists(atPath: file.path) {
+            _ = try manager.replaceItemAt(file, withItemAt: inFlight)
+        } else {
+            try manager.moveItem(at: inFlight, to: file)
+        }
     }
 }
