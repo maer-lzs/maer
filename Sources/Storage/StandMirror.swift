@@ -344,7 +344,11 @@ nonisolated final class StandMirror: Sendable {
     /// goes first; the write itself then runs, unless it is of a travelling
     /// id (`itemId`) a whole write carried as it stands now, one that read
     /// the stock after this write was handed over.
-    private func enqueue(family: String, itemId: String, _ work: @escaping @Sendable (StandStore) async throws -> Void) {
+    /// A write of one title (`family` and `itemId`) that throws is kept and
+    /// goes again before the next write; one without a title (the repair at
+    /// start, the replacement's turn) is said and goes, as before.
+    private func enqueue(family: String? = nil, itemId: String? = nil,
+                         _ work: @escaping @Sendable (StandStore) async throws -> Void) {
         state.withLock { state in
             let previous = state.pendingWrite
             let index = state.handed
@@ -356,14 +360,20 @@ nonisolated final class StandMirror: Sendable {
                 await self.writeOpenReplacement(store)
                 // This write takes the place of an earlier one of the same
                 // family and id that threw.
-                self.state.withLock { $0.failed.removeAll { $0.family == family && $0.itemId == itemId } }
+                if let family, let itemId {
+                    self.state.withLock { $0.failed.removeAll { $0.family == family && $0.itemId == itemId } }
+                }
                 await self.retryFailed(store)
-                if self.state.withLock({ $0.whole(carries: itemId, writtenAt: index) }) { return }
+                if let itemId, self.state.withLock({ $0.whole(carries: itemId, writtenAt: index) }) { return }
                 do {
                     try await work(store)
                 } catch {
-                    self.state.withLock { $0.failed.append(FailedWrite(family: family, itemId: itemId, work: work)) }
-                    Logger.library.error("STAND mirror failed, tried again with the next write reason=\(String(describing: error), privacy: .public)")
+                    if let family, let itemId {
+                        self.state.withLock { $0.failed.append(FailedWrite(family: family, itemId: itemId, work: work)) }
+                        Logger.library.error("STAND mirror failed, tried again with the next write reason=\(String(describing: error), privacy: .public)")
+                    } else {
+                        Logger.library.error("STAND mirror failed reason=\(String(describing: error), privacy: .public)")
+                    }
                 }
             }
         }
