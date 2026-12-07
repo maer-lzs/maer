@@ -33,6 +33,8 @@ final class CarrierRows<Value: Codable & Equatable & Sendable> {
     let spec: CarrierRowsSpec
     private let keeper: RowKeeper<Value>
     private let defaults: UserDefaults
+    /// The clearing of the old keys after a landed move, off the main thread.
+    private var clearing: Task<Void, Never>?
     /// Owner to entry to value; nil until the rows were read.
     private var held: [String: [String: Value]]?
     /// The same as rows, kept beside it and changed entry by entry, so a
@@ -184,8 +186,11 @@ final class CarrierRows<Value: Codable & Equatable & Sendable> {
         return held?[owner]?.isEmpty == false
     }
 
+    /// The rows' writes and, after them, the clearing of the old keys a
+    /// landed move started (`finishMove`): the seam the witnesses wait on.
     func awaitPendingWrites() async {
         await keeper.awaitPendingWrites()
+        await clearing?.value
     }
 
     private func write() {
@@ -231,15 +236,31 @@ final class CarrierRows<Value: Codable & Equatable & Sendable> {
         Logger.library.notice("\(self.spec.label, privacy: .public) move owners=\(found.count) entries=\(found.values.map(\.count).reduce(0, +))")
     }
 
+    /// The rows landed: the old keys go. Off the main thread, because the
+    /// clearing walks the whole defaults (measured on the simulator: about
+    /// 108 ms for 200 blobs); `awaitPendingWrites` waits for it. Until the
+    /// mark is set a start finds the blobs again and merges, the rows win.
     private func finishMove(keys: [String]) {
         keeper.mark = nil
+        let defaults = defaults, spec = spec
+        let previous = clearing
+        // detached because clearing the old keys walks the whole defaults
+        clearing = Task.detached(priority: .utility) {
+            await previous?.value
+            Self.clearLegacy(keys: keys, spec: spec, in: defaults)
+        }
+    }
+
+    /// The blobs, the tokens and the versions out of the defaults, then the
+    /// mark of the move.
+    private nonisolated static func clearLegacy(keys: [String], spec: CarrierRowsSpec, in defaults: UserDefaults) {
         for key in keys { defaults.removeObject(forKey: key) }
         for token in spec.legacyTokens { defaults.removeObject(forKey: token) }
         for key in defaults.dictionaryRepresentation().keys where spec.isLegacyVersion(key) {
             defaults.removeObject(forKey: key)
         }
         defaults.set(true, forKey: spec.movedKey)
-        Logger.library.notice("\(self.spec.label, privacy: .public) moved keys=\(keys.count); the blobs, the tokens and the versions are gone")
+        Logger.library.notice("\(spec.label, privacy: .public) moved keys=\(keys.count); the blobs, the tokens and the versions are gone")
     }
 
     /// What a move found in the defaults: the entries by owner, and the keys
