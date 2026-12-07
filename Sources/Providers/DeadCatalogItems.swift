@@ -70,7 +70,13 @@ nonisolated enum DeadCatalogItems {
     /// point of the ladder.
     static func note(_ liveness: Liveness, for id: String,
                      now: Date = Date(), defaults: UserDefaults = .standard) {
-        var store = marked(defaults: defaults)
+        // Expired marks leave first, before the decision: an expired mark
+        // is no mark, so a new measurement marks the item again. Before,
+        // they left only after it, and an expired mark kept the item from
+        // being marked dead again. The list stays small, and a returned item
+        // is not blocked by an old measurement.
+        let cutoff = now.timeIntervalSince1970 - ttlDays * 86_400
+        var store = marked(defaults: defaults).filter { $0.value >= cutoff }
         let identifier = key(id)
         switch liveness {
         case .unknown:
@@ -83,10 +89,6 @@ nonisolated enum DeadCatalogItems {
             guard store.removeValue(forKey: identifier) != nil else { return }
             Logger.library.notice("CATALOG item alive again: \(identifier, privacy: .public)")
         }
-        // Expired marks leave on every write. The list stays small and a
-        // returned item is not blocked by an old measurement.
-        let cutoff = now.timeIntervalSince1970 - ttlDays * 86_400
-        store = store.filter { $0.value >= cutoff }
         defaults.set(store, forKey: storeKey)
     }
 

@@ -636,7 +636,9 @@ nonisolated enum FreeCatalog {
         // Years arrive as "1945", sometimes as "1945-06-01". Take the leading
         // four digits, and treat anything else as no year rather than guessing.
         let digits = raw.prefix(4)
-        guard digits.count == 4, let value = Int(digits) else { return .unknown }
+        // A year below 1000 ("0000" for none) is no year, as in
+        // `recordingIsPublicDomain`; it fell into `..<1923` before.
+        guard digits.count == 4, let value = Int(digits), value >= 1000 else { return .unknown }
         return usTermExpired(year: value, currentYear: currentYear)
             ? .publicDomain : .termsApply(year: String(digits))
     }
@@ -1054,13 +1056,21 @@ nonisolated enum FreeCatalog {
 
     /// "SS" / "MM:SS" / "H:MM:SS" → seconds (LibriVox playtime). An archive
     /// file's length has its own reader, `fileLength`.
+    /// A length that is endless or no number is none; before, "inf" and
+    /// "nan" became a track's length and its following tracks' starts.
     static func seconds(_ raw: String?) -> Double? {
         guard let raw = raw?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
         let parts = raw.split(separator: ":").map(String.init)
-        guard parts.count <= 3, parts.allSatisfy({ Double($0) != nil }) else { return Double(raw) }
-        return parts.reversed().enumerated().reduce(0.0) { sum, pair in
-            sum + (Double(pair.element) ?? 0) * pow(60, Double(pair.offset))
+        let value: Double?
+        if parts.count <= 3, parts.allSatisfy({ Double($0) != nil }) {
+            value = parts.reversed().enumerated().reduce(0.0) { sum, pair in
+                sum + (Double(pair.element) ?? 0) * pow(60, Double(pair.offset))
+            }
+        } else {
+            value = Double(raw)
         }
+        guard let value, value.isFinite else { return nil }
+        return value
     }
 
     /// LibriVox sections → sequential tracks with cumulative start offsets.

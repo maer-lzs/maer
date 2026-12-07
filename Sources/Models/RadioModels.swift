@@ -677,6 +677,9 @@ nonisolated enum RadioStore {
     /// Count one play of `station` and keep its record resolvable. Bounded: when
     /// the store overflows it is trimmed to the top-ranked entries (ties → most
     /// recent), so a station played a lot is never dropped for a rarely-heard one.
+    /// The trim keeps stations without a count too (`RadioRanking.trimmed`):
+    /// counts that do not decode read as none, and the ranking of the row
+    /// would have kept only the station just played.
     static func recordPlay(_ station: RadioStation, defaults: UserDefaults = .standard) {
         var counts = playCounts(defaults: defaults)
         counts[station.id, default: 0] += 1
@@ -684,7 +687,7 @@ nonisolated enum RadioStore {
         stored.removeAll { $0.id == station.id }
         stored.append(station)   // append = most-recent, the tie-break anchor
         if stored.count > mostPlayedStoreCap {
-            stored = RadioRanking.mostPlayed(stations: stored, counts: counts, limit: mostPlayedStoreCap)
+            stored = RadioRanking.trimmed(stations: stored, counts: counts, limit: mostPlayedStoreCap)
         }
         savePlayCounts(counts, defaults: defaults)
         save(stored, mostPlayedKey, defaults: defaults)
@@ -783,6 +786,17 @@ nonisolated enum RadioRanking {
             }
             .prefix(limit)
             .map(\.element)
+    }
+
+    /// The trim of the stored list: the stations the row ranks come first,
+    /// then the ones without a count, the most recently stored first, up to
+    /// `limit`. A station that lost its count (counts that did not decode)
+    /// stays instead of falling out with the ranking's filter. Pure.
+    static func trimmed(stations: [RadioStation], counts: [String: Int], limit: Int) -> [RadioStation] {
+        let ranked = mostPlayed(stations: stations, counts: counts, limit: limit)
+        let rankedIds = Set(ranked.map(\.id))
+        let rest = stations.reversed().filter { !rankedIds.contains($0.id) }
+        return Array((ranked + rest).prefix(max(limit, 0)))
     }
 }
 

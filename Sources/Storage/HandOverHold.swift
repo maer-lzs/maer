@@ -48,3 +48,18 @@ nonisolated struct HandOverHold<Pending> {
         return true
     }
 }
+
+/// A hold whose waiting items are data goes to the disk (`HeldNotes`): the
+/// hold as it is kept, and a hold made again from it at the next start.
+extension HandOverHold where Pending: Codable & Equatable {
+    init(kept: HeldNotes<Pending>.Snapshot) {
+        target = kept.target.map { ($0, kept.previous) }
+        waiting = kept.waiting.map { ($0.scope, $0.note) }
+    }
+
+    var kept: HeldNotes<Pending>.Snapshot {
+        var snapshot = HeldNotes<Pending>.Snapshot(target: target?.scope, previous: target?.previous)
+        snapshot.waiting = waiting.map { .init(scope: $0.scope, note: $0.item) }
+        return snapshot
+    }
+}

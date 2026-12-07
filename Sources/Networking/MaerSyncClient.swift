@@ -282,7 +282,7 @@ nonisolated enum MaerSyncRestRecord {
         for (kind, entry) in entries {
             guard kinds.contains(kind) else {
                 do {
-                    foreign[kind] = try JSONSerialization.data(withJSONObject: raw[kind] as Any, options: [.fragmentsAllowed])
+                    foreign[kind] = try JSONBody.data(raw[kind] as Any, options: [.fragmentsAllowed])
                 } catch {
                     // Not carried is lost on the next write: the record waits as stored.
                     return Read(rests: [:], unread: kinds, trouble: "an entry of a foreign kind does not carry")
@@ -301,7 +301,7 @@ nonisolated enum MaerSyncRestRecord {
         for (kind, entry) in foreign where record[kind] == nil {
             record[kind] = try JSONSerialization.jsonObject(with: entry, options: [.fragmentsAllowed])
         }
-        return try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])
+        return try JSONBody.data(record, options: [.sortedKeys])
     }
 
     /// One entry; one that does not decode stays an entry, without a rest.
@@ -491,7 +491,7 @@ nonisolated enum MaerSyncHeaders {
 /// Objective-C exception and the app ends (`MaerSyncBodyTests`).
 nonisolated enum MaerSyncBody {
     static func json(_ fields: [String: Any]) throws -> Data {
-        try JSONSerialization.data(withJSONObject: plain(fields))
+        try JSONBody.data(plain(fields))
     }
 
     static func plain(_ value: Any) -> Any {
@@ -566,7 +566,7 @@ nonisolated enum MaerSyncClaimWire {
     static let format = 1
 
     static func encode(_ claim: PlaybackClaim) throws -> Data {
-        try JSONSerialization.data(withJSONObject: claim.plist, options: [.sortedKeys])
+        try JSONBody.data(claim.plist, options: [.sortedKeys])
     }
 
     static func decode(_ data: Data) -> PlaybackClaim? {

@@ -125,6 +125,26 @@ final class MusicUnion: MusicProvider {
         return sources[0]
     }
 
+    /// The progress of the union: each source's answer, and for a source
+    /// that failed this time its last answer (`last`, by source). Pure.
+    /// Before, the answer of the sources that answered replaced the whole
+    /// table, and the stands of the one that failed vanished for the pass.
+    nonisolated static func progress(answers: [String: [String: BookProgress]], failed: Set<String>,
+                                     last: [String: [String: BookProgress]]) -> [String: BookProgress] {
+        var parts = answers
+        for source in failed where parts[source] == nil {
+            if let kept = last[source] { parts[source] = kept }
+        }
+        return parts.keys.sorted().reduce(into: [:]) { merged, source in
+            merged.merge(parts[source] ?? [:]) { first, _ in first }
+        }
+    }
+
+    /// Each source's last progress answer, for a pass in which it fails.
+    private var lastProgress: [String: [String: BookProgress]] = [:]
+    /// The sources whose progress the last pass did not read.
+    private var progressFailed: Set<String> = []
+
     /// Both answers of a whole-list question, the failures noted. Throws
     /// only when every source failed.
     private func both<T>(_ ask: (any MusicProvider) async throws -> T) async throws -> [T] {
@@ -430,9 +450,34 @@ final class MusicUnion: MusicProvider {
 
     // MARK: ProgressSyncAPI
 
-    /// Both maps; the keys carry their namespace and cannot meet.
+    /// Both maps; the keys carry their namespace and cannot meet. A source
+    /// that fails keeps its last stands in the answer (`progress`), and its
+    /// ids are not known (`progressKnown`), so the queue holds over it.
     func fetchAllProgress() async throws -> [String: BookProgress] {
-        try await both { try await $0.fetchAllProgress() }.reduce(into: [:]) { $0.merge($1) { first, _ in first } }
+        var answers: [String: [String: BookProgress]] = [:]
+        var failed: Set<String> = []
+        var lastError: Error?
+        for source in sources {
+            do {
+                answers[source.providerId] = try await source.fetchAllProgress()
+            } catch {
+                if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
+                failed.insert(source.providerId)
+                lastError = error
+                Logger.music.notice("MUSICUNION source \(source.providerId, privacy: .public) progress failed, last kept: \(FailureReason.of(error), privacy: .public)")
+            }
+        }
+        failedSources = failed.sorted()
+        progressFailed = failed
+        if answers.isEmpty, let lastError { throw lastError }
+        lastProgress.merge(answers) { _, fresh in fresh }
+        return Self.progress(answers: answers, failed: failed, last: lastProgress)
+    }
+
+    func progressKnown(itemId: String) async -> Bool {
+        let owner = source(for: itemId)
+        guard !progressFailed.contains(owner.providerId) else { return false }
+        return await owner.progressKnown(itemId: itemId)
     }
     func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {
         try await source(for: itemId).updateProgress(itemId: itemId, currentTime: currentTime,

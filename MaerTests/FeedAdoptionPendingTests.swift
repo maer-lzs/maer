@@ -182,6 +182,44 @@ struct FeedAdoptionPendingTests {
         #expect(subs.feedsNotFollowed[keys[1]] != nil && subs.feedsNotFollowed[keys[2]] != nil)
     }
 
+    /// Package 6, point 6: the retry cleared the mark before its attempt,
+    /// and only a refusal marked again; an attempt that was not asked (the
+    /// sign-in did not read) left the feed with no mark at all.
+    @Test("a retry whose attempt is not asked keeps the feed's mark")
+    @MainActor
+    func aRetryNotAskedKeepsTheMark() async throws {
+        let subs = PodcastSubscriptions.shared
+        await subs.ensureLoaded()
+        subs._testSetLoaded(true)
+        let feedURL = "https://example.org/adopt-\(UUID().uuidString.prefix(8))/locked.xml"
+        let key = PodcastIdentity.feedKey(feedURL)
+        // Unchecked because the subscriptions call their fetcher seam on the
+        // main actor only, where the witness reads the calls.
+        final class Counter: @unchecked Sendable { var calls = 0; var unknown = false }
+        let counter = Counter()
+        subs._testFeedFetcher = { _ in
+            counter.calls += 1
+            return counter.unknown ? .accessUnknown : .status(401)
+        }
+        defer {
+            subs._testFeedFetcher = nil
+            FeedAdoptionPending.clear(feedKey: key)
+            subs.removeMirrored(feedURL: feedURL)
+        }
+        func settle(_ condition: @MainActor () -> Bool) async throws {
+            for _ in 0..<150 where !condition() { try await Task.sleep(nanoseconds: 20_000_000) }
+        }
+        subs.adoptCloudSubscriptions(added: [(feedURL: feedURL, t: 1000)], removed: [])
+        try await settle { subs.feedsNotFollowed[key] != nil }
+        #expect(subs.feedsNotFollowed[key] != nil, "the precondition: the refused feed is marked")
+        counter.unknown = true
+        subs.retryAdoption(feedKey: key)
+        try await settle { counter.calls >= 2 }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        #expect(counter.calls == 2, "the precondition: one attempt")
+        #expect(subs.feedsNotFollowed[key] != nil, "the feed lost its mark on an attempt that was not asked")
+    }
+
     @Test("A new link for the same feed does not withdraw the subscription just stated", .needsTheSources)
     func theSameFeedUnderANewLinkKeepsItsSubscription() throws {
         let old = "https://premium.example/feed.xml"

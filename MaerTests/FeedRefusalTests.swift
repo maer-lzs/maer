@@ -83,6 +83,19 @@ struct FeedRefusalTests {
                     })
     }
 
+    /// A show of its own: another title and other enclosures, so no rule
+    /// takes it for a twin of `show`.
+    static func otherShow(_ url: URL, guidStem: String) -> PodcastShow {
+        PodcastShow(id: PodcastIdentity.feedKey(url.absoluteString), title: "Gartenfunk",
+                    author: nil, artworkURL: nil, description: nil,
+                    feedURL: url.absoluteString,
+                    episodes: (0..<4).map {
+                        PodcastEpisode(guid: "rss:\(guidStem)-\($0)", title: "Beet \($0)",
+                                       audioURL: "https://media.example/garten-\($0).mp3",
+                                       pubDate: Double($0 + 1) * 1000, duration: 2000)
+                    })
+    }
+
     @Test("The refresh passes the status through: refused three times over a day makes the show permanently refused, episodes stay, a success lifts it")
     func refreshCountsRefusals() async throws {
         let h = try harness("refresh")
@@ -173,6 +186,39 @@ struct FeedRefusalTests {
         #expect(await h.subs.replaceShowLink(showId: oldShow.id, newURL: new.absoluteString, notesCloud: false) == .followed)
 
         #expect(ListeningStore.backup("rss:gleich-1", in: h.defaults)?.first == 600)
+    }
+
+    /// Package 6, point 5: a new link that is another show already
+    /// subscribed reported `.followed`, though nothing moved and the old
+    /// show stayed. What it reports instead is a question to the owner;
+    /// until the answer only this witness stands, red.
+    @Test("a new link that is another subscribed show does not report followed")
+    func aLinkToAnotherSubscribedShowIsNotFollowed() async throws {
+        let h = try harness("anderes-abo")
+        defer { h.close() }
+        let run = UUID().uuidString.prefix(8)
+        let old = try #require(URL(string: "https://paid.example/\(run)/feed?token=alt"))
+        let other = try #require(URL(string: "https://other.example/\(run)/feed.xml"))
+        var now = 1_000_000.0
+        h.subs.clock = { now }
+        await h.subs.ensureLoaded()
+        h.subs._testFeedFetcher = { url in
+            url.absoluteString.contains("other")
+                ? .show(Self.otherShow(url, guidStem: "anders")) : .show(Self.show(url, guidStem: "alt", episodes: 0..<4))
+        }
+        try #require(await h.subs.subscribe(urlString: old.absoluteString, notesCloud: false))
+        try #require(await h.subs.subscribe(urlString: other.absoluteString, notesCloud: false))
+        try #require(h.subs.shows.count == 2, "the precondition: both shows are subscribed")
+        let oldShow = try #require(h.subs.shows.first { $0.feedURL == old.absoluteString })
+        h.subs._testFeedFetcher = { url in
+            url.absoluteString.contains("other") ? .show(Self.otherShow(url, guidStem: "anders")) : .status(403)
+        }
+        for _ in 0..<3 { await h.subs.refreshAll(); now += day / 2 }
+        try #require(h.subs.isAccessRefused(oldShow))
+
+        let answer = await h.subs.replaceShowLink(showId: oldShow.id, newURL: other.absoluteString, notesCloud: false)
+
+        #expect(answer != .followed, "the link to another subscribed show reported followed, the old show stays: \(h.subs.shows.map(\.feedURL))")
     }
 
     // MARK: - Wiring

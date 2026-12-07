@@ -128,13 +128,28 @@ nonisolated enum ServerHeaderRule {
 
     /// The next request of a redirect from `previous`: without the headers
     /// of the server it leaves, with those of the server it reaches.
-    static func redirected(_ request: URLRequest, from previous: URL?, entries: [Entry]) -> URLRequest {
+    /// `Authorization` never leaves its origin: a redirect to another one
+    /// goes without it, and on the origin of `access` (the first request's
+    /// address and access) it is set again, since the session drops it at
+    /// every redirect, its own origin too (measured). Before, the rule left
+    /// it to the session, and a private feed that redirected on its own
+    /// server arrived there without its access.
+    static func redirected(_ request: URLRequest, from previous: URL?, entries: [Entry],
+                           access: (origin: URL, value: String)? = nil) -> URLRequest {
         guard let target = request.url else { return request }
+        var out = request
         let left = previous.flatMap { entry(for: $0, in: entries) }
         let reached = entry(for: target, in: entries)
-        guard left != reached else { return request }
-        var out = request
-        for header in left?.headers ?? [] { out.setValue(nil, forHTTPHeaderField: header.name) }
-        return applied(out, entries: entries)
+        if left != reached {
+            for header in left?.headers ?? [] { out.setValue(nil, forHTTPHeaderField: header.name) }
+            out = applied(out, entries: entries)
+        }
+        if let previous, !URLOrigin.same(target, previous) {
+            out.setValue(nil, forHTTPHeaderField: "Authorization")
+        }
+        if let access, URLOrigin.same(target, access.origin) {
+            out.setValue(access.value, forHTTPHeaderField: "Authorization")
+        }
+        return out
     }
 }

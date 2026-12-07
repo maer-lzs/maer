@@ -216,15 +216,14 @@ final class PodcastSubscriptions: ObservableObject {
     func switchToFreeTwin(showId: String, notesCloud: Bool = true) async -> Bool {
         await ensureLoaded()
         guard let paid = shows.first(where: { $0.id == showId }), let offer = freeTwinOffer(paid) else { return false }
-        let before = Set(shows.map(\.id))
         let outcome = await follow(urlString: offer.feedURL, notesCloud: notesCloud, isSingleUserAct: true,
                                    allowingFreeTwinOf: paid.id)
         // A new show, or the free show that was already subscribed: then
-        // the follow refreshed it and the move goes onto that one.
-        let offered = PodcastIdentity.normalizeFeedURL(offer.feedURL)
-        guard case .followed = outcome,
-              let free = shows.first(where: { !before.contains($0.id) })
-                ?? shows.first(where: { $0.id != paid.id && PodcastIdentity.normalizeFeedURL($0.feedURL) == offered }) else {
+        // the follow refreshed it and the move goes onto that one. The show
+        // is the one this follow holds; a show subscribed elsewhere while it
+        // waited is never the target.
+        guard case .followed(_, _, _, let freeId) = outcome,
+              let free = shows.first(where: { $0.id == freeId }), free.id != paid.id else {
             Logger.rss.notice("SUBSCRIBE free twin for refused show: \(showId, privacy: .private(mask: .hash)) ok=false")
             return false
         }
@@ -487,6 +486,12 @@ final class PodcastSubscriptions: ObservableObject {
     /// the shows this run saw), the mark of a start read that failed as a
     /// whole, and the serial writes. Over rows the start could not read, a
     /// write reads them first and the list takes them (`adopted`).
+    /// Rows carried at a hand-over (`also`) that have not landed yet: they
+    /// go with every write until one lands, the mark never without them,
+    /// like the keeper's (`RowKeeper.carrying`). Before, they went only with
+    /// the write that carried them.
+    private var carrying: [SQLiteConnection.Statement] = []
+
     private lazy var rowChain: RowChain<[PodcastShow]> = {
         let chain = RowChain<[PodcastShow]>(label: "SUBROWS")
         chain.adopt = { [weak self] read in
@@ -528,6 +533,7 @@ final class PodcastSubscriptions: ObservableObject {
     private func persist(emptying requested: RowEmptying, also: [SQLiteConnection.Statement] = [],
                          _ take: @escaping @MainActor () -> [PodcastShow]?) {
         let emptying = requested.atCall(memoryIsEmpty: take()?.isEmpty ?? true)
+        carrying += also
         // Only the rows a change touched go to the database, in the order
         // the changes were made: each write waits for the one before it,
         // and the diff is taken against the stock of the write before.
@@ -564,6 +570,8 @@ final class PodcastSubscriptions: ObservableObject {
                 return .refused(refusal)
             }
             let diff = PodcastRowDiff.compute(previous: base.previous(for: snapshot), current: snapshot)
+            // The carried rows not landed yet, of this write and any before it.
+            let also = self.carrying
             // Shownotes go with the last row that names them, unless a
             // resting stock expects them back. Read before the mark: the
             // read suspends, the mark is taken right before the write.
@@ -583,6 +591,7 @@ final class PodcastSubscriptions: ObservableObject {
             // `also`: rows carried as they are at a hand-over, in the same
             // transaction as the diff and the mark.
             let counts = try await rows.apply(diff, notes: notes, also: also + sweep + (mark?.statements ?? []))
+            self.carrying.removeFirst(also.count)
             for (guid, text) in notes where self.pendingNotes[guid] == text { self.pendingNotes[guid] = nil }
             mark?.landed()
             let ms = Int(Date().timeIntervalSince(started) * 1000)
@@ -661,17 +670,25 @@ final class PodcastSubscriptions: ObservableObject {
         Set(defaults.stringArray(forKey: AppStorageKeys.blockedFeedKeys) ?? [])
     }
 
-    nonisolated static func noteFeedBlocked(_ feedURL: String,
+    /// The feed's block mark as the fetch found it (`FeedBlockMark`): noted,
+    /// cleared (the feed was read whole with its access and carries no
+    /// tag), or kept as it stands.
+    nonisolated static func noteFeedBlocked(_ feedURL: String, _ mark: FeedBlockMark = .note,
                                             defaults: UserDefaults = .standard) {
         var keys = blockedFeedKeys(defaults: defaults)
-        guard keys.insert(PodcastIdentity.feedKey(feedURL)).inserted else { return }
-        defaults.set(Array(keys).sorted(), forKey: AppStorageKeys.blockedFeedKeys)
-        Logger.rss.notice("PREMIUM feed-blocked signal: \(PodcastIdentity.shownFeedAddress(feedURL), privacy: .public)")
-        // A block signal is a statement about the FEED, not about
-        // this device. It travels with the choice family.
         let key = PodcastIdentity.feedKey(feedURL)
+        switch mark {
+        case .note: guard keys.insert(key).inserted else { return }
+        case .clear: guard keys.remove(key) != nil else { return }
+        case .keep: return
+        }
+        defaults.set(Array(keys).sorted(), forKey: AppStorageKeys.blockedFeedKeys)
+        Logger.rss.notice("PREMIUM feed-blocked signal \(mark == .note ? "noted" : "cleared", privacy: .public): \(PodcastIdentity.shownFeedAddress(feedURL), privacy: .public)")
+        // A block signal is a statement about the FEED, not about
+        // this device. It travels with the choice family, its removal too.
         Task { @MainActor in
-            UserChoiceCloudSync.shared.noteFeedBlock(key)
+            let cloud = UserChoiceCloudSync.shared
+            if mark == .note { cloud.noteFeedBlock(key) } else { cloud.noteFeedUnblock(key) }
         }
     }
 
@@ -843,7 +860,9 @@ final class PodcastSubscriptions: ObservableObject {
     /// skip could land on the wrong feed.
     enum FollowOutcome: Equatable {
         /// The show is held after the call; `wasNew` is false for a refresh.
-        case followed(title: String, wasNew: Bool, episodes: Int)
+        /// `showId` names the show this follow holds, so a caller never
+        /// takes another one that came in while the follow waited.
+        case followed(title: String, wasNew: Bool, episodes: Int, showId: String)
         /// The free twin of a held premium show: not subscribed, its stored
         /// progress moved onto the premium episodes.
         case freeTwin(title: String, redirected: Int)
@@ -1012,7 +1031,7 @@ final class PodcastSubscriptions: ObservableObject {
         if notesCloud {
             Self.stateSubscription(show.feedURL, subscribed: true)
         }
-        return .followed(title: show.title, wasNew: wasNew, episodes: show.episodes.count)
+        return .followed(title: show.title, wasNew: wasNew, episodes: show.episodes.count, showId: show.id)
     }
 
     /// Move the matched episodes' local progress free→premium
@@ -1070,14 +1089,15 @@ final class PodcastSubscriptions: ObservableObject {
     func replaceShowLink(showId: String, newURL: String, notesCloud: Bool = true) async -> NewLink {
         await ensureLoaded()
         guard let old = shows.first(where: { $0.id == showId }) else { return .failed }
-        let before = Set(shows.map(\.id))
         let outcome = await follow(urlString: newURL, notesCloud: notesCloud, isSingleUserAct: true)
         if case .keptApart(let title) = outcome { return .keptApart(title: title) }
-        guard case .followed = outcome else {
+        guard case .followed(_, let wasNew, _, let newId) = outcome else {
             Logger.rss.notice("SUBSCRIBE new link for refused show: \(showId, privacy: .private(mask: .hash)) ok=false")
             return .failed
         }
-        guard let new = shows.first(where: { !before.contains($0.id) }), new.id != old.id else {
+        // The show this follow holds, and only a new one; a show subscribed
+        // elsewhere while the follow waited is never the target.
+        guard wasNew, let new = shows.first(where: { $0.id == newId }), new.id != old.id else {
             // The same feed: the fetch above was the fresh answer.
             await recheckAccess(showId: showId)
             return .followed
@@ -1289,13 +1309,28 @@ final class PodcastSubscriptions: ObservableObject {
     /// save.
     func retryAdoption(feedKey: String) {
         guard let entry = feedsNotFollowed[feedKey] else { return }
-        FeedAdoptionPending.clear(feedKey: feedKey, defaults: defaults)
-        feedsNotFollowed = FeedAdoptionPending.pending(defaults: defaults)
         Task { [weak self] in
             guard let self else { return }
             let answer = await self.subscribeUnlessOnServer(urlString: entry.feedURL, notesCloud: false, adopting: true,
                                                             isSingleUserAct: false)
+            // The mark goes once the feed is followed here or held on the
+            // server; a refusal marks again on its own, every other answer
+            // (not asked, set out, kept apart) keeps it. Before, the mark
+            // went before the attempt, and such an answer left the feed
+            // with none.
+            if Self.retryClearsMark(answer) {
+                FeedAdoptionPending.clear(feedKey: feedKey, defaults: self.defaults)
+                self.feedsNotFollowed = FeedAdoptionPending.pending(defaults: self.defaults)
+            }
             Logger.rss.notice("SUBSCRIBE cloud adoption retried: \(feedKey, privacy: .private(mask: .hash)) answer=\(answer.logName, privacy: .public)")
+        }
+    }
+
+    /// Whether a retried adoption's answer takes the feed's mark away. Pure.
+    nonisolated static func retryClearsMark(_ answer: LocalSubscription) -> Bool {
+        switch answer {
+        case .subscribed, .subscribedUnchecked, .onServer: true
+        case .notSubscribed, .setOut, .keptApart: false
         }
     }
 
@@ -1856,7 +1891,8 @@ final class PodcastSubscriptions: ObservableObject {
                     let freshLine = PodcastIdentity.addressLine(feed)
                     Logger.rss.notice("SUBSCRIBE kept apart by=import verdict=notFetched held=\(heldLine, privacy: .public) fresh=\(freshLine, privacy: .public)")
                 }
-                let outcome = FollowOutcome.followed(title: held.title, wasNew: false, episodes: held.episodes.count)
+                let outcome = FollowOutcome.followed(title: held.title, wasNew: false, episodes: held.episodes.count,
+                                                     showId: held.id)
                 outcomes[index] = outcome
                 answered(index, outcome)
             } else if let server = onServer[key] {
@@ -2202,7 +2238,7 @@ final class PodcastSubscriptions: ObservableObject {
             case .onServer(let title)?:
                 result.onServer += 1
                 result.onServerTitles.append(title)
-            case .followed(let title, let wasNew, let episodes)?:
+            case .followed(let title, let wasNew, let episodes, _)?:
                 // A show already followed is refreshed, not imported: the
                 // summary must not count it as new. The empty ones are
                 // counted here and reported in this summary.
@@ -2420,7 +2456,7 @@ final class PodcastSubscriptions: ObservableObject {
             // A feed without a duration takes the source's, otherwise a
             // finished mark could never be read back as finished.
             if updated[idx.show].episodes[idx.episode].duration <= 0,
-               let known = match.state.duration, known > 0 {
+               let known = UsableDuration.of(match.state.duration) {
                 updated[idx.show].episodes[idx.episode].duration = known
             }
             let duration = updated[idx.show].episodes[idx.episode].duration
@@ -2841,16 +2877,16 @@ final class PodcastSubscriptions: ObservableObject {
             return .failed(.unreachable)
         }
         if let status = http?.statusCode, !(200...299).contains(status) { return .status(status) }
-        // The channel-level block tag travels with the feed.
-        // Record it while we hold the bytes (no second request). Only a
-        // POSITIVE finding is stored; an unreadable/short body must not
-        // clear an earlier one.
+        // The channel-level block tag travels with the feed, recorded while
+        // we hold the bytes (no second request), by the one rule: only a
+        // fetch with access speaks, a whole read without the tag clears the
+        // mark, an unreadable body says nothing (`FeedBlockMark`).
         let head = String(decoding: data.prefix(FeedArtworkLookup.headByteCount), as: UTF8.self)
-        if PodcastFeedBlock.isBlocked(feedHead: head) {
-            noteFeedBlocked(feedURL.absoluteString)
-        }
         let parser = RSSFeedParser(feedURL: feedURL.absoluteString)
-        guard let show = parser.parse(data) else { return .failed(.unreadable) }
+        let show = parser.parse(data)
+        noteFeedBlocked(feedURL.absoluteString, FeedBlockMark.after(blocked: PodcastFeedBlock.isBlocked(feedHead: head),
+                                                                    withAccess: sendsAccess, read: show != nil))
+        guard let show else { return .failed(.unreadable) }
         return .show(show)
     }
 }

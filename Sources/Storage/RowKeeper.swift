@@ -96,6 +96,11 @@ final class RowKeeper<Value: Codable & Equatable & Sendable> {
     /// what hears that it landed (`ShelfFollower.mark` while a replacement
     /// of the stock is open); asked when the write runs.
     var mark: (@MainActor () -> (statements: [SQLiteConnection.Statement], landed: @MainActor () -> Void)?)?
+    /// Rows carried at a hand-over (`also`) that have not landed yet: they
+    /// go with every write until one lands, the mark never without them.
+    /// Before, they went only with the write that carried them, and when
+    /// that one did not land, they were lost.
+    private var carrying: [SQLiteConnection.Statement] = []
 
     /// The synchronous start read, once, before the store sets its memory:
     /// the rows, or nil when the table holds nothing or the read failed.
@@ -194,6 +199,7 @@ final class RowKeeper<Value: Codable & Equatable & Sendable> {
     func write(emptying requested: RowEmptying, also: [SQLiteConnection.Statement] = [],
                _ take: @escaping @MainActor () -> Rows?) {
         let emptying = requested.atCall(memoryIsEmpty: take()?.isEmpty ?? true)
+        carrying += also
         chain.write(narrowing: requested == .allowed && emptying == .refused, read: { [weak self] in
             guard let self, let rows = await self.open() else { throw RowsNotOpen() }
             let load = try await rows.load()
@@ -217,10 +223,13 @@ final class RowKeeper<Value: Codable & Equatable & Sendable> {
                 return .refused(refusal)
             }
             let mark = self.mark?()
-            // `also`: statements of the store that land in the same
-            // transaction (rows carried as they are at a hand-over).
+            // The carried rows not landed yet, of this write and any before
+            // it: statements of the store that land in the same transaction
+            // (rows carried as they are at a hand-over).
+            let carried = self.carrying
             let written = try await rows.apply(previous: base.previous(for: snapshot), current: snapshot,
-                                               also: also + (mark?.statements ?? []))
+                                               also: carried + (mark?.statements ?? []))
+            self.carrying.removeFirst(carried.count)
             mark?.landed()
             if self.logsSaves, base.plan != .diff || written.upserted + written.removed > 0 {
                 Logger.library.notice("\(self.label, privacy: .public) save: upserted=\(written.upserted) removed=\(written.removed) plan=\(String(describing: base.plan), privacy: .public)")

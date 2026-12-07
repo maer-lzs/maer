@@ -83,30 +83,66 @@ actor StandStore {
         }
     }
 
-    func upsert(_ stand: Stand) async throws {
-        try await connection.run("""
+    /// What an insert does over a row with the same id.
+    enum OverARow {
+        /// Takes its place.
+        case replace
+        /// Takes its place only when newer than it.
+        case replaceIfNewer
+        /// Leaves it.
+        case keep
+    }
+
+    /// The one insert of a stand row; `values` in the order of the columns
+    /// item_id, position, updated_at_ms, duration, started_form.
+    nonisolated static func standInsert(_ values: [SQLiteValue], over row: OverARow) -> SQLiteConnection.Statement {
+        let update = """
+            DO UPDATE SET position = excluded.position, updated_at_ms = excluded.updated_at_ms,
+                duration = excluded.duration, started_form = excluded.started_form
+            """
+        let conflict = switch row {
+        case .replace: update
+        case .replaceIfNewer: update + " WHERE excluded.updated_at_ms > stand.updated_at_ms"
+        case .keep: "DO NOTHING"
+        }
+        return .init("""
             INSERT INTO stand (item_id, position, updated_at_ms, duration, started_form) VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(item_id) DO UPDATE SET position = excluded.position,
-                updated_at_ms = excluded.updated_at_ms, duration = excluded.duration,
-                started_form = excluded.started_form
-            """, [.text(stand.itemId), .real(stand.position), .real(stand.updatedAtMs),
-                  stand.duration.map { .real($0) } ?? .null,
-                          stand.form.map { .real($0) } ?? .null])
+            ON CONFLICT(item_id) \(conflict)
+            """, values)
+    }
+
+    /// The values of a readable stand for `standInsert`.
+    nonisolated static func standValues(_ stand: Stand) -> [SQLiteValue] {
+        [.text(stand.itemId), .real(stand.position), .real(stand.updatedAtMs),
+         stand.duration.map { .real($0) } ?? .null, stand.form.map { .real($0) } ?? .null]
+    }
+
+    /// The one insert of a flushed row; `values` in the order item_id,
+    /// position, flushed_at_ms.
+    nonisolated static func flushedInsert(_ values: [SQLiteValue], over row: OverARow) -> SQLiteConnection.Statement {
+        let update = "DO UPDATE SET position = excluded.position, flushed_at_ms = excluded.flushed_at_ms"
+        let conflict = switch row {
+        case .replace: update
+        case .replaceIfNewer: update + " WHERE excluded.flushed_at_ms > stand_flushed.flushed_at_ms"
+        case .keep: "DO NOTHING"
+        }
+        return .init("""
+            INSERT INTO stand_flushed (item_id, position, flushed_at_ms) VALUES (?, ?, ?)
+            ON CONFLICT(item_id) \(conflict)
+            """, values)
+    }
+
+    func upsert(_ stand: Stand) async throws {
+        let statement = Self.standInsert(Self.standValues(stand), over: .replace)
+        try await connection.run(statement.sql, statement.params)
     }
 
     /// Like `upsert`, but over a row only when the stand is newer than it:
     /// the write of a run whose stock was not read from this table, which
     /// may add what is newer and never set an older stand over a row.
     func upsertIfNewer(_ stand: Stand) async throws {
-        try await connection.run("""
-            INSERT INTO stand (item_id, position, updated_at_ms, duration, started_form) VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(item_id) DO UPDATE SET position = excluded.position,
-                updated_at_ms = excluded.updated_at_ms, duration = excluded.duration,
-                started_form = excluded.started_form
-            WHERE excluded.updated_at_ms > stand.updated_at_ms
-            """, [.text(stand.itemId), .real(stand.position), .real(stand.updatedAtMs),
-                  stand.duration.map { .real($0) } ?? .null,
-                  stand.form.map { .real($0) } ?? .null])
+        let statement = Self.standInsert(Self.standValues(stand), over: .replaceIfNewer)
+        try await connection.run(statement.sql, statement.params)
     }
 
     /// The travelling part of the rows made exactly `backups` and `flushed`
@@ -115,6 +151,7 @@ actor StandStore {
     /// its mark (`OwnerMark`), landing together or not at all.
     func replaceTravelling(backups: [String: [Double]], flushed: [String: [Double]],
                            raw: [ListeningStore.RawStand] = [],
+                           rawFlushed: [ListeningStore.RawStand] = [],
                            travels: @Sendable (String) -> Bool,
                            also: [SQLiteConnection.Statement]) async throws {
         let standIds = try await connection.query("SELECT item_id FROM stand").compactMap { $0["item_id"]?.string }
@@ -125,16 +162,7 @@ actor StandStore {
         }
         for (id, entry) in backups {
             guard let stand = Stand(itemId: id, entry: entry) else { continue }
-            let duration: SQLiteValue = stand.duration.map { .real($0) } ?? .null
-            let form: SQLiteValue = stand.form.map { .real($0) } ?? .null
-            let values: [SQLiteValue] = [.text(stand.itemId), .real(stand.position), .real(stand.updatedAtMs),
-                                         duration, form]
-            statements.append(.init("""
-                INSERT INTO stand (item_id, position, updated_at_ms, duration, started_form) VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(item_id) DO UPDATE SET position = excluded.position,
-                    updated_at_ms = excluded.updated_at_ms, duration = excluded.duration,
-                    started_form = excluded.started_form
-                """, values))
+            statements.append(Self.standInsert(Self.standValues(stand), over: .replace))
         }
         // Raw rows of the account that comes, as they lay, never over a row
         // it holds readable; a raw row of the account that leaves went with
@@ -145,10 +173,7 @@ actor StandStore {
             let duration: SQLiteValue = row.duration.map { SQLiteValue.text($0) } ?? SQLiteValue.null
             let form: SQLiteValue = row.form.map { SQLiteValue.text($0) } ?? SQLiteValue.null
             let values: [SQLiteValue] = [.text(row.itemId), .text(position), .text(updated), duration, form]
-            statements.append(.init("""
-                INSERT INTO stand (item_id, position, updated_at_ms, duration, started_form) VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(item_id) DO NOTHING
-                """, values))
+            statements.append(Self.standInsert(values, over: .keep))
         }
         if rawSkipped > 0 { Logger.library.error("STAND raw rows without position or moment not written=\(rawSkipped)") }
         if !raw.isEmpty { Logger.library.notice("STAND raw rows carried=\(raw.count)") }
@@ -156,11 +181,16 @@ actor StandStore {
             statements.append(.init("DELETE FROM stand_flushed WHERE item_id = ?", [.text(id)]))
         }
         for (id, entry) in flushed where entry.count >= 2 {
-            statements.append(.init("""
-                INSERT INTO stand_flushed (item_id, position, flushed_at_ms) VALUES (?, ?, ?)
-                ON CONFLICT(item_id) DO UPDATE SET position = excluded.position, flushed_at_ms = excluded.flushed_at_ms
-                """, [.text(id), .real(entry[0]), .real(entry[1])]))
+            statements.append(Self.flushedInsert([.text(id), .real(entry[0]), .real(entry[1])], over: .replace))
         }
+        // The raw flushed rows of the account that comes, as they lay, never
+        // over a row it holds readable. Before, an unreadable flushed row was
+        // deleted with the account that left and rested nowhere.
+        for row in rawFlushed where travels(row.itemId) && (flushed[row.itemId]?.count ?? 0) < 2 {
+            guard let position = row.position, let at = row.updatedAtMs else { continue }
+            statements.append(Self.flushedInsert([.text(row.itemId), .text(position), .text(at)], over: .keep))
+        }
+        if !rawFlushed.isEmpty { Logger.library.notice("STAND raw flushed rows carried=\(rawFlushed.count)") }
         _ = try await connection.transaction(statements + also)
     }
 
@@ -188,16 +218,26 @@ actor StandStore {
     /// without an id cannot be addressed and stays counted only.
     nonisolated static func rawStand(from row: [String: SQLiteValue]) -> ListeningStore.RawStand? {
         guard let id = row["item_id"]?.string, !id.isEmpty else { return nil }
-        func text(_ column: String) -> String? {
-            switch row[column] {
-            case .text(let value): return value
-            case .real(let value): return String(value)
-            case .integer(let value): return String(value)
-            default: return nil
-            }
+        return ListeningStore.RawStand(itemId: id, position: rawText(row["position"]),
+                                       updatedAtMs: rawText(row["updated_at_ms"]),
+                                       duration: rawText(row["duration"]), form: rawText(row["started_form"]))
+    }
+
+    /// An unreadable row of `stand_flushed` as it lies, by its id; its moment
+    /// rides in `updatedAtMs`.
+    nonisolated static func rawFlushed(from row: [String: SQLiteValue]) -> ListeningStore.RawStand? {
+        guard let id = row["item_id"]?.string, !id.isEmpty else { return nil }
+        return ListeningStore.RawStand(itemId: id, position: rawText(row["position"]),
+                                       updatedAtMs: rawText(row["flushed_at_ms"]), duration: nil, form: nil)
+    }
+
+    private nonisolated static func rawText(_ value: SQLiteValue?) -> String? {
+        switch value {
+        case .text(let value): return value
+        case .real(let value): return String(value)
+        case .integer(let value): return String(value)
+        default: return nil
         }
-        return ListeningStore.RawStand(itemId: id, position: text("position"), updatedAtMs: text("updated_at_ms"),
-                                       duration: text("duration"), form: text("started_form"))
     }
 
     /// A row that does not read (SQLite keeps text in a `REAL` column, and a
@@ -230,17 +270,7 @@ actor StandStore {
         }
         // One transaction on the connection actor, without a suspension
         // inside it (the other stores share the connection).
-        let statements = stands.map { stand in
-            SQLiteConnection.Statement("""
-                INSERT INTO stand (item_id, position, updated_at_ms, duration, started_form) VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(item_id) DO UPDATE SET position = excluded.position,
-                    updated_at_ms = excluded.updated_at_ms, duration = excluded.duration,
-                    started_form = excluded.started_form
-                WHERE excluded.updated_at_ms > stand.updated_at_ms
-                """, [.text(stand.itemId), .real(stand.position), .real(stand.updatedAtMs),
-                      stand.duration.map { .real($0) } ?? .null,
-                      stand.form.map { .real($0) } ?? .null])
-        }
+        let statements = stands.map { Self.standInsert(Self.standValues($0), over: .replaceIfNewer) }
         let imported = try await connection.transaction(statements)
         Logger.library.notice("STAND import: offered=\(stands.count) written=\(imported)")
         return imported
@@ -274,8 +304,12 @@ actor StandStore {
                     stock.flushed[id] = [position, at]
                 } else {
                     stock.skippedRows += 1
+                    // Kept as it lies, by its id, like an unreadable stand
+                    // row: it rests with its account (`Resting.rawFlushed`).
+                    if let raw = rawFlushed(from: row) { stock.rawFlushed.append(raw) }
                 }
             }
+            stock.rawFlushed.sort { $0.itemId < $1.itemId }
         }
         sayRowsSkipped(stock.skippedRows, by: "start")
         return stock
@@ -296,20 +330,15 @@ actor StandStore {
 
     func upsertFlushed(itemId: String, entry: [Double]) async throws {
         guard entry.count >= 2 else { return }
-        try await connection.run("""
-            INSERT INTO stand_flushed (item_id, position, flushed_at_ms) VALUES (?, ?, ?)
-            ON CONFLICT(item_id) DO UPDATE SET position = excluded.position, flushed_at_ms = excluded.flushed_at_ms
-            """, [.text(itemId), .real(entry[0]), .real(entry[1])])
+        let statement = Self.flushedInsert([.text(itemId), .real(entry[0]), .real(entry[1])], over: .replace)
+        try await connection.run(statement.sql, statement.params)
     }
 
     /// Like `upsertFlushed`, but over a row only when the entry is newer.
     func upsertFlushedIfNewer(itemId: String, entry: [Double]) async throws {
         guard entry.count >= 2 else { return }
-        try await connection.run("""
-            INSERT INTO stand_flushed (item_id, position, flushed_at_ms) VALUES (?, ?, ?)
-            ON CONFLICT(item_id) DO UPDATE SET position = excluded.position, flushed_at_ms = excluded.flushed_at_ms
-            WHERE excluded.flushed_at_ms > stand_flushed.flushed_at_ms
-            """, [.text(itemId), .real(entry[0]), .real(entry[1])])
+        let statement = Self.flushedInsert([.text(itemId), .real(entry[0]), .real(entry[1])], over: .replaceIfNewer)
+        try await connection.run(statement.sql, statement.params)
     }
 
     func removeFlushed(itemId: String) async throws {
@@ -317,14 +346,24 @@ actor StandStore {
     }
 
     func allFlushed() async throws -> [String: [Double]] {
+        try await allFlushedCounted().rows
+    }
+
+    /// The flushed rows and how many did not read; a row that does not
+    /// read is said like in `all()`. Before, it was left out in silence.
+    func allFlushedCounted() async throws -> (rows: [String: [Double]], skipped: Int) {
         var out: [String: [Double]] = [:]
+        var skipped = 0
         for row in try await connection.query("SELECT item_id, position, flushed_at_ms FROM stand_flushed") {
             if let id = row["item_id"]?.string, let position = row["position"]?.double,
                let at = row["flushed_at_ms"]?.double {
                 out[id] = [position, at]
+            } else {
+                skipped += 1
             }
         }
-        return out
+        Self.sayRowsSkipped(skipped, by: "allFlushed")
+        return (out, skipped)
     }
 
     /// Brings the flushed table to the stock's entries, in one transaction.
@@ -341,11 +380,7 @@ actor StandStore {
         var statements = gone.map { SQLiteConnection.Statement("DELETE FROM stand_flushed WHERE item_id = ?", [.text($0)]) }
         let changed = entries.filter { $0.value.count >= 2 && held[$0.key] != Array($0.value.prefix(2)) }
         statements += changed.map { entry in
-            SQLiteConnection.Statement("""
-                INSERT INTO stand_flushed (item_id, position, flushed_at_ms) VALUES (?, ?, ?)
-                ON CONFLICT(item_id) DO UPDATE SET position = excluded.position, flushed_at_ms = excluded.flushed_at_ms
-                WHERE excluded.flushed_at_ms > stand_flushed.flushed_at_ms
-                """, [.text(entry.key), .real(entry.value[0]), .real(entry.value[1])])
+            Self.flushedInsert([.text(entry.key), .real(entry.value[0]), .real(entry.value[1])], over: .replaceIfNewer)
         }
         guard !statements.isEmpty else { return (0, 0) }
         let rows = try await connection.transaction(statements)

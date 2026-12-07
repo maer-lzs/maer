@@ -77,5 +77,30 @@ struct StandMirrorTests {
         #expect(try await store.count() == 3)
         #expect(try await store.stand(for: "rss:two")?.position == 999)
     }
+
+    /// Package 5, point 2: a single write of the mirror that threw was
+    /// logged and dropped; only the replacement was tried again.
+    @Test("a write of the mirror that throws goes again with the next one")
+    func aThrownWriteGoesAgain() async throws {
+        let defaults = suite()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("stand-mirror-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let store = try await StandStore(connection: try SQLiteConnection(path: file.path))
+        let other = try SQLiteConnection(path: file.path)
+        let mirror = StandMirror(store: store)
+        defer { ListeningStore.listen(to: defaults, nil) }
+        mirror.start(defaults: defaults)
+        await mirror.awaitPendingWrites()
+        let t = 1_700_000_000_000.0
+        try await other.execute("DROP TABLE stand")
+        ListeningStore.store("rss:first", entry: [12, t], in: defaults)
+        await mirror.awaitPendingWrites()
+        // The table is there again; the next write of another title follows.
+        _ = try await StandStore(connection: other)
+        ListeningStore.store("rss:second", entry: [5, t + 1], in: defaults)
+        await mirror.awaitPendingWrites()
+        #expect(try await store.stand(for: "rss:second") != nil, "the precondition: the second write landed")
+        #expect(try await store.stand(for: "rss:first")?.position == 12, "the write that threw was dropped")
+    }
 }
 #endif

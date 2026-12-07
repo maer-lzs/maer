@@ -227,7 +227,7 @@ struct ServerAddressDropTests {
         AppStorageKeys.setJellyfinToken("jftoken-\(run)")
         AppStorageKeys.setJellyfinPassword("jfpw-\(run)")
         saveJellyfin(plain, field: "jfpw-\(run)")
-        _ = try? await JellyfinProvider.storedClient().views()
+        _ = try? await JellyfinProvider.storedClient()?.views()
 
         // Subsonic: the token is md5(password + salt); none may be the stored password's.
         AppStorageKeys.subsonicServerURLValue = secure

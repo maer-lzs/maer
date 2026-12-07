@@ -150,6 +150,64 @@ nonisolated struct SubsonicStructuredLyrics: Decodable {
 nonisolated struct SubsonicLyricsLine: Decodable {
     let start: Double?           // ms from song start (synced only)
     let value: String
+
+    enum CodingKeys: String, CodingKey { case start, value }
+}
+
+/// In an extension, so the memberwise init stays.
+nonisolated extension SubsonicLyricsLine {
+    /// A line whose text arrives as a number reads as that number's text;
+    /// before, one such line failed the whole answer.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(start: c.lenientDouble(.start), value: c.lenientText(.value) ?? "")
+    }
+}
+
+/// Fields read whatever their JSON type, so one entry of a server's odd
+/// typing does not fail the whole envelope (`SubsonicError.decoding`).
+nonisolated extension KeyedDecodingContainer {
+    /// A text, or a number's text; nil when it is neither.
+    func lenientText(_ key: Key) -> String? {
+        // bearable, because a field of another type is asked in the next form
+        if let text = try? decode(String.self, forKey: key) { return text }
+        // bearable, because a field of another type is asked in the next form
+        if let whole = try? decode(Int.self, forKey: key) { return String(whole) }
+        // bearable, because a field of no form reads as none
+        if let number = try? decode(Double.self, forKey: key), number.isFinite { return String(number) }
+        return nil
+    }
+
+    /// A whole number, or a text that is one; nil when it is neither.
+    func lenientInt(_ key: Key) -> Int? {
+        // bearable, because a field of another type is asked in the next form
+        if let whole = try? decode(Int.self, forKey: key) { return whole }
+        // bearable, because a field of no form reads as none
+        if let text = try? decode(String.self, forKey: key) { return WholeNumber.of(text: text) }
+        return nil
+    }
+
+    /// A finite number, or a text that is one; nil when it is neither.
+    func lenientDouble(_ key: Key) -> Double? {
+        // bearable, because a field of another type is asked in the next form
+        if let number = try? decode(Double.self, forKey: key) { return number.isFinite ? number : nil }
+        // bearable, because a field of no form reads as none
+        if let text = try? decode(String.self, forKey: key), let number = Double(text), number.isFinite { return number }
+        return nil
+    }
+}
+
+/// One whole number in a list, from a number or a text; nil when neither,
+/// so the list keeps its other entries.
+nonisolated struct LenientInt: Decodable {
+    let value: Int?
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        // bearable, because an entry of another type is asked in the next form
+        if let whole = try? c.decode(Int.self) { value = whole; return }
+        // bearable, because an entry of no form reads as none
+        value = (try? c.decode(String.self)).flatMap { WholeNumber.of(text: $0) }
+    }
 }
 
 /// Starred (favorited) content. Used for the album favorite state.
@@ -162,6 +220,18 @@ nonisolated struct SubsonicStarred2: Decodable {
 nonisolated struct SubsonicAPIError: Decodable {
     let code: Int
     let message: String?
+
+    enum CodingKeys: String, CodingKey { case code, message }
+}
+
+nonisolated extension SubsonicAPIError {
+    /// A code as text reads as its number, one of no form as 0 (the
+    /// protocol's "a generic error"); before, it failed the whole answer
+    /// and the server's message was lost.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(code: c.lenientInt(.code) ?? 0, message: c.lenientText(.message))
+    }
 }
 
 nonisolated struct SubsonicAlbumList: Decodable {

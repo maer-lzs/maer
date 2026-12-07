@@ -59,9 +59,10 @@ struct StatsPotBoundsTests {
     }
 
     /// The sums by merging that add the device's own seconds, per function,
-    /// with why: none of them reads a foreign pot.
+    /// with why: none of them reads a pot from the cloud. `addedHeldPot`
+    /// left the stock on 07.12.2026: its pot comes from the cloud and goes
+    /// through `plausible` and `adding` now.
     nonisolated static let ownSumStock: [String: (count: Int, reason: String)] = [
-        "addedHeldPot": (2, "the own pot taken back after a held start, added to what this run counted"),
         "rebuilt": (2, "the rows read late, added to what this run counted"),
     ]
 

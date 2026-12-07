@@ -71,7 +71,9 @@ struct GPodderSettingsView: View {
                             podcastServerNote = String(localized: "Audiobookshelf podcasts were turned off: only one podcast server at a time.")
                         }
                     }
-                LabeledContent("Device", value: AppStorageKeys.gpodderDeviceIdValue)
+                if let deviceId = AppStorageKeys.gpodderDeviceIdValue {
+                    LabeledContent("Device", value: deviceId)
+                }
             } footer: {
                 Text("Subscriptions (and listening history) sync with this server, alongside iCloud and Audiobookshelf. Feeds with a user name and password never travel this way; they follow your iCloud keychain. Whether premium feeds sync is decided under Podcasts, where this account acts.")
             }

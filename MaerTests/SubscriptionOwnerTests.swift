@@ -420,5 +420,48 @@ struct SubscriptionOwnerTests {
         #expect(head.contains("guard Self.followsTheSubscriptions(on: MaerDatabase.restingShelf, quietly: true) else { return }"),
                 "a playback under another account pushes to gpodder")
     }
+
+    /// Package 5b, sibling of point 5: the rows a hand-over carries went
+    /// only with the write that carried them; when it did not land, the
+    /// next write went without them.
+    @Test("unread rows carried back by a write that did not land go with the next write")
+    func carriedShowsGoWithTheNextWrite() async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let moor = Self.show("moor", episodes: 1)
+        let heath = Self.show("heath", episodes: 1)
+        try await PodcastRowStore(connection: try rig.database.connection()).replaceAll([moor, heath])
+        _ = try await rig.database.connection().run("INSERT INTO show (id, position, payload) VALUES (?, ?, ?)",
+                                                    [.text("feed:later"), .integer(9), .blob(Data("a later form".utf8))])
+        func undecodedShows() throws -> [String] {
+            try PodcastRowStore.undecodedNow(reader: try #require(try rig.database.readerNow())).shows.map(\.id)
+        }
+        let subs = await rig.store()
+        #expect(subs.follow(owner: "account-a"))
+        func handOver(to owner: String) async throws -> Bool {
+            var handed = subs.follow(owner: owner)
+            for _ in 0..<100 where !handed {
+                try await Task.sleep(for: .milliseconds(20))
+                handed = subs.follow(owner: owner)
+            }
+            return handed
+        }
+        #expect(try await handOver(to: "account-b"), "the precondition: the hand-over to B")
+        await subs.awaitPendingWrites()
+        #expect(try undecodedShows().isEmpty, "the precondition: A's unread show rests with A")
+        // The write that carries A's unread show back does not land.
+        let connection = try rig.database.connection()
+        try await connection.execute("""
+            CREATE TRIGGER refuse_once BEFORE INSERT ON show WHEN NEW.id = 'feed:later'
+            BEGIN SELECT RAISE(ABORT, 'refused once'); END
+            """)
+        #expect(try await handOver(to: "account-a"), "the precondition: the hand-over back to A")
+        await subs.awaitPendingWrites()
+        #expect(try undecodedShows().isEmpty, "the precondition: the carrying write did not land")
+        try await connection.execute("DROP TRIGGER refuse_once")
+        subs.unsubscribe(id: heath.id, notesCloud: false)
+        await subs.awaitPendingWrites()
+        #expect(try undecodedShows() == ["feed:later"], "the unread show carried by the write that did not land is lost")
+    }
 }
 #endif

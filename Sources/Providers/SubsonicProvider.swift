@@ -204,6 +204,14 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         // so do the songs it did not answer for.
         songCoverStore = nil
         songCoversUnanswered = UnansweredSongs(server: "")
+        // So do the starred albums, the songs of a title, the play counts and
+        // the pictures of the playlists; before, they survived a change of
+        // server or account and the next server's pages showed them.
+        starredAlbumIds = nil
+        songsByItemId = [:]
+        playCountsByItemId = [:]
+        playlistMosaicCache = [:]
+        playlistArtistCache = [:]
         // Availability may have flipped (toggle, credentials). The tab
         // bar reacts live in both directions.
         Logger.music.notice("subsonic config reloaded (active=\(AppStorageKeys.subsonicActive), client=\(self.client != nil))")
@@ -766,6 +774,10 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     private var songCatalogKept: SongCatalog?
     private var songCatalogName: String?
     private var songCatalogCheckedAt: Date?
+    /// The fetch of the list that runs, by its server's name: a second call
+    /// for the same server awaits it instead of fetching beside it.
+    private var songCatalogRunning: (run: Int, name: String, task: Task<SongCatalog, Error>)?
+    private var songCatalogRuns = 0
     private var sortedSongs: [MusicSortOption: [MusicTopSong]] = [:]
 
     nonisolated static func songCatalogName(for client: SubsonicClient) -> String {
@@ -849,7 +861,21 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         }
     }
 
+    /// The list for `client`'s server; a fetch for the same server that runs
+    /// already is awaited. Before, two calls fetched side by side and the
+    /// later overwrote the list.
     private func songCatalog(client: SubsonicClient, opening: Bool) async throws -> SongCatalog {
+        let name = Self.songCatalogName(for: client)
+        if let running = songCatalogRunning, running.name == name { return try await running.task.value }
+        songCatalogRuns += 1
+        let run = songCatalogRuns
+        let task = Task { try await self.songCatalogNow(client: client, opening: opening) }
+        songCatalogRunning = (run, name, task)
+        defer { if songCatalogRunning?.run == run { songCatalogRunning = nil } }
+        return try await task.value
+    }
+
+    private func songCatalogNow(client: SubsonicClient, opening: Bool) async throws -> SongCatalog {
         let name = Self.songCatalogName(for: client)
         if name != songCatalogName {
             songCatalogName = name
@@ -888,6 +914,37 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             // one the failure goes to the page as a sentence.
             if let kept = songCatalogKept { return kept }
             throw error
+        }
+        // A list fetched before the server changed is its caller's answer
+        // and lands nowhere.
+        guard SongCatalogRule.lands(fetchedFor: name, current: songCatalogName ?? "") else {
+            Logger.music.notice("SONGS list of a former server not kept entries=\(next.entries.count)")
+            return next
+        }
+        // A whole list shorter than the server counts broke off early: the
+        // held one stays.
+        // A whole list shorter than the server counts broke off early: the
+        // held one stays, and the short lists in a row are counted with it;
+        // the third in a row is taken (`SongCatalogRule.afterWhole`).
+        if case .whole = step, let kept = songCatalogKept {
+            let shortBefore = kept.shortWholes ?? 0
+            let decision = SongCatalogRule.afterWhole(fetched: next.entries.count, serverCount: status?.count,
+                                                      shortBefore: shortBefore)
+            if !decision.replaces {
+                var counted = kept
+                counted.shortWholes = decision.short
+                songCatalogKept = counted
+                do {
+                    try await Ablage.documents.save(counted, name: name)
+                } catch {
+                    Logger.music.error("SONGS save failed reason=\(FailureReason.of(error), privacy: .public)")
+                }
+                Logger.music.notice("SONGS whole list short, kept entries=\(next.entries.count) serverCount=\(status?.count ?? -1) kept=\(kept.entries.count) shortInARow=\(decision.short)")
+                return counted
+            }
+            if !SongCatalogRule.replaces(fetched: next.entries.count, serverCount: status?.count) {
+                Logger.music.notice("SONGS whole list short \(SongCatalogRule.shortWholesTaken) times in a row, taken entries=\(next.entries.count) serverCount=\(status?.count ?? -1)")
+            }
         }
         songCatalogCheckedAt = Date()
         if next != songCatalogKept {
@@ -1035,8 +1092,14 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     func isStarred(itemId: String) async -> Bool {
         guard let albumId = Self.id(itemId, kind: "album") else { return false }
         if starredAlbumIds == nil, let client {
-            starredAlbumIds = Set((try? await client.starredAlbums(
-                musicFolderIds: folderScope(for: .music)))?.map(\.id) ?? [])
+            // A failed fetch leaves the set unknown, and the next call asks
+            // again; before, it became an empty set that counted as loaded,
+            // and every page said "not starred" until the next start.
+            do {
+                starredAlbumIds = Set(try await client.starredAlbums(musicFolderIds: folderScope(for: .music)).map(\.id))
+            } catch {
+                Logger.music.notice("SUBSONIC starred albums not read, asked again next time: \(FailureReason.of(error), privacy: .public)")
+            }
         }
         return starredAlbumIds?.contains(albumId) ?? false
     }

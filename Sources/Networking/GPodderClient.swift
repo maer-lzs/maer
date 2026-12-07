@@ -75,7 +75,7 @@ final class GPodderClient {
     /// by stricter servers (PodFetch/Pinepods/Nextcloud) that 404 unknown
     /// device ids; oPodSync creates devices implicitly, so this is additive.
     func registerDevice(caption: String) async throws {
-        let body = try JSONSerialization.data(withJSONObject: [
+        let body = try JSONBody.data([
             "caption": caption, "type": "mobile",
         ])
         var req = try request("api/2/devices/\(Self.segment(config.username))/\(Self.segment(config.deviceId)).json",
@@ -108,7 +108,7 @@ final class GPodderClient {
 
     /// Upload subscription changes (add/remove of feed URLs).
     func uploadSubscriptions(add: [String], remove: [String]) async throws {
-        let body = try JSONSerialization.data(withJSONObject: ["add": add, "remove": remove])
+        let body = try JSONBody.data(["add": add, "remove": remove])
         _ = try await send(request(subsPath, method: "POST", body: body))
     }
 
@@ -171,7 +171,7 @@ final class GPodderClient {
     @discardableResult
     func uploadEpisodeActions(_ actions: [[String: Any]]) async throws -> Int {
         guard !actions.isEmpty else { return 0 }
-        let body = try JSONSerialization.data(withJSONObject: actions)
+        let body = try JSONBody.data(actions)
         // Each arrival stores the actions again: sent once after an answer
         // that leaves open whether they landed.
         let data = try await send(request("api/2/episodes/\(Self.segment(config.username)).json",

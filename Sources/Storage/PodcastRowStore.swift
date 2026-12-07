@@ -270,31 +270,39 @@ actor PodcastRowStore {
         let decoder = JSONDecoder()
         var raw = RawRows()
         var rawShows: Set<String> = []
+        // A key or payload of another type is carried as it lies, like a
+        // payload that does not decode. Before, such a row was counted at
+        // the load and left out here.
+        var lost = 0
         for row in try reader.query("SELECT id, position, payload FROM show") {
-            guard let id = row["id"]?.string, let data = row["payload"]?.data else { continue }
-            do {
-                _ = try decoder.decode(PodcastShow.self, from: data)
-            } catch {
-                raw.shows.append(.init(id: id, position: Int(row["position"]?.int64 ?? 0), payload: data))
-                rawShows.insert(id)
-            }
-        }
-        guard tables.contains("episode") else { return raw }
-        for row in try reader.query("SELECT guid, show_id, position, pub_date, payload FROM episode") {
-            guard let guid = row["guid"]?.string, let showId = row["show_id"]?.string,
-                  let data = row["payload"]?.data else { continue }
-            let episode = RawRows.Episode(guid: guid, showId: showId, position: Int(row["position"]?.int64 ?? 0),
-                                          pubDate: row["pub_date"]?.double ?? 0, payload: data)
-            if rawShows.contains(showId) {
-                raw.episodes.append(episode)
+            if row["id"]?.string != nil, let data = row["payload"]?.data,
+               (try? decoder.decode(PodcastShow.self, from: data)) != nil { continue }
+            guard let id = row["id"]?.keyText, let bytes = row["payload"]?.payloadBytes else {
+                lost += 1
                 continue
             }
-            do {
-                _ = try decoder.decode(PodcastEpisode.self, from: data)
-            } catch {
+            raw.shows.append(.init(id: id, position: Int(row["position"]?.int64 ?? 0), payload: bytes))
+            rawShows.insert(id)
+        }
+        if tables.contains("episode") {
+            for row in try reader.query("SELECT guid, show_id, position, pub_date, payload FROM episode") {
+                guard let guid = row["guid"]?.keyText, let showId = row["show_id"]?.keyText,
+                      let bytes = row["payload"]?.payloadBytes else {
+                    lost += 1
+                    continue
+                }
+                let episode = RawRows.Episode(guid: guid, showId: showId, position: Int(row["position"]?.int64 ?? 0),
+                                              pubDate: row["pub_date"]?.double ?? 0, payload: bytes)
+                if rawShows.contains(showId) {
+                    raw.episodes.append(episode)
+                    continue
+                }
+                if row["guid"]?.string != nil, row["show_id"]?.string != nil, let data = row["payload"]?.data,
+                   (try? decoder.decode(PodcastEpisode.self, from: data)) != nil { continue }
                 raw.episodes.append(episode)
             }
         }
+        if lost > 0 { Logger.rss.error("SUBROWS undecoded: \(lost) rows without key or payload not carried") }
         raw.shows.sort { $0.id < $1.id }
         raw.episodes.sort { $0.guid < $1.guid }
         return raw

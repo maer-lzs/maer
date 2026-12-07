@@ -176,10 +176,12 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     }
 
     /// A client for a Quick Connect sign-in at `address`: no user, no
-    /// password, no token of the stored account.
-    static func quickConnectClient(address: String) -> JellyfinClient {
-        JellyfinClient(serverURL: address, username: "", password: nil,
-                       deviceId: AppStorageKeys.jellyfinDeviceIdValue, accessToken: nil, userId: nil)
+    /// password, no token of the stored account. Nil while the device id
+    /// reads nowhere.
+    static func quickConnectClient(address: String) -> JellyfinClient? {
+        guard let deviceId = AppStorageKeys.jellyfinDeviceIdValue else { return nil }
+        return JellyfinClient(serverURL: address, username: "", password: nil,
+                              deviceId: deviceId, accessToken: nil, userId: nil)
     }
 
     /// Trades an approved Quick Connect secret and keeps the account. The
@@ -233,15 +235,17 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     /// the access the server handed out, if any is kept. A fresh sign-in is
     /// kept only while its server is still the stored one: a client of the
     /// former server lives on in running tasks after a switch, and the
-    /// access it gets there must not reach the next client.
-    static func storedClient() -> JellyfinClient {
+    /// access it gets there must not reach the next client. Nil while the
+    /// device id reads nowhere: a new one would be a new device.
+    static func storedClient() -> JellyfinClient? {
+        guard let deviceId = AppStorageKeys.jellyfinDeviceIdValue else { return nil }
         let builtFor = AppStorageKeys.jellyfinServerURLValue
         let builtUser = AppStorageKeys.jellyfinUsernameValue
         let client = JellyfinClient(
             serverURL: builtFor,
             username: builtUser,
             password: AppStorageKeys.jellyfinStoredPassword,
-            deviceId: AppStorageKeys.jellyfinDeviceIdValue,
+            deviceId: deviceId,
             accessToken: AppStorageKeys.jellyfinStoredToken.flatMap { $0.isEmpty ? nil : $0 },
             userId: AppStorageKeys.jellyfinUserIdValue.isEmpty ? nil : AppStorageKeys.jellyfinUserIdValue,
             passwordUnknown: KeychainStore.read(forKey: KeychainKey.jellyfinPassword) == .unreadable,
@@ -274,12 +278,23 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         if accessUnknown {
             client = nil
             Logger.music.notice("JELLYFIN sign-in unreadable until the device is unlocked: no client, nothing asked")
-        } else if configured {
-            let client = Self.storedClient()
+        } else if configured, let client = Self.storedClient() {
             self.client = client
+        } else if configured {
+            // The device id reads nowhere yet: held like an unreadable sign-in.
+            accessUnknown = true
+            client = nil
+            Logger.music.notice("JELLYFIN device id unreadable until the device is unlocked: no client, nothing asked")
         } else {
             client = nil
         }
+        // The favorites, the songs of a title, the play counts and the
+        // pictures of the playlists belong to the server they were learned
+        // from; before, they survived a change of server or account.
+        favoriteAlbumIds = nil
+        songsByItemId = [:]
+        playCountsByItemId = [:]
+        playlistMosaicCache = [:]
         Logger.music.notice("jellyfin config reloaded (active=\(AppStorageKeys.jellyfinActive), client=\(self.client != nil))")
         sourcesChanged()
         Task { await refreshKnownLibraries() }
@@ -297,6 +312,15 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         // bearable, because a failure leaves the last measured answer standing and the next start asks again
         guard let views = try? await client.views() else {
             Logger.music.notice("jellyfin libraries not readable, keeping the last known answer")
+            return
+        }
+        // The client changed while it asked: its answer is not the new
+        // server's, and the run for the new client found the latch and
+        // returned, so it asks again once this one ends. Before, the old
+        // client's books library was written for the new server.
+        guard self.client === client else {
+            Logger.music.notice("jellyfin libraries answer of a former client not kept, asked again")
+            Task { await self.refreshKnownLibraries() }
             return
         }
         let booksViewId = Self.booksView(in: views)?.id ?? ""
@@ -919,7 +943,13 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     func isStarred(itemId: String) async -> Bool {
         guard let albumId = Self.id(itemId, kind: "album") else { return false }
         if favoriteAlbumIds == nil, let client {
-            favoriteAlbumIds = Set((try? await client.favoriteAlbums())?.map(\.id) ?? [])
+            // A failed fetch leaves the set unknown, and the next call asks
+            // again; before, it became an empty set that counted as loaded.
+            do {
+                favoriteAlbumIds = Set(try await client.favoriteAlbums().map(\.id))
+            } catch {
+                Logger.music.notice("JELLYFIN favorite albums not read, asked again next time: \(FailureReason.of(error), privacy: .public)")
+            }
         }
         return favoriteAlbumIds?.contains(albumId) ?? false
     }
@@ -934,8 +964,33 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
 
     // MARK: - Progress (scrobble; playlist continue = local backups only)
 
+    /// Whether the books' stands were read by the listing of this call.
+    private var booksReadNow = false
+
+    /// A book's stand is the server's only when the books listing read in
+    /// the last `fetchAllProgress`; playlists and albums carry the local
+    /// fallback, which is always at hand. Before, a book without a listing
+    /// had no entry and was sent over, and one listed long ago counted as
+    /// the server's.
+    func progressKnown(itemId: String) async -> Bool {
+        booksReadNow || itemId.hasPrefix(Self.itemId(playlistId: "")) || cachedAlbumItems.contains { $0.id == itemId }
+    }
+
     func fetchAllProgress() async throws -> [String: BookProgress] {
         guard client != nil else { return [:] }
+        // The books' stands come from their listing: it is read now.
+        let booksViewId = AppStorageKeys.jellyfinBooksViewIdValue
+        if booksViewId.isEmpty {
+            booksReadNow = true
+        } else {
+            do {
+                _ = try await fetchLibraryItems(libraryId: Self.libraryId(booksViewId: booksViewId))
+                booksReadNow = true
+            } catch {
+                booksReadNow = false
+                Logger.music.notice("JELLYFIN book stands not read, queued book stands held: \(FailureReason.of(error), privacy: .public)")
+            }
+        }
         let playlists = (try? await allPlaylists()) ?? []
         var result: [String: BookProgress] = [:]
         for pl in playlists {

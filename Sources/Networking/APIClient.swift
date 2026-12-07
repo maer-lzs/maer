@@ -67,6 +67,14 @@ enum APIError: LocalizedError, ReportedStatus {
 /// server uses the old or the new JWT access/refresh token system.
 @MainActor
 final class APIClient {
+    /// A request body as JSON; throws for one JSON cannot carry (a number
+    /// that is infinite or undefined, a value of no JSON type). Before, such
+    /// a body raised an exception in `JSONSerialization` that stopped the
+    /// app, a progress with NaN among them. Pure.
+    nonisolated static func jsonBody(_ object: Any) throws -> Data {
+        try JSONBody.data(object)
+    }
+
     private(set) var baseURL: URL
     private(set) var token: Secret?
 
@@ -142,7 +150,7 @@ final class APIClient {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("true", forHTTPHeaderField: "x-return-tokens")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["username": username, "password": password])
+        request.httpBody = try Self.jsonBody(["username": username, "password": password])
         let flow = HTTP.SignInFlow(followsRedirects: true)
         defer { flow.close() }
         let (data, http) = try await flow.retryingData(for: request)
@@ -674,7 +682,7 @@ final class APIClient {
         }
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.httpBody = try Self.jsonBody(body)
         }
         return try await perform(request, repeatable: repeatable)
     }
@@ -689,7 +697,7 @@ final class APIClient {
             request.setValue(authorization, forHTTPHeaderField: "Authorization")
         }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: json)
+        request.httpBody = try Self.jsonBody(json)
         return try await perform(request, repeatable: repeatable)
     }
 

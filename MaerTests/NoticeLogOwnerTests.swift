@@ -227,5 +227,28 @@ struct NoticeLogOwnerTests {
                 "the app's channel hears no change of account")
         #expect(code.contains("own.followAtStart()"), "the app's channel is not followed at start")
     }
+
+    /// Package 5b, sibling of point 4: a line that waits for a held
+    /// hand-over lived in memory only and went with the process.
+    @Test("a line waiting for a held hand-over survives the process and stands with B after the hand-over")
+    func aWaitingLineSurvivesTheProcess() async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        // A rest of B that does not decode holds the hand-over to B.
+        let rest = rig.shelf.directory.appendingPathComponent(PlaybackNotices.shelfFamily, isDirectory: true)
+        try FileManager.default.createDirectory(at: rest, withIntermediateDirectories: true)
+        try Data("no rest".utf8).write(to: rest.appendingPathComponent("account-b.json"))
+        let first = PlaybackNotices(ablage: rig.ablage, shelf: rig.shelf, identity: { "account-b" })
+        #expect(first.follow(owner: "account-a", previous: nil), "the precondition: A holds the log")
+        await first.awaitPendingSave()
+        #expect(!first.follow(owner: "account-b", previous: "account-a"), "the precondition: the hand-over to B holds")
+        say(first, "heldForB")
+        await first.awaitPendingSave()
+        // The process ends; the rest is readable again at the next start.
+        try FileManager.default.removeItem(at: rest.appendingPathComponent("account-b.json"))
+        let later = PlaybackNotices(ablage: rig.ablage, shelf: rig.shelf, identity: { "account-b" })
+        #expect(later.follow(owner: "account-b", previous: "account-a"), "the precondition: the hand-over goes with a readable rest")
+        #expect(said(later).contains("heldForB"), "the line said under B went with the process: \(said(later))")
+    }
 }
 #endif

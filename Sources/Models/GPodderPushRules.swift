@@ -67,4 +67,11 @@ nonisolated enum GPodderPushRules {
     static func cursorAfterPush(gatheredAtSeconds: Double) -> Double {
         gatheredAtSeconds
     }
+
+    /// The episode's duration as the action's `total`, whole seconds; one
+    /// the device cannot count is 0. Before, `Int(duration)` stopped the
+    /// app at an infinite duration.
+    static func total(_ duration: Double) -> Int {
+        WholeNumber.of(duration) ?? 0
+    }
 }

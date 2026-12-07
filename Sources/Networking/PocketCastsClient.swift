@@ -251,7 +251,7 @@ nonisolated enum PocketCastsClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        request.httpBody = try JSONSerialization.data(withJSONObject: json)
+        request.httpBody = try JSONBody.data(json)
         return request
     }
 

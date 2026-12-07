@@ -46,8 +46,11 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// The server left the device (`AuthViewModel.forgetFormerServer`): the
     /// episodes it named and held unfinished are no baseline for the next
     /// server or account, neither the sets kept across starts nor this
-    /// run's progress.
+    /// run's progress. The played marks queued for it go too: their ids name
+    /// no server, and the next one may hold the same id. The marks stay on
+    /// this device. Before, they went to the next server.
     func forgetServerSets() {
+        pendingPlayedWrites = [:]
         known.forget()
         heldUnfinished.forget()
         episodeProgress = [:]
@@ -429,13 +432,18 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// server progress after the push. Applies only to episodes that exist on
     /// the server (downloaded); older ones stay via local+iCloud.
     func pushLocalHistoryToServer() async {
+        // The server's progress is read first: a local stand goes only over
+        // one the server holds now, never over one held from before a
+        // failed read (`ForeignServerProgress.mayPush`).
+        let fresh = await freshEpisodeProgress() != nil
+        if !fresh { Logger.library.notice("ABSPOD history push held: the server's progress did not read") }
         var didPush = false
         for (absId, rssId) in absToRSS {
             guard let arr = ListeningStore.backup(rssId),
                   arr.count >= 2 else { continue }
             let localTs = arr[1]
             let serverTs = episodeProgress[absId]?.lastUpdate ?? -1
-            guard localTs > serverTs else { continue }
+            guard ForeignServerProgress.mayPush(localTs: localTs, serverTs: serverTs, fresh: fresh) else { continue }
 
             let (showId, episodeId) = Self.split(absId)
             guard let episodeId,
@@ -498,28 +506,32 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     func flushPendingPlayedWrites() async {
         let pending = pendingPlayedWrites
         guard !pending.isEmpty else { return }
-        var remaining = pending
+        // The ids that left the queue in this flush; the queue is written
+        // back from what it holds then (`ABSPlayedWriteRetry.remaining`), so
+        // a mark set while a request waited stays.
+        var settled: Set<String> = []
         for (itemId, played) in pending {
             let (showId, episodeId) = Self.split(itemId)
-            guard let episodeId else { remaining[itemId] = nil; continue }
+            guard let episodeId else { settled.insert(itemId); continue }
             let duration = libraryItem(forEpisodeId: itemId)?.media?.duration ?? 0
             do {
                 try await client.updateEpisodeProgress(
                     libraryItemId: showId, episodeId: episodeId,
                     currentTime: played ? duration : 0, duration: duration, isFinished: played
                 )
-                remaining[itemId] = nil
+                settled.insert(itemId)
             } catch {
                 // A network outage, a server error, a pause or a sign-in
                 // problem keeps the entry; a refusal for good (the episode is
                 // gone, the write is rejected) drops it, said in the log. The
                 // person's mark stays on this device either way.
-                if !ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error)) { remaining[itemId] = nil }
+                if !ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error)) { settled.insert(itemId) }
                 Logger.library.error("ABSPOD played write failed item=\(itemId, privacy: .public) kept=\(ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error)), privacy: .public): \(FailureReason.of(error), privacy: .public)")
             }
         }
-        pendingPlayedWrites = remaining
-        if remaining.count != pending.count { await refreshProgress() }
+        pendingPlayedWrites = ABSPlayedWriteRetry.remaining(sent: pending, settled: settled,
+                                                            current: pendingPlayedWrites)
+        if !settled.isEmpty { await refreshProgress() }
     }
 
     // MARK: - Management (create / remove subscription)

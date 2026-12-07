@@ -24,4 +24,10 @@ nonisolated enum WholeNumber {
     /// A number for a log line: -1 for one the device cannot count, so the
     /// line still stands and says so.
     static func logged(_ value: Double) -> Int { of(value) ?? -1 }
+
+    /// A number a server sent as text, by the rule above; nil for a text
+    /// that is no number.
+    static func of(text: String) -> Int? {
+        Double(text.trimmingCharacters(in: .whitespaces)).flatMap { of($0) }
+    }
 }

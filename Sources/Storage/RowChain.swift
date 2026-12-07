@@ -104,6 +104,12 @@ final class RowChain<Snapshot> {
     private var narrowedThrough: Int?
     /// How the last refused wipe spoke (a witness reads it).
     private(set) var lastRefusal: WipeRefusal?
+    /// A write held because the rows did not read before it: it goes again
+    /// when the chain is next awaited (`awaitPendingWrites`, also at the
+    /// app's ends), unless a later write past the read took the memory
+    /// along. Before, nothing was queued after it, and the memory waited
+    /// for a write of its own.
+    private var held: (@MainActor () -> Void)?
 
     init(label: String) {
         self.label = label
@@ -125,6 +131,16 @@ final class RowChain<Snapshot> {
     private func logSkippedStart(_ skipped: Int, rowsSeen: Bool) {
         guard skipped > 0 else { return }
         Logger.library.error("\(self.label, privacy: .public) start: skipped=\(skipped) rows=\(rowsSeen ? "some" : "none", privacy: .public) base=unknown")
+    }
+
+    /// A start read that failed for part of the rows, with the base the
+    /// store reckoned of what it saw (the totals: one table read, the
+    /// other not): the mark set, so every write reads again first.
+    func startReadFailed(base: RowBase<Snapshot>, reason: String) {
+        self.base = base
+        startReadFailed = true
+        startIncomplete = true
+        Logger.library.error("\(self.label, privacy: .public) rows read failed reason=\(reason, privacy: .public) base=unknown")
     }
 
     /// The start read failed as a whole: nothing read, the mark set.
@@ -189,9 +205,12 @@ final class RowChain<Snapshot> {
                     Logger.library.notice("\(self.label, privacy: .public) rows read on save: skipped=\(load.skipped)")
                 } catch {
                     Logger.library.notice("\(self.label, privacy: .public) save held: rows still not read reason=\(String(describing: error), privacy: .public)")
+                    self.held = { [weak self] in self?.write(read: read, take: take, apply: apply) }
                     return
                 }
             }
+            // Past the read: this write takes the memory a held one waited with.
+            self.held = nil
             guard let snapshot = take() else {
                 Logger.library.notice("\(self.label, privacy: .public) save dropped: store gone")
                 return
@@ -217,6 +236,10 @@ final class RowChain<Snapshot> {
 
     /// Waits for every handed-over write (tests, the app's two ends).
     func awaitPendingWrites() async {
+        if let again = held {
+            held = nil
+            again()
+        }
         await pendingWrite?.value
     }
 }

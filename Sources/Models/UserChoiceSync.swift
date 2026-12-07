@@ -469,23 +469,26 @@ nonisolated enum UserChoiceCatalog {
     /// The same class as "Crimea" matching "crime", with a deletion at the
     /// end of it.
     ///
-    /// A seed id starts with its namespace; the bare names the harness
-    /// gives library items count only as the WHOLE id.
+    /// A seed id starts with its namespace, and only such an id is a seed.
+    /// The bare names the harness gives library items (`seed-book-1`) are
+    /// none since 07.12.2026: a real title or a search can be called so, and
+    /// the consequence is a deletion on every device. A harness that puts a
+    /// bare name into a family that travels gives it a namespace there; the
+    /// app makes no exception.
     static let harnessSeedPrefixes = ["radio:manual:seed-", "radio:rb:seed-",
                                       "sub:album:seed-", "sub:song:seed-", "sub:playlist:seed-",
                                       "lva:seed-", "lv:seed-", "rss:seed:", "abspod:seed-"]
-    /// Ids the harness uses verbatim, matched in full and never as a part.
-    static let harnessSeedExactPrefixes = ["seed-book", "seed-playlist", "seed-artist",
-                                           "seed-show", "filler-show-", "seed-feed"]
 
     /// Is this id a leftover of the harness? Asked on both directions of
     /// the reconcile: such an entry never travels out and never comes in.
     static func isHarnessSeed(id: String) -> Bool {
-        if harnessSeedPrefixes.contains(where: { id.hasPrefix($0) }) { return true }
-        // The bare forms only where the id IS one of them (the harness
-        // numbers them: "seed-book-1", "filler-show-4"); never inside a
-        // longer id, which is always a real address.
-        return harnessSeedExactPrefixes.contains { id.hasPrefix($0) && !id.contains("/") && !id.contains(":") }
+        harnessSeedPrefixes.contains { id.hasPrefix($0) }
+    }
+
+    /// The family a cloud key belongs to, the part a line may name; nil
+    /// outside the families.
+    static func family(ofCloudKey key: String) -> String? {
+        familyPrefixes.first { key.hasPrefix($0) }
     }
 
     /// Every family prefix of the catalog, the list the seed question strips.

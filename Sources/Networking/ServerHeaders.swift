@@ -188,11 +188,12 @@ nonisolated enum ServerHeaders {
     }
 
     /// The next request of a redirect, with the table read when the request
-    /// started (a session's delegate runs outside the request's task).
-    static func redirected(_ request: URLRequest, from previous: URL?,
-                           entries: [ServerHeaderRule.Entry]?) -> URLRequest {
-        guard let entries else { return request }
-        return ServerHeaderRule.redirected(request, from: previous, entries: entries)
+    /// started (a session's delegate runs outside the request's task); no
+    /// table moves no server header. `access`: the first request's address
+    /// and `Authorization`, which comes back on that origin only.
+    static func redirected(_ request: URLRequest, from previous: URL?, entries: [ServerHeaderRule.Entry]?,
+                           access: (origin: URL, value: String)? = nil) -> URLRequest {
+        ServerHeaderRule.redirected(request, from: previous, entries: entries ?? [], access: access)
     }
 
     // MARK: The stream

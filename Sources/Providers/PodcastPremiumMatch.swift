@@ -68,10 +68,21 @@ nonisolated enum PodcastPremiumMatch {
             premiumByEnclosure[key] = ep.guid
         }
 
+        // Free episodes that share an enclosure are poisoned too, and match
+        // nothing, not by title either: two of them would point to one
+        // premium episode, and which stand wins would hang on the order of
+        // a dictionary. Before, only the premium side was poisoned.
+        var freeCount: [String: Int] = [:]
+        for ep in free {
+            let key = PodcastSubscriptions.normalizeEnclosure(ep.audioURL)
+            if !key.isEmpty { freeCount[key, default: 0] += 1 }
+        }
+
         var result: [String: String] = [:]
         var unmatchedFree: [PodcastEpisode] = []
         for ep in free {
             let key = PodcastSubscriptions.normalizeEnclosure(ep.audioURL)
+            if !key.isEmpty, freeCount[key, default: 0] > 1 { continue }
             if !key.isEmpty, !ambiguousEnclosures.contains(key),
                let premiumGuid = premiumByEnclosure[key] {
                 result[ep.guid] = premiumGuid

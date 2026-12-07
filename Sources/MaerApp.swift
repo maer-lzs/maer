@@ -338,13 +338,20 @@ struct MaerApp: App {
     /// chain first; playback itself continues in the background. Then every
     /// row chain lands, and the rows' journal is written back into the file:
     /// iOS ends the app without a clean close, and a copy of the file alone
-    /// would lose the journal.
+    /// would lose the journal. All of it runs under time asked of the
+    /// system: without it, iOS suspends the app seconds after the move to
+    /// the background, and a chain stood still halfway. Terminating stays
+    /// best effort, the system gives no time there.
     @MainActor
     private static func settleRows() {
         ListeningStatsStore.shared.flush()
+        let work = SystemBackgroundWork.app.begin("Settle rows") {
+            Logger.library.notice("DB settle: the system's time ran out before the rows landed")
+        }
         Task {
             await RowKeepers.awaitAll()
             await MaerDatabase.shared.checkpoint()
+            SystemBackgroundWork.app.end(work)
         }
     }
 

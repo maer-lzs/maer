@@ -43,7 +43,7 @@ nonisolated struct MaerSyncCatalogPage: Equatable, Sendable {
         let read = try rows.compactMap { row -> MaerSyncCatalogRow? in
             guard let id = row["id"] as? String else { return nil }
             return MaerSyncCatalogRow(id: id, deleted: row["geloescht"] as? Bool ?? false,
-                                      json: try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]))
+                                      json: try JSONBody.data(row, options: [.sortedKeys]))
         }
         return MaerSyncCatalogPage(format: format, source: source, version: version, rows: read,
                                    next: object["weiter"] as? String, etag: etag)

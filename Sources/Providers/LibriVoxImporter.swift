@@ -21,6 +21,29 @@ import OSLog
 /// is per item and may be missing.
 @MainActor
 final class LibriVoxImporter: ObservableObject {
+    /// The folder an import of book `bookId` downloads into, one name
+    /// directly below `base`; the import removes it when it ends. The id
+    /// comes from the catalog: one that is no single name (`PathComponent`)
+    /// names the folder by its hash. Before, an id with `..` or `/` led the
+    /// folder, and its removal, out of its place. Pure.
+    nonisolated static func importFolder(bookId: String, in base: URL) -> URL {
+        let name = PathComponent.safe("librivox-import-\(bookId)")
+            ?? "librivox-import-\(PodcastIdentity.stableHash(bookId))"
+        return base.appendingPathComponent(name, isDirectory: true)
+    }
+
+    /// The file name of section `index` (from 0) downloaded from `remote`;
+    /// the import removes a file of that name before it moves the download
+    /// there. The last component of an address decodes `%2F` into a
+    /// separator: a name that is no single name falls back to the number
+    /// and the extension. Pure.
+    nonisolated static func sectionFileName(index: Int, remote: URL) -> String {
+        let number = String(format: "%03d", index + 1)
+        if let name = PathComponent.safe(number + "-" + remote.lastPathComponent) { return name }
+        let ext = PathComponent.safe(remote.pathExtension).map { "." + $0 } ?? ""
+        return number + ext
+    }
+
     static let shared = LibriVoxImporter()
     private init() {}
 
@@ -40,6 +63,11 @@ final class LibriVoxImporter: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var activeBookId: String?
     private var task: Task<Void, Never>?
+    /// The number of the latest import: an import's end clears the handle
+    /// only while it is still its own. Before, an import cancelled and
+    /// followed by a new one cleared the new one's handle at its end, and
+    /// the new one could no longer be cancelled.
+    private var runs = 0
 
     /// The phase as the SHARED download ring reads it.
     /// Nil = no ring at all, a fraction = the download part n of m, and -1 =
@@ -108,9 +136,11 @@ final class LibriVoxImporter: ObservableObject {
         guard !busy else { return }
         activeBookId = itemId
         phase = .checking
+        runs += 1
+        let run = runs
         task = Task { [weak self] in
             await self?.run(book: book, libraryId: libraryId, folderId: folderId)
-            self?.task = nil
+            if self?.runs == run { self?.task = nil }
         }
     }
 
@@ -123,6 +153,8 @@ final class LibriVoxImporter: ObservableObject {
         guard !busy else { return }
         activeBookId = itemId
         phase = .checking
+        runs += 1
+        let run = runs
         task = Task { [weak self] in
             let answer = await ImportFolder.resolve(listed: library.folders) {
                 try await AppSession.shared.apiClient.fetchLibraryFolders(libraryId: library.id)
@@ -140,7 +172,7 @@ final class LibriVoxImporter: ObservableObject {
                 Logger.library.notice("LIBRIVOX folder lookup failed")
                 self.phase = .failed(String(localized: "The library could not be reached. Check the server and try again."))
             }
-            self.task = nil
+            if self.runs == run { self.task = nil }
         }
     }
 
@@ -198,19 +230,33 @@ final class LibriVoxImporter: ObservableObject {
         }
 
         var files: [(filename: String, url: URL)] = []
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("librivox-import-\(book.id)", isDirectory: true)
+        let temporary = FileManager.default.temporaryDirectory
+        let tempDir = Self.importFolder(bookId: book.id, in: temporary)
         try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tempDir) }
+        defer {
+            // Removed only below the temporary folder, resolved.
+            if PathComponent.isInside(tempDir, temporary) { try? FileManager.default.removeItem(at: tempDir) }
+        }
 
+        // Sections the catalog names without an address are counted and
+        // said; before, they fell out of the upload in silence.
+        var withoutAddress = 0
         for (index, section) in sections.enumerated() {
             if Task.isCancelled { return }
             phase = .downloading(section: index + 1, of: sections.count)
-            guard let remote = URL(string: section.listen_url ?? "") else { continue }
+            guard let remote = URL(string: section.listen_url ?? "") else {
+                withoutAddress += 1
+                Logger.library.error("LIBRIVOX section without an address skipped section=\(index + 1) of=\(sections.count)")
+                continue
+            }
             do {
                 let (downloaded, _) = try await HTTP.download(from: remote, lane: .mass)
-                let name = String(format: "%03d", index + 1) + "-" + (remote.lastPathComponent)
+                let name = Self.sectionFileName(index: index, remote: remote)
                 let local = tempDir.appendingPathComponent(name)
+                guard PathComponent.isInside(local, tempDir) else {
+                    Logger.library.error("LIBRIVOX section file refused outside the import folder")
+                    continue
+                }
                 try? FileManager.default.removeItem(at: local)
                 try FileManager.default.moveItem(at: downloaded, to: local)
                 files.append((filename: name, url: local))
@@ -223,6 +269,9 @@ final class LibriVoxImporter: ObservableObject {
                 phase = .failed(String(localized: "Download failed. Check your connection and try again."))
                 return
             }
+        }
+        if withoutAddress > 0 {
+            Logger.library.error("LIBRIVOX import goes on without \(withoutAddress) of \(sections.count) sections, they had no address")
         }
 
         if Task.isCancelled { return }

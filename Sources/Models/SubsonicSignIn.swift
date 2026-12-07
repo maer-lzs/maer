@@ -86,6 +86,8 @@ nonisolated enum SubsonicSignIn {
     struct Extension: Decodable, Equatable, Sendable {
         let name: String
         let versions: [Int]
+
+        enum CodingKeys: String, CodingKey { case name, versions }
     }
 
     /// Whether a server's extensions include key sign-in in the version
@@ -112,5 +114,18 @@ nonisolated enum SubsonicSignIn {
         case 10: return .noSignIn
         default: return nil
         }
+    }
+}
+
+/// In an extension, so the memberwise init stays.
+nonisolated extension SubsonicSignIn.Extension {
+    /// A version given as text reads as its number, one of no form is left
+    /// out; before, one such entry failed the whole answer, and the key
+    /// sign-in of the server was not seen.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // bearable, because a list of no form reads as no versions
+        let versions = (try? c.decode([LenientInt].self, forKey: .versions))?.compactMap(\.value) ?? []
+        self.init(name: c.lenientText(.name) ?? "", versions: versions)
     }
 }

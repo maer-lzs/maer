@@ -136,7 +136,11 @@ struct JellyfinSourceView: View {
             do { try await JellyfinQuickConnect.restBeforeAsking() } catch { return }
             let address = serverURL.trimmingCharacters(in: .whitespaces)
             guard !address.isEmpty else { quickConnectOffered = false; return }
-            quickConnectOffered = await JellyfinProvider.quickConnectClient(address: address).quickConnectOffered()
+            guard let client = JellyfinProvider.quickConnectClient(address: address) else {
+                quickConnectOffered = false
+                return
+            }
+            quickConnectOffered = await client.quickConnectOffered()
         }
         // Prefill the LAST stored state; a transiently empty
         // field must never erase a stored value.
@@ -202,7 +206,9 @@ struct JellyfinSourceView: View {
     /// once it is approved. A cancel says nothing.
     private func startQuickConnect() {
         let address = serverURL.trimmingCharacters(in: .whitespaces)
-        let client = JellyfinProvider.quickConnectClient(address: address)
+        // Not offered while the device id reads nowhere (the offer asks the
+        // same client), so nothing is said here.
+        guard let client = JellyfinProvider.quickConnectClient(address: address) else { return }
         statusMessage = nil
         quickConnectTask = Task {
             defer { quickConnectCode = nil; quickConnectTask = nil }

@@ -146,7 +146,7 @@ struct ITunesDirectory: PodcastDirectory {
             URLQueryItem(name: "limit", value: "25")
         ])
         guard let url = components.url else { return [] }
-        let (data, _) = try await RequestRetryPolicy.fetch(URLRequest(url: url))
+        let (data, _) = try await RequestRetryPolicy.fetch(URLRequest(url: url), redirects: .sameOrigin(as: url))
         return Self.map(try JSONDecoder().decode(Response.self, from: data))
     }
 
@@ -174,14 +174,22 @@ struct ITunesDirectory: PodcastDirectory {
         let languages = SuggestionLanguages.current()
         var perLanguage: [[PodcastSearchResult]] = []
         var queried: [String] = []
+        var answered = 0
         for language in languages.prefix(3) {
             for storefront in SuggestionLanguages.storefronts(for: language) {
                 queried.append(storefront)
-                perLanguage.append((try? await topPodcasts(storefront: storefront,
-                                                           genreId: genreId, limit: limit)) ?? [])
+                // bearable, because one storefront that fails leaves the others; all failing throws below
+                if let chart = try? await topPodcasts(storefront: storefront, genreId: genreId, limit: limit) {
+                    answered += 1
+                    perLanguage.append(chart)
+                } else {
+                    perLanguage.append([])
+                }
             }
         }
-        Logger.rss.notice("RECO charts genre=\(genreId.map(String.init) ?? "-", privacy: .public) storefronts=\(queried.joined(separator: ","), privacy: .public)")
+        Logger.rss.notice("RECO charts genre=\(genreId.map(String.init) ?? "-", privacy: .public) storefronts=\(queried.joined(separator: ","), privacy: .public) answered=\(answered)")
+        // Every storefront failing is a failure, not empty charts.
+        if DirectoryCharts.failed(answered: answered, asked: queried.count) { throw DirectoryCharts.AllFailed() }
         var seen = Set<String>()
         let mergedIds = HomeSections.interleave(perLanguage.map { $0.map(\.feedURL) }, limit: limit)
         let byFeed = Dictionary(perLanguage.flatMap { $0 }.map { ($0.feedURL, $0) },
@@ -206,7 +214,7 @@ struct ITunesDirectory: PodcastDirectory {
         // resolution) run through this one entry.
         guard AppStorageKeys.appleCatalogEnabledValue else { return [] }
         guard let chartURL = ITunesDirectory.chartURL(storefront: storefront, genreId: genreId, limit: limit) else { return [] }
-        let (data, _) = try await RequestRetryPolicy.fetch(URLRequest(url: chartURL))
+        let (data, _) = try await RequestRetryPolicy.fetch(URLRequest(url: chartURL), redirects: .sameOrigin(as: chartURL))
         let ids = (try JSONDecoder().decode(ChartResponse.self, from: data)).feed.entry.map { $0.id.attributes.imId }
         guard !ids.isEmpty else { return [] }
 
@@ -216,7 +224,7 @@ struct ITunesDirectory: PodcastDirectory {
             URLQueryItem(name: "entity", value: "podcast")
         ])
         guard let lookupURL = comp.url else { return [] }
-        let (ldata, _) = try await RequestRetryPolicy.fetch(URLRequest(url: lookupURL))
+        let (ldata, _) = try await RequestRetryPolicy.fetch(URLRequest(url: lookupURL), redirects: .sameOrigin(as: lookupURL))
         return Self.map(try JSONDecoder().decode(Response.self, from: ldata))
     }
 
@@ -303,7 +311,7 @@ struct PodcastIndexDirectory: PodcastDirectory {
         var components = URLComponents(string: "https://api.podcastindex.org/api/1.0/search/byterm")!
         components.setQuery([URLQueryItem(name: "q", value: term)])
         guard let url = components.url else { return [] }
-        let (data, _) = try await RequestRetryPolicy.fetch(signedRequest(url: url))
+        let (data, _) = try await RequestRetryPolicy.fetch(signedRequest(url: url), redirects: .sameOrigin(as: url))
         return try JSONDecoder().decode(Response.self, from: data).feeds.compactMap(Self.map)
     }
 
@@ -318,7 +326,7 @@ struct PodcastIndexDirectory: PodcastDirectory {
         }
         components.setQuery(q)
         guard let url = components.url else { return [] }
-        let (data, _) = try await RequestRetryPolicy.fetch(signedRequest(url: url))
+        let (data, _) = try await RequestRetryPolicy.fetch(signedRequest(url: url), redirects: .sameOrigin(as: url))
         return try JSONDecoder().decode(Response.self, from: data).feeds.compactMap(Self.map)
     }
 
@@ -346,7 +354,7 @@ struct PodcastIndexDirectory: PodcastDirectory {
             URLQueryItem(name: "max", value: String(max))
         ])
         guard let url = components.url else { return [] }
-        let (data, _) = try await RequestRetryPolicy.fetch(signedRequest(url: url))
+        let (data, _) = try await RequestRetryPolicy.fetch(signedRequest(url: url), redirects: .sameOrigin(as: url))
         let response = try JSONDecoder().decode(EpisodesResponse.self, from: data)
         return response.items.map {
             PodcastIndexEpisode(

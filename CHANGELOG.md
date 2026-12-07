@@ -2,19 +2,22 @@
 
 ## Unreleased
 
-**Radio logos stay put.** A station logo was sometimes looked up again,
-and replaced, just because you scrolled past its tile quickly. Only a
-logo that really fails to load counts now. Stations whose home page is
-not in unicode text find their icon too.
+**No crash from a number that cannot be counted.** Mär no longer closes
+when an import, a podcast, a server or the listening totals in iCloud
+send a length, a position or a count that is endless, undefined or too
+large.
 
-**Albums across several music folders page correctly.** With a Subsonic
-or Navidrome server that feeds the music tab from more than one folder,
-a page of albums held too many entries, out of order, and paging skipped
-some. Each page is now one page of all folders together, in order.
+**Moving to the free version of a show keeps what you heard.** When you
+switch a paid show to its free version or give it a new link, what you
+have heard goes with it, never to another show that was added at the
+same moment.
 
-**The nightly podcast refresh keeps going.** When a background refresh
-was ended before it finished, no next one was planned until you opened
-the app. The next refresh is now planned first.
+**What waits during an account switch is kept.** Listening history,
+played episodes and playback notices that came in while a switch of
+account could not finish yet were lost when the app was closed. They
+now wait on the device and land with their account at the next start.
+Listening totals, positions and subscriptions that could not be written
+at once are written with the next save instead of being dropped.
 
 **New episodes are announced even with an older date.** A new episode
 whose date lay before the newest one you had seen never got a
@@ -25,6 +28,30 @@ episode that was not there before counts as new.
 `https://example.com/sync` was taken, and behind a proxy the sign-in
 failed later. The service page now says at once to enter the address of
 the service without a path.
+
+**Your device stays one device for gpodder and Jellyfin.** When the
+app started before the device was unlocked, it could give itself a new
+name, and the server listed the same iPhone twice. The name is now kept
+a second time on the device and is never made new while it cannot be
+read. Which account owns what you heard is kept the same way.
+
+**Lists keep what they hold when part of them cannot be read.** Your
+most played radio stations are no longer cut down to one when their play
+counts cannot be read. A song list that missed a song while adding new
+ones is loaded in full the next time, instead of counting as complete
+for a week. An episode without an audio address no longer takes the
+listening state of another app that has none either. A recent search
+that began like a name of the app's test data is no longer removed on
+all your devices.
+
+**Small things that showed or did the wrong thing.** A podcast that
+blocks only one directory is no longer treated as private. A recording
+without a real year no longer counts as free of rights. A song saved as
+MP3 is no longer taken for a converted file when the server names the
+type differently. With LibriVox switched off, the app no longer loads
+its catalogue at start. A chapter without an end is left out. Lyrics,
+server extensions and error messages from a Subsonic server still load
+when one entry has an unexpected form.
 
 **Wikimedia off means off for artist pictures too.** With Wikidata and
 Wikimedia Commons turned off under network services, artist pictures

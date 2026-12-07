@@ -37,10 +37,20 @@ nonisolated enum CatalogStockSurfaces {
     /// that serves its host must be allowed. A run at the app's start has no
     /// page that could only appear with the source on, so it asks the
     /// switch itself.
+    /// The surface's own source must be allowed as well, where it is not
+    /// the one of the host: the LibriVox stock comes from archive.org, and
+    /// before, LibriVox off with Internet Archive on still loaded it.
     static func mayRun(surface: String, allowed: (ExternalSource) -> Bool) -> Bool {
         let host = host(forSurface: surface)
         let serving = ExternalSources.all.filter { $0.hosts.contains(host) }
+        if let own = ownSource(forSurface: surface), !allowed(own) { return false }
         return !serving.isEmpty && serving.allSatisfy(allowed)
+    }
+
+    /// The source a surface belongs to when it is not the source of its
+    /// host; nil for the others.
+    static func ownSource(forSurface surface: String) -> ExternalSource? {
+        surface == ExternalSources.librivox.key ? ExternalSources.librivox : nil
     }
 
     /// The host a surface's run speaks to: every archive.org collection is

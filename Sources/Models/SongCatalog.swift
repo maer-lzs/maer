@@ -33,6 +33,14 @@ nonisolated struct SongCatalog: Codable, Equatable, Sendable {
     /// last added to: unchanged means nothing can be new.
     var serverCount: Int?
     var serverLastScan: String?
+    /// How many whole lists in a row came back short against the server's
+    /// count and were not taken; nil in a list kept before it was counted.
+    var shortWholes: Int? = nil
+    /// Songs were added and the list still holds fewer than the server
+    /// counts: a song was missed, and the next run loads the list whole
+    /// instead of taking the equal count for current. Nil in a list kept
+    /// before it was marked.
+    var shortOfCount: Bool? = nil
 }
 
 /// What to do with a kept song list before answering. Pure.
@@ -44,6 +52,42 @@ nonisolated enum SongCatalogRule {
         case whole
         /// Ask for the albums added since the newest song the list holds.
         case addNew(since: Double)
+    }
+
+    /// Whether a fetched list takes the place of the one held: `fetched`
+    /// songs came back, the server counts `serverCount` (nil when it did
+    /// not say).
+    /// A list that holds less than the server counts, beyond one in a
+    /// hundred, broke off early (a page came back short) and does not
+    /// replace the held one. The hundredth allows for songs the count holds
+    /// and the search does not give. Before, any list replaced the held one.
+    static func replaces(fetched: Int, serverCount: Int?) -> Bool {
+        guard let serverCount, serverCount > 0 else { return true }
+        return fetched * 100 >= serverCount * 99
+    }
+
+    /// A whole list against the held one: whether it replaces it, and how
+    /// many short whole lists stand in a row after it. `shortBefore` is the
+    /// count before this list.
+    /// A full list takes the place and counts from nothing; a short one is
+    /// counted, and the third in a row takes the place: a server whose
+    /// search always gives less than its count would keep its old list for
+    /// good otherwise.
+    static func afterWhole(fetched: Int, serverCount: Int?, shortBefore: Int) -> (replaces: Bool, short: Int) {
+        guard !replaces(fetched: fetched, serverCount: serverCount) else { return (true, 0) }
+        let short = shortBefore + 1
+        return short >= shortWholesTaken ? (true, 0) : (false, short)
+    }
+
+    /// The short whole lists in a row after which the next one is taken.
+    static let shortWholesTaken = 3
+
+    /// Whether a list fetched for the server named `fetchedFor` lands while
+    /// the provider's server is named `current`: only under its own server.
+    /// Before, a list fetched before a change of server landed under the
+    /// new one's name.
+    static func lands(fetchedFor: String, current: String) -> Bool {
+        fetchedFor == current
     }
 
     /// How old a whole list may get before it is loaded whole again. The
@@ -58,6 +102,7 @@ nonisolated enum SongCatalogRule {
     static func step(kept: SongCatalog?, count: Int?, lastScan: String?, now: Double) -> Step {
         guard let kept, !kept.entries.isEmpty else { return .whole }
         if now - kept.wholeAt >= Double(wholeEveryDays) * 86_400 { return .whole }
+        if kept.shortOfCount == true { return .whole }
         // A server that cannot say what changed is asked again in full
         // after a day; before that the list stands.
         guard let count else { return now - kept.wholeAt >= 86_400 ? .whole : .keep }
@@ -84,6 +129,9 @@ nonisolated enum SongCatalogRule {
         next.entries = byId.values.sorted { $0.id < $1.id }
         next.serverCount = count
         next.serverLastScan = lastScan
+        // The count is taken as the server says it; a list short of it is
+        // marked, so the equal count does not stand for current next time.
+        if let count, next.entries.count < count { next.shortOfCount = true }
         return next
     }
 }

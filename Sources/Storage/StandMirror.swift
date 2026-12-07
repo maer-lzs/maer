@@ -24,6 +24,12 @@ import Synchronization
 nonisolated final class StandMirror: Sendable {
     static let shared = StandMirror()
 
+    private struct FailedWrite {
+        var family: String
+        var itemId: String
+        var work: @Sendable (StandStore) async throws -> Void
+    }
+
     private struct State {
         var store: StandStore?
         var pendingWrite: Task<Void, Never>?
@@ -43,6 +49,11 @@ nonisolated final class StandMirror: Sendable {
         /// failed, or the move mark reads unset over a table with rows): a
         /// write may add what is newer than its row, nothing goes.
         var unread = false
+        /// Writes that threw, in order, by family and id: each goes again
+        /// before the next write. A later write of the same family and id
+        /// takes its place, and a whole write that carries the id takes it
+        /// too. Before, a write that threw was logged and gone.
+        var failed: [FailedWrite] = []
 
         /// Whether a whole write carries what the write numbered `index`
         /// wrote for `itemId`: it read the stock after that write was
@@ -275,7 +286,7 @@ nonisolated final class StandMirror: Sendable {
         }
         do {
             try await store.replaceTravelling(backups: stock.backups, flushed: stock.flushed, raw: stock.rawRows,
-                                              travels: open.travels,
+                                              rawFlushed: stock.rawFlushed, travels: open.travels,
                                               also: OwnerMark.statements(family: open.family, replacement: open.name))
         } catch {
             Logger.library.error("STAND replacement held, tried again with the next write reason=\(String(describing: error), privacy: .public)")
@@ -284,6 +295,7 @@ nonisolated final class StandMirror: Sendable {
         state.withLock {
             if $0.replacement?.name == open.name { $0.replacement = nil }
             $0.wholes.append((readAfter: readAfter, travels: open.travels))
+            $0.failed.removeAll { open.travels($0.itemId) }
         }
         open.landed()
     }
@@ -291,7 +303,7 @@ nonisolated final class StandMirror: Sendable {
     /// One write of what this device last pushed: an entry, or nil for a removal.
     func noteFlushed(itemId: String, entry: [Double]?, in written: ObjectIdentifier) {
         guard state.withLock({ $0.followed }) == written else { return }
-        enqueue(itemId: itemId) { [self] store in
+        enqueue(family: "flushed", itemId: itemId) { [self] store in
             let unread = state.withLock { $0.unread }
             if let entry {
                 if unread {
@@ -310,7 +322,7 @@ nonisolated final class StandMirror: Sendable {
     /// One write of the stock: an entry, or nil for a removal.
     func note(itemId: String, entry: [Double]?, in written: ObjectIdentifier) {
         guard state.withLock({ $0.followed }) == written else { return }
-        enqueue(itemId: itemId) { [self] store in
+        enqueue(family: "stand", itemId: itemId) { [self] store in
             let unread = state.withLock { $0.unread }
             if let entry, let stand = Stand(itemId: itemId, entry: entry) {
                 if unread { try await store.upsertIfNewer(stand) } else { try await store.upsert(stand) }
@@ -332,7 +344,11 @@ nonisolated final class StandMirror: Sendable {
     /// goes first; the write itself then runs, unless it is of a travelling
     /// id (`itemId`) a whole write carried as it stands now, one that read
     /// the stock after this write was handed over.
-    private func enqueue(itemId: String? = nil, _ work: @escaping @Sendable (StandStore) async throws -> Void) {
+    /// A write of one title (`family` and `itemId`) that throws is kept and
+    /// goes again before the next write; one without a title (the repair at
+    /// start, the replacement's turn) is said and goes, as before.
+    private func enqueue(family: String? = nil, itemId: String? = nil,
+                         _ work: @escaping @Sendable (StandStore) async throws -> Void) {
         state.withLock { state in
             let previous = state.pendingWrite
             let index = state.handed
@@ -342,14 +358,42 @@ nonisolated final class StandMirror: Sendable {
                 await gate?()
                 guard let store = await openIfNeeded() else { return }
                 await self.writeOpenReplacement(store)
+                // This write takes the place of an earlier one of the same
+                // family and id that threw.
+                if let family, let itemId {
+                    self.state.withLock { $0.failed.removeAll { $0.family == family && $0.itemId == itemId } }
+                }
+                await self.retryFailed(store)
                 if let itemId, self.state.withLock({ $0.whole(carries: itemId, writtenAt: index) }) { return }
                 do {
                     try await work(store)
                 } catch {
-                    Logger.library.error("STAND mirror failed reason=\(String(describing: error), privacy: .public)")
+                    if let family, let itemId {
+                        self.state.withLock { $0.failed.append(FailedWrite(family: family, itemId: itemId, work: work)) }
+                        Logger.library.error("STAND mirror failed, tried again with the next write reason=\(FailureReason.of(error), privacy: .public)")
+                    } else {
+                        Logger.library.error("STAND mirror failed reason=\(String(describing: error), privacy: .public)")
+                    }
                 }
             }
         }
+    }
+
+    /// The writes that threw, again in their order; one that throws again
+    /// stays for the next write.
+    private func retryFailed(_ store: StandStore) async {
+        let waiting = state.withLock { state in
+            defer { state.failed = [] }
+            return state.failed
+        }
+        guard !waiting.isEmpty else { return }
+        var still: [FailedWrite] = []
+        for write in waiting {
+            do { try await write.work(store) } catch { still.append(write) }
+        }
+        let landed = waiting.count - still.count
+        state.withLock { $0.failed = still + $0.failed }
+        Logger.library.notice("STAND mirror retried landed=\(landed) still=\(still.count)")
     }
 
     private func openIfNeeded() async -> StandStore? {

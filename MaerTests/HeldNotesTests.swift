@@ -1,0 +1,78 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import Testing
+import Foundation
+@testable import Maer
+
+/// Package 5, point 4: what a log holds while its hand-over waits goes to
+/// the disk, one file per family, written whole or not at all; the held
+/// entries lived in memory only and went with the process.
+@MainActor
+@Suite(.serialized)
+struct HeldNotesTests {
+    private func directory() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("held-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    private struct Crash: Error {}
+
+    @Test("what is kept reads back in another instance, in order, with its account")
+    func whatIsKeptReadsBack() throws {
+        let folder = try directory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var held = HeldNotes<String>.Snapshot(target: "B", previous: "A")
+        held.waiting = [.init(scope: "B", note: "one"), .init(scope: "C", note: "two")]
+        try HeldNotes<String>(directory: folder, family: "listen-history").save(held)
+        #expect(HeldNotes<String>(directory: folder, family: "listen-history").load() == held, "the hold did not read back")
+        #expect(HeldNotes<String>(directory: folder, family: "listen-log").load() == .init(), "one family read another's hold")
+    }
+
+    @Test("a crash in the middle of a write leaves the last whole hold")
+    func aCrashLeavesTheLastWholeHold() throws {
+        let folder = try directory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = HeldNotes<String>(directory: folder, family: "listen-history")
+        var first = HeldNotes<String>.Snapshot(target: "B", previous: nil)
+        first.waiting = [.init(scope: "B", note: "one")]
+        try store.save(first)
+        var second = first
+        second.waiting.append(.init(scope: "B", note: "two"))
+        #expect(throws: Crash.self) {
+            try store.save(second, writing: { url, data in
+                try data.prefix(data.count / 2).write(to: url)
+                throw Crash()
+            })
+        }
+        #expect(HeldNotes<String>(directory: folder, family: "listen-history").load() == first,
+                "a write broken off in the middle left no whole hold")
+    }
+
+    @Test("an entry the history holds for a waiting hand-over survives the process and lands after the hand-over")
+    func aHeldEntrySurvivesTheProcess() async throws {
+        let folder = try directory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path)
+        let shelf = try #require(database.restingShelf)
+        // A rest of B that does not decode holds the hand-over to B.
+        let rest = shelf.directory.appendingPathComponent(ListenHistory.shelfFamily, isDirectory: true)
+        try FileManager.default.createDirectory(at: rest, withIntermediateDirectories: true)
+        try Data("no rest".utf8).write(to: rest.appendingPathComponent("B.json"))
+        let first = ListenHistory(database: database, identity: { "B" })
+        #expect(first.follow(owner: "A"), "the precondition: A holds the history")
+        #expect(!first.follow(owner: "B", previous: "A"), "the precondition: the hand-over from A to B holds")
+        first.noteHeard(id: "sub:song:held", family: .music, title: "Held", subtitle: "X", at: 1_700_000_000_000)
+        await first.awaitPendingWrites()
+        // The process ends; the rest is readable again at the next start.
+        try FileManager.default.removeItem(at: rest.appendingPathComponent("B.json"))
+        let later = ListenHistory(database: database, identity: { "B" })
+        #expect(later.follow(owner: "B", previous: "A"), "the hand-over did not happen with a readable rest")
+        #expect(later.history(.music).map(\.id) == ["sub:song:held"], "the held entry went with the process")
+    }
+}
+#endif

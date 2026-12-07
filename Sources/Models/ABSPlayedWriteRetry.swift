@@ -22,4 +22,14 @@ nonisolated enum ABSPlayedWriteRetry {
         case .server: return StatusMeaning.isServerFailure(status: status)
         }
     }
+
+    /// The queue after a flush: `sent` is what the flush read, `settled`
+    /// the ids that left it (landed, or refused for good), `current` the
+    /// queue now, with what a mark wrote while the flush waited.
+    /// A settled entry leaves only while it still holds the value the flush
+    /// sent; what a mark wrote meanwhile stays. Before, the flush wrote back
+    /// what it read before it waited and lost those marks.
+    static func remaining(sent: [String: Bool], settled: Set<String>, current: [String: Bool]) -> [String: Bool] {
+        current.filter { id, value in !(settled.contains(id) && sent[id] == value) }
+    }
 }

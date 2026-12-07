@@ -117,9 +117,20 @@ nonisolated final class MaerDatabase: Sendable {
     func readerNow() throws -> SQLiteReader? {
         let writer = try connection()
         guard writer.path != ":memory:" else { throw SQLiteError.open("a memory database has no reader") }
-        let size = (try? FileManager.default.attributesOfItem(atPath: writer.path)[.size] as? Int) ?? 0
-        guard size > 0 else { return nil }
+        // bearable, because the rule below decides what a size that cannot be read means
+        let size = (try? FileManager.default.attributesOfItem(atPath: writer.path)[.size] as? Int)
+        guard try Self.readerNeeded(size: size) else { return nil }
         return try SQLiteReader(path: writer.path)
+    }
+
+    /// Whether a file of `size` bytes is read (true) or is a fresh install
+    /// (false); `size` is nil when it could not be read, and THROWS then:
+    /// the writer opened the file just before, so a size that does not read
+    /// is a failed read, never a fresh install. Before, it read as empty,
+    /// and every store started over an empty stock. Pure.
+    nonisolated static func readerNeeded(size: Int?) throws -> Bool {
+        guard let size else { throw SQLiteError.open("the size of the file could not be read") }
+        return size > 0
     }
 }
 

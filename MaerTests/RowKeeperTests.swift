@@ -107,7 +107,8 @@ struct RowKeeperTests {
         #expect(found.contains("RowKeeper.swift"), "the fence read the sources")
         #expect(found == Set(Self.openers.keys), "an opener of the connection nobody waits for, or a named one gone: \(found.symmetricDifference(Set(Self.openers.keys)).sorted())")
         #expect(codeOf["RowChain.swift"]?.contains("RowKeepers.register(owner: self)") == true, "a row chain no longer registers")
-        #expect(codeOf["ListeningStats.swift"]?.contains("RowKeepers.register(owner: self)") == true, "the totals no longer register")
+        // The totals write on a row chain, which registers itself.
+        #expect(codeOf["ListeningStats.swift"]?.contains("RowChain<ListeningStatsData>(label:") == true, "the totals no longer write on a registered chain")
         let keepers = try #require(codeOf["RowKeeper.swift"])
         let awaitAll = try #require(keepers.range(of: "static func awaitAll()").map { String(keepers[$0.upperBound...].prefix(500)) })
         #expect(awaitAll.contains("StandMirror.shared.awaitPendingWrites()"), "the stand rows are no longer waited on")
@@ -567,14 +568,15 @@ struct RowKeeperTests {
             #expect(here == adopted, "\(file.lastPathComponent): \(here) keepers and chains, \(adopted) adoptions")
             built += here
         }
-        // Fourteen keepers since the place of an estimated work (`EstimatedPlace`).
-        #expect(built == 16, "fourteen keepers and two chains of their own counted: \(built)")
+        // Fourteen keepers since the place of an estimated work
+        // (`EstimatedPlace`); three chains since the totals took the chain.
+        #expect(built == 17, "fourteen keepers and three chains of their own counted: \(built)")
     }
 
     /// The mechanism "read first over unread rows, adopt, then write" stands
     /// in one place, the chain; no store holds a copy of it (where it stood
-    /// twice, one fault stood twice). The totals keep their own rule, by
-    /// name: their rows are counters, and a read rebuilds them from the rows
+    /// twice, one fault stood twice). The totals write on the chain with a
+    /// read of their own: their rows are counters, and a read rebuilds them from the rows
     /// plus what the run counted (`ListeningStatsSync.rebuilt`).
     ///
     /// Held at the form, not at a log text: a base from a read
@@ -605,12 +607,53 @@ struct RowKeeperTests {
         }
         #expect(Set(reckoning) == ["RowChain.swift", "ListeningStats.swift", "PodcastSubscriptions.swift"],
                 "a base from a read reckoned in a second place: \(reckoning.sorted())")
-        // A write chain of its own outside the storage layer: the totals
-        // (their rule, above) and the stand carrier, which writes to a
-        // carrier, not to rows.
-        #expect(Set(ownChains) == ["ListeningStats.swift", "StandCarrier.swift"], "a chain of its own: \(ownChains.sorted())")
-        // The totals' chain writes to the rows: the app's two ends wait for it.
-        #expect(statsCode.contains("RowKeepers.register(owner: self)"), "the totals' chain is not waited on at the app's ends")
+        // A write chain of its own outside the storage layer: only the
+        // stand carrier, which writes to a carrier, not to rows. The totals
+        // write on the one chain (their rebuild is their read), which the
+        // app's two ends wait for.
+        #expect(Set(ownChains) == ["StandCarrier.swift"], "a chain of its own: \(ownChains.sorted())")
+        #expect(statsCode.contains("RowChain<ListeningStatsData>(label:"), "the totals do not write on the one chain")
+    }
+
+    /// Package 5, point 5: the rows a hand-over carries (`also`) went only
+    /// with the one write that carried them; when it did not land, the
+    /// next write went without them, and the mark landed beside it.
+    @Test("rows carried by a write that did not land go with the next write")
+    func carriedRowsGoWithTheNextWrite() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("keeper-carry-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path)
+        let keeper = RowKeeper<[String]>(database: database, table: .playQueue, label: "PROBE-CARRY")
+        let carried = keeper.carriedRows(leaving: [:], coming: ["raw": try JSONEncoder().encode(["r"])], kept: [])
+        keeper.write(emptying: .allowed, also: carried) { ["k": ["a"]] }
+        await keeper.awaitPendingWrites()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        keeper.write(emptying: .refused) { ["k": ["a", "b"]] }
+        await keeper.awaitPendingWrites()
+        let reader = try #require(try database.readerNow())
+        let read = try KeyedRowStore<[String]>.loadNow(table: .playQueue, reader: reader)
+        #expect(read.rows["k"] == ["a", "b"], "the precondition: the second write landed")
+        #expect(read.rows["raw"] == ["r"], "the carried row went with the write that did not land")
+    }
+
+    /// Package 5, point 6: a write held because the rows did not read ended
+    /// with nothing queued; only a later write took the memory along.
+    @Test("a write held over unread rows goes again when the chain is next awaited, without a second write")
+    func aHeldWriteGoesAgain() async throws {
+        let (database, directory) = try database()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try await unreadable("stats_day", in: database)
+        let keeper = RowKeeper<Int>(database: database, table: .statsDay, label: "WITNESS-HELD")
+        #expect(keeper.startNow() == nil && keeper.startReadFailed, "the precondition: the start read failed")
+        let memory = Memory()
+        memory.rows = ["run": 5]
+        keeper.adopt = { read in memory.rows = RowKeeper.union(read: read, run: memory.rows) }
+        keeper.write(emptying: .refused) { memory.rows }
+        await keeper.awaitPendingWrites()
+        try await healed(.statsDay, rows: ["read": 3], in: database)
+        await keeper.awaitPendingWrites()
+        #expect(try rows(database).rows == ["read": 3, "run": 5], "the held write was not taken again")
     }
 }
 #endif

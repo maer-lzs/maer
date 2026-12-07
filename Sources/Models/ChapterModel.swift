@@ -16,10 +16,13 @@ nonisolated enum ChapterModel {
     /// start, within the book duration (when known), and not overlapping a
     /// previously kept chapter. Result is ascending and non-overlapping.
     static func validated(_ raw: [ABSChapter], duration: Double) -> [ABSChapter] {
-        let hasDuration = duration > 0
+        // A duration that is no finite number checks nothing, like none.
+        let hasDuration = duration.isFinite && duration > 0
         var result: [ABSChapter] = []
         for ch in raw.sorted(by: { $0.start < $1.start }) {
-            guard ch.end > ch.start, ch.start >= 0 else { continue }
+            // A chapter that does not end (or start) is never kept: with no
+            // finite duration nothing else would hold it.
+            guard ch.start.isFinite, ch.end.isFinite, ch.end > ch.start, ch.start >= 0 else { continue }
             if hasDuration, ch.start >= duration || ch.end > duration + 1 { continue }
             if let last = result.last, ch.start < last.end { continue }   // overlaps previous
             result.append(ch)

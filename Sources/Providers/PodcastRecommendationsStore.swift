@@ -14,6 +14,24 @@ import OSLog
 /// downweighted). Already-subscribed excluded; cached.
 @MainActor
 final class PodcastRecommendationsStore: ObservableObject {
+    /// What a refresh does with its pool: `failedQueries` of its questions
+    /// did not answer, `held` results stand now, `sameRound`: no change of
+    /// language came while it ran. Whether it takes the pool and whether
+    /// it stamps it fresh. Pure.
+    /// A pool of a refresh whose language changed meanwhile is for the old
+    /// language; a pool after questions that did not answer is thin. Neither
+    /// replaces a list that stands, nor is stamped fresh: the next refresh
+    /// asks again. Before, any pool replaced the list and counted as fresh
+    /// for six hours, and the change of language was written over.
+    nonisolated static func lands(failedQueries: Int, held: Int, sameRound: Bool) -> (take: Bool, stamp: Bool) {
+        guard sameRound else { return (false, false) }
+        if failedQueries > 0, held > 0 { return (false, false) }
+        return (true, true)
+    }
+
+    /// Counts the changes of language; a refresh lands only in its own.
+    private var round = 0
+
     static let shared = PodcastRecommendationsStore()
     private init() {}
 
@@ -101,6 +119,7 @@ final class PodcastRecommendationsStore: ObservableObject {
     /// current results stay visible until the calm-gated replacement lands.
     func invalidateForLanguageChange() {
         loadedAt = nil
+        round += 1
     }
 
     /// Only load if empty or older than 6 h. Best effort (error → silent).
@@ -123,6 +142,9 @@ final class PodcastRecommendationsStore: ObservableObject {
         #endif
         isLoading = true
         defer { isLoading = false }
+        let startRound = round
+        // The questions of this refresh that did not answer.
+        var failedQueries = 0
 
         // showId → seconds listened, with each folded feed's survivor
         // carrying its twins' time; otherwise folding would COST a show its
@@ -163,7 +185,10 @@ final class PodcastRecommendationsStore: ObservableObject {
             ownTitleByAuthor[author] = show.title
         }
         for author in topAuthors.prefix(3) {
-            guard let found = try? await directory.search(author) else { continue }
+            guard let found = try? await directory.search(author) else {
+                failedQueries += 1
+                continue
+            }
             for r in found where authorMatches(r, author) {
                 pool.append(r)
                 let n = PodcastIdentity.normalizeFeedURL(r.feedURL)
@@ -192,6 +217,7 @@ final class PodcastRecommendationsStore: ObservableObject {
             for term in terms {
                 guard let trend = try? await pi.trending(lang: lang, categories: [term]) else {
                     Logger.rss.notice("RECO pi-trending cat=\(term, privacy: .public) FAILED")
+                    failedQueries += 1
                     continue
                 }
                 Logger.rss.notice("RECO pi-trending cat=\(term, privacy: .public) hits=\(trend.count)")
@@ -208,6 +234,8 @@ final class PodcastRecommendationsStore: ObservableObject {
                 if let trend = try? await pi.trending(lang: lang, categories: []) {
                     pool += trend
                     Logger.rss.notice("RECO fill=generic reason=\(terms.isEmpty ? "no-mapped-categories" : "category-trending-thin", privacy: .public)")
+                } else {
+                    failedQueries += 1
                 }
             }
         } else if let it = directory as? ITunesDirectory {
@@ -217,6 +245,7 @@ final class PodcastRecommendationsStore: ObservableObject {
             for genreId in genreIds {
                 guard let top = try? await it.topPodcasts(genreId: genreId) else {
                     Logger.rss.notice("RECO itunes-genre id=\(genreId) FAILED")
+                    failedQueries += 1
                     continue
                 }
                 Logger.rss.notice("RECO itunes-genre id=\(genreId) hits=\(top.count)")
@@ -235,6 +264,8 @@ final class PodcastRecommendationsStore: ObservableObject {
                 if let top = try? await it.topPodcasts() {
                     pool += top
                     Logger.rss.notice("RECO fill=generic reason=\(genreIds.isEmpty ? "no-mapped-categories" : "genre-charts-thin", privacy: .public)")
+                } else {
+                    failedQueries += 1
                 }
             }
         }
@@ -265,11 +296,16 @@ final class PodcastRecommendationsStore: ObservableObject {
         let prioritised = Self.composePriority(probed, reason: { self.reason(for: $0) },
                                                limit: probed.count,
                                                rowLength: Self.shownRowLength)
+        let landing = Self.lands(failedQueries: failedQueries, held: results.count, sameRound: startRound == round)
+        guard landing.take else {
+            Logger.rss.notice("RECO pool not taken failed=\(failedQueries) held=\(self.results.count) languageChanged=\(startRound != self.round)")
+            return
+        }
         results = Self.rotatingCharts(
             prioritised,
             isChart: { self.reason(for: $0) == .popular },
             daySeed: CatalogRotation.dayIndex(on: Date()))
-        loadedAt = Date()
+        if landing.stamp { loadedAt = Date() }
         // The share witness. Does the equality match still deliver
         // on THIS profile? One line per refresh answers it from the device.
         let after = Self.reasonShares(results, reason: { self.reason(for: $0) })

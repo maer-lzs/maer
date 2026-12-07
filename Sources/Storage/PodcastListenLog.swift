@@ -57,23 +57,34 @@ final class PodcastListenLog {
     /// witness hands in a database file of its own.
     private let keeper: RowKeeper<Entry>
     private let database: MaerDatabase
-    /// Hands the log to the account that holds the device's stock, like
-    /// every family on the shelf: what was heard under another account
-    /// rests there and comes back with it; nothing is deleted.
-    private let follower: ShelfFollower?
     /// The account signed in now; a witness hands in its own.
-    private let identity: () -> String?
-    /// A hand-over that could not happen (rows unread, a rest not laid),
-    /// tried again before every note and at every change of way, and the
-    /// notes taken meanwhile, written once the log belongs to the account
-    /// they were heard under. In memory only: the log is derived from the
-    /// stands, so a note lost to a kill comes back at the next transition.
-    private var hold = HandOverHold<@MainActor () -> Void>()
+    let identity: () -> String?
+    /// Hands the log to the account that holds the device's stock, like
+    /// every family on the shelf, by the one hand-over of the logs
+    /// (`ShelfLogOwner`): what was heard under another account rests there
+    /// and comes back with it; nothing is deleted. A hand-over that could
+    /// not happen holds; the notes taken meanwhile wait as data on the disk
+    /// for the account they were heard under. A bulk pass (backfill,
+    /// rescan) waits in memory only (`passes`), because it runs again at
+    /// the next start anyway.
+    let shelfOwner: ShelfLogOwner<Entry, HeldNote>
+    typealias Resting = ShelfLogOwner<Entry, HeldNote>.Resting
+    /// The bulk passes a held note names, by its id.
+    private var passes: [UUID: @MainActor () -> Void] = [:]
     /// Waiting notes after their hand-over, written in chunks with a yield
     /// between them and one write at the end, like the bulk entry
     /// (`noteReconciled(batched:before:)`). A next hand-over writes what is left
     /// first, so no note lands under the account after.
-    private var replayQueue: [@MainActor () -> Void] = []
+    private var replayQueue: [HeldNote] = []
+
+    /// What waits for a held hand-over: the call, as data.
+    nonisolated enum HeldNote: Codable, Equatable, Sendable {
+        case played(guid: String, episodeTitle: String, showTitle: String, feedURL: String,
+                    duration: Double, playedAt: Double, synthesized: Bool)
+        case unplayed(guid: String, at: Double)
+        /// A bulk pass kept in memory (`passes`).
+        case pass(UUID)
+    }
     private var replaying: Task<Void, Never>?
     /// How many writes of the rows the notes asked for, for the witnesses.
     private(set) var rowWrites = 0
@@ -89,8 +100,8 @@ final class PodcastListenLog {
         self.identity = identity
         self.upNext = upNext
         keeper = RowKeeper(database: database, table: .listenLog, label: "LISTENLOG", logsSaves: true)
-        let follower = database.restingShelf.map { ShelfFollower(family: Self.shelfFamily, shelf: $0, label: "LISTENLOG") }
-        self.follower = follower
+        shelfOwner = ShelfLogOwner(family: Self.shelfFamily, label: "LISTENLOG", logger: .rss, one: "note",
+                                   many: "notes", keeper: keeper, database: database)
         // Rows read after a failed start join the log by its own rule: a
         // tombstone yields only to a newer play (`adopted`), never "the run
         // wins", which would undo a tombstone nobody read.
@@ -98,62 +109,43 @@ final class PodcastListenLog {
             guard let self else { return }
             self.entries = Self.adopted(read: read, run: self.entries)
         }
-        keeper.mark = { [weak follower] in follower?.mark() }
+        shelfOwner.entries = { [weak self] in self?.entries ?? [:] }
+        shelfOwner.setEntries = { [weak self] in self?.entries = $0 }
+        shelfOwner.loadIfNeeded = { [weak self] in self?.loadIfNeeded() }
+        // The notes still queued go first, so they land under the account
+        // they were heard under.
+        shelfOwner.beforeHandOver = { [weak self] in self?.replayAllNow() }
+        shelfOwner.release = { [weak self] notes in self?.queueReplay(notes) }
+        // While released notes still wait in the queue, the disk keeps them.
+        shelfOwner.mayKeepHold = { [weak self] in self?.replayQueue.isEmpty ?? true }
     }
 
-    // MARK: - Owner (the log follows the account like every family)
-
-    /// What rests for an account: its entries, and its rows this build
-    /// cannot decode, as stored (key and payload), so they never stand under
-    /// another account and come back unread.
-    nonisolated struct Resting: Codable, Equatable {
-        var entries: [String: Entry]
-        var unread: [String: Data]? = nil
+    /// A held note, run now.
+    private func run(_ note: HeldNote) {
+        switch note {
+        case let .played(guid, episodeTitle, showTitle, feedURL, duration, playedAt, synthesized):
+            upsertPlayed(guid: guid, episodeTitle: episodeTitle, showTitle: showTitle, feedURL: feedURL,
+                         duration: duration, playedAt: playedAt, synthesized: synthesized)
+        case let .unplayed(guid, at):
+            markUnplayed(guid: guid, at: at)
+        case let .pass(id):
+            if let pass = passes.removeValue(forKey: id) {
+                pass()
+            } else {
+                Logger.rss.notice("LISTENLOG a bulk pass of an earlier process is not run here; it runs again at its next start")
+            }
+        }
     }
 
-    /// The rows are being written; their unread part is read after.
-    private struct RowsStillWriting: Error {}
+    // MARK: - Owner (the log follows the account like every family, `shelfOwner`)
 
-    /// The rows this build cannot decode, as stored; nil when there are
-    /// none. Throws when the read fails, so a hand-over holds.
-    private func undecodedRows() throws -> [String: Data]? {
-        guard keeper.startIncomplete else { return nil }
-        // Read after the chain, never beside it: a hand-over right after a
-        // replacement would see the rows before its write landed.
-        guard keeper.mayReadBesideTheChain else {
-            Logger.rss.notice("LISTENLOG owner held: a write of the rows is on its way")
-            throw RowsStillWriting()
-        }
-        let rows = try keeper.undecodedNow()
-        return rows.isEmpty ? nil : rows
-    }
-
-    /// Hands the log to `scope` by the shelf's one rule
-    /// (`RestingShelf.handOver`): no holder yet is the first account, which
-    /// takes what this device heard; another holder's entries rest under it
-    /// and the entries resting for `scope` take their place. False while
-    /// the hand-over cannot happen (rows unread, a rest not laid); it is
-    /// then tried again before the next note, and notes wait for it.
-    @discardableResult
-    func follow(owner scope: String, previous: String? = nil) -> Bool {
-        replayAllNow()
-        let handed = handOver(to: scope, previous: previous)
-        guard handed else {
-            hold.hold(scope: scope, previous: previous)
-            return false
-        }
-        let (waited, elsewhere) = hold.handedOver(to: scope)
-        if elsewhere > 0 {
-            Logger.rss.notice("LISTENLOG notes wait for another account count=\(elsewhere) handedTo=\(scope, privacy: .private(mask: .hash))")
-        }
-        guard !waited.isEmpty else { return true }
-        Logger.rss.notice("LISTENLOG notes written after the hand-over count=\(waited.count)")
-        replayQueue += waited
-        guard replaying == nil else { return true }
+    /// The notes released by a hand-over, written in chunks after it.
+    private func queueReplay(_ notes: [HeldNote]) {
+        replayQueue += notes
+        guard replaying == nil else { return }
         replaying = Task { [weak self] in
             while self?.replayNextChunk() == true { await Task.yield() }
         }
-        return true
     }
 
     /// One chunk of the waiting notes; false once none is left, after the
@@ -162,6 +154,7 @@ final class PodcastListenLog {
         guard !replayQueue.isEmpty else {
             replaying = nil
             persist()
+            shelfOwner.keepHold()
             return false
         }
         replayNotes(min(200, replayQueue.count))
@@ -174,6 +167,7 @@ final class PodcastListenLog {
         guard !replayQueue.isEmpty else { return }
         replayNotes(replayQueue.count)
         persist()
+        shelfOwner.keepHold()
     }
 
     private func replayNotes(_ count: Int) {
@@ -181,70 +175,8 @@ final class PodcastListenLog {
         replayQueue.removeFirst(chunk.count)
         let outer = suspendPersist
         suspendPersist = true
-        chunk.forEach { $0() }
+        chunk.forEach(run)
         suspendPersist = outer
-    }
-
-    private func handOver(to scope: String, previous: String?) -> Bool {
-        guard let follower else { return true }
-        loadIfNeeded()
-        // Rows the start could not read are read again first: once read,
-        // the hand-over goes on here instead of after the next write.
-        _ = keeper.readAgainNow()
-        let rested = entries.count
-        // Unread rows join the log of this run once read (`adopted`): the
-        // holder's would come back.
-        guard let step = follower.follow(
-            to: scope, previous: previous, unread: keeper.startReadFailed, landing: .marked,
-            landed: { [database] name in
-                try OwnerMark.stands(family: Self.shelfFamily, replacement: name, database: database)
-            },
-            current: {
-                let unread = try undecodedRows()
-                Logger.rss.notice("LISTENLOG owner rest taken at=\(Date().timeIntervalSince1970, privacy: .public) entries=\(self.entries.count) unread=\(unread?.count ?? 0)")
-                return Resting(entries: entries, unread: unread)
-            },
-            replace: { rest, _, _ in try replace(with: rest) }) else { return false }
-        switch step {
-        case .kept: return true
-        case .first: Logger.rss.notice("LISTENLOG owner first entries=\(rested)")
-        case .unread: Logger.rss.notice("LISTENLOG owner held: rows unread")
-        case .moved: Logger.rss.notice("LISTENLOG owner moved rested=\(rested) entries=\(self.entries.count)")
-        }
-        return step != .unread
-    }
-
-    /// The entries of the new owner replace the ones here, in the same
-    /// transaction as the mark; the holding settles once the rows hold them.
-    private func replace(with incoming: Resting?) throws {
-        // What can throw comes first: a replacement that throws touches nothing.
-        let leaving = try undecodedRows() ?? [:]
-        entries = incoming?.entries ?? [:]
-        let carried = keeper.carriedRows(leaving: leaving, coming: incoming?.unread ?? [:], kept: Set(entries.keys))
-        keeper.write(emptying: .allowed, also: carried) { [weak self] in self?.entries }
-        if !(incoming?.unread ?? [:]).isEmpty { keeper.noteRowsNotRead() }
-    }
-
-    /// At start: the log follows the account signed in now, against the
-    /// device's stock owner; signed out, it stays with the stock.
-    func followAtStart() {
-        guard let scope = identity() else { return }
-        follow(owner: scope, previous: StockOwner.owner(in: .standard))
-    }
-
-    /// A held hand-over, tried again.
-    private func followIfHeld() {
-        guard let target = hold.target else { return }
-        follow(owner: target.scope, previous: target.previous)
-    }
-
-    /// Whether a note waits for a held hand-over: tried again first; while
-    /// it still holds, the note is kept for after it.
-    private func waitsForHandOver(_ note: @escaping @MainActor () -> Void) -> Bool {
-        followIfHeld()
-        guard hold.keep(note) else { return false }
-        Logger.rss.notice("LISTENLOG note waits for the hand-over waiting=\(self.hold.waiting.count)")
-        return true
     }
 
     // MARK: - Recording (the ONE hook; threshold logic stays in
@@ -282,7 +214,7 @@ final class PodcastListenLog {
     /// that never played has nothing to mark, and a line says so.
     func markUnplayed(guid: String, at ts: Double? = nil) {
         let stamp = ts ?? Date().timeIntervalSince1970 * 1000
-        if waitsForHandOver({ [weak self] in self?.markUnplayed(guid: guid, at: stamp) }) { return }
+        if shelfOwner.waits(.unplayed(guid: guid, at: stamp)) { return }
         loadIfNeeded()
         guard var entry = entries[guid] else {
             guard keeper.startReadFailed else {
@@ -373,7 +305,10 @@ final class PodcastListenLog {
     /// While a hand-over is held the whole pass waits for it as one note,
     /// and `done` runs only once the pass ran.
     private func bulkPass(_ body: @escaping @MainActor () -> Void, done: (@MainActor () -> Void)? = nil) {
-        if waitsForHandOver({ [weak self] in self?.bulkPass(body, done: done) }) { return }
+        let id = UUID()
+        passes[id] = { [weak self] in self?.bulkPass(body, done: done) }
+        if shelfOwner.waits(.pass(id)) { return }
+        passes[id] = nil
         loadIfNeeded()
         let outer = suspendPersist
         suspendPersist = true
@@ -397,10 +332,8 @@ final class PodcastListenLog {
     private func upsertPlayed(guid: String, episodeTitle: String, showTitle: String,
                               feedURL: String, duration: Double, playedAt: Double,
                               synthesized: Bool = false) {
-        if waitsForHandOver({ [weak self] in
-            self?.upsertPlayed(guid: guid, episodeTitle: episodeTitle, showTitle: showTitle, feedURL: feedURL,
-                               duration: duration, playedAt: playedAt, synthesized: synthesized)
-        }) { return }
+        if shelfOwner.waits(.played(guid: guid, episodeTitle: episodeTitle, showTitle: showTitle, feedURL: feedURL,
+                                    duration: duration, playedAt: playedAt, synthesized: synthesized)) { return }
         loadIfNeeded()
         if var existing = entries[guid] {
             // Latest transition wins; a tombstone yields only to a NEWER play.
@@ -612,18 +545,7 @@ final class PodcastListenLog {
     #endif
 }
 
-extension PodcastListenLog: AccessFollower {
+/// The account calls come from the one hand-over of the logs (`ShelfLog`).
+extension PodcastListenLog: ShelfLog {
     var followerName: String { "listen-log" }
-
-    /// The log follows a change of account at the moment of the change.
-    func followOwner(previous: String?) {
-        guard let scope = identity() else { return }
-        follow(owner: scope, previous: previous)
-    }
-
-    /// No carrier: the log stays on this device. A held hand-over is tried
-    /// again at every change of way, besides before the next note.
-    func followAccess(signedIn: Bool, identityChanged: Bool, by caller: String) {
-        followIfHeld()
-    }
 }

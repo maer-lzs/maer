@@ -342,7 +342,7 @@ struct MaerSyncIdentityTests {
         var scope: String? = Self.identityA.scope
         let register = AccessRegister(identity: { scope }, defaults: defaults)
         let runner = register.enroll(RecordingFollower("stands"))
-        #expect(StockOwner.owner(in: defaults) == Self.identityA.scope, "a signed-in device owns its stock")
+        #expect(StockOwner.owner(in: defaults, shelf: .absent) == Self.identityA.scope, "a signed-in device owns its stock")
 
         scope = nil
         register.followAll(by: "sign-out")
@@ -359,7 +359,7 @@ struct MaerSyncIdentityTests {
         scope = Self.identityB.scope
         restarted.followAll(by: "sign-in")
         #expect(fresh.told.last?.identityChanged == true, "B after A and a sign-out passed as a first sign-in")
-        #expect(StockOwner.owner(in: defaults) == Self.identityB.scope)
+        #expect(StockOwner.owner(in: defaults, shelf: .absent) == Self.identityB.scope)
     }
 
     @Test("an account switch hands over every holding with the owner before it, before the restart of the carriers and without asking the sync switch; signed out nothing")

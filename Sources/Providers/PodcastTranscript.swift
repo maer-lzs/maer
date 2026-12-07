@@ -13,6 +13,21 @@ import OSLog
 /// panel idiom). Pure + tested; an unparseable document yields nil and the
 /// player entry simply stays away (no false affordance).
 nonisolated enum PodcastTranscript {
+    /// Whether a transcript address from a feed is fetched at all: only
+    /// over https with a host. Pure.
+    static func fetchable(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" && !(url.host ?? "").isEmpty
+    }
+
+    /// The largest transcript read: a long episode's VTT is a few hundred
+    /// kilobytes; ten megabytes leaves room and stops a file of any size.
+    static let maxBytes = 10_000_000
+
+    /// Whether a transcript of `byteCount` bytes is read. Pure.
+    static func accepts(byteCount: Int) -> Bool {
+        byteCount <= maxBytes
+    }
+
     /// Whether an answer may stand for the rest of the session: a document
     /// the server sent (2xx, even one that does not parse) and a clean
     /// "there is none" (`StatusMeaning.isAbsence`). A transport failure, a
@@ -102,7 +117,9 @@ nonisolated enum PodcastTranscript {
         var total = seconds
         if parts.count >= 2, let minutes = Double(parts[parts.count - 2]) { total += minutes * 60 }
         if parts.count == 3, let hours = Double(parts[0]) { total += hours * 3600 }
-        return total
+        // A mark that is endless or no number is none; before, it became a
+        // line's start.
+        return total.isFinite ? total : nil
     }
 
     static func stripTags(_ line: String) -> String {
@@ -131,7 +148,9 @@ final class PodcastTranscriptService {
 
     func transcript(for url: String) async -> SongLyrics? {
         if let hit = cache[url] { return hit }
-        guard let remote = URL(string: url) else {
+        // Only an https address is fetched: a feed may name a file of the
+        // device or a cleartext address. Before, any address was fetched.
+        guard let remote = URL(string: url), PodcastTranscript.fetchable(remote) else {
             cache[url] = SongLyrics?.none
             return nil
         }
@@ -140,7 +159,14 @@ final class PodcastTranscriptService {
         do {
             let (data, response) = try await fetch(URLRequest(url: remote))
             status = response?.statusCode
-            parsed = PodcastTranscript.parse(data)
+            // A transcript beyond the limit is not read whole; before, any
+            // size was parsed on the main path.
+            if PodcastTranscript.accepts(byteCount: data.count) {
+                parsed = PodcastTranscript.parse(data)
+            } else {
+                Logger.rss.notice("transcript at \(remote.host ?? "?", privacy: .public) too large bytes=\(data.count), not read")
+                parsed = nil
+            }
             if parsed == nil {
                 Logger.rss.notice("transcript at \(remote.host ?? "?", privacy: .public) gave none status=\(status ?? -1) (no document, or SRT/VTT/JSON sniff failed)")
             }
