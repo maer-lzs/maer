@@ -42,11 +42,19 @@ struct ProviderEdgesTests {
         #expect(back == ["currentTime": 12.5], "a body that JSON carries does not come back")
     }
 
-    @Test("point 2: every body of the client goes through the rule", .needsTheSources)
+    /// Not only the client: every place that makes JSON bytes from an
+    /// object stops the app at a number JSON cannot carry, and a `try?`
+    /// does not catch the exception. One rule for all, `JSONBody`.
+    @Test("point 2: every JSON made from an object goes through the one rule", .needsTheSources)
     func everyBodyAsksTheRule() throws {
+        var free: [String: Int] = [:]
+        for file in ProjectFileIntegrityTests.sourceFiles() {
+            let count = try SourceTree.text(file).components(separatedBy: "JSONSerialization.data(withJSONObject:").count - 1
+            if count > 0 { free[file.lastPathComponent] = count }
+        }
+        #expect(free == ["JSONBody.swift": 1], "JSON is made without the rule: \(free)")
         let client = try FetchAnswerTests.squeezedSource("Sources/Networking/APIClient.swift")
-        let free = client.components(separatedBy: "JSONSerialization.data(withJSONObject:").count - 1
-        #expect(free == 1, "a body is made without the rule: \(free) places, one inside the rule")
+        #expect(client.contains("JSONBody.data("), "the client makes its bodies without the rule")
     }
 
     @Test("point 3: the page count of a catalog is bounded for any total the server reports")

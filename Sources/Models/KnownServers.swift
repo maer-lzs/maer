@@ -217,7 +217,7 @@ nonisolated enum KnownServers {
         let unreadable = entries(defaults: defaults).compactMap(\.raw)
         if !unreadable.isEmpty,
            let written = (try? JSONSerialization.jsonObject(with: data)) as? [Any],
-           let merged = try? JSONSerialization.data(withJSONObject: written + unreadable) {
+           let merged = try? JSONBody.data(written + unreadable) {
             data = merged
         }
         defaults.set(data, forKey: storeKey)

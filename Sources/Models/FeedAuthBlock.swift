@@ -88,8 +88,7 @@ nonisolated enum FeedAuthBlock {
                         "t": value.at]
         }
         let document: [String: Any] = ["v": format, "e": out]
-        return try? JSONSerialization.data(withJSONObject: document,
-                                           options: [.sortedKeys])
+        return try? JSONBody.data(document, options: [.sortedKeys])
     }
 
     /// Bytes back to entries, or the reason why not.

@@ -69,7 +69,7 @@ nonisolated enum FeedAuthCrypto {
         // The envelope is numbers and base64 text, so a failure here means
         // a broken machine, not a bad input.
         // bearable, because nothing comes into being when it fails
-        return try? JSONSerialization.data(withJSONObject: envelope, options: [.sortedKeys])
+        return try? JSONBody.data(envelope, options: [.sortedKeys])
     }
 
     /// The envelope version of a block, nil when it is not an envelope.

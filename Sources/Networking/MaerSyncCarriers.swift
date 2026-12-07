@@ -2005,7 +2005,7 @@ nonisolated enum MaerSyncPlaylistWire {
             lists[id] = KeyValuePlaylistCarrier.payload(of: entry, device: entry.device ?? "")
         }
         let object: [String: Any] = ["lists": lists, "tombstones": snapshot.tombstones]
-        return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        return try JSONBody.data(object, options: [.sortedKeys])
     }
 
     static func decode(_ data: Data) -> MaerPlaylistMerge.Snapshot? {
@@ -2106,7 +2106,7 @@ nonisolated enum MaerSyncChoiceWire {
         if untaggable > 0 {
             Logger.library.error("MAERSYNC choices of an unknown kind without a tag left out count=\(untaggable)")
         }
-        return try JSONSerialization.data(withJSONObject: ["entries": entries], options: [.sortedKeys])
+        return try JSONBody.data(["entries": entries], options: [.sortedKeys])
     }
 
     static func decode(_ data: Data) -> [String: Any]? {

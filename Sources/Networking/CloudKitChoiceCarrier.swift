@@ -62,7 +62,7 @@ typealias CKChoiceDatabase = CKZoneDatabase<CloudChoiceCodec>
 nonisolated enum CloudChoicePayload {
     static func encode(_ value: UserChoiceValue) -> Data {
         // bearable, because a dictionary of a day and a plist value always encodes; a failure would be an empty body, which the tombstone branch knows anyway
-        (try? JSONSerialization.data(withJSONObject: MaerSyncChoiceWire.tagged(value), options: [.sortedKeys])) ?? Data()
+        (try? JSONBody.data(MaerSyncChoiceWire.tagged(value), options: [.sortedKeys])) ?? Data()
     }
 
     static func decode(_ data: Data) -> UserChoiceValue? {

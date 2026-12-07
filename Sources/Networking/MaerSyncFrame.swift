@@ -26,7 +26,7 @@ nonisolated enum MaerSyncFrame {
     /// escape them either.
     static func pack(head: [String: Any], body: Data) throws -> Data {
         guard JSONSerialization.isValidJSONObject(head) else { throw MaerSyncFailure.unreadable }
-        let encoded = try JSONSerialization.data(withJSONObject: head, options: [.sortedKeys, .withoutEscapingSlashes])
+        let encoded = try JSONBody.data(head, options: [.sortedKeys, .withoutEscapingSlashes])
         guard encoded.count <= 0xFFFF else { throw MaerSyncFailure.unreadable }
         var out = Data([UInt8(encoded.count >> 8), UInt8(encoded.count & 0xFF)])
         out.append(encoded)

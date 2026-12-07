@@ -87,7 +87,6 @@ struct FloatToWholeFenceTests {
         "FreeCatalogClients.swift": (4, "\(clock) and \(text)"),
         "FreeCatalogProvider.swift": (3, text),
         "GPodderClient.swift": (1, constant),
-        "GPodderSync.swift": (1, guarded),
         "GridColumns.swift": (1, geometry),
         "GutenbergMusic.swift": (1, text),
         "GutenbergRoute.swift": (1, text),
