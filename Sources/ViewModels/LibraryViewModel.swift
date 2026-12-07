@@ -103,6 +103,10 @@ final class LibraryViewModel: ObservableObject {
     @Published var continueAll: [LibraryEntry] = []
     @Published var recentlyAdded: [LibraryEntry] = []
     @Published var isLoading = false
+    /// The library was read once in this run (the local cache, or the
+    /// start without a book source): its titles resolve from here on, and
+    /// the widget's rows may be written from them.
+    @Published private(set) var resolvedOnce = false
     @Published var errorMessage: String?
     /// True while the cached offline library is being shown because the server
     /// was unreachable. For a subtle UI hint instead of a hard error.
@@ -769,6 +773,7 @@ final class LibraryViewModel: ObservableObject {
         // the next launch showed the empty library, which is why it survived
         // this long.
         await reloadLocalCache()
+        resolvedOnce = true
         // No signed-in book source (serverless start). No server load,
         // and no fake offline/error state on the aggregation surfaces. What is
         // local still has to reach the list, so the rebuild runs.

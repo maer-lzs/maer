@@ -49,6 +49,10 @@ final class LateMusicValues: ObservableObject {
         return passes
     }
 
+    /// The number of the newest pass begun: a pass that is not it was
+    /// overtaken (`HomePass.mayApply`).
+    var latestPass: Int { passes }
+
     /// One answer of a pass for one source; nil is no answer.
     func setShelf(_ value: [LibraryItem]?, pass: Int) { land(\.shelf, value, pass: pass) }
     func setNewAlbums(_ value: [LibraryItem]?, pass: Int) { land(\.newAlbums, value, pass: pass) }

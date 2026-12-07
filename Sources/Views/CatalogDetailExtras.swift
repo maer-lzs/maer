@@ -105,6 +105,9 @@ struct LibriVoxTakeoverSection: View {
     let item: LibraryItem
     @ObservedObject private var importer = LibriVoxImporter.shared
     @State private var absLibraries: [ABSLibrary] = []
+    /// The server's libraries could not be listed: said, with a retry,
+    /// instead of hiding the offer to the server as if there were none.
+    @State private var librariesFailed = false
     @State private var showLibraryPicker = false
     @State private var showWiFiWarning = false
     @State private var localSubscribed = false
@@ -115,9 +118,25 @@ struct LibriVoxTakeoverSection: View {
         catalogFacts.librivoxBook(item.id)
     }
 
+    private func loadLibraries() async {
+        if let libraries = await LibriVoxImporter.audiobookLibraries() {
+            absLibraries = libraries
+            librariesFailed = false
+        } else {
+            librariesFailed = true
+        }
+    }
+
     var body: some View {
-        importSection
-            .task { absLibraries = await LibriVoxImporter.audiobookLibraries() }
+        VStack(spacing: 6) {
+            importSection
+            if librariesFailed {
+                Text("The library could not be reached. Check the server and try again.")
+                    .font(.caption).foregroundStyle(.secondary)
+                RetryPill(identifier: "catalog-libraries-retry") { Task { await loadLibraries() } }
+            }
+        }
+            .task { await loadLibraries() }
             // Library picker (first use / vanished remembered target). The
             // importer finds the folder (the library's first; ABS libraries
             // practically always carry exactly one) and remembers the choice.

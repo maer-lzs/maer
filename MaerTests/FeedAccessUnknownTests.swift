@@ -318,7 +318,8 @@ struct FeedAccessUnknownTests {
         "PodcastSubscriptions.swift": (1, "the reason for a status after a fetch that went out, so its access was read"),
         "PodcastSourceView.swift": (5, "adding a feed and its login sheet show and take over a stored login, and a feed with a login stays off the server's subscription, on screens only an unlocked device shows"),
         "PremiumFeedsSection.swift": (1, "the class label of a managed feed, on a screen only an unlocked device shows"),
-        "PodcastShowView.swift": (1, "the remedy of a refused show, on a screen only an unlocked device shows"),
+        // PodcastShowView left on 07.12.2026: the remedy of a refused show
+        // reads the sign-in's three answers (`PodcastFeedAuth.access`).
     ]
 
     @Test("every answer of the headers carries the three answers, none folds them, every reader of the access is in the stock", .needsTheSources)

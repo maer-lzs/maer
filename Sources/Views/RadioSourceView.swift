@@ -20,7 +20,9 @@ struct RadioSourceView: View {
                 ForEach(manualStations) { station in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(station.name)
-                        Text(station.streamURL)
+                        // The shown form, as everywhere: an address with a
+                        // user, a password or a token keeps them out of sight.
+                        ShownAddressText(station.streamURL)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)

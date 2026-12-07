@@ -1914,11 +1914,20 @@ struct LibraryView: View {
     /// Registers the dynamic home-screen quick action with the current
     /// book's title as subtitle (or removes it without a last book).
     private func updateQuickActions() {
-        guard let lastId = AppStorageKeys.lastPlayedItemIdValue,
-              let lastItem = item(forId: lastId) else {
+        let lastId = AppStorageKeys.lastPlayedItemIdValue
+        let lastItem = lastId.flatMap { item(forId: $0) }
+        switch QuickActionRule.step(lastPlayedId: lastId, resolvable: lastItem != nil) {
+        case .clear:
             UIApplication.shared.shortcutItems = []
             return
+        case .keep:
+            // The last title does not resolve yet (the library not read):
+            // the action that stands stays, instead of going for good.
+            return
+        case .set:
+            break
         }
+        guard let lastId, let lastItem else { return }
         UIApplication.shared.shortcutItems = [
             UIApplicationShortcutItem(
                 type: ResumeRequest.quickActionType,

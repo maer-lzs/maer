@@ -40,6 +40,9 @@ struct SearchScreen: View {
     @Environment(\.pushPodcastRoute) private var pushPodcastRoute
     @Environment(\.pushFreeAudiobooksRoute) private var pushFreeAudiobooksRoute
     @State private var drill: [SearchDeckDrill] = []
+    /// The drill was set together with the change of scope (the artists
+    /// tile): the scope's task leaves it (`SearchDrill`).
+    @State private var drillCameWithScope = false
     /// Explicit catalog view (via the trailing catalog-search row).
     @State private var showCatalog = false
     /// Sections the user expanded past the cap.
@@ -137,7 +140,10 @@ struct SearchScreen: View {
             recents = RecentSearches.list()
         }
         .task(id: scope) {
-            drill = []
+            // A drill set together with this change of scope (the artists
+            // tile) stays; before, the task wiped the list it had just opened.
+            if SearchDrill.clearsOnScopeChange(drillCameWithChange: drillCameWithScope) { drill = [] }
+            drillCameWithScope = false
             showCatalog = false
             if scope == .music || scope == .library {
                 deck.artistCount = await SearchDoor.artistCount()
@@ -654,7 +660,10 @@ struct SearchScreen: View {
                 withAnimation(.snappy(duration: 0.2)) {
                     // The artist drill lives on the music scope, so a tap in
                     // the mixed library deck moves there first.
-                    if scope != .music { scope = .music }
+                    if scope != .music {
+                        drillCameWithScope = true
+                        scope = .music
+                    }
                     let title = String(localized: "Artists")
                     if let artists {
                         drill.append(.artists(title: title, artists: artists))
@@ -780,9 +789,13 @@ struct SearchScreen: View {
     private func openPodcastGenre(_ genre: PodcastGenre) {
         guard loadingGenreId == nil else { return }
         loadingGenreId = genre.itunesGenreId
+        let asked = "\(scope)"
         Task {
             let hits = await SearchDoor.topShows(genreId: genre.itunesGenreId)
             loadingGenreId = nil
+            // The page lands only in the scope that asked for it: a change of
+            // scope meanwhile starts its own drill.
+            guard AskedStill.current(asked: asked, now: "\(scope)") else { return }
             guard let hits else {
                 // The directory did not answer: that is not "no shows".
                 withAnimation(.snappy(duration: 0.2)) {

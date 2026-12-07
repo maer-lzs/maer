@@ -45,7 +45,9 @@ struct UserEdgeErrorTests {
         // Slice C: no failure, the same pill all the same (offline, no
         // tracks, empty, no music server here, a failed import).
         let pills = ["Sources/Views/Music/MusicAlbumView.swift": 2, "Sources/Views/Music/MusicPageBody.swift": 1,
-                     "Sources/Views/Music/MusicView.swift": 1, "Sources/Views/CatalogDetailExtras.swift": 1]
+                     "Sources/Views/Music/MusicView.swift": 1,
+                     // A failed import, and the server's libraries that could not be listed.
+                     "Sources/Views/CatalogDetailExtras.swift": 2]
         for (path, count) in pills {
             #expect(try code(path).components(separatedBy: "RetryPill").count - 1 == count, "\(path) lost a pill")
         }

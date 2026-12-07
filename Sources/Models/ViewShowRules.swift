@@ -10,13 +10,13 @@ nonisolated enum HomePass {
     /// Only the newest pass lands: one that a later pass overtook while it
     /// computed writes nothing.
     static func mayApply(pass: Int, latest: Int) -> Bool {
-        true
+        pass == latest
     }
 
     /// The widget's rows are written only from a loaded library: a title
     /// that does not resolve yet would drop out of the widget.
     static func mayWriteWidget(libraryLoaded: Bool) -> Bool {
-        true
+        libraryLoaded
     }
 }
 
@@ -25,12 +25,12 @@ nonisolated enum BookmarkSheetState {
     /// Offline only when no answer came (no status): a server that answered
     /// with an error is reachable.
     static func offline(status: Int?) -> Bool {
-        true
+        status == nil
     }
 
     /// After a delete the server took, the sheet is online again.
     static func offlineAfterDelete(succeeded: Bool, wasOffline: Bool) -> Bool {
-        wasOffline
+        succeeded ? false : wasOffline
     }
 }
 
@@ -39,7 +39,8 @@ nonisolated enum RateStep {
     /// The step nearest to `stored`: the setting keeps a Float, the steps
     /// are Doubles, and 1.1 as a Float is no 1.1 as a Double.
     static func nearest(_ stored: Float, in steps: [Double]) -> Double {
-        Double(stored)
+        let value = Double(stored)
+        return steps.min { abs($0 - value) < abs($1 - value) } ?? value
     }
 }
 
@@ -48,7 +49,7 @@ nonisolated enum SearchDrill {
     /// A drill set together with the change of scope (the artists tile)
     /// stays; any other change of scope starts empty.
     static func clearsOnScopeChange(drillCameWithChange: Bool) -> Bool {
-        true
+        !drillCameWithChange
     }
 }
 
@@ -59,7 +60,7 @@ nonisolated enum ServerLibraryAnswer: Equatable {
     case failed
 
     static func of(fetched: [String]?) -> ServerLibraryAnswer {
-        .listed(fetched ?? [])
+        fetched.map { .listed($0) } ?? .failed
     }
 }
 
@@ -70,6 +71,7 @@ nonisolated enum QuickActionRule {
     /// A last title that does not resolve yet keeps the action that stands;
     /// only no last title clears it.
     static func step(lastPlayedId: String?, resolvable: Bool) -> Step {
-        resolvable ? .set : .clear
+        guard lastPlayedId != nil else { return .clear }
+        return resolvable ? .set : .keep
     }
 }

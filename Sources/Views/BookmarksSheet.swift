@@ -120,7 +120,9 @@ struct BookmarksSheet: View {
             BookmarkQueue.shared.cache(fresh, forItemId: itemId)
             isOfflineView = false
         } catch {
-            isOfflineView = true
+            // Offline only without an answer: a server that answered with an
+            // error is reachable, and its refusal is no lost connection.
+            isOfflineView = BookmarkSheetState.offline(status: (error as? ReportedStatus)?.reportedStatus)
         }
         // Effective view = last known server list + still-pending ops.
         bookmarks = BookmarkQueue.shared.effectiveBookmarks(forItemId: itemId)
@@ -138,7 +140,7 @@ struct BookmarksSheet: View {
             // Offline/server error: queue it and show it optimistically.
             BookmarkQueue.shared.enqueue(.create(itemId: itemId, time: pendingTime, title: title))
             bookmarks = BookmarkQueue.shared.effectiveBookmarks(forItemId: itemId)
-            isOfflineView = true
+            isOfflineView = BookmarkSheetState.offline(status: (error as? ReportedStatus)?.reportedStatus)
         }
     }
 
@@ -151,9 +153,12 @@ struct BookmarksSheet: View {
             if queue.forgetRefused(itemId: itemId, time: bookmark.time) { continue }
             do {
                 try await viewModel.provider.deleteBookmark(itemId: itemId, time: bookmark.time)
+                // The server took it: the sheet is online, and the list comes
+                // from the server, not from an old cache that still holds it.
+                isOfflineView = BookmarkSheetState.offlineAfterDelete(succeeded: true, wasOffline: isOfflineView)
             } catch {
                 queue.enqueue(.delete(itemId: itemId, time: bookmark.time))
-                isOfflineView = true
+                isOfflineView = BookmarkSheetState.offline(status: (error as? ReportedStatus)?.reportedStatus)
             }
         }
         if isOfflineView {

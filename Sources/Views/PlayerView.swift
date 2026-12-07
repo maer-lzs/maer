@@ -582,7 +582,7 @@ struct PlayerView: View {
     /// distinguishable (tap logged + no route = handler lost; nothing logged
     /// = the tap never reaches the button).
     private func openPlayerSource(_ target: PlayerSourceTarget) {
-        Logger.player.notice("PLAYERSOURCE tap target=\(String(describing: target), privacy: .public)")
+        Logger.player.notice("PLAYERSOURCE tap target=\(target.logged, privacy: .public)")
         PlayerSourceRouter.shared.open(target)
     }
 

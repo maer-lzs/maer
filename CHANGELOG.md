@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+**Pages show what is true.** The default speed shows its step again after
+1.1 or 0.8. The artists tile in search keeps the list it opened. The
+bookmarks of a book no longer call a server error "offline", and a
+deleted bookmark does not come back. When your server's libraries cannot
+be listed, the free catalog says so and offers a retry instead of hiding
+the option. The Continue Listening quick action and widget no longer lose
+their title while the library is still loading. Before the first unlock,
+a refused show and the Audiobookshelf page say that the sign-in is read
+after unlocking, instead of asking for a new one or showing a placeholder
+address. Stream and feed addresses are shown without passwords or tokens
+everywhere. A transcript larger than ten megabytes is no longer
+downloaded at all.
+
 **Settings pages keep what you did not change.** Moving a switch while an
 address was half typed on the music server page could make Mär forget
 the password and the library of that server; addresses are now saved

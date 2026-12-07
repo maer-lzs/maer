@@ -15,7 +15,18 @@ nonisolated enum PlayerSourceTarget {
     /// The target as a public log line names it: its kind and an id, never a
     /// feed address with its access. Pure.
     var logged: String {
-        String(describing: self)
+        switch self {
+        case .book(let id): return "book \(id)"
+        case .catalogBook(let id): return "catalogBook \(id)"
+        case .podcastShow(let feedURL): return "podcastShow \(PodcastIdentity.shownFeedAddress(feedURL))"
+        case .podcastEpisode(let id): return "podcastEpisode \(id)"
+        case .musicAlbum(let item): return "musicAlbum \(item.id)"
+        case .catalogAlbum(let id): return "catalogAlbum \(id)"
+        case .musicArtist(let artist): return "musicArtist \(artist.id)"
+        case .radioStation(let station): return "radioStation \(station.id)"
+        case .radioStationLink(let uuid, _): return "radioStationLink \(uuid)"
+        case .podcastLatest: return "podcastLatest"
+        }
     }
 
     case book(itemId: String)
@@ -71,7 +82,7 @@ final class PlayerSourceRouter {
     var canRoute: Bool { handler != nil }
 
     func open(_ target: PlayerSourceTarget) {
-        Logger.library.notice("PLAYERSOURCE route target=\(String(describing: target), privacy: .public) handler=\(self.handler != nil)")
+        Logger.library.notice("PLAYERSOURCE route target=\(target.logged, privacy: .public) handler=\(self.handler != nil)")
         handler?(target)
     }
 }

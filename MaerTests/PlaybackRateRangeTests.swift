@@ -44,7 +44,7 @@ struct PlaybackRateRangeTests {
         let setter = try #require(player.range(of: "    func setPlaybackRate(_ rate: Float) {"))
         #expect(player[setter.upperBound...].prefix(300).contains("PlaybackRateRule.kept(rate)"), "the setter takes any number")
         for (file, name) in [("Sources/Views/PlaybackMenus.swift", "static let rates"),
-                             ("Sources/Views/SettingsView.swift", "private let availableRates"),
+                             ("Sources/Views/SettingsView.swift", "private static let speedSteps"),
                              ("Sources/Views/Podcasts/PodcastShowSettingsSheet.swift", "private let rates")] {
             let text = try SourceTree.text(SourceTree.root.appendingPathComponent(file))
             let line = try #require(text.components(separatedBy: "\n").first { $0.contains(name) }, "\(file): no list")

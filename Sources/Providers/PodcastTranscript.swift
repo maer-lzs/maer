@@ -31,13 +31,14 @@ nonisolated enum PodcastTranscript {
     /// Whether an answer is refused before its body is read: its stated
     /// length lies beyond the limit. Pure.
     static func refusesBefore(contentLength: Int64?) -> Bool {
-        false
+        guard let contentLength else { return false }
+        return contentLength > Int64(exactly: maxBytes) ?? .max
     }
 
     /// Whether the reading stops: what arrived so far lies beyond the
     /// limit, also when the answer stated no length or a false one. Pure.
     static func stopsReading(received: Int) -> Bool {
-        false
+        received > maxBytes
     }
 
     /// Whether an answer may stand for the rest of the session: a document
@@ -155,8 +156,11 @@ nonisolated enum PodcastTranscript {
 final class PodcastTranscriptService {
     static let shared = PodcastTranscriptService()
     private var cache: [String: SongLyrics?] = [:]
-    /// The fetch, a seam for the witness.
-    var fetch: (URLRequest) async throws -> (Data, HTTPURLResponse?) = { try await RequestRetryPolicy.fetch($0) }
+    /// The read: the answer's head and its body in chunks as they arrive, so
+    /// the limit holds before and during the download. A seam for the witness.
+    var read: (URLRequest) async throws -> (HTTPURLResponse?, AsyncThrowingStream<Data, Error>) = {
+        try await HTTP.chunks(for: $0, lane: .api)
+    }
 
     func transcript(for url: String) async -> SongLyrics? {
         if let hit = cache[url] { return hit }
@@ -167,17 +171,36 @@ final class PodcastTranscriptService {
             return nil
         }
         let parsed: SongLyrics?
-        let status: Int?
+        // A var: a read that breaks after the head arrived has a status
+        // already and still counts as a failed fetch.
+        var status: Int?
         do {
-            let (data, response) = try await fetch(URLRequest(url: remote))
+            let (response, chunks) = try await read(URLRequest(url: remote))
             status = response?.statusCode
-            // A transcript beyond the limit is not read whole; before, any
-            // size was parsed on the main path.
-            if PodcastTranscript.accepts(byteCount: data.count) {
-                parsed = PodcastTranscript.parse(data)
-            } else {
-                Logger.rss.notice("transcript at \(remote.host ?? "?", privacy: .public) too large bytes=\(data.count), not read")
+            // The limit holds before the body is read (its stated length)
+            // and while it is read (what arrived): a transcript beyond it is
+            // neither downloaded whole nor parsed. Before, the whole body was
+            // downloaded and only then measured.
+            let stated = response.map(\.expectedContentLength).flatMap { $0 >= 0 ? $0 : nil }
+            if PodcastTranscript.refusesBefore(contentLength: stated) {
+                Logger.rss.notice("transcript at \(remote.host ?? "?", privacy: .public) states \(stated ?? -1) bytes, beyond the limit, not read")
                 parsed = nil
+            } else {
+                var data = Data()
+                var stopped = false
+                for try await chunk in chunks {
+                    data.append(chunk)
+                    if PodcastTranscript.stopsReading(received: data.count) {
+                        stopped = true
+                        break   // ends the stream, which cancels the download
+                    }
+                }
+                if stopped {
+                    Logger.rss.notice("transcript at \(remote.host ?? "?", privacy: .public) passed the limit while read, stopped at bytes=\(data.count)")
+                    parsed = nil
+                } else {
+                    parsed = PodcastTranscript.parse(data)
+                }
             }
             if parsed == nil {
                 Logger.rss.notice("transcript at \(remote.host ?? "?", privacy: .public) gave none status=\(status ?? -1) (no document, or SRT/VTT/JSON sniff failed)")

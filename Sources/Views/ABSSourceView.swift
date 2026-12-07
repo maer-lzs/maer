@@ -29,9 +29,17 @@ struct ABSSourceView: View {
             Section {
                 if authViewModel.isLoggedIn {
                     LabeledContent {
-                        Text(authViewModel.serverAddress)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                        // Before the first unlock the address does not read,
+                        // and the client stands on a placeholder: the page
+                        // says that instead of showing it as signed in.
+                        if authViewModel.accessUnknown {
+                            Text("The server access can be read once this device is unlocked.")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text(authViewModel.serverAddress)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
                     } label: {
                         Label("Address", systemImage: "server.rack")
                     }

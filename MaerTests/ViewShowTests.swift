@@ -97,7 +97,11 @@ struct ViewShowTests {
         #expect(ShowAccessRemedy.waitsForUnlock(credentials: .unreadable), "an unreadable sign-in asks for a new one")
         #expect(!ShowAccessRemedy.waitsForUnlock(credentials: .absent))
         #expect(!ShowAccessRemedy.waitsForUnlock(credentials: .present))
-        #expect(try source("Sources/Views/Podcasts/PodcastShowView.swift").contains("waitsForUnlock("))
+        // The page hands the keychain's three answers to the remedy, which
+        // asks `waitsForUnlock` itself.
+        #expect(try source("Sources/Views/Podcasts/PodcastShowView.swift").contains("credentials: .of(PodcastFeedAuth.access("),
+                "the show page reads the sign-in as present or absent only")
+        #expect(ShowAccessRemedy.of(tokenAddress: false, credentials: .unreadable) == .waitForUnlock)
     }
 
     @Test("point 26: the Audiobookshelf page does not show the placeholder address as signed in", .needsTheSources)

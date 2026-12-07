@@ -223,10 +223,11 @@ struct PodcastShowView: View {
                 ShowAccessRefusedBanner(
                     refusals: subs.refusalCount(show),
                     isPremium: PodcastSubscriptions.isPremiumFeed(show.feedURL),
+                    // The keychain's three answers: a kept sign-in that does
+                    // not read yet waits for the unlock (`waitsForUnlock(`).
                     remedy: ShowAccessRemedy.of(
                         tokenAddress: PodcastFeedAddress.isTokenFeedURL(show.feedURL),
-                        hasCredentials: PodcastFeedAuth.hasCredentials(
-                            feedKey: PodcastIdentity.feedKey(show.feedURL))),
+                        credentials: .of(PodcastFeedAuth.access(feedKey: PodcastIdentity.feedKey(show.feedURL)))),
                     onNewLink: { newLinkText = ""; askingNewLink = true },
                     onSignIn: {
                         signInMomentBefore = PodcastFeedAuth.moment(feedKey: PodcastIdentity.feedKey(show.feedURL))

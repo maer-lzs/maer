@@ -121,7 +121,9 @@ struct SettingsView: View {
 
     @State private var skipInterval: Double = AppStorageKeys.skipIntervalValue
     @State private var musicSkipInterval: Double = AppStorageKeys.musicSkipIntervalValue
-    @State private var defaultRate: Double = Double(AppStorageKeys.defaultPlaybackRateValue)
+    /// The stored speed as its step: kept as a Float, 1.1 is no step of the
+    /// Doubles below, and the picker showed none.
+    @State private var defaultRate: Double = RateStep.nearest(AppStorageKeys.defaultPlaybackRateValue, in: Self.speedSteps)
     @State private var smartRewind: Bool =
         AppStorageKeys.smartRewindValue
     @State private var warnCellular: Bool =
@@ -160,7 +162,8 @@ struct SettingsView: View {
     @State private var coverCacheBytes: Int64 = 0
 
     /// Same speed steps as the full player's speed menu.
-    private let availableRates: [Double] = [0.8, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0]
+    private static let speedSteps: [Double] = [0.8, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0]
+    private var availableRates: [Double] { Self.speedSteps }
 
     var body: some View {
         VStack(spacing: 0) {

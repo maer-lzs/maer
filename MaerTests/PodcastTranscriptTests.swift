@@ -95,11 +95,12 @@ struct PodcastTranscriptTests {
         final class Script { var answers: [Result<(Data, Int), URLError>] = []; var asked = 0 }
         let script = Script()
         let service = PodcastTranscriptService()
-        service.fetch = { _ in
+        service.read = { _ in
             script.asked += 1
             let next = script.answers.removeFirst()
             let (data, status) = try next.get()
-            return (data, HTTPURLResponse(url: remote, statusCode: status, httpVersion: nil, headerFields: nil))
+            let body = AsyncThrowingStream<Data, Error> { $0.yield(data); $0.finish() }
+            return (HTTPURLResponse(url: remote, statusCode: status, httpVersion: nil, headerFields: nil), body)
         }
 
         script.answers = [.failure(URLError(.notConnectedToInternet)), .success((vtt, 200))]

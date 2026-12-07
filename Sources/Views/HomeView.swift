@@ -844,6 +844,9 @@ RowHeading(title: "Rediscover",
         let addedItems = mergedIds.compactMap { byId[$0] }
         let initialFill = !ready
         let apply: @MainActor () -> Void = {
+            // Only the newest pass lands: a later one that overtook this
+            // one while it computed brings its own rows.
+            guard HomePass.mayApply(pass: pass, latest: lateMusic.latestPass) else { return }
             radioRecents = radio
             continueIds = rankedContinue
             continueIdsAll = allContinue
@@ -858,7 +861,11 @@ RowHeading(title: "Rediscover",
             rediscoverPicks = rediscover
             rediscoverPool = pool
             withAnimation(initialFill ? .easeOut(duration: 0.25) : nil) { ready = true }
-            writeWidgetRows(continueMoments: books + episodesShown, episodeProgress: episodeProgress)
+            // From a library not read yet a title does not resolve and would
+            // drop out of the widget's rows.
+            if HomePass.mayWriteWidget(libraryLoaded: libraryViewModel.resolvedOnce) {
+                writeWidgetRows(continueMoments: books + episodesShown, episodeProgress: episodeProgress)
+            }
         }
         // Layout-shift fix: same calm gate as the other libraries. A landed
         // recompute never reshapes Home mid-scroll.

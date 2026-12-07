@@ -314,10 +314,14 @@ struct LogSecretFenceTests {
 
     @Test("Fence: the pages that show a feed address show it through the shown form", .needsTheSources)
     func thePagesShowTheShownForm() throws {
+        // Through the one component, which asks the one rule; the radio
+        // source page shows a stream address the same way.
+        let component = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/ShownAddressText.swift"))
+        #expect(component.contains("PodcastIdentity.shownFeedAddress("), "the component does not show the shown form")
         for file in ["Sources/Views/PodcastSourceView.swift", "Sources/Views/Podcasts/NotFollowedRow.swift",
-                     "Sources/Views/Podcasts/PremiumFeedsSection.swift"] {
+                     "Sources/Views/Podcasts/PremiumFeedsSection.swift", "Sources/Views/RadioSourceView.swift"] {
             let text = try SourceTree.text(SourceTree.root.appendingPathComponent(file))
-            #expect(text.contains("PodcastIdentity.shownFeedAddress("), "\(file) does not show the shown form")
+            #expect(text.contains("ShownAddressText("), "\(file) does not show the shown form")
         }
         let history = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/SyncHistoryView.swift"))
         #expect(history.contains("SyncHistory.redactedFeedLine("), "the history page does not read its lines through the rule")

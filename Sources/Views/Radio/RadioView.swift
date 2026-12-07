@@ -798,6 +798,9 @@ struct RadioView: View {
         let rawVotes = await votesList
         let rawTrend = await trendList
         if rawVotes == nil && rawTrend == nil {
+            // A run that was cancelled failed nothing: its caller applies no
+            // answer after the await, and the line would name a failure.
+            if Task.isCancelled { return ([], true) }
             Logger.library.error("RADIO national popular FAILED for \(countryCode, privacy: .public)")
             return ([], true)
         }

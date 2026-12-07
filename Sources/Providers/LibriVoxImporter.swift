@@ -95,9 +95,12 @@ final class LibriVoxImporter: ObservableObject {
         return false
     }
 
-    /// Audiobook libraries of the connected ABS source ([] = target 2 hidden).
-    static func audiobookLibraries() async -> [ABSLibrary] {
-        let libs = (try? await AppSession.shared.provider.fetchLibraries()) ?? []
+    /// Audiobook libraries of the connected ABS source ([] = target 2 hidden);
+    /// nil when the list could not be fetched, which is no "none": the
+    /// offer to the server said nothing and went away before.
+    static func audiobookLibraries() async -> [ABSLibrary]? {
+        let libs = try? await AppSession.shared.provider.fetchLibraries()
+        guard case .listed = ServerLibraryAnswer.of(fetched: libs?.map(\.id)), let libs else { return nil }
         return libs.filter { ($0.mediaType ?? "book") == "book" }
     }
 

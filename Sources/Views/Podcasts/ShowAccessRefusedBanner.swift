@@ -12,14 +12,33 @@ import SwiftUI
 nonisolated enum ShowAccessRemedy: Equatable, Sendable {
     case newLink
     case signIn
+    /// The kept sign-in cannot be read before the first unlock: the banner
+    /// says so instead of asking for a new one.
+    case waitForUnlock
 
     /// The kept sign-in of a feed as the keychain reads it now.
-    enum Credentials: Equatable, Sendable { case present, absent, unreadable }
+    enum Credentials: Equatable, Sendable {
+        case present, absent, unreadable
+
+        static func of(_ access: PodcastFeedAuth.Access) -> Credentials {
+            switch access {
+            case .present: return .present
+            case .absent: return .absent
+            case .unknown: return .unreadable
+            }
+        }
+    }
 
     /// Whether the banner waits for the first unlock instead of asking for
     /// a sign-in: a kept sign-in that cannot be read yet is no missing one.
     static func waitsForUnlock(credentials: Credentials) -> Bool {
-        false
+        credentials == .unreadable
+    }
+
+    /// The remedy with the keychain's three answers.
+    static func of(tokenAddress: Bool, credentials: Credentials) -> ShowAccessRemedy {
+        if waitsForUnlock(credentials: credentials) { return .waitForUnlock }
+        return of(tokenAddress: tokenAddress, hasCredentials: credentials == .present)
     }
 
     static func of(tokenAddress: Bool, hasCredentials: Bool) -> ShowAccessRemedy {
@@ -63,6 +82,8 @@ struct ShowAccessRefusedBanner: View {
                     Text("Maybe the subscription has ended or the link is no longer valid.")
                 case .signIn:
                     Text("Maybe the sign-in is no longer valid.")
+                case .waitForUnlock:
+                    Text("Sign-in will be read once the iPhone is unlocked")
                 }
                 Text("Your episodes and listening positions stay.")
             }
@@ -109,6 +130,9 @@ struct ShowAccessRefusedBanner: View {
                 Button("Sign in", action: onSignIn)
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("show-access-sign-in")
+            case .waitForUnlock:
+                // Nothing to do but unlock: the kept sign-in is read then.
+                EmptyView()
             }
         }
         .padding()
