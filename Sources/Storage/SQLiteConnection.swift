@@ -24,6 +24,27 @@ nonisolated enum SQLiteValue: Equatable, Sendable {
     }
     var string: String? { if case .text(let v) = self { return v } else { return nil } }
     var data: Data? { if case .blob(let v) = self { return v } else { return nil } }
+    /// A key as it lies in any column type but NULL: SQLite holds what was
+    /// bound, whatever the column says. For rows carried as they lie.
+    var keyText: String? {
+        switch self {
+        case .text(let v): return v
+        case .integer(let v): return String(v)
+        case .real(let v): return String(v)
+        case .blob(let v): return String(data: v, encoding: .utf8)
+        case .null: return nil
+        }
+    }
+    /// A payload as it lies: a blob, or the bytes of a text. For rows
+    /// carried as they lie; a text payload reads among the undecoded rows
+    /// and no longer drops out of them.
+    var payloadBytes: Data? {
+        switch self {
+        case .blob(let v): return v
+        case .text(let v): return Data(v.utf8)
+        default: return nil
+        }
+    }
 }
 
 nonisolated enum SQLiteError: Error, Equatable {

@@ -107,13 +107,21 @@ actor KeyedRowStore<Value: Codable & Equatable & Sendable> {
         guard !exists.isEmpty else { return [:] }
         let decoder = JSONDecoder()
         var out: [String: Data] = [:]
+        var lost = 0
         for row in try reader.query("SELECT key, payload FROM \(table.rawValue)") {
-            guard let key = row["key"]?.string, let data = row["payload"]?.data else { continue }
-            do {
-                _ = try decoder.decode(Value.self, from: data)
-            } catch {
-                out[key] = data
+            // Exactly what the load reads; every row it skips is carried.
+            if row["key"]?.string != nil, let data = row["payload"]?.data,
+               (try? decoder.decode(Value.self, from: data)) != nil { continue }
+            // A key or payload of another type is carried as it lies.
+            // Before, such a row was counted at the load and left out here.
+            guard let key = row["key"]?.keyText, let bytes = row["payload"]?.payloadBytes else {
+                lost += 1
+                continue
             }
+            out[key] = bytes
+        }
+        if lost > 0 {
+            Logger.library.error("KEYEDROWS undecoded \(table.rawValue, privacy: .public): \(lost) rows without key or payload not carried")
         }
         return out
     }
