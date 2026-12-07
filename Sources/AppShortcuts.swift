@@ -120,12 +120,18 @@ struct AudiobookQuery: EntityStringQuery {
 struct BookQuery: EntityStringQuery {
     /// The items the rows hold; no rows or a failed read is no item.
     nonisolated static func items(rows: LibraryRowStore?) async -> [LibraryItem] {
-        guard let rows else { return [] }
+        await read(rows: rows) ?? []
+    }
+
+    /// The items the rows hold, or nil when there are no rows or they did
+    /// not read: a failure is no empty library.
+    nonisolated static func read(rows: LibraryRowStore?) async -> [LibraryItem]? {
+        guard let rows else { return nil }
         do {
             return try await rows.loadAll()?.items ?? []
         } catch {
             Logger.library.error("SHORTCUT rows failed reason=\(String(describing: error), privacy: .public)")
-            return []
+            return nil
         }
     }
 
@@ -170,16 +176,19 @@ struct BookQuery: EntityStringQuery {
     }
 
     /// The rows' items and the tags of this device; without a salt or a
-    /// register no item has a tag. Both entities of a book ask this reading.
-    nonisolated static func current() async -> (items: [LibraryItem], tagOf: (String) -> String?) {
-        let tagOf = OutwardServerTag.appTagOf() ?? { _ in nil }
+    /// register no item has a tag. Both entities of a book ask this reading;
+    /// `rowsRead` and `tagsKnown` say whether it knows the library.
+    nonisolated static func current() async -> (items: [LibraryItem], tagOf: (String) -> String?,
+                                                rowsRead: Bool, tagsKnown: Bool) {
+        let tags = OutwardServerTag.appTagOf()
         var rows: LibraryRowStore?
         do {
             rows = try await MaerDatabase.libraryRows()
         } catch {
             Logger.library.error("SHORTCUT rows unavailable reason=\(String(describing: error), privacy: .public)")
         }
-        return (await Self.items(rows: rows), tagOf)
+        let items = await Self.read(rows: rows)
+        return (items ?? [], tags ?? { _ in nil }, items != nil, tags != nil)
     }
 
     func entities(for identifiers: [String]) async throws -> [BookEntity] {
@@ -932,19 +941,17 @@ enum SpotlightIndex {
         return asked
     }
 
-    /// Sets the index to the books on offer, in line. Without anyone signed
-    /// in a pass adds nothing.
     /// The books a pass offers, or nil when the reading is not known: rows
     /// that did not read, or a device without its salt or register, offer
     /// no book though the library holds them. Pure.
     nonisolated static func knownOffer(_ books: [BookEntity], rowsRead: Bool, tagsKnown: Bool) -> [BookEntity]? {
-        books
+        rowsRead && tagsKnown ? books : nil
     }
 
     /// The shows a pass offers, or nil while the server's shows are not
     /// read: the subscriptions alone are not the shows on offer. Pure.
     nonisolated static func showsOffer(_ shows: [PodcastShowEntity], serverShowsRead: Bool) -> [PodcastShowEntity]? {
-        shows
+        serverShowsRead ? shows : nil
     }
 
     /// Sets the index to the books on offer, in line. Without anyone signed
@@ -952,15 +959,19 @@ enum SpotlightIndex {
     /// index as it is.
     static func reconcile(books: @escaping @MainActor () async -> [BookEntity]? = {
         let now = await BookQuery.current()
-        return BookQuery.books(from: now.items, tagOf: now.tagOf)
+        return SpotlightIndex.knownOffer(BookQuery.books(from: now.items, tagOf: now.tagOf),
+                                         rowsRead: now.rowsRead, tagsKnown: now.tagsKnown)
     }, signedIn: @escaping @MainActor () -> Bool = { AppSession.shared.authViewModel.isLoggedIn }) async {
         await inLine {
             guard signedIn() else {
                 Logger.library.notice("SPOTLIGHT pass skipped: no one signed in")
                 return
             }
-            let offer = (await books() ?? []).map(AudiobookEntity.init)
-            indexed = await replace(offer, in: bookIndex, indexed: indexed, kind: "books")
+            guard let known = await books() else {
+                Logger.library.notice("SPOTLIGHT books kept: the library or its tags did not read")
+                return
+            }
+            indexed = await replace(known.map(AudiobookEntity.init), in: bookIndex, indexed: indexed, kind: "books")
         }
     }
 
@@ -969,7 +980,11 @@ enum SpotlightIndex {
     static func reconcileShows(shows: @escaping @MainActor () -> [PodcastShowEntity] = { PodcastShowQuery.shows() },
                                showsRead: @escaping @MainActor () -> Bool = { PodcastShowSources.absShowsRead() }) async {
         await inLine {
-            showsIndexed = await replace(shows(), in: showIndex, indexed: showsIndexed, kind: "shows")
+            guard let known = showsOffer(shows(), serverShowsRead: showsRead()) else {
+                Logger.library.notice("SPOTLIGHT shows kept: the server's shows are not read yet")
+                return
+            }
+            showsIndexed = await replace(known, in: showIndex, indexed: showsIndexed, kind: "shows")
         }
     }
 

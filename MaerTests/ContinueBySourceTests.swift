@@ -390,7 +390,7 @@ struct ContinueBySourceTests {
         let none = ContinueBySource.keepingStanding(nil, snapshotItemId: nil, nowMs: 20_000, sourceRead: onlySubsonic)
         #expect(none.rows.isEmpty && none.passAtMs == 20_000)
         let session = try FetchAnswerTests.squeezedSource("Sources/AppSession.swift")
-        #expect(session.contains("Task { await ContinueRowsWriter.keepStanding { self.provider(for: $0).isAvailable } }"),
+        #expect(session.contains("Task { await ContinueRowsWriter.keepStanding { id in let source = self.provider(for: id) return ContinueBySource.sourceStands(available: source.isAvailable, accessUnknown: source.accessUnknown) } }"),
                 "a change of sources no longer cuts the rows by the session's one answer")
     }
 
@@ -587,7 +587,7 @@ struct ContinueBySourceTests {
                     "\(family.place) does not let the former server leave the device")
         }
         let writer = try FetchAnswerTests.squeezedSource("Sources/Providers/ContinueRowsWriter.swift")
-        #expect(writer.contains("static func forgetServer(_ owns: (String) -> Bool, allRows: Bool = false) async { dropSnapshot(ifOwnedBy: owns) let rows = allRows ? [] : (ContinueRows.load()?.rows ?? []).filter { !owns($0.itemId) }"),
+        #expect(writer.contains("static func forgetServer(_ owns: (String) -> Bool, allRows: Bool = false) async { dropSnapshot(ifOwnedBy: owns) guard !allRows else { await write([], passAtMs: Date().timeIntervalSince1970 * 1000) return } let read = ContinueRows.readFile() guard ContinueRows.mayCut(read) else { Logger.library.notice(\"WIDGET rows not cut for a server that left: the file does not read\") return } let stored = if case .rows(let rows) = read { rows.rows } else { [WidgetSourceRow]() } await write(stored.filter { !owns($0.itemId) }, passAtMs: Date().timeIntervalSince1970 * 1000) }"),
                 "the rows keep the former server's titles")
     }
 

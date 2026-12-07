@@ -125,6 +125,9 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     }
     /// Only when the user explicitly enabled ABS as a podcast source.
     var isAvailable: Bool { AppStorageKeys.absPodcastsActive && hasPodcasts }
+    /// The server's access, read by the sign-in: its podcasts are not
+    /// signed out while it could not be read.
+    var accessUnknown: Bool { client.accessUnknown }
 
     func fetchLibraries() async throws -> [ABSLibrary] {
         try await client.fetchPodcastLibraries()

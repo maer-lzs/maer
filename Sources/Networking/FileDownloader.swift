@@ -14,7 +14,9 @@ nonisolated enum DownloadDestinations {
     /// reading that found nothing must not write an empty map over the one
     /// it could not read. Pure.
     static func pruned(_ stored: [String: String]?, active: Set<String>, live: Set<String>) -> [String: String]? {
-        (stored ?? [:]).filter { active.contains($0.key) || live.contains($0.key) }
+        guard let stored else { return nil }
+        let kept = stored.filter { active.contains($0.key) || live.contains($0.key) }
+        return kept.count == stored.count ? nil : kept
     }
 }
 
@@ -165,9 +167,10 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
             // getAllTasks snapshot was taken. Pruning them would make a
             // perfectly good download fail on completion (missing destination).
             let live = Set(self.handlers.keys.map(String.init))
-            var map = AppStorageKeys.dictionary(self.destinationsKey) as? [String: String] ?? [:]
-            map = map.filter { active.contains($0.key) || live.contains($0.key) }
-            AppStorageKeys.set(map, for: self.destinationsKey)
+            let stored = AppStorageKeys.dictionary(self.destinationsKey) as? [String: String]
+            if let map = DownloadDestinations.pruned(stored, active: active, live: live) {
+                AppStorageKeys.set(map, for: self.destinationsKey)
+            }
             self.lock.unlock()
         }
     }

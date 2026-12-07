@@ -77,8 +77,17 @@ enum ContinueRowsWriter {
     /// stays out too; the next pass writes anew.
     static func forgetServer(_ owns: (String) -> Bool, allRows: Bool = false) async {
         dropSnapshot(ifOwnedBy: owns)
-        let rows = allRows ? [] : (ContinueRows.load()?.rows ?? []).filter { !owns($0.itemId) }
-        await write(rows, passAtMs: Date().timeIntervalSince1970 * 1000)
+        guard !allRows else {
+            await write([], passAtMs: Date().timeIntervalSince1970 * 1000)
+            return
+        }
+        let read = ContinueRows.readFile()
+        guard ContinueRows.mayCut(read) else {
+            Logger.library.notice("WIDGET rows not cut for a server that left: the file does not read")
+            return
+        }
+        let stored = if case .rows(let rows) = read { rows.rows } else { [WidgetSourceRow]() }
+        await write(stored.filter { !owns($0.itemId) }, passAtMs: Date().timeIntervalSince1970 * 1000)
     }
 
     private static func dropSnapshot(ifOwnedBy owns: (String) -> Bool) {
@@ -91,7 +100,13 @@ enum ContinueRowsWriter {
     /// follows only if the library changes, so the rows are cut here to the
     /// titles that still stand on the home page (`ContinueBySource.keepingStanding`).
     static func keepStanding(_ sourceRead: (String) -> Bool) async {
-        let kept = ContinueBySource.keepingStanding(ContinueRows.load(), snapshotItemId: WidgetSnapshot.load()?.itemId,
+        let read = ContinueRows.readFile()
+        guard ContinueRows.mayCut(read) else {
+            Logger.library.notice("WIDGET rows not cut after a switch: the file does not read")
+            return
+        }
+        let stored = if case .rows(let rows) = read { rows } else { ContinueRows?.none }
+        let kept = ContinueBySource.keepingStanding(stored, snapshotItemId: WidgetSnapshot.load()?.itemId,
                                                     nowMs: Date().timeIntervalSince1970 * 1000,
                                                     sourceRead: sourceRead)
         await write(kept.rows, passAtMs: kept.passAtMs)

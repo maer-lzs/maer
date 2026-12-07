@@ -771,10 +771,11 @@ struct ShortcutBooksTests {
     }
 
     /// The shows on offer follow what the podcast surface shows: at a cold
-    /// start a show on both sides stands by its feed until the server's
-    /// shows are read, then the server's copy wins and has no episode on
-    /// offer; the switch of the server's podcasts brings the feed's copy
-    /// back. Each change asks a pass, and the pass follows.
+    /// start the index stays as it is until the server's shows are read;
+    /// with the server's shows read and none of them, a show stands by its
+    /// feed; the server's copy wins and has no episode on offer; the switch
+    /// of the server's podcasts brings the feed's copy back. Each change
+    /// asks a pass, and the pass follows.
     @Test("the search follows the shows of the surface: first read of the server and switch")
     @available(iOS 27, *)
     @MainActor
@@ -790,15 +791,21 @@ struct ShortcutBooksTests {
         var absShows: [PodcastShow] = []
         let offer: @MainActor () -> [PodcastShowEntity] = { PodcastShowQuery.offer(PodcastShowMerge.merge(abs: absShows, rss: [feed])) }
 
+        var read = false
+        let showsRead: @MainActor () -> Bool = { read }
+
         await SpotlightIndex.reconcileShows(shows: { [] }, showsRead: { true })
         shows.calls = []
-        await SpotlightIndex.showsChanged(shows: offer).value
-        #expect(shows.calls == ["remove", "add k1"], "before the server's shows are read the feed stands: \(shows.calls)")
+        await SpotlightIndex.showsChanged(shows: offer, showsRead: showsRead).value
+        #expect(shows.calls.isEmpty, "before the server's shows are read the index stays: \(shows.calls)")
+        read = true
+        await SpotlightIndex.showsChanged(shows: offer, showsRead: showsRead).value
+        #expect(shows.calls == ["remove", "add k1"], "with the server's shows read and none of them the feed stands: \(shows.calls)")
         absShows = [server]
-        await SpotlightIndex.showsChanged(shows: offer).value
+        await SpotlightIndex.showsChanged(shows: offer, showsRead: showsRead).value
         #expect(shows.calls == ["remove", "add k1", "remove"], "the first read lets the server's copy win: \(shows.calls)")
         absShows = []
-        await SpotlightIndex.showsChanged(shows: offer).value
+        await SpotlightIndex.showsChanged(shows: offer, showsRead: showsRead).value
         #expect(shows.calls == ["remove", "add k1", "remove", "remove", "add k1"], "the switch brings the feed back: \(shows.calls)")
     }
 
@@ -875,7 +882,7 @@ struct ShortcutBooksTests {
         #expect(server.contains("AppStorageKeys.set(Array(archivedShowIds), for: Self.archiveKey) changeToken += 1 if #available(iOS 27, *) { SpotlightIndex.showsChanged() } }"),
                 "the archive does not ask a pass")
         let session = try FetchAnswerTests.squeezedSource("Sources/AppSession.swift")
-        #expect(session.contains("Task { await ContinueRowsWriter.keepStanding { self.provider(for: $0).isAvailable } } if #available(iOS 27, *) { SpotlightIndex.showsChanged() } }"),
+        #expect(session.contains("return ContinueBySource.sourceStands(available: source.isAvailable, accessUnknown: source.accessUnknown) } } if #available(iOS 27, *) { SpotlightIndex.showsChanged() } }"),
                 "the switch of the sources does not ask a pass")
         let library = try FetchAnswerTests.squeezedSource("Sources/ViewModels/LibraryViewModel.swift")
         // Both load paths end in finishLoad, which follows the full list.

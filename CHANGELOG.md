@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**A failed reading no longer empties what it could not read.** Your
+books and shows stay in the iPhone's search when the library cannot be
+read or the server's shows are still loading. The Continue Listening
+widget keeps its titles when its file cannot be read, and while the
+device has not been unlocked since it started. Running background
+downloads keep their targets when the app starts.
+
 **Pages show what is true.** The default speed shows its step again after
 1.1 or 0.8. The artists tile in search keeps the list it opened. The
 bookmarks of a book no longer call a server error "offline", and a

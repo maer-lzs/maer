@@ -45,8 +45,14 @@ final class AppSession: ObservableObject {
         // The widget's rows may name titles the home page no longer shows;
         // they go (`ContinueBySource.standsAfterSwitch`: a station, an RSS
         // episode and a catalogue title stay with their source off), the
-        // rest stays until the next home pass.
-        Task { await ContinueRowsWriter.keepStanding { self.provider(for: $0).isAvailable } }
+        // rest stays until the next home pass. A source whose access is not
+        // read yet is not signed out, and its titles stay.
+        Task {
+            await ContinueRowsWriter.keepStanding { id in
+                let source = self.provider(for: id)
+                return ContinueBySource.sourceStands(available: source.isAvailable, accessUnknown: source.accessUnknown)
+            }
+        }
         // The switch of the server's podcasts changes the shows on offer.
         if #available(iOS 27, *) { SpotlightIndex.showsChanged() }
     }

@@ -540,15 +540,8 @@ nonisolated struct ContinueRows: Codable, Equatable {
     /// Nil without a file, which is no error (the app has not written yet);
     /// a file that does not read says why in the log.
     static func load() -> ContinueRows? {
-        guard let url, FileManager.default.fileExists(atPath: url.path) else { return nil }
-        do {
-            return try JSONDecoder().decode(ContinueRows.self, from: Data(contentsOf: url))
-        } catch {
-            // Domain and code: they name the failure and carry no path of the container.
-            let failure = error as NSError
-            WidgetLog.logger.error("WIDGET continue rows not read: \(failure.domain, privacy: .public) \(failure.code, privacy: .public)")
-            return nil
-        }
+        if case .rows(let rows) = readFile() { return rows }
+        return nil
     }
 
     /// What reading the file found: no file, a file that does not read, or
@@ -559,20 +552,37 @@ nonisolated struct ContinueRows: Codable, Equatable {
         case rows(ContinueRows)
     }
 
-    /// The reading of the file's bytes; nil bytes is no file. Pure.
+    /// The reading of the file's bytes (`Data(contentsOf:)` in `readFile`);
+    /// nil bytes is no file. Pure.
     static func read(data: Data?) -> Read {
         guard let data else { return .absent }
         do {
             return .rows(try JSONDecoder().decode(ContinueRows.self, from: data))
         } catch {
-            return .absent
+            return .unreadable
+        }
+    }
+
+    /// The reading of the file: no file, a file that does not read (also
+    /// one the system does not open), or its rows.
+    static func readFile() -> Read {
+        guard let url, FileManager.default.fileExists(atPath: url.path) else { return .absent }
+        do {
+            let found = read(data: try Data(contentsOf: url))
+            if found == .unreadable { WidgetLog.logger.error("WIDGET continue rows not read: the file does not decode") }
+            return found
+        } catch {
+            // Domain and code: they name the failure and carry no path of the container.
+            let failure = error as NSError
+            WidgetLog.logger.error("WIDGET continue rows not opened: \(failure.domain, privacy: .public) \(failure.code, privacy: .public)")
+            return .unreadable
         }
     }
 
     /// Whether a cut of the stored rows may write: a file that is there and
     /// does not read is no empty list, and the cut leaves it. Pure.
     static func mayCut(_ read: Read) -> Bool {
-        true
+        read != .unreadable
     }
 
     /// Says whether the file was written; only `ContinueRowsWriter` calls it.

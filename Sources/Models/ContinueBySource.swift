@@ -53,7 +53,7 @@ nonisolated enum ContinueBySource {
     /// available source does, and so does one whose stored access could not
     /// be read yet, which is not signed out. Pure.
     static func sourceStands(available: Bool, accessUnknown: Bool) -> Bool {
-        available
+        available || accessUnknown
     }
 
     /// What the home page knows of one title of its rows.
