@@ -560,12 +560,14 @@ final class UserChoiceCloudSync {
     // MARK: - Reconcile
 
     /// The keys a round adopted, in the order the line names them; empty
-    /// when it adopted nothing, and then nothing is said. Pure.
+    /// when it adopted nothing, and then nothing is said. Own stations
+    /// adopted from another device count like every other list. Pure.
     nonisolated static func adoptedKeys(scalar: [String], favorites: Bool, searches: Bool, manualStations: Bool,
                                         recents: Bool, plays: Bool, hidden: Bool, premium: Bool) -> [String] {
         var keys = scalar
         if favorites { keys.append("radioFavorites") }
         if searches { keys.append("recentSearches") }
+        if manualStations { keys.append(RadioStore.manualKey) }
         if recents { keys.append("radioRecents") }
         if plays { keys.append("playlistPlays") }
         if hidden { keys.append("continueHiddenMarkers") }
