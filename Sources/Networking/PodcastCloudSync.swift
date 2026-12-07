@@ -149,8 +149,9 @@ final class PodcastCloudSync {
         }
         guard CloudSendRules.shouldSend(deliberate: deliberate, lastSentAtMs: lastSendAtMs, nowMs: nowMs,
                                         cadenceSeconds: carrier.sendCadenceSeconds) else { return }
-        lastSendAtMs = nowMs
-        reconcile(changedId: id)
+        // The cadence counts from a send that ran past its gates: one held
+        // by the switch or another account made the next wait a minute.
+        if reconcile(changedId: id) { lastSendAtMs = nowMs }
     }
     /// The EXISTING progress channel now also carries the
     /// classes that have no server behind them. Catalog works and local

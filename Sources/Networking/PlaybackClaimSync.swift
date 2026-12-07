@@ -182,8 +182,11 @@ final class PlaybackClaimSync: ObservableObject {
         guard PlaybackClaimRules.shouldRefreshClaim(lastClaimAtMs: lastClaimAtMs, nowMs: nowMs,
                                                     forced: forced, heartbeatSeconds: carrier.heartbeatSeconds)
         else { return }
-        lastClaimAtMs = nowMs
-        claim(itemId: itemId, from: writer, position: position, duration: duration, title: title, playAt: playAt)
+        // The beat counts from a claim that was written: one held by the
+        // switch or a missing device id made the next wait a whole beat.
+        if claim(itemId: itemId, from: writer, position: position, duration: duration, title: title, playAt: playAt) {
+            lastClaimAtMs = nowMs
+        }
     }
 
     /// Publishes/refreshes this device's claim. Called on play start and on
