@@ -487,6 +487,12 @@ final class PodcastSubscriptions: ObservableObject {
     /// the shows this run saw), the mark of a start read that failed as a
     /// whole, and the serial writes. Over rows the start could not read, a
     /// write reads them first and the list takes them (`adopted`).
+    /// Rows carried at a hand-over (`also`) that have not landed yet: they
+    /// go with every write until one lands, the mark never without them,
+    /// like the keeper's (`RowKeeper.carrying`). Before, they went only with
+    /// the write that carried them.
+    private var carrying: [SQLiteConnection.Statement] = []
+
     private lazy var rowChain: RowChain<[PodcastShow]> = {
         let chain = RowChain<[PodcastShow]>(label: "SUBROWS")
         chain.adopt = { [weak self] read in
@@ -528,6 +534,7 @@ final class PodcastSubscriptions: ObservableObject {
     private func persist(emptying requested: RowEmptying, also: [SQLiteConnection.Statement] = [],
                          _ take: @escaping @MainActor () -> [PodcastShow]?) {
         let emptying = requested.atCall(memoryIsEmpty: take()?.isEmpty ?? true)
+        carrying += also
         // Only the rows a change touched go to the database, in the order
         // the changes were made: each write waits for the one before it,
         // and the diff is taken against the stock of the write before.
@@ -564,6 +571,8 @@ final class PodcastSubscriptions: ObservableObject {
                 return .refused(refusal)
             }
             let diff = PodcastRowDiff.compute(previous: base.previous(for: snapshot), current: snapshot)
+            // The carried rows not landed yet, of this write and any before it.
+            let also = self.carrying
             // Shownotes go with the last row that names them, unless a
             // resting stock expects them back. Read before the mark: the
             // read suspends, the mark is taken right before the write.
@@ -583,6 +592,7 @@ final class PodcastSubscriptions: ObservableObject {
             // `also`: rows carried as they are at a hand-over, in the same
             // transaction as the diff and the mark.
             let counts = try await rows.apply(diff, notes: notes, also: also + sweep + (mark?.statements ?? []))
+            self.carrying.removeFirst(also.count)
             for (guid, text) in notes where self.pendingNotes[guid] == text { self.pendingNotes[guid] = nil }
             mark?.landed()
             let ms = Int(Date().timeIntervalSince(started) * 1000)
