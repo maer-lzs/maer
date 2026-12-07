@@ -600,17 +600,23 @@ final class UserChoiceCloudSync {
         // or the old and the new form of one item would stand side by side.
         // The wait ends (`idFormSettled`); it is asked only when such ids
         // are here, so a round without them starts no clock.
-        guard let holdsServerIds = holdsServerMusicIds() else { return }
+        // The stored values are walked once per round and the walk handed
+        // on; only a rekey that moved something makes a second one. A
+        // round used to walk the whole store three times.
+        var domain = defaults.dictionaryRepresentation()
+        guard let holdsServerIds = holdsServerMusicIds(domain: domain) else { return }
         if holdsServerIds, !idFormSettled() {
             Logger.library.notice("CHOICE round held: the music server's id form is not settled yet")
             return
         }
         let map = itemIdMap
-        rekeyLocalChoices(map)
+        if let rekeyed = rekeyLocalChoices(map, domain: domain), rekeyed.changed > 0 {
+            domain = defaults.dictionaryRepresentation()
+        }
         var blob = cloudBlob()
         // Read above; a round never runs over stamps nobody read.
         guard var stamps = localStamps() else { return }
-        let localEntries = collectLocalEntries(stamps: stamps)
+        let localEntries = collectLocalEntries(stamps: stamps, domain: domain)
         // Counted as found, before the merge: whether a subscription is in
         // the document at all, whether this device follows it, and what the
         // merge decides for each one it does not follow.
@@ -964,7 +970,7 @@ final class UserChoiceCloudSync {
 
     /// The local truth as cloud-shaped entries: travelling scalars, dynamic
     /// families and the element-wise groups.
-    private func collectLocalEntries(stamps: [String: Double]) -> [String: UserChoiceEntry] {
+    private func collectLocalEntries(stamps: [String: Double], domain: [String: Any]) -> [String: UserChoiceEntry] {
         var out: [String: UserChoiceEntry] = [:]
         func add(_ key: String, _ value: UserChoiceValue?) {
             if let entry = UserChoiceMerge.localEntry(value: value, stamp: stamps[key]) {
@@ -984,7 +990,7 @@ final class UserChoiceCloudSync {
         }
         let walk = PerfSignpost.walkChoices()
         let walkStarted = ContinuousClock.now
-        for (key, raw) in defaults.dictionaryRepresentation() {
+        for (key, raw) in domain {
             guard UserChoiceCatalog.travelingPrefixes.contains(where: { key.hasPrefix($0) })
             else { continue }
             addRead(key, raw)
@@ -1145,13 +1151,13 @@ final class UserChoiceCloudSync {
     /// item-keyed choices with their stamps and hidden markers.
     /// Nil while the stamps are not read: a removed choice lives only as a
     /// stamp, so without them the answer would be a guess.
-    func holdsServerMusicIds() -> Bool? {
+    func holdsServerMusicIds(domain: [String: Any]? = nil) -> Bool? {
         if let last = defaults.string(forKey: AppStorageKeys.lastPlayedItemId), SubsonicProvider.owns(itemId: last) { return true }
         guard let stamps = localStamps() else {
             Logger.library.notice("CHOICE music ids not asked: the stamps are not read")
             return nil
         }
-        let held = heldItemChoices(stamps: stamps, markers: ContinueHiddenStore.markers(defaults: defaults))
+        let held = heldItemChoices(stamps: stamps, markers: ContinueHiddenStore.markers(defaults: defaults), domain: domain)
         return held.keys.contains { NavidromeRekey.choiceItemId($0).map(SubsonicProvider.owns(itemId:)) == true }
     }
 
@@ -1166,12 +1172,13 @@ final class UserChoiceCloudSync {
     /// The item-keyed choices this device holds, by key: the values, the
     /// hidden markers, and stamps of removed ones. What `rekeyLocalChoices`
     /// moves, and what waits for the form.
-    private func heldItemChoices(stamps: [String: Double], markers: [String: Double]) -> [String: UserChoiceEntry] {
+    private func heldItemChoices(stamps: [String: Double], markers: [String: Double],
+                                 domain: [String: Any]? = nil) -> [String: UserChoiceEntry] {
         let prefixes = NavidromeRekey.itemKeyedChoicePrefixes
         func isItemKeyed(_ key: String) -> Bool { prefixes.contains { key.hasPrefix($0) } }
         var held: [String: UserChoiceEntry] = [:]
         var unknownKinds: Set<String> = []
-        for (key, raw) in defaults.dictionaryRepresentation()
+        for (key, raw) in domain ?? defaults.dictionaryRepresentation()
         where isItemKeyed(key) && !key.hasPrefix(UserChoiceCatalog.hiddenPrefix) {
             // A value of an unknown kind is not held as a clear: it stays
             // where it is, under its key, and is not moved.
@@ -1202,7 +1209,7 @@ final class UserChoiceCloudSync {
     /// moved without its stamp would lose to the cloud, and the old one
     /// would come back with the rows. The pass asks again (`notNow`).
     @discardableResult
-    func rekeyLocalChoices(_ map: (String) -> String) -> (changed: Int, total: Int)? {
+    func rekeyLocalChoices(_ map: (String) -> String, domain: [String: Any]? = nil) -> (changed: Int, total: Int)? {
         guard var stamps = localStamps() else {
             Logger.library.notice("CHOICE rekey held: the stamps are not read")
             return nil
@@ -1214,7 +1221,7 @@ final class UserChoiceCloudSync {
             changed += 1
         }
         var markers = ContinueHiddenStore.markers(defaults: defaults)
-        let held = heldItemChoices(stamps: stamps, markers: markers)
+        let held = heldItemChoices(stamps: stamps, markers: markers, domain: domain)
         let moved = held.keys.filter { NavidromeRekey.choiceKey($0, map) != $0 }
         let total = held.count + (last == nil ? 0 : 1)
         guard !moved.isEmpty else { return (changed, total) }
