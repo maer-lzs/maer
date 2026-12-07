@@ -915,10 +915,28 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         }
         // A whole list shorter than the server counts broke off early: the
         // held one stays.
-        if case .whole = step, let kept = songCatalogKept,
-           !SongCatalogRule.replaces(fetched: next.entries.count, serverCount: status?.count) {
-            Logger.music.notice("SONGS whole list short, kept entries=\(next.entries.count) serverCount=\(status?.count ?? -1) kept=\(kept.entries.count)")
-            return kept
+        // A whole list shorter than the server counts broke off early: the
+        // held one stays, and the short lists in a row are counted with it;
+        // the third in a row is taken (`SongCatalogRule.afterWhole`).
+        if case .whole = step, let kept = songCatalogKept {
+            let shortBefore = kept.shortWholes ?? 0
+            let decision = SongCatalogRule.afterWhole(fetched: next.entries.count, serverCount: status?.count,
+                                                      shortBefore: shortBefore)
+            if !decision.replaces {
+                var counted = kept
+                counted.shortWholes = decision.short
+                songCatalogKept = counted
+                do {
+                    try await Ablage.documents.save(counted, name: name)
+                } catch {
+                    Logger.music.error("SONGS save failed reason=\(FailureReason.of(error), privacy: .public)")
+                }
+                Logger.music.notice("SONGS whole list short, kept entries=\(next.entries.count) serverCount=\(status?.count ?? -1) kept=\(kept.entries.count) shortInARow=\(decision.short)")
+                return counted
+            }
+            if !SongCatalogRule.replaces(fetched: next.entries.count, serverCount: status?.count) {
+                Logger.music.notice("SONGS whole list short \(SongCatalogRule.shortWholesTaken) times in a row, taken entries=\(next.entries.count) serverCount=\(status?.count ?? -1)")
+            }
         }
         songCatalogCheckedAt = Date()
         if next != songCatalogKept {

@@ -64,9 +64,18 @@ nonisolated enum SongCatalogRule {
     /// A whole list against the held one: whether it replaces it, and how
     /// many short whole lists stand in a row after it. `shortBefore` is the
     /// count before this list.
+    /// A full list takes the place and counts from nothing; a short one is
+    /// counted, and the third in a row takes the place: a server whose
+    /// search always gives less than its count would keep its old list for
+    /// good otherwise.
     static func afterWhole(fetched: Int, serverCount: Int?, shortBefore: Int) -> (replaces: Bool, short: Int) {
-        (replaces(fetched: fetched, serverCount: serverCount), 0)
+        guard !replaces(fetched: fetched, serverCount: serverCount) else { return (true, 0) }
+        let short = shortBefore + 1
+        return short >= shortWholesTaken ? (true, 0) : (false, short)
     }
+
+    /// The short whole lists in a row after which the next one is taken.
+    static let shortWholesTaken = 3
 
     /// Whether a list fetched for the server named `fetchedFor` lands while
     /// the provider's server is named `current`: only under its own server.
