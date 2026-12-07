@@ -43,7 +43,7 @@ struct ABSSingleSignOnTests {
         #expect(start.path == "/books/auth/openid")
         #expect(query(start, "code_challenge") == "ch")
         #expect(query(start, "code_challenge_method") == "S256")
-        #expect(query(start, "redirect_uri") == "audiobookshelf://oauth")
+        #expect(query(start, "redirect_uri") == "maer://oauth")
         #expect(query(start, "response_type") == "code")
         #expect(query(start, "state") == "st")
     }
@@ -81,17 +81,17 @@ struct ABSSingleSignOnTests {
 
     @Test("The return carries the code only with the state of this flow")
     func returnCarriesTheCode() throws {
-        let back = try #require(URL(string: "audiobookshelf://oauth?code=c0de&state=st"))
+        let back = try #require(URL(string: "maer://oauth?code=c0de&state=st"))
         #expect(try ABSSSO.code(fromReturn: back, state: "st") == "c0de")
         #expect(throws: ABSSSO.Failure.foreignState) { try ABSSSO.code(fromReturn: back, state: "other") }
         #expect(throws: ABSSSO.Failure.noCode) {
-            try ABSSSO.code(fromReturn: URL(string: "audiobookshelf://oauth?state=st")!, state: "st")
+            try ABSSSO.code(fromReturn: URL(string: "maer://oauth?state=st")!, state: "st")
         }
         #expect(throws: ABSSSO.Failure.noCode) {
-            try ABSSSO.code(fromReturn: URL(string: "maer://oauth?code=c0de&state=st")!, state: "st")
+            try ABSSSO.code(fromReturn: URL(string: "maer://resume?code=c0de&state=st")!, state: "st")
         }
         #expect(throws: ABSSSO.Failure.refusedBySignIn("access_denied")) {
-            try ABSSSO.code(fromReturn: URL(string: "audiobookshelf://oauth?error=access_denied&state=st")!, state: "st")
+            try ABSSSO.code(fromReturn: URL(string: "maer://oauth?error=access_denied&state=st")!, state: "st")
         }
     }
 
@@ -164,7 +164,7 @@ struct ABSSingleSignOnTests {
     private struct FakeWindow: SignInWindow {
         let answer: (URL) -> URL
         func signIn(at page: URL, returnScheme: String) async throws -> URL {
-            #expect(returnScheme == "audiobookshelf")
+            #expect(returnScheme == "maer")
             return answer(page)
         }
     }
@@ -182,7 +182,7 @@ struct ABSSingleSignOnTests {
     @Test("The whole flow: start, window, exchange with the verifier for the challenge")
     func wholeFlow() async throws {
         let requests = Requests()
-        let window = FakeWindow { _ in URL(string: "audiobookshelf://oauth?code=c0de&state=state-value")! }
+        let window = FakeWindow { _ in URL(string: "maer://oauth?code=c0de&state=state-value")! }
         let body = Data(#"{"user":{"token":"legacy","accessToken":"short"}}"#.utf8)
         let token = try await flow(window: window, requests: requests, exchange: body).run(server: server)
         #expect(token == "legacy")
@@ -198,7 +198,7 @@ struct ABSSingleSignOnTests {
     @Test("A foreign state signs in nobody, the exchange is not asked")
     func foreignReturnExchangesNothing() async {
         let requests = Requests()
-        let window = FakeWindow { _ in URL(string: "audiobookshelf://oauth?code=c0de&state=another-flow")! }
+        let window = FakeWindow { _ in URL(string: "maer://oauth?code=c0de&state=another-flow")! }
         await #expect(throws: ABSSSO.Failure.foreignState) {
             try await flow(window: window, requests: requests, exchange: Data()).run(server: self.server)
         }

@@ -39,10 +39,12 @@ nonisolated enum PKCE {
 /// return address with a code, and the app exchanges the code at its
 /// server for the same answer a password sign-in gets.
 nonisolated enum ABSSSO {
-    /// The return address the server admits without any setting, and the
-    /// scheme the sign-in window catches inside its own session.
-    static let callbackScheme = "audiobookshelf"
-    static let callbackURL = "audiobookshelf://oauth"
+    /// The app's own return address, and the scheme the sign-in window
+    /// catches inside its own session. The server admits it once its
+    /// administrator lists it among the allowed redirect URIs; the address
+    /// of the server's own app is that app's, not this one's.
+    static let callbackScheme = "maer"
+    static let callbackURL = "maer://oauth"
 
     enum Failure: Error, Equatable {
         /// The server does not admit the app's return address.

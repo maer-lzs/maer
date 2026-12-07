@@ -757,7 +757,7 @@ nonisolated final class ABSLoopback: @unchecked Sendable {
         func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
         switch path {
         case "/auth/openid":
-            guard value("redirect_uri") == "audiobookshelf://oauth" else {
+            guard value("redirect_uri") == "maer://oauth" else {
                 send(connection, status: "400 Bad Request", headers: [], body: "Invalid redirect_uri")
                 return
             }
@@ -767,7 +767,7 @@ nonisolated final class ABSLoopback: @unchecked Sendable {
                 "Set-Cookie: connect.sid=flow-\(UUID().uuidString); Path=/; HttpOnly",
                 "Set-Cookie: auth_method=openid-mobile; Max-Age=315360000; Path=/; HttpOnly",
                 "Set-Cookie: auth_state=\(state); Max-Age=600; Path=/; HttpOnly",
-                "Set-Cookie: auth_cb=audiobookshelf%3A%2F%2Foauth; Max-Age=600; Path=/; HttpOnly",
+                "Set-Cookie: auth_cb=maer%3A%2F%2Foauth; Max-Age=600; Path=/; HttpOnly",
             ], body: "")
         case "/auth/openid/callback":
             guard cookie?.contains("connect.sid=flow-") == true else {

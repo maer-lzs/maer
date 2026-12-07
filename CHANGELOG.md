@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Single sign-on returns to Mär's own address.** Signing in to an
+Audiobookshelf server with single sign-on now comes back to
+`maer://oauth` instead of the address of Audiobookshelf's own app. If
+your server uses single sign-on, its administrator adds `maer://oauth`
+to the allowed redirect URIs in the server's OpenID settings; until
+then, Mär says so when the sign-in is refused.
+
 **Requests from outside do what was asked last.** Asking Siri or the
 quick action to continue after naming a book now continues the book you
 heard last. Tapping a new episode's message while the app was closed

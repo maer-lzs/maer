@@ -16,7 +16,7 @@ Audiobookshelf endpoints used (complete, measured on `Sources/Networking/APIClie
 | Progress for the whole library | `GET /api/me` |
 | Password sign-in | `POST /login` with `x-return-tokens: true` |
 | Sign-in methods the server offers | `GET /status` |
-| Single sign-on (OpenID Connect, with PKCE) | `GET /auth/openid?…&redirect_uri=audiobookshelf://oauth` in the system's sign-in window, then `GET /auth/openid/callback?state=&code=&code_verifier=` |
+| Single sign-on (OpenID Connect, with PKCE) | `GET /auth/openid?…&redirect_uri=maer://oauth` in the system's sign-in window, then `GET /auth/openid/callback?state=&code=&code_verifier=` |
 | Search (books/authors/series) | `GET /api/libraries/{id}/search?q=` |
 | Bookmarks | `GET /api/me`, `POST /api/me/item/{id}/bookmark`, `DELETE /api/me/item/{id}/bookmark/{time}` |
 | Cover, author image | `GET /api/items/{id}/cover?width=400&token=...` (grids, rows, CarPlay, widget), `GET /api/items/{id}/cover?raw=1&token=...` (book page, full player, lock screen), `GET /api/authors/{id}/image?token=...` |

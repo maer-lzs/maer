@@ -16,7 +16,7 @@ Genutzte Audiobookshelf-Endpunkte (vollständig, gemessen an `Sources/Networking
 | Fortschritt der ganzen Bibliothek | `GET /api/me` |
 | Anmeldung mit Passwort | `POST /login` mit `x-return-tokens: true` |
 | Anmeldewege, die der Server anbietet | `GET /status` |
-| Einmalanmeldung (OpenID Connect, mit PKCE) | `GET /auth/openid?…&redirect_uri=audiobookshelf://oauth` im Anmeldefenster des Systems, danach `GET /auth/openid/callback?state=&code=&code_verifier=` |
+| Einmalanmeldung (OpenID Connect, mit PKCE) | `GET /auth/openid?…&redirect_uri=maer://oauth` im Anmeldefenster des Systems, danach `GET /auth/openid/callback?state=&code=&code_verifier=` |
 | Suche (Bücher/Autoren/Serien) | `GET /api/libraries/{id}/search?q=` |
 | Lesezeichen | `GET /api/me`, `POST /api/me/item/{id}/bookmark`, `DELETE /api/me/item/{id}/bookmark/{time}` |
 | Cover, Autorenbild | `GET /api/items/{id}/cover?width=400&token=...` (Raster, Reihen, CarPlay, Widget), `GET /api/items/{id}/cover?raw=1&token=...` (Buchseite, großer Player, Sperrbildschirm), `GET /api/authors/{id}/image?token=...` |

@@ -14,7 +14,7 @@ Jede Fortschritts-Meldung sendet die aktuelle Zeit und den Gehört-Status zusamm
 
 Die App meldet sich entweder mit deinem Audiobookshelf-**Benutzernamen und Passwort** an (die Vorgabe: sie tauscht sie über `/login` gegen einen Token und speichert nur den Token im Schlüsselbund) oder direkt mit einem **API-Token**. Die Anmeldung mit Passwort bittet den Server um seine Token in der Antwort und läuft in einer eigenen Sitzung, so bleibt kein Cookie der Anmeldung in der App.
 
-Bietet der Server eine **Einmalanmeldung** an (OpenID Connect, in Audiobookshelf eingerichtet), zeigt das Anmeldeformular unter „Verbinden“ einen Knopf dafür. Er öffnet die Seite deines Anbieters im Anmeldefenster des Systems und kehrt mit dem Token des Servers zu Mär zurück; der Server muss die Rückkehradresse `audiobookshelf://oauth` zulassen, was Audiobookshelf von sich aus tut.
+Bietet der Server eine **Einmalanmeldung** an (OpenID Connect, in Audiobookshelf eingerichtet), zeigt das Anmeldeformular unter „Verbinden“ einen Knopf dafür. Er öffnet die Seite deines Anbieters im Anmeldefenster des Systems und kehrt mit dem Token des Servers zu Mär zurück; der Server muss Märs eigene Rückkehradresse `maer://oauth` zulassen: sein Administrator trägt sie in den OpenID-Einstellungen des Servers bei den erlaubten Weiterleitungsadressen ein.
 
 Hinweis für Server mit der neuen JWT-Anmeldung (v2.26.0+): die Passwort-Anmeldung bekommt dort einen kurzlebigen Zugangs-Token, also kann die Sitzung ablaufen. Die App behält den Token, zeigt den Zustand an der Audiobookshelf-Quelle und prüft selbst erneut; erst wenn der Server ihn weiter ablehnt, bietet die App eine neue Anmeldung an, vorausgefüllt, und löscht von sich aus nichts. Auf solchen Servern ist ein API-Schlüssel die dauerhaftere Wahl.
 

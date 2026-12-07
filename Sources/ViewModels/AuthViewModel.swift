@@ -334,7 +334,7 @@ final class AuthViewModel: ObservableObject {
     static func sentence(for failure: ABSSSO.Failure) -> String {
         switch failure {
         case .returnAddressRefused:
-            return String(localized: "This server does not let Mär return from its single sign-on. Its administrator can add audiobookshelf://oauth to the allowed redirect URIs.")
+            return String(localized: "This server does not let Mär return from its single sign-on. Its administrator can add maer://oauth to the allowed redirect URIs.")
         case .providerNotSecure:
             return String(localized: "The sign-in page of this server's provider is not secured with HTTPS. Mär does not open it.")
         case .startUnanswered, .exchangeUnanswered:

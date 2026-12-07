@@ -39972,30 +39972,30 @@
         }
       }
     },
-    "This server does not let Mär return from its single sign-on. Its administrator can add audiobookshelf://oauth to the allowed redirect URIs." : {
+    "This server does not let Mär return from its single sign-on. Its administrator can add maer://oauth to the allowed redirect URIs." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieser Server lässt Mär nicht aus seiner Einmalanmeldung zurückkehren. Sein Administrator kann audiobookshelf://oauth bei den erlaubten Weiterleitungsadressen eintragen."
+            "value" : "Dieser Server lässt Mär nicht aus seiner Einmalanmeldung zurückkehren. Sein Administrator kann maer://oauth bei den erlaubten Weiterleitungsadressen eintragen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Este servidor no permite que Mär vuelva desde su inicio de sesión único. Su administrador puede añadir audiobookshelf://oauth a los URI de redirección permitidos."
+            "value" : "Este servidor no permite que Mär vuelva desde su inicio de sesión único. Su administrador puede añadir maer://oauth a los URI de redirección permitidos."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce serveur ne permet pas à Mär de revenir de son authentification unique. Son administrateur peut ajouter audiobookshelf://oauth aux URI de redirection autorisées."
+            "value" : "Ce serveur ne permet pas à Mär de revenir de son authentification unique. Son administrateur peut ajouter maer://oauth aux URI de redirection autorisées."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Questo server non consente a Mär di tornare dal suo single sign-on. Il suo amministratore può aggiungere audiobookshelf://oauth agli URI di reindirizzamento consentiti."
+            "value" : "Questo server non consente a Mär di tornare dal suo single sign-on. Il suo amministratore può aggiungere maer://oauth agli URI di reindirizzamento consentiti."
           }
         }
       }

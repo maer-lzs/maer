@@ -133,7 +133,9 @@ struct ABSSSOSignInTests {
         defer { server.stop() }
         let flow = HTTP.SignInFlow()
         defer { flow.close() }
-        var request = URLRequest(url: try #require(URL(string: "\(server.address)/auth/openid?redirect_uri=maer://oauth&response_type=code")))
+        // An address the server does not list: since the app returns to
+        // maer://oauth, the address of the server's own app is such one.
+        var request = URLRequest(url: try #require(URL(string: "\(server.address)/auth/openid?redirect_uri=audiobookshelf://oauth&response_type=code")))
         request.httpMethod = "GET"
         let (body, response) = try await flow.data(for: request)
         #expect(throws: ABSSSO.Failure.returnAddressRefused) {
