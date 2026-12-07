@@ -533,15 +533,20 @@ final class APIClient {
     }
 
     /// A file name in the header of its part, as it stands between the
-    /// quotes. Pure.
+    /// quotes: the quote and the line breaks percent-encoded, as browsers
+    /// send them (HTML form encoding), so a name like `a"b.mp3` no longer
+    /// ends the header early. Pure.
     nonisolated static func quotedFilename(_ name: String) -> String {
-        name
+        name.replacingOccurrences(of: "\"", with: "%22")
+            .replacingOccurrences(of: "\r", with: "%0D")
+            .replacingOccurrences(of: "\n", with: "%0A")
     }
 
     /// The body of an upload, written to `url` part by part: the fields,
     /// then each file with its type by extension. The heavy part of an
-    /// upload: books run 100 to 500 MB.
-    nonisolated static func writeUploadBody(to url: URL, boundary: String, fields: [(String, String)],
+    /// upload (books run 100 to 500 MB), off the main actor the client
+    /// lives on.
+    @concurrent nonisolated static func writeUploadBody(to url: URL, boundary: String, fields: [(String, String)],
                                             files: [UploadFile]) async throws {
         OffMainProbe.note("writeUploadBody")
         FileManager.default.createFile(atPath: url.path, contents: nil)

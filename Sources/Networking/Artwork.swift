@@ -116,8 +116,9 @@ enum Artwork {
     }
 
     /// Fetched bytes as a picture: what UIKit reads, otherwise what ImageIO
-    /// reads (a station's `.ico`). The decode of a loaded cover.
-    nonisolated static func pictureOffMain(_ data: Data) async -> UIImage? {
+    /// reads (a station's `.ico`). The decode of a loaded cover, off the
+    /// main actor the door lives on.
+    @concurrent nonisolated static func pictureOffMain(_ data: Data) async -> UIImage? {
         OffMainProbe.note("pictureOffMain")
         return UIImage(data: data) ?? ImageCache.decoded(data)
     }

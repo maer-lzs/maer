@@ -732,8 +732,10 @@ nonisolated enum CatalogStockFetch {
     /// filters over the FORMATS instead, which is why it also lists text
     /// works with an audio file attached. The order that the surface asks
     /// from the service carries those with it, so nothing is lost.
-    /// The parse of the catalogue file, the heavy part of the run.
-    static func parsedGutenberg(_ text: String) async -> [CatalogStockEntry] {
+    /// The parse of the catalogue file, the heavy part of the run, off the
+    /// caller's actor: the run is asked from the main actor, and a
+    /// nonisolated async function runs where its caller runs.
+    @concurrent static func parsedGutenberg(_ text: String) async -> [CatalogStockEntry] {
         OffMainProbe.note("parsedGutenberg")
         return gutenbergEntries(fromCSV: text)
     }

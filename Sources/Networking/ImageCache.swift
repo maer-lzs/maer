@@ -838,8 +838,9 @@ final class ImageCache {
         }.value
     }
 
-    /// The thumbnail of fetched bytes, the decode of a loaded cover.
-    nonisolated static func thumbnailOffMain(_ data: Data, maxPixelSize: CGFloat) async -> UIImage? {
+    /// The thumbnail of fetched bytes, the decode of a loaded cover, off
+    /// the main actor the cache lives on.
+    @concurrent nonisolated static func thumbnailOffMain(_ data: Data, maxPixelSize: CGFloat) async -> UIImage? {
         OffMainProbe.note("thumbnailOffMain")
         return decodedThumbnail(data, maxPixelSize: maxPixelSize)
     }
