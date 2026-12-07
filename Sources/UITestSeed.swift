@@ -305,6 +305,12 @@ enum UITestSeed {
         }
         PodcastSubscriptions.shared._seedForUITest(seeded + topicShows)
         if seedsLateEntry { scheduleLateEntry() }
+        // A tap on a new episode's message that came before the library
+        // listens, as at a cold start from the message. Opt-in
+        // (`-uitest-new-episode-tap`).
+        if ProcessInfo.processInfo.arguments.contains("-uitest-new-episode-tap") {
+            PodcastOpenRequest.pending = .show(feedURL: show.feedURL)
+        }
 
         // Music: make the tab AVAILABLE (fake config → a non-nil client) and
         // seed resolvable albums. MusicView's grid content comes from the seeded

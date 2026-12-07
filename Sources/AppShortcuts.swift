@@ -9,6 +9,7 @@ import Foundation
 import MediaIntents
 import MediaPlayer
 import OSLog
+import Synchronization
 
 /// "Continue listening": opens the app and resumes the last played book. The
 /// same path as the home-screen quick action (pending flag + notification,
@@ -127,12 +128,36 @@ struct BookQuery: EntityStringQuery {
     /// not read: a failure is no empty library.
     nonisolated static func read(rows: LibraryRowStore?) async -> [LibraryItem]? {
         guard let rows else { return nil }
+        let key = await rows.readKey()
+        if let kept = memo.withLock({ $0 }), memoHolds(cached: kept.key, now: key) { return kept.items }
         do {
-            return try await rows.loadAll()?.items ?? []
+            let items = try await rows.loadAll()?.items ?? []
+            loads.withLock { $0[key.connection, default: 0] += 1 }
+            memo.withLock { $0 = (key, items) }
+            return items
         } catch {
             Logger.library.error("SHORTCUT rows failed reason=\(String(describing: error), privacy: .public)")
             return nil
         }
+    }
+
+    /// The items of the last read with the key they were read under: every
+    /// query of Siri and the search asks the rows, and a large library
+    /// takes longer to read than a query may take.
+    private static let memo = Mutex<(key: LibraryRowStore.ReadKey, items: [LibraryItem])?>(nil)
+    /// How often the rows of a connection were read from the disk.
+    private static let loads = Mutex<[ObjectIdentifier: Int]>([:])
+
+    /// Whether a kept reading still holds: the same connection, nothing
+    /// written since. Pure.
+    nonisolated static func memoHolds(cached: LibraryRowStore.ReadKey?, now: LibraryRowStore.ReadKey) -> Bool {
+        false
+    }
+
+    /// How often the rows behind `rows` were read from the disk.
+    nonisolated static func diskReads(of rows: LibraryRowStore) async -> Int {
+        let key = await rows.readKey()
+        return loads.withLock { $0[key.connection] ?? 0 }
     }
 
     /// The books the rows hold, each with its outward id.

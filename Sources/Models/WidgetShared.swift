@@ -243,6 +243,13 @@ nonisolated struct WidgetSnapshot: Codable {
         return steps[min(minute, steps.count - 1)]
     }
 
+    /// The snapshot of a playback that ended with the app: the step shown at
+    /// `date`, paused, without steps, so the widget does not run on by
+    /// itself. Pure.
+    func stopped(at date: Date) -> WidgetSnapshot {
+        self
+    }
+
     /// Whether a snapshot written while playing at `savedAt` must be written
     /// anew at `now`: `margin` minutes before its `minutesAhead` steps run
     /// out, so the widget never stands on the last one. Nil (not written

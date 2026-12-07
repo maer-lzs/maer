@@ -22,6 +22,22 @@ nonisolated final class OnRequestJourneys: XCTestCase {
         return false
     }
 
+    /// A tap on a new episode's message at a cold start: the request is
+    /// there before the library listens for it, and the show's page opens
+    /// all the same.
+    func testNewEpisodeTapAtColdStartOpensTheShow() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-uitest-harness", "-uitest", "-uitest-new-episode-tap"]
+        app.launch()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "the app did not come up")
+        let cover = app.descendants(matching: .any)["show-cover"].firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 30), "the tap before the library listened opened nothing")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "new-episode-tap-cold-start"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     /// The foreign import through the steps of Next Steps, the entrance a
     /// device found failing: the preview opens over the guide page with
     /// Apply, and Apply writes as through the podcast settings. It wrote

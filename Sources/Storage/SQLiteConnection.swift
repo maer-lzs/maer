@@ -92,6 +92,12 @@ actor SQLiteConnection {
         if let db { sqlite3_close(db) }
     }
 
+    /// How many rows this connection changed since it opened, in every
+    /// table: what a reader read stays true while the count stands.
+    func totalChanges() -> Int64 {
+        db.map { sqlite3_total_changes64($0) } ?? -1
+    }
+
     // MARK: - Statements
 
     /// A statement without parameters (DDL, pragmas, small writes).

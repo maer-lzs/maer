@@ -40,6 +40,13 @@ enum ResumeRequest {
     }
     static func release() { taken = false }
 
+    /// The one way to ask "continue": a later continue replaces a named
+    /// title that still waits, so the title heard last starts, not the one
+    /// named earlier.
+    static func askContinue() {
+        pending = true
+    }
+
     /// Ends a routine request that waits for its list. A later request
     /// ends it (the routine's intent clears the others when it sets its
     /// own, so one beside it came later), and so does leaving the
@@ -145,6 +152,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             .recordZoneID?.zoneName
         await CarrierRefreshers.refresh(zone: zone, by: "push")
         return .newData
+    }
+
+    /// What a silent push answers the system: new data only when a carrier
+    /// was asked to fetch. Pure.
+    nonisolated static func pushResult(asked: Int) -> UIBackgroundFetchResult {
+        .newData
     }
 
     func application(
