@@ -30,7 +30,7 @@ struct ContinueListeningIntent: AppIntent {
             Logger.library.notice("SIRI continue: nothing to continue on this device")
             throw ResumeAsk.Refusal(ResumeTarget.Missing.noLastPlayed.sentence)
         }
-        ResumeRequest.pending = true
+        ResumeRequest.askContinue()
         NotificationCenter.default.post(name: .resumeLastBookRequested, object: nil)
         return .result()
     }
@@ -151,7 +151,7 @@ struct BookQuery: EntityStringQuery {
     /// Whether a kept reading still holds: the same connection, nothing
     /// written since. Pure.
     nonisolated static func memoHolds(cached: LibraryRowStore.ReadKey?, now: LibraryRowStore.ReadKey) -> Bool {
-        false
+        cached == now
     }
 
     /// How often the rows behind `rows` were read from the disk.
@@ -794,8 +794,9 @@ struct PlayAudioIntent: AppIntent {
 /// The entity the lock screen's title stands for, so Siri knows what plays
 /// (`MPNowPlayingInfoPropertyAppEntityIdentifiers`): a book with its outward
 /// id. Worked out once per title, because the info is written on every
-/// event of the playback. A found entity holds for its title. An empty
-/// answer holds only while the owner register keeps its stand and for at
+/// event of the playback. A found entity holds for its title while the
+/// owner register keeps its stand: a sign out or a change of server names
+/// the title anew. An empty answer holds under the same stand and for at
 /// most `emptyHolds` seconds: a book often plays for days, its owner comes
 /// with the next full load, and a salt the locked keychain did not give
 /// comes without an event.
@@ -807,12 +808,12 @@ enum NowPlayingEntities {
 
     private static var memo: (itemId: String?, identifiers: [MPAppEntityIdentifier], generation: Int, at: Date)?
 
-    /// Whether a kept answer still holds for this title: a found entity
-    /// always, an empty one under the same register stand and within its time.
+    /// Whether a kept answer still holds for this title under the same
+    /// register stand: a found entity always, an empty one within its time.
     nonisolated static func holds(itemId: String?, identifiers: Int, generation: Int, at: Date,
                                   for asked: String?, generation now: Int, now date: Date) -> Bool {
-        guard itemId == asked else { return false }
-        return identifiers > 0 || (generation == now && date.timeIntervalSince(at) < emptyHolds)
+        guard itemId == asked, generation == now else { return false }
+        return identifiers > 0 || date.timeIntervalSince(at) < emptyHolds
     }
 
     /// The outward id of the playing title, when it is a book on offer.

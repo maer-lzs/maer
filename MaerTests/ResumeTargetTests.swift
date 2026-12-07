@@ -344,7 +344,7 @@ struct ResumeTargetTests {
         #expect(shortcuts.contains("ResumeRequest.pendingItemId = book.itemId"), "Siri's named book does not reach the door through the view")
         let link = try FetchAnswerTests.squeezedSource("Sources/Views/LibraryView.swift")
         #expect(link.contains("guard let ask = ResumeLinkCheck.ask(in: url) else {"), "a link reaches the door unchecked")
-        #expect(link.contains("if case .title(let id) = ask { ResumeRequest.pendingItemId = id } else { ResumeRequest.pendingItemId = nil }"),
+        #expect(link.contains("if case .title(let id) = ask { ResumeRequest.pendingItemId = id } else { ResumeRequest.askContinue() }"),
                 "the widget's link does not hand its title to the door")
         #expect(!link.contains("ResumeRequest.pendingItemId = ResumeLink.itemId(in: url)"))
     }

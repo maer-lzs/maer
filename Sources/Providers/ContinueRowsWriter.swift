@@ -112,7 +112,9 @@ enum ContinueRowsWriter {
         await write(kept.rows, passAtMs: kept.passAtMs)
     }
 
-    private static func reload() {
+    /// Asks the Continue widget to draw anew: after its rows and after a
+    /// snapshot the end of the app paused.
+    static func reload() {
         WidgetCenter.shared.reloadTimelines(ofKind: "ContinueListeningWidget")
     }
 }

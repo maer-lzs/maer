@@ -510,8 +510,8 @@ struct ShortcutBooksTests {
         #expect(NowPlayingEntities.identifiers(forItem: book, tagOf: tags, generation: 8, now: start + 31).count == 1,
                 "the register's new stand gives the entity while the same book plays")
         #expect(reads == 2)
-        #expect(NowPlayingEntities.identifiers(forItem: book, tagOf: tags, generation: 9, now: start + 999).count == 1)
-        #expect(reads == 2, "a found entity holds for its title")
+        #expect(NowPlayingEntities.identifiers(forItem: book, tagOf: tags, generation: 8, now: start + 999).count == 1)
+        #expect(reads == 2, "a found entity holds for its title under the same stand")
 
         let locked = "li_\(UUID().uuidString)"
         var saltReadable = false
@@ -538,7 +538,8 @@ struct ShortcutBooksTests {
             NowPlayingEntities.holds(itemId: "a", identifiers: count, generation: kept, at: at,
                                      for: asked, generation: now, now: at + after)
         }
-        #expect(holds(1, 1, 2, 9999, "a"), "a found entity holds")
+        #expect(holds(1, 1, 1, 9999, "a"), "a found entity holds under its stand")
+        #expect(!holds(1, 1, 2, 0, "a"), "a found entity gives way to a new stand")
         #expect(!holds(1, 1, 1, 0, "b"), "another title never holds")
         #expect(holds(0, 1, 1, 59, "a"), "empty, same stand, within the minute")
         #expect(!holds(0, 1, 2, 0, "a"), "empty gives way to a new stand")

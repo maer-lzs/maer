@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**Requests from outside do what was asked last.** Asking Siri or the
+quick action to continue after naming a book now continues the book you
+heard last. Tapping a new episode's message while the app was closed
+opens the show. After swiping the app away, the Continue Listening
+widget stops where playback stopped instead of running on for an hour.
+After signing out or switching servers, the lock screen names the
+playing title anew. Siri and the iPhone's search answer faster with a
+large library.
+
 **A failed reading no longer empties what it could not read.** Your
 books and shows stay in the iPhone's search when the library cannot be
 read or the server's shows are still loading. The Continue Listening

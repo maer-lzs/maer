@@ -761,8 +761,11 @@ struct LibraryView: View {
             // silently. The car started alone takes the same path.
             await playerCoordinator.restoreAtColdStart(library: viewModel)
             // Cold start via quick action / Siri: the request arrived before
-            // the library was loaded. Execute it now.
+            // the library was loaded. Execute it now. The same holds for a
+            // tap on a new episode's message, which came before the library
+            // listened for it.
             await handlePendingResumeRequest()
+            await handlePendingPodcastRequest()
             // If offline progress was left over last time (the app was closed
             // offline before the sync went through): flush it now.
             await AppHousekeeping.flushQueues(provider: provider)
@@ -835,8 +838,7 @@ struct LibraryView: View {
                 }
                 return
             }
-            if case .title(let id) = ask { ResumeRequest.pendingItemId = id } else { ResumeRequest.pendingItemId = nil }
-            ResumeRequest.pending = true
+            if case .title(let id) = ask { ResumeRequest.pendingItemId = id } else { ResumeRequest.askContinue() }
             Task { await handlePendingResumeRequest() }
         }
         // Hiding a title from Continue takes effect at once. The

@@ -247,7 +247,14 @@ nonisolated struct WidgetSnapshot: Codable {
     /// `date`, paused, without steps, so the widget does not run on by
     /// itself. Pure.
     func stopped(at date: Date) -> WidgetSnapshot {
-        self
+        let reached = shown(at: date)
+        var stopped = self
+        stopped.fraction = reached.fraction
+        stopped.remainingText = reached.remainingText
+        stopped.isPlaying = false
+        stopped.steps = nil
+        stopped.savedAt = date.timeIntervalSince1970
+        return stopped
     }
 
     /// Whether a snapshot written while playing at `savedAt` must be written

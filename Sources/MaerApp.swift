@@ -44,6 +44,7 @@ enum ResumeRequest {
     /// title that still waits, so the title heard last starts, not the one
     /// named earlier.
     static func askContinue() {
+        pendingItemId = nil
         pending = true
     }
 
@@ -150,14 +151,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     ) async -> UIBackgroundFetchResult {
         let zone = (CKNotification(fromRemoteNotificationDictionary: userInfo) as? CKRecordZoneNotification)?
             .recordZoneID?.zoneName
-        await CarrierRefreshers.refresh(zone: zone, by: "push")
-        return .newData
+        return Self.pushResult(asked: await CarrierRefreshers.refresh(zone: zone, by: "push"))
     }
 
     /// What a silent push answers the system: new data only when a carrier
     /// was asked to fetch. Pure.
     nonisolated static func pushResult(asked: Int) -> UIBackgroundFetchResult {
-        .newData
+        asked > 0 ? .newData : .noData
     }
 
     func application(
@@ -212,7 +212,7 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
     /// options, not via performActionFor.
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         if connectionOptions.shortcutItem?.type == ResumeRequest.quickActionType {
-            ResumeRequest.pending = true
+            ResumeRequest.askContinue()
         }
     }
 
@@ -247,7 +247,7 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
         completionHandler: @escaping (Bool) -> Void
     ) {
         if shortcutItem.type == ResumeRequest.quickActionType {
-            ResumeRequest.pending = true
+            ResumeRequest.askContinue()
             NotificationCenter.default.post(name: .resumeLastBookRequested, object: nil)
         }
         completionHandler(true)
@@ -335,6 +335,7 @@ struct MaerApp: App {
                 // On moving to the background, schedule the next podcast refresh.
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
                     Self.settleRows()
+                    Self.stopWidgetPlayback()
                 }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .background {
@@ -366,6 +367,15 @@ struct MaerApp: App {
             await MaerDatabase.shared.checkpoint()
             SystemBackgroundWork.app.end(work)
         }
+    }
+
+    /// The playback ends with the app: the widget's snapshot stops at the
+    /// step it reached, so the widget does not run on by itself.
+    @MainActor
+    private static func stopWidgetPlayback() {
+        guard let snapshot = WidgetSnapshot.load(), snapshot.isPlaying else { return }
+        snapshot.stopped(at: Date()).save()
+        ContinueRowsWriter.reload()
     }
 
 }
