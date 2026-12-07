@@ -3,8 +3,9 @@
 ## Unreleased
 
 **No crash from a number that cannot be counted.** Mär no longer closes
-when an import, a podcast or a server sends a length, a position or a
-count that is endless, undefined or too large.
+when an import, a podcast, a server or the listening totals in iCloud
+send a length, a position or a count that is endless, undefined or too
+large.
 
 **Moving to the free version of a show keeps what you heard.** When you
 switch a paid show to its free version or give it a new link, what you

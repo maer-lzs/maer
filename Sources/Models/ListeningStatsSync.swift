@@ -146,11 +146,15 @@ nonisolated enum ListeningStatsSync {
     /// Once the process published, a pot may hold this run, and once a pot
     /// was added, the stock holds it; a later hold takes the larger value
     /// (`adoptedOwnPot`). Nil = nothing to add.
+    /// The pot comes from the cloud like a foreign one and goes through the
+    /// same check (`plausible`) and the same sum that stops at Int.max
+    /// (`adding`); before, a pot with Int.max made the plain sum stop the app.
     static func addedHeldPot(own: ListeningStatsData, pot: ListeningStatsData?) -> ListeningStatsData? {
         guard let pot, !pot.secondsPerDay.isEmpty || !pot.secondsPerItem.isEmpty else { return nil }
+        let checked = plausible(pot)
         return ListeningStatsData(
-            secondsPerDay: own.secondsPerDay.merging(pot.secondsPerDay, uniquingKeysWith: +),
-            secondsPerItem: own.secondsPerItem.merging(pot.secondsPerItem, uniquingKeysWith: +))
+            secondsPerDay: own.secondsPerDay.merging(checked.secondsPerDay, uniquingKeysWith: adding),
+            secondsPerItem: own.secondsPerItem.merging(checked.secondsPerItem, uniquingKeysWith: adding))
     }
 
     /// Whether another device writes under this device's id. The pot the

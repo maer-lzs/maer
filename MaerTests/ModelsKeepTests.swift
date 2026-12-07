@@ -28,6 +28,12 @@ struct ModelsKeepTests {
         let body = sync[start.upperBound...].prefix(700)
         #expect(!body.contains("uniquingKeysWith: +"), "the own pot is added with a plain +, which stops the app at Int.max")
         #expect(body.contains("plausible("), "the own pot from the cloud is taken unchecked")
+        let own = ListeningStatsData(secondsPerDay: ["2026-12-07": 60], secondsPerItem: ["t": 60])
+        let pot = ListeningStatsData(secondsPerDay: ["2026-12-07": Int.max], secondsPerItem: ["t": Int.max])
+        let added = try #require(ListeningStatsSync.addedHeldPot(own: own, pot: pot))
+        #expect(added.secondsPerDay["2026-12-07"] == 60 + ListeningStatsSync.secondsPerDayLimit,
+                "a day of Int.max in the own pot is not held to a day: \(String(describing: added.secondsPerDay))")
+        #expect(added.secondsPerItem["t"] == 60 + ListeningStatsSync.secondsPerDayLimit)
     }
 
     @Test("point 2: a search term is never a leftover of the test bench, and the line names no search term")
