@@ -70,9 +70,7 @@ final class ListenHistory {
     /// (`heldNotes`) and made again from there at the next start; before,
     /// it lived in memory only and went with the process.
     private var hold = HandOverHold<HeldNote>()
-    private let heldNotes: HeldNotes<HeldNote>?
-    /// What the disk holds of the hold, so an unchanged hold is not written again.
-    private var keptOnDisk = HeldNotes<HeldNote>.Snapshot()
+    private var heldNotes: HeldNotes<HeldNote>?
     nonisolated static let shelfFamily = "listen-history"
 
     /// What waits for a held hand-over: the call, as data.
@@ -88,9 +86,8 @@ final class ListenHistory {
         let follower = database.restingShelf.map { ShelfFollower(family: Self.shelfFamily, shelf: $0, label: "HISTORY") }
         self.follower = follower
         heldNotes = database.restingShelf.map { HeldNotes(directory: $0.directory, family: Self.shelfFamily) }
-        if let kept = heldNotes?.load(), kept != .init() {
+        if let kept = heldNotes?.restore(), kept != .init() {
             hold = HandOverHold(kept: kept)
-            keptOnDisk = kept
             Logger.library.notice("HISTORY hold read back waiting=\(kept.waiting.count) held=\(kept.target != nil)")
         }
         // Rows read after a failed start join by the history's own rule: a
@@ -295,19 +292,9 @@ final class ListenHistory {
         }
     }
 
-    /// The hold as it stands now, on the disk; a failed write says so and
-    /// leaves the hold in memory as before.
+    /// The hold as it stands now, on the disk (`HeldNotes.keep`).
     private func keepHold() {
-        guard let heldNotes else { return }
-        let kept = hold.kept
-        // A hand-over tried again and held again changes nothing to write.
-        guard kept != keptOnDisk else { return }
-        do {
-            try heldNotes.save(kept)
-            keptOnDisk = kept
-        } catch {
-            Logger.library.error("HISTORY hold not kept on disk: \(FailureReason.of(error), privacy: .public)")
-        }
+        heldNotes?.keep(hold.kept, label: "HISTORY")
     }
 
     private func handOver(to scope: String, previous: String?) -> Bool {

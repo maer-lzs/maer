@@ -24,9 +24,31 @@ nonisolated struct HeldNotes<Note: Codable & Equatable> {
     }
 
     let file: URL
+    /// What the file holds as this instance last read or wrote it, so a
+    /// hold that did not change is not written again (`keep`).
+    private var onDisk = Snapshot()
 
     init(directory: URL, family: String) {
         file = directory.appendingPathComponent("held", isDirectory: true).appendingPathComponent("\(family).json")
+    }
+
+    /// The kept hold, for a log at its start; what it read counts as written.
+    mutating func restore() -> Snapshot {
+        onDisk = load()
+        return onDisk
+    }
+
+    /// The hold as it stands now, on the disk, for every log that follows
+    /// the account: written only when it changed; a write that fails is said
+    /// with the log's `label` and leaves the hold in memory as before.
+    mutating func keep(_ snapshot: Snapshot, label: String) {
+        guard snapshot != onDisk else { return }
+        do {
+            try save(snapshot)
+            onDisk = snapshot
+        } catch {
+            Logger.library.error("\(label, privacy: .public) hold not kept on disk: \(FailureReason.of(error), privacy: .public)")
+        }
     }
 
     /// Where a write lies until it is whole.

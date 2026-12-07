@@ -37,8 +37,11 @@ final class PlaybackNotices: ObservableObject {
     /// A hand-over that could not happen (the document lies unread, the
     /// shelf did not take the rest), tried again before every line and at
     /// every change of way, and the lines said meanwhile, added once the
-    /// log belongs to the account they were said under.
+    /// log belongs to the account they were said under. Kept on the disk
+    /// beside the rests (`heldNotes`) and made again from there at the next
+    /// start.
     private var hold = HandOverHold<NoticeLogEntry>()
+    private var heldNotes: HeldNotes<NoticeLogEntry>?
     /// The document stands but could not be read (its rights, its
     /// protection before the first unlock). No save is tried over it: for
     /// missing rights the seam's replace refuses anyway, so the stop spares
@@ -69,6 +72,16 @@ final class PlaybackNotices: ObservableObject {
             Logger.player.error("NOTICES log unreadable, starts empty this run standing=\(self.unread)")
         }
         log = NoticeLogEntry.trimmed(read.value ?? [], now: now().timeIntervalSince1970)
+        heldNotes = shelf.map { HeldNotes(directory: $0.directory, family: Self.shelfFamily) }
+        if let kept = heldNotes?.restore(), kept != .init() {
+            hold = HandOverHold(kept: kept)
+            Logger.player.notice("NOTICES hold read back waiting=\(kept.waiting.count) held=\(kept.target != nil)")
+        }
+    }
+
+    /// The hold as it stands now, on the disk (`HeldNotes.keep`).
+    private func keepHold() {
+        heldNotes?.keep(hold.kept, label: "NOTICES")
     }
 
     // MARK: - Owner (the log follows the account like every family)
@@ -107,6 +120,7 @@ final class PlaybackNotices: ObservableObject {
             replace: { rest, _, name in replace(with: rest, replacement: name) })
         guard let step, step != .unread else {
             hold.hold(scope: scope, previous: previous)
+            keepHold()
             Logger.player.notice("NOTICES owner held unread=\(self.unread), tried again before the next line")
             return false
         }
@@ -124,6 +138,8 @@ final class PlaybackNotices: ObservableObject {
             log = NoticeLogEntry.trimmed(log + waited, now: now().timeIntervalSince1970)
             queueSave(log)
         }
+        // After the lines are in the log and their save is queued.
+        keepHold()
         return true
     }
 
@@ -219,6 +235,7 @@ final class PlaybackNotices: ObservableObject {
         let at = now().timeIntervalSince1970
         let line = NoticeLogEntry(id: UUID(), at: at, kind: notice.kind, label: notice.label, icon: notice.icon, title: title)
         guard !hold.keep(line) else {
+            keepHold()
             Logger.player.notice("NOTICES line waits for the hand-over waiting=\(self.hold.waiting.count)")
             return
         }
