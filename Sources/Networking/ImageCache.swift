@@ -841,10 +841,10 @@ final class ImageCache {
     /// The first candidate that reads and decodes, with its file. Pure.
     nonisolated static func firstDecoded<Image>(_ candidates: [URL], read: (URL) -> Data?,
                                                 decode: (Data) -> Image?) -> (Image, URL)? {
+        // A file that reads but does not decode ends nothing: the next
+        // candidate may be whole. It used to end the search with nil.
         for file in candidates {
-            if let data = read(file) {
-                return decode(data).map { ($0, file) }
-            }
+            if let data = read(file), let image = decode(data) { return (image, file) }
         }
         return nil
     }
