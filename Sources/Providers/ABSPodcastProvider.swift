@@ -498,28 +498,32 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     func flushPendingPlayedWrites() async {
         let pending = pendingPlayedWrites
         guard !pending.isEmpty else { return }
-        var remaining = pending
+        // The ids that left the queue in this flush; the queue is written
+        // back from what it holds then (`ABSPlayedWriteRetry.remaining`), so
+        // a mark set while a request waited stays.
+        var settled: Set<String> = []
         for (itemId, played) in pending {
             let (showId, episodeId) = Self.split(itemId)
-            guard let episodeId else { remaining[itemId] = nil; continue }
+            guard let episodeId else { settled.insert(itemId); continue }
             let duration = libraryItem(forEpisodeId: itemId)?.media?.duration ?? 0
             do {
                 try await client.updateEpisodeProgress(
                     libraryItemId: showId, episodeId: episodeId,
                     currentTime: played ? duration : 0, duration: duration, isFinished: played
                 )
-                remaining[itemId] = nil
+                settled.insert(itemId)
             } catch {
                 // A network outage, a server error, a pause or a sign-in
                 // problem keeps the entry; a refusal for good (the episode is
                 // gone, the write is rejected) drops it, said in the log. The
                 // person's mark stays on this device either way.
-                if !ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error)) { remaining[itemId] = nil }
+                if !ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error)) { settled.insert(itemId) }
                 Logger.library.error("ABSPOD played write failed item=\(itemId, privacy: .public) kept=\(ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error)), privacy: .public): \(FailureReason.of(error), privacy: .public)")
             }
         }
-        pendingPlayedWrites = remaining
-        if remaining.count != pending.count { await refreshProgress() }
+        pendingPlayedWrites = ABSPlayedWriteRetry.remaining(sent: pending, settled: settled,
+                                                            current: pendingPlayedWrites)
+        if !settled.isEmpty { await refreshProgress() }
     }
 
     // MARK: - Management (create / remove subscription)
