@@ -114,6 +114,18 @@ nonisolated enum KeychainStore {
     /// the reading that would let a caller write an empty block over a full
     /// one, and a locked keychain is the state a background launch is most
     /// likely to be in.
+    /// The items of a listing under `prefix`, each read by the rule of
+    /// `read` (`KeychainRead.of`): an item whose bytes do not decode is
+    /// `.undecodable`, not left out. The listing used to drop it, and a
+    /// caller took it for missing. Pure.
+    static func listed(_ items: [(account: String, data: Data?)], prefix: String) -> [String: KeychainRead] {
+        var out: [String: KeychainRead] = [:]
+        for item in items where item.account.hasPrefix(prefix) {
+            out[item.account] = KeychainRead.of(status: errSecSuccess, data: item.data)
+        }
+        return out
+    }
+
     static func values(withPrefix prefix: String) -> [String: String]? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -131,13 +143,30 @@ nonisolated enum KeychainStore {
             Logger.library.error("keychain listing failed: \(status)")
             return nil
         }
+        let items: [(account: String, data: Data?)] = ((result as? [[String: Any]]) ?? []).compactMap { item in
+            guard let account = item[kSecAttrAccount as String] as? String else { return nil }
+            return (account, item[kSecValueData as String] as? Data)
+        }
+        // An item that does not decode is there: a listing that left it out
+        // would read as "none" for it, and a caller that writes the whole
+        // set (the sign-ins of the feeds travel as one block) would delete
+        // it on the other devices. Such a listing answers nil, as a
+        // keychain that cannot be listed does.
+        // The rule decides; the values are taken from the bytes, so no
+        // secret is revealed here beside the stock of the fence.
+        let undecodable = listed(items, prefix: prefix).values.filter { read in
+            switch read {
+            case .value, .missing: return false
+            case .undecodable, .unreadable: return true
+            }
+        }.count
         var out: [String: String] = [:]
-        for item in (result as? [[String: Any]]) ?? [] {
-            guard let account = item[kSecAttrAccount as String] as? String,
-                  account.hasPrefix(prefix),
-                  let data = item[kSecValueData as String] as? Data,
-                  let value = String(data: data, encoding: .utf8) else { continue }
-            out[account] = value
+        for item in items where item.account.hasPrefix(prefix) {
+            if let data = item.data, let value = String(data: data, encoding: .utf8) { out[item.account] = value }
+        }
+        guard undecodable == 0 else {
+            Logger.library.error("keychain listing holds \(undecodable) items that do not decode; read as not listable")
+            return nil
         }
         return out
     }

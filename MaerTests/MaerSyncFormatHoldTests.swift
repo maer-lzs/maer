@@ -514,12 +514,14 @@ struct MaerSyncFormatHoldTests {
     func everyRefusalGoesThroughTheRule() throws {
         let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"))
         let refusals = source.components(separatedBy: "case .refused(let reason):").dropFirst()
-        #expect(refusals.count == 4, "the fence finds \(refusals.count) refusals")
+        // Three write paths: the stands, the whole documents (playlists and
+        // choices, one path since they were twins) and the families per device.
+        #expect(refusals.count == 3, "the fence finds \(refusals.count) refusals")
         for branch in refusals {
             let body = branch.components(separatedBy: "} catch {").first ?? branch
             #expect(body.contains("await restsAfterRefusal("), "a refusal passes the rule: \(body.prefix(100))")
         }
-        for send in ["private func sendStands(", "private func sendPlaylists(", "private func sendChoices(",
+        for send in ["private func sendStands(", "private func sendWhole(",
                      "private func send(_ family: ScopedFamily"] {
             let body = source.components(separatedBy: send).dropFirst().first ?? ""
             let head = body.components(separatedBy: "while generation").first ?? body

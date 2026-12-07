@@ -207,7 +207,9 @@ final class CloudKitStandCarrier: StandCarrier {
     private func flushNow(by caller: String) async -> Int {
         guard !stopped, !fellBack, zoneReady else { return 0 }
         var written = 0
-        while !queue.isEmpty || !queuedRemovals.isEmpty {
+        // The stop is asked on every batch: a carrier stopped while its
+        // `modify` hung sent the next batch after it came back.
+        while !stopped, !queue.isEmpty || !queuedRemovals.isEmpty {
             let batchIds = Array(queue.keys.prefix(CloudStandLimits.batch))
             // A zero position is the pot's tombstone ("unplayed" with a
             // moment); the flag only names it, the entry travels as it is.

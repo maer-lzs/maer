@@ -532,13 +532,15 @@ struct MaerSyncIdentityTests {
         return (guarded, bare)
     }
 
-    /// The rule stands at eight assignments in three write loops; a
-    /// ninth without the question, or one that lost it, turns this red.
+    /// The rule stands at five assignments in two write loops, the one of
+    /// the whole documents (playlists and choices, one path since they were
+    /// twins) and the one of the families per device; a sixth without the
+    /// question, or one that lost it, turns this red.
     @Test("the write loops clear only the sent body, at every place", .needsTheSources)
     func onlyTheSentBodyIsCleared() throws {
         let code = SyncContractFenceTests.stripped(try String(
             contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"), encoding: .utf8))
-        let loops = ["private func sendPlaylists(": 3, "private func sendChoices(": 3, "private func send(_ family:": 2]
+        let loops = ["private func sendWhole(": 3, "private func send(_ family:": 2]
         for (head, expected) in loops {
             let start = try #require(code.range(of: head), "\(head) is gone, the witness measures nothing")
             let end = code[start.upperBound...].range(of: "\n    private func ")?.lowerBound ?? code.endIndex
@@ -555,8 +557,10 @@ struct MaerSyncIdentityTests {
     func everyAnswerAsksForItsAccount() throws {
         let code = SyncContractFenceTests.stripped(try String(
             contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"), encoding: .utf8))
-        // Eleven since the one fetch after a refusal (the kind at rest).
-        #expect(code.components(separatedBy: "await transport.").count - 1 == 11, "the fence counts the eleven answers of the service")
+        // Nine: eleven since the one fetch after a refusal (the kind at
+        // rest), two fewer since the playlists and the choices share one
+        // write and one fetch.
+        #expect(code.components(separatedBy: "await transport.").count - 1 == 9, "the fence counts the nine answers of the service")
         #expect(Self.answersWithoutCheck(in: code) == 0, "an answer of the service acts without asking for its account")
         #expect(code.contains("self.stillAsked(generation, \"announcement\""), "an announcement acts without asking for its account")
         #expect(code.contains("self.stillAsked(generation, \"socket close\""), "a close acts without asking for its account")

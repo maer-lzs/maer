@@ -538,7 +538,7 @@ extension PlayerViewModel {
                 // episode flips back to played. The `[0, now]` tombstone is a
                 // decided pattern. `setPlayed` has always used it, this path
                 // deviated from it.
-                ListeningStore.store(item.id, entry: [0.0, nowMs])
+                ListeningStore.store(item.id, entry: [0.0, nowMs], epoch: nil)
             }
         }
         if target {

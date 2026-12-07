@@ -141,7 +141,7 @@ final class PodcastCloudSync {
     /// server answered, under the next account, and where that account's
     /// pot held the episode and its stock not, it wrote a zero over it on
     /// every device. As the claim does (`PlaybackClaimSync.claimIfDue`).
-    func sendState(changedId id: String, deliberate: Bool, epoch: Int? = nil,
+    func sendState(changedId id: String, deliberate: Bool, epoch: Int?,
                    nowMs: Double = Date().timeIntervalSince1970 * 1000) {
         if let epoch, epoch != ListeningStore.ownerEpoch(in: defaults) {
             Logger.library.notice("STAND send of the account before not sent")
@@ -149,8 +149,9 @@ final class PodcastCloudSync {
         }
         guard CloudSendRules.shouldSend(deliberate: deliberate, lastSentAtMs: lastSendAtMs, nowMs: nowMs,
                                         cadenceSeconds: carrier.sendCadenceSeconds) else { return }
-        lastSendAtMs = nowMs
-        reconcile(changedId: id)
+        // The cadence counts from a send that ran past its gates: one held
+        // by the switch or another account made the next wait a minute.
+        if reconcile(changedId: id) { lastSendAtMs = nowMs }
     }
     /// The EXISTING progress channel now also carries the
     /// classes that have no server behind them. Catalog works and local
@@ -213,12 +214,9 @@ final class PodcastCloudSync {
     /// cold start; the old carrier leaves the register of refreshers, and
     /// whatever it still delivers lands in an old generation.
     func follow(_ next: @autoclosure () -> any StandCarrier, signedIn: Bool, identityChanged: Bool = false, by caller: String) {
-        guard CarrierWay.mustChange(holdsService: CarrierWay.isService(carrierName: carrier.name),
-                                    signedIn: signedIn, identityChanged: identityChanged) else { return }
-        carrier.stop()
-        CarrierRefreshers.unregister(carrier)
-        carrier = next()
-        generation.advance()
+        let held = carrier
+        guard CarrierFollow.change(&carrier, to: next, name: held.name, stop: { held.stop() },
+                                   generation: &generation, signedIn: signedIn, identityChanged: identityChanged) else { return }
         guard didStart else { return }
         startCarrier(by: caller)
         reconcile()
@@ -271,7 +269,7 @@ final class PodcastCloudSync {
                 // iCloud newer → local, through the stock's door: a position
                 // written past it would escape the row copy and the rules
                 // every other write path carries.
-                ListeningStore.store(id, entry: value, in: defaults)
+                ListeningStore.store(id, entry: value, epoch: nil, in: defaults)
                 Self.noteAdoption(id, before: local[id], after: value, by: caller, onlyBackward: true)
             }
         }
@@ -449,15 +447,17 @@ final class PodcastCloudSync {
     /// asks for the freshest stand and writes nothing: a play is not a
     /// change of state, and the stand travels in the claim). `caller`
     /// names the writer in the pot's log line.
-    func reconcile(changedId id: String, pushing: Bool = true, caller: String = #function) {
-        guard AppStorageKeys.syncAcrossDevicesEnabled else { return }
-        guard Self.potCarries(id) else { return }
-        guard followsTheAccount() else { return }
+    /// Answers whether the round ran past its gates (switch, pot, account).
+    @discardableResult
+    func reconcile(changedId id: String, pushing: Bool = true, caller: String = #function) -> Bool {
+        guard AppStorageKeys.syncAcrossDevicesEnabled else { return false }
+        guard Self.potCarries(id) else { return false }
+        guard followsTheAccount() else { return false }
         let localArr = ListeningStore.backup(id, in: defaults)
         let cloudArr = carrier.stands()[id]
         switch Self.mergeSingle(local: localArr, cloud: cloudArr) {
         case .adoptCloud(let value):
-            ListeningStore.store(id, entry: value, in: defaults)
+            ListeningStore.store(id, entry: value, epoch: nil, in: defaults)
             Self.noteAdoption(id, before: localArr, after: value, by: caller)
             reloadProgress()
             PodcastListenLog.shared.noteReconciled(guids: [id], before: localArr.map { [id: $0] } ?? [:])
@@ -484,6 +484,7 @@ final class PodcastCloudSync {
         case .none:
             break
         }
+        return true
     }
 }
 

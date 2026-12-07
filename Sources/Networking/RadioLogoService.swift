@@ -423,7 +423,7 @@ actor RadioLogoService {
     private func rootIcon(of pageURL: URL) async -> ChainOutcome? {
         guard let rootURL = RadioLogoLookup.rootPageURL(of: pageURL),
               case .data(let data) = await fetch(rootURL),
-              let html = String(data: data, encoding: .utf8),
+              let html = RadioLogoLookup.pageText(data),
               let icon = RadioLogoLookup.extractTouchIcon(html: html, baseURL: rootURL),
               case .data(let body) = await fetch(icon),
               RadioLogoLookup.usableLogo(body) else { return nil }
@@ -516,7 +516,7 @@ actor RadioLogoService {
             return root
         }
         if case .failed = page { return .failed("homepage") }
-        if case .data(let data) = page, let html = String(data: data, encoding: .utf8),
+        if case .data(let data) = page, let html = RadioLogoLookup.pageText(data),
            let icon = RadioLogoLookup.extractTouchIcon(html: html, baseURL: pageURL) {
             // Declared is not delivered: sites carry the tag while the
             // address behind it serves a dead frontend-version path. An

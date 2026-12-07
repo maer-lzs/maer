@@ -754,7 +754,7 @@ final class FreeCatalogProvider: AudioProvider {
             songAlreadyHasEntry: FreeCatalog.trackIndex(at: stored[0], tracks: tracks)
                 .map { ListeningStore.hasStand(songIdFor($0)) } ?? false)
         else { return }
-        ListeningStore.store(songIdFor(carried.index), entry: carried.entry)
+        ListeningStore.store(songIdFor(carried.index), entry: carried.entry, epoch: nil)
         Logger.library.notice("CATALOG carried album position to song index \(carried.index) of \(albumId, privacy: .public)")
     }
 

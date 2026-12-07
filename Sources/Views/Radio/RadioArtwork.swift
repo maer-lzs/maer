@@ -157,6 +157,14 @@ struct RadioArtwork: View {
         await faviconProbe(for: url, stationID: stationID).face
     }
 
+    /// Whether a picture that did not come counts against its address: only
+    /// a load that ran to its answer while the network was up. A tile that
+    /// left before its stay was over, or a cancelled load, says nothing
+    /// about the address; two of them used to re-decide a good logo. Pure.
+    nonisolated static func countsAsDisplayFailure(cancelled: Bool, connected: Bool) -> Bool {
+        connected && !cancelled
+    }
+
     /// The probe keeps what the gate rejects: `face` passed the gate, `small`
     /// decoded but is below it. Badge material, never a tile face.
     static func faviconProbe(for url: URL?, stationID: String,
@@ -180,7 +188,7 @@ struct RadioArtwork: View {
             // that does not serve is re-decided after two failures, and
             // the chain runs again. Only with network up; offline says
             // nothing about an address.
-            if NetworkMonitor.shared.isConnected {
+            if countsAsDisplayFailure(cancelled: Task.isCancelled, connected: NetworkMonitor.shared.isConnected) {
                 await RadioLogoService.shared.noteDisplayFailure(stationID: stationID)
             }
         }
@@ -215,7 +223,7 @@ struct RadioArtwork: View {
             // A stored positive whose picture no longer serves (dead
             // frontend-version paths). The display re-opens the decision.
             // Only with network up: offline says nothing about the address.
-            if NetworkMonitor.shared.isConnected {
+            if countsAsDisplayFailure(cancelled: Task.isCancelled, connected: NetworkMonitor.shared.isConnected) {
                 await RadioLogoService.shared.noteDisplayFailure(stationID: stationID)
             }
             return nil

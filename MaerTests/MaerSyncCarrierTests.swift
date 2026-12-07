@@ -1021,7 +1021,9 @@ struct MaerSyncCarrierTests {
             .appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift")
         let source = try SourceTree.text(file)
         let branches = source.components(separatedBy: "case .stale").dropFirst()
-        try #require(branches.count >= 4, "der Sucher findet die Schreibwege nicht mehr (\(branches.count))")
+        // Three write paths: the stands, the whole documents (playlists and
+        // choices share one) and the families per device.
+        try #require(branches.count >= 3, "der Sucher findet die Schreibwege nicht mehr (\(branches.count))")
         for branch in branches {
             // Look only up to the next case, otherwise the fence catches the
             // whole rest of the file as well.
@@ -1311,7 +1313,7 @@ struct FeedAuthStartTests {
     }
 
     @Test("with access the runner starts from the household and runs exactly one round; a change afterwards one more")
-    @MainActor func startsWithAnAccessAndRunsOneRound() {
+    @MainActor func startsWithAnAccessAndRunsOneRound() async {
         let (defaults, name) = suite()
         defer { defaults.removePersistentDomain(forName: name) }
         let runner = FeedAuthSync(syncEnabled: { true })
@@ -1322,7 +1324,7 @@ struct FeedAuthStartTests {
         #expect(runner.rounds == 1, "exactly one round at the start")
         // The former string fence, lifted to behaviour: a local change
         // after the start (an adopted code) runs a round at once.
-        _ = runner.noteLocalChange(by: "witness")
+        _ = await runner.noteLocalChange(by: "witness")
         #expect(runner.rounds == 2, "a local change runs a round at once")
         // A second start (the switch turned on again) nudges a round, like
         // the six others, instead of doing nothing.
@@ -1334,7 +1336,7 @@ struct FeedAuthStartTests {
     /// The switch is asked on every round: turned off after the start, the
     /// runner writes nothing more, and turned on again it runs again.
     @Test("the switch applies per round: off after the start writes no round any more, on again")
-    @MainActor func theSwitchHoldsEveryRound() {
+    @MainActor func theSwitchHoldsEveryRound() async {
         let (defaults, name) = suite()
         defer { defaults.removePersistentDomain(forName: name) }
         var on = true
@@ -1344,24 +1346,24 @@ struct FeedAuthStartTests {
         #expect(runner.started && runner.rounds == 1, "the precondition: started and one round")
         let writesBefore = transport.writes.count
         on = false
-        _ = runner.noteLocalChange(by: "witness")
+        _ = await runner.noteLocalChange(by: "witness")
         runner.startIfConfigured(session: session(transport, access: access, defaults: defaults), by: "switch")
         #expect(runner.rounds == 1, "with the switch off no round runs")
         #expect(transport.writes.count == writesBefore, "and nothing is written")
         on = true
-        _ = runner.noteLocalChange(by: "witness")
+        _ = await runner.noteLocalChange(by: "witness")
         #expect(runner.rounds == 2, "on again: a round runs")
     }
 
     @Test("without access or with the switch off: no start, no round, nothing written")
-    @MainActor func withoutAnAccessNothingRuns() {
+    @MainActor func withoutAnAccessNothingRuns() async {
         let (defaults, name) = suite()
         defer { defaults.removePersistentDomain(forName: name) }
         let transport = MaerSyncCarrierTests.FakeTransport()
         let runner = FeedAuthSync(syncEnabled: { true })
         runner.startIfConfigured(session: session(transport, access: nil, defaults: defaults), by: "witness")
         #expect(!runner.started, "without an access there is nothing to run on")
-        _ = runner.noteLocalChange(by: "witness")
+        _ = await runner.noteLocalChange(by: "witness")
         #expect(runner.rounds == 0, "no round without a session")
         #expect(transport.writes.isEmpty, "nothing written without a session")
         let off = FeedAuthSync(syncEnabled: { false })

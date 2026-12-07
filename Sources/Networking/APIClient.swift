@@ -526,25 +526,37 @@ final class APIClient {
     /// The body is assembled ON DISK (books run 100–500 MB. Never in RAM)
     /// and sent via uploadTask(fromFile:). Files are (filename, localURL)
     /// pairs; metadata rides as form fields. Throws visibly on any non-2xx.
-    func uploadAudiobook(libraryId: String, folderId: String,
-                         title: String, author: String?, description: String?,
-                         files: [(filename: String, url: URL)]) async throws {
-        let boundary = "maer-upload-\(UUID().uuidString)"
-        let bodyURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("upload-\(UUID().uuidString).body")
-        FileManager.default.createFile(atPath: bodyURL.path, contents: nil)
-        let handle = try FileHandle(forWritingTo: bodyURL)
-        defer { try? handle.close(); try? FileManager.default.removeItem(at: bodyURL) }
+    /// One file of an upload, by name and place.
+    nonisolated struct UploadFile: Sendable {
+        let filename: String
+        let url: URL
+    }
 
-        func writeField(_ name: String, _ value: String) throws {
+    /// A file name in the header of its part, as it stands between the
+    /// quotes: the quote and the line breaks percent-encoded, as browsers
+    /// send them (HTML form encoding), so a name like `a"b.mp3` no longer
+    /// ends the header early. Pure.
+    nonisolated static func quotedFilename(_ name: String) -> String {
+        name.replacingOccurrences(of: "\"", with: "%22")
+            .replacingOccurrences(of: "\r", with: "%0D")
+            .replacingOccurrences(of: "\n", with: "%0A")
+    }
+
+    /// The body of an upload, written to `url` part by part: the fields,
+    /// then each file with its type by extension. The heavy part of an
+    /// upload (books run 100 to 500 MB), off the main actor the client
+    /// lives on.
+    @concurrent nonisolated static func writeUploadBody(to url: URL, boundary: String, fields: [(String, String)],
+                                            files: [UploadFile]) async throws {
+        OffMainProbe.note("writeUploadBody")
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: url)
+        // bearable, because a second close of a closed handle changes nothing
+        defer { try? handle.close() }
+        for (name, value) in fields {
             try handle.write(contentsOf: Data(
                 "--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8))
         }
-        try writeField("title", title)
-        if let author { try writeField("author", author) }
-        if let description { try writeField("description", description) }
-        try writeField("library", libraryId)
-        try writeField("folder", folderId)
         for (index, file) in files.enumerated() {
             // The cover file rides in the same upload. Content
             // type by extension (jpg/png), everything else stays MP3.
@@ -552,13 +564,28 @@ final class APIClient {
             let contentType = ext == "jpg" || ext == "jpeg" ? "image/jpeg"
                 : ext == "png" ? "image/png" : "audio/mpeg"
             try handle.write(contentsOf: Data(
-                "--\(boundary)\r\nContent-Disposition: form-data; name=\"\(index)\"; filename=\"\(file.filename)\"\r\nContent-Type: \(contentType)\r\n\r\n".utf8))
+                "--\(boundary)\r\nContent-Disposition: form-data; name=\"\(index)\"; filename=\"\(quotedFilename(file.filename))\"\r\nContent-Type: \(contentType)\r\n\r\n".utf8))
             let data = try Data(contentsOf: file.url, options: .mappedIfSafe)
             try handle.write(contentsOf: data)
             try handle.write(contentsOf: Data("\r\n".utf8))
         }
         try handle.write(contentsOf: Data("--\(boundary)--\r\n".utf8))
         try handle.close()
+    }
+
+    func uploadAudiobook(libraryId: String, folderId: String,
+                         title: String, author: String?, description: String?,
+                         files: [(filename: String, url: URL)]) async throws {
+        let boundary = "maer-upload-\(UUID().uuidString)"
+        let bodyURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("upload-\(UUID().uuidString).body")
+        defer { try? FileManager.default.removeItem(at: bodyURL) }
+        var fields: [(String, String)] = [("title", title)]
+        if let author { fields.append(("author", author)) }
+        if let description { fields.append(("description", description)) }
+        fields += [("library", libraryId), ("folder", folderId)]
+        try await Self.writeUploadBody(to: bodyURL, boundary: boundary, fields: fields,
+                                       files: files.map { UploadFile(filename: $0.filename, url: $0.url) })
 
         guard !accessUnknown else { throw APIError.accessUnknown }
         var request = URLRequest(url: baseURL.appendingPathComponent("api/upload"))

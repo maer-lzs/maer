@@ -34,12 +34,21 @@ enum PodcastRefreshService {
             // `complete`, which `launchWork` calls on the main actor.
             nonisolated(unsafe) let bgTask = bg
             let work = launchWork(
-                run: {
-                    await run()
-                    schedule()
-                },
+                run: handlerWork(run: { await run() }, schedule: { schedule() }),
                 complete: { success in bgTask?.setTaskCompleted(success: success) })
             bg?.expirationHandler = { @Sendable in work.cancel() }
+        }
+    }
+
+    /// The work of one background launch: first the plan of the next
+    /// launch, then the refresh. A run that does not come back (iOS ended
+    /// the launch, the work hangs) planned nothing before, and the nightly
+    /// refresh stopped until the app came to the foreground. Pure.
+    nonisolated static func handlerWork(run: @escaping @MainActor () async -> Void,
+                                        schedule: @escaping @MainActor () -> Void) -> @MainActor () async -> Void {
+        {
+            schedule()
+            await run()
         }
     }
 

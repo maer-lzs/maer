@@ -506,39 +506,45 @@ struct AccessFollowersTests {
                 "a reader of the key outside sign-in: \(lines.readers)")
     }
 
-    /// The change of carrier is written five times, once per runner, each
-    /// with its own carrier type. Each copy keeps the same steps in the same
-    /// order: ask the rule, stop the old carrier, take it out of the
-    /// refreshers, take the new one, open a new generation, and start only a
-    /// runner that ran. A copy that drops a step lets the old carrier talk on
-    /// or a round of it land in the new generation. The runners are whoever
-    /// asks the rule, found over the whole app and not from a list: a sixth
-    /// runner, whatever its signature, is measured too.
-    @Test("each of the five runners switches the carrier in the same steps", .needsTheSources)
+    /// The change of carrier is written once (`CarrierFollow.change`) and
+    /// keeps its steps in order: ask the rule, stop the old carrier, take it
+    /// out of the refreshers, take the new one, open a new generation. A
+    /// change that drops a step lets the old carrier talk on or a round of
+    /// it land in the new generation. Each of the five runners calls it and
+    /// starts only a runner that ran. The askers of the rule are found over
+    /// the whole app, not from a list: a second asker beside the one is
+    /// measured too. It stood five times, once per runner, before.
+    @Test("the carrier changes in one place in the same steps, and the five runners start only after it", .needsTheSources)
     func everyRunnerChangesItsCarrierInTheSameSteps() throws {
-        let steps = ["mustChange(", "carrier.stop()", "CarrierRefreshers.unregister(carrier)",
-                     "carrier = next()", "generation.advance()", "guard didStart else { return }",
-                     "startCarrier(by: caller)"]
+        let steps = ["mustChange(", "stop()", "CarrierRefreshers.unregister(carrier", "carrier = next()",
+                     "generation.advance()"]
         var texts: [String: String] = [:]
         for file in ProjectFileIntegrityTests.sourceFiles() {
             texts[file.lastPathComponent] = SyncContractFenceTests.stripped(try SourceTree.text(file))
         }
         let askers = Self.askersOfTheRule(in: texts)
-        #expect(Set(askers.keys) == ["ListeningStats.swift", "MaerPlaylistCloudSync.swift", "PlaybackClaimSync.swift",
-                                     "PodcastCloudSync.swift", "UserChoiceCloudSync.swift"],
-                "the runners that ask the rule are not the five: \(askers.keys.sorted())")
-        for (file, count) in askers {
-            #expect(count == 1, "\(file) asks the rule \(count) times")
+        #expect(askers == ["CarrierFollow.swift": 1], "the rule is asked beside the one change: \(askers.sorted { $0.key < $1.key })")
+        let change = try #require(texts["CarrierFollow.swift"])
+        let head = try #require(change.range(of: "mustChange("))
+        var cursor = head.lowerBound
+        for step in steps {
+            guard let found = change[cursor...].range(of: step) else {
+                Issue.record("CarrierFollow: the step \(step) is missing or out of order")
+                break
+            }
+            cursor = found.upperBound
+        }
+        let runners = texts.filter { $0.value.contains("CarrierFollow.change(") }.keys.sorted()
+        #expect(runners == ["ListeningStats.swift", "MaerPlaylistCloudSync.swift", "PlaybackClaimSync.swift",
+                            "PodcastCloudSync.swift", "UserChoiceCloudSync.swift"], "the runners are not the five: \(runners)")
+        for file in runners {
             let code = try #require(texts[file])
-            let head = try #require(code.range(of: "mustChange("))
-            let body = code[head.lowerBound...].prefix(700)
-            var cursor = body.startIndex
-            for step in steps {
-                guard let found = body[cursor...].range(of: step) else {
-                    Issue.record("\(file): the step \(step) is missing or out of order")
-                    break
-                }
-                cursor = found.upperBound
+            let call = try #require(code.range(of: "CarrierFollow.change("))
+            let after = code[call.upperBound...].prefix(500)
+            guard let started = after.range(of: "guard didStart else { return }"),
+                  after[started.upperBound...].contains("startCarrier(by: caller)") else {
+                Issue.record("\(file): the runner does not start only after a change that ran")
+                continue
             }
         }
         // Calibration: a call counts in any form, the rule's own home not.

@@ -964,7 +964,7 @@ final class PodcastSubscriptions: ObservableObject {
             for (freeGuid, premiumGuid) in matches {
                 guard let stored = ListeningStore.backup(freeGuid, in: defaults),
                       !ListeningStore.hasStand(premiumGuid, in: defaults) else { continue }
-                ListeningStore.store(premiumGuid, entry: stored, in: defaults)
+                ListeningStore.store(premiumGuid, entry: stored, epoch: nil, in: defaults)
                 redirected += 1
             }
             Logger.rss.notice("SUBSCRIBE skipped free twin of premium \(show.title, privacy: .public): progress redirected=\(redirected)")
@@ -2434,7 +2434,7 @@ final class PodcastSubscriptions: ObservableObject {
             case .adopt(let entry, let reason):
                 adoption = (entry, reason)
             }
-            ListeningStore.store(match.targetID, entry: adoption.entry, in: defaults)
+            ListeningStore.store(match.targetID, entry: adoption.entry, epoch: nil, in: defaults)
             let tail = PlayedTail.seconds(forItemId: match.targetID, defaults: defaults)
             if HeardElsewhere.became(wasPlayed: HeardElsewhere.isPlayed(local, duration: duration, tail: tail),
                                      isPlayed: HeardElsewhere.isPlayed(adoption.entry, duration: duration, tail: tail)) {
@@ -2724,7 +2724,7 @@ final class PodcastSubscriptions: ObservableObject {
             },
             stored: { ListeningStore.backup($0, in: self.defaults) })
         for (guid, entry) in writes {
-            ListeningStore.store(guid, entry: entry, in: defaults)
+            ListeningStore.store(guid, entry: entry, epoch: nil, in: defaults)
         }
         if !writes.isEmpty {
             Logger.rss.notice("PODCAST healed \(writes.count) stored entries with the duration they were written against")

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+**Radio logos stay put.** A station logo was sometimes looked up again,
+and replaced, just because you scrolled past its tile quickly. Only a
+logo that really fails to load counts now. Stations whose home page is
+not in unicode text find their icon too.
+
+**Albums across several music folders page correctly.** With a Subsonic
+or Navidrome server that feeds the music tab from more than one folder,
+a page of albums held too many entries, out of order, and paging skipped
+some. Each page is now one page of all folders together, in order.
+
+**The nightly podcast refresh keeps going.** When a background refresh
+was ended before it finished, no next one was planned until you opened
+the app. The next refresh is now planned first.
+
 **New episodes are announced even with an older date.** A new episode
 whose date lay before the newest one you had seen never got a
 notification. Mär now remembers which episodes a show carried, so every

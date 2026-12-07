@@ -523,14 +523,56 @@ struct SubsonicClient {
         return out
     }
 
+    /// One page across several folders: each folder's answer from its start
+    /// (`pages`), the page `offset ..< offset + size` of their union, in
+    /// the order `ordered` gives, or taken in turns from the folders where
+    /// the list has no order of its own. Before, the folders' pages were
+    /// put one after the other: a page held up to one page per folder, out
+    /// of order, and the offset counted in each folder. Pure.
+    nonisolated static func pageAcross<T>(_ pages: [[T]], size: Int, offset: Int,
+                                          ordered: ((T, T) -> Bool)?) -> [T] {
+        var union: [T] = []
+        if let ordered {
+            union = pages.flatMap { $0 }.sorted(by: ordered)
+        } else {
+            let longest = pages.map(\.count).max() ?? 0
+            for index in 0..<longest { for page in pages where index < page.count { union.append(page[index]) } }
+        }
+        guard offset < union.count, size > 0 else { return [] }
+        return Array(union[offset..<min(union.count, offset + size)])
+    }
+
+    /// The order of an album list by its type, for the page across folders.
+    nonisolated static func albumOrder(type: String) -> ((SubsonicAlbum, SubsonicAlbum) -> Bool)? {
+        func before(_ a: String?, _ b: String?) -> Bool {
+            (a ?? "").localizedStandardCompare(b ?? "") == .orderedAscending
+        }
+        switch type {
+        case "alphabeticalByName": return { before($0.name, $1.name) }
+        case "alphabeticalByArtist":
+            return { $0.artist == $1.artist ? before($0.name, $1.name) : before($0.artist, $1.artist) }
+        default: return nil
+        }
+    }
+
     /// A page of albums. `type`: newest | recent | frequent | alphabeticalByName …
+    /// Several folders are asked from their start up to the end of the page
+    /// and put together as one page (`pageAcross`).
     func albumList2(type: String, size: Int = 100, offset: Int = 0,
                     musicFolderIds: [String] = []) async throws -> [SubsonicAlbum] {
-        try await merging(musicFolderIds) { folderId in
-            var params = ["type": type, "size": String(size), "offset": String(offset)]
-            if let folderId { params["musicFolderId"] = folderId }
-            return try await get("getAlbumList2", params).albumList2?.album ?? []
+        guard musicFolderIds.count > 1 else {
+            return try await merging(musicFolderIds) { folderId in
+                var params = ["type": type, "size": String(size), "offset": String(offset)]
+                if let folderId { params["musicFolderId"] = folderId }
+                return try await get("getAlbumList2", params).albumList2?.album ?? []
+            }
         }
+        var pages: [[SubsonicAlbum]] = []
+        for folderId in musicFolderIds {
+            let params = ["type": type, "size": String(offset + size), "offset": "0", "musicFolderId": folderId]
+            pages.append(try await get("getAlbumList2", params).albumList2?.album ?? [])
+        }
+        return Self.pageAcross(pages, size: size, offset: offset, ordered: Self.albumOrder(type: type))
     }
 
     /// One album with its track list.
