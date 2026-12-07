@@ -28,6 +28,11 @@ enum PodcastSubscriptionSync {
         var keptHome = 0
         /// Local shows not created because the refresh missed a show.
         var heldBack = 0
+        /// Private feeds not transferred because the switch of this server is off.
+        var keptPrivate = 0
+        /// Feeds with a login not transferred, the switch on or off:
+        /// Audiobookshelf cannot sign in to them.
+        var keptLogin = 0
         /// No pass ran: one was already on its way (a second tap). Not
         /// "nothing to sync", which only a pass can know.
         var alreadyRunning = false
@@ -53,6 +58,17 @@ enum PodcastSubscriptionSync {
     /// would be created a second time.
     nonisolated static func mayCreate(staysHome: Bool, refreshMissed: Int) -> Bool {
         !staysHome && refreshMissed == 0
+    }
+
+    /// What a pass does with a local show not yet on the server.
+    nonisolated enum Decision: Equatable, Sendable {
+        case create, keptPrivate, keptLogin, keptOther, heldBack
+    }
+
+    nonisolated static func decide(reason: PodcastSubscriptions.HomeReason?, includePrivate: Bool,
+                                   refreshMissed: Int) -> Decision {
+        if reason != nil { return .keptOther }
+        return refreshMissed == 0 ? .create : .heldBack
     }
 
     private static var isRunning = false

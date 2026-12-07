@@ -1003,6 +1003,19 @@ nonisolated enum AppStorageKeys {
     /// Set once the start looked at a mark a build before the one name may
     /// have set (`normalizeABSServers`); it never looks again.
     static let absSpellingMarkReviewed = "absSpellingMarkReviewed"
+    /// The Audiobookshelf servers (by `ABSServerScope.identity`) the
+    /// subscription mirror also transfers private feeds to. Off for every
+    /// server until the person turns it on there.
+    static let absPrivateFeedsServers = "absPrivateFeedsServers"
+
+    /// Whether the mirror transfers private feeds to this server.
+    static func absPrivateFeeds(server: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
+        false
+    }
+
+    /// Turns the transfer of private feeds on or off for this server only.
+    static func setAbsPrivateFeeds(_ on: Bool, server: String, defaults: UserDefaults = AppStorageKeys.store) {
+    }
 
     /// Notes a sign-in at `server`. Another server than the one signed in
     /// before is a switch, and so is the first sign-in the device

@@ -697,6 +697,23 @@ final class PodcastSubscriptions: ObservableObject {
         premiumAnswer(feedURL, defaults: defaults) ?? false
     }
 
+    /// Why a feed stays with the device, one reason: a user or password
+    /// belongs to it (before its host, or a sign-in in the keychain, also
+    /// one that cannot be read now), it lives on the person's own server,
+    /// it is mirrored from Pinchflat, its access stands in its address, or
+    /// it is premium by another sign. Nil when it may leave. The same set
+    /// as `staysHome`.
+    nonisolated enum HomeReason: Equatable, Sendable {
+        case login, ownServer, mirrored, accessInAddress, premium
+    }
+
+    nonisolated static func homeReason(_ feedURL: String,
+                                       defaults: UserDefaults = AppStorageKeys.store,
+                                       ownHosts: Set<String>? = nil,
+                                       access: (String) -> PodcastFeedAuth.Access = { PodcastFeedAuth.access(feedKey: $0) }) -> HomeReason? {
+        nil
+    }
+
     /// Whether a feed address stays with the device and its own source:
     /// it carries access itself (a secret in its query, a user or password
     /// before its host), or the feed is premium, or its stored sign-in
