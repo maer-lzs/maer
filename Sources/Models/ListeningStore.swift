@@ -527,7 +527,7 @@ nonisolated enum ListeningStore {
     /// backup after a successful sync. A deleted witness is not a fact.
     /// `epoch` as in `record`: a round that took it before its waits writes
     /// nothing once the account changed meanwhile.
-    static func noteFlushed(_ itemId: String, position: Double, atMs: Double, epoch: Int? = nil,
+    static func noteFlushed(_ itemId: String, position: Double, atMs: Double, epoch: Int?,
                             in defaults: UserDefaults = .standard) {
         keepWhileUnread(defaults, .init(kind: .flushed, titles: [itemId])) { noteFlushed(itemId, position: position, atMs: atMs, epoch: epoch, in: $0) }
         let wrote = withStock(defaults) { stock -> Bool in
@@ -545,7 +545,7 @@ nonisolated enum ListeningStore {
     /// tell "a rule wrote this" from "a call site indexed the shape itself".
     /// `epoch` as in `record`: a writer that took the epoch before its work
     /// writes nothing once the account changed meanwhile.
-    static func store(_ itemId: String, entry: [Double], epoch: Int? = nil,
+    static func store(_ itemId: String, entry: [Double], epoch: Int?,
                       in defaults: UserDefaults = .standard) {
         guard ListeningClasses.keepsPosition(itemId), entry.count >= 2 else { return }
         keepWhileUnread(defaults, .init(kind: .other, titles: [itemId])) { store(itemId, entry: entry, epoch: epoch, in: $0) }
@@ -650,7 +650,7 @@ nonisolated enum ListeningStore {
 
     /// `epoch` as in `record`: the backup of the account now is not the one
     /// a round of the account before may clear.
-    static func clearBackup(_ itemId: String, epoch: Int? = nil, in defaults: UserDefaults = .standard) {
+    static func clearBackup(_ itemId: String, epoch: Int?, in defaults: UserDefaults = .standard) {
         keepWhileUnread(defaults, .init(kind: .other, titles: [itemId])) { clearBackup(itemId, epoch: epoch, in: $0) }
         let cleared = withStock(defaults) { stock -> Bool in
             guard holds(epoch, in: defaults) else { return false }

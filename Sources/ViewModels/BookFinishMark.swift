@@ -110,7 +110,7 @@ enum BookFinishMark {
         switch step {
         case .local(let position, let duration):
             ListeningStore.store(entry.id, entry: ProgressMark.entry(
-                position: position, duration: duration, nowMs: Date().timeIntervalSince1970 * 1000))
+                position: position, duration: duration, nowMs: Date().timeIntervalSince1970 * 1000), epoch: nil)
         case .send(let currentTime, let duration):
             do {
                 try await provider.updateProgress(itemId: entry.id, currentTime: currentTime,

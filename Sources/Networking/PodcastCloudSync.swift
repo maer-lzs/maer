@@ -141,7 +141,7 @@ final class PodcastCloudSync {
     /// server answered, under the next account, and where that account's
     /// pot held the episode and its stock not, it wrote a zero over it on
     /// every device. As the claim does (`PlaybackClaimSync.claimIfDue`).
-    func sendState(changedId id: String, deliberate: Bool, epoch: Int? = nil,
+    func sendState(changedId id: String, deliberate: Bool, epoch: Int?,
                    nowMs: Double = Date().timeIntervalSince1970 * 1000) {
         if let epoch, epoch != ListeningStore.ownerEpoch(in: defaults) {
             Logger.library.notice("STAND send of the account before not sent")
@@ -272,7 +272,7 @@ final class PodcastCloudSync {
                 // iCloud newer → local, through the stock's door: a position
                 // written past it would escape the row copy and the rules
                 // every other write path carries.
-                ListeningStore.store(id, entry: value, in: defaults)
+                ListeningStore.store(id, entry: value, epoch: nil, in: defaults)
                 Self.noteAdoption(id, before: local[id], after: value, by: caller, onlyBackward: true)
             }
         }
@@ -460,7 +460,7 @@ final class PodcastCloudSync {
         let cloudArr = carrier.stands()[id]
         switch Self.mergeSingle(local: localArr, cloud: cloudArr) {
         case .adoptCloud(let value):
-            ListeningStore.store(id, entry: value, in: defaults)
+            ListeningStore.store(id, entry: value, epoch: nil, in: defaults)
             Self.noteAdoption(id, before: localArr, after: value, by: caller)
             reloadProgress()
             PodcastListenLog.shared.noteReconciled(guids: [id], before: localArr.map { [id: $0] } ?? [:])

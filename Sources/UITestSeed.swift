@@ -84,15 +84,15 @@ enum UITestSeed {
     private static func scheduleLateEntry() {
         // Listening entries survive a reinstall between journeys; the
         // proof starts from none.
-        ListeningStore.clearBackup(lateEntryEpisodeID)
-        ListeningStore.clearBackup(lateFinishedEpisodeID)
+        ListeningStore.clearBackup(lateEntryEpisodeID, epoch: nil)
+        ListeningStore.clearBackup(lateFinishedEpisodeID, epoch: nil)
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 20_000_000_000)
             let now = Date().timeIntervalSince1970 * 1000
             ListeningStore.store(lateEntryEpisodeID,
-                                 entry: ProgressMark.entry(position: 600, duration: 3600, nowMs: now))
+                                 entry: ProgressMark.entry(position: 600, duration: 3600, nowMs: now), epoch: nil)
             ListeningStore.store(lateFinishedEpisodeID,
-                                 entry: ProgressMark.entry(position: 1800, duration: 1800, nowMs: now))
+                                 entry: ProgressMark.entry(position: 1800, duration: 1800, nowMs: now), epoch: nil)
             // The same door a pot adoption uses.
             PodcastProgressStore.shared.reload()
         }
