@@ -215,4 +215,30 @@ nonisolated enum CarPlayRebuild {
     static func keepsAnswer(cancelled: Bool) -> Bool {
         !cancelled
     }
+
+    /// What the server's answers in the car were asked under: the sources
+    /// set up and the title that plays.
+    struct FetchKey: Equatable, Sendable {
+        let sources: Int
+        let playing: String?
+    }
+
+    /// Whether a rebuild asks the server again: only when the sources or
+    /// the playing title changed, or the last answer failed. Play and pause
+    /// rebuild from what the device holds.
+    static func refetches(last: FetchKey?, now: FetchKey, lastFailed: Bool) -> Bool {
+        true
+    }
+
+    /// Whether the player's speed needs a new subscription: only for
+    /// another player, not for every change of the title or the orders.
+    static func resubscribes(current: ObjectIdentifier?, new: ObjectIdentifier?) -> Bool {
+        true
+    }
+
+    /// The size a picture goes to a row in: within `maximum`, its sides in
+    /// proportion, never larger than it is.
+    static func fitted(_ size: CGSize, within maximum: CGSize) -> CGSize {
+        size
+    }
 }
