@@ -714,6 +714,36 @@ final class PodcastSubscriptions: ObservableObject {
         premiumAnswer(feedURL, defaults: defaults) ?? false
     }
 
+    /// Why a feed stays with the device, one reason: a user or password
+    /// belongs to it (before its host, or a sign-in in the keychain, also
+    /// one that cannot be read now), it lives on the person's own server,
+    /// it is mirrored from Pinchflat, its access stands in its address, or
+    /// it is premium by another sign. Nil when it may leave. The same set
+    /// as `staysHome`.
+    nonisolated enum HomeReason: Equatable, Sendable {
+        case login, ownServer, mirrored, accessInAddress, premium
+    }
+
+    nonisolated static func homeReason(_ feedURL: String,
+                                       defaults: UserDefaults = AppStorageKeys.store,
+                                       ownHosts: Set<String>? = nil,
+                                       access: (String) -> PodcastFeedAuth.Access = { PodcastFeedAuth.access(feedKey: $0) }) -> HomeReason? {
+        let key = PodcastIdentity.feedKey(feedURL)
+        let trimmed = feedURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsed = URLComponents(string: trimmed.contains("://") ? trimmed : "https://" + trimmed)
+        if parsed?.user != nil || parsed?.password != nil { return .login }
+        if mirroredFeedKeys(defaults: defaults).contains(key) { return .mirrored }
+        if let host = parsed?.host?.lowercased(), (ownHosts ?? KnownServers.ownHosts()).contains(host) {
+            return .ownServer
+        }
+        switch access(key) {
+        case .present, .unknown: return .login
+        case .absent: break
+        }
+        if PodcastFeedAddress.carriesAccess(feedURL) { return .accessInAddress }
+        return premiumAnswer(feedURL, defaults: defaults) != false ? .premium : nil
+    }
+
     /// Whether a feed address stays with the device and its own source:
     /// it carries access itself (a secret in its query, a user or password
     /// before its host), or the feed is premium, or its stored sign-in
@@ -983,7 +1013,7 @@ final class PodcastSubscriptions: ObservableObject {
             for (freeGuid, premiumGuid) in matches {
                 guard let stored = ListeningStore.backup(freeGuid, in: defaults),
                       !ListeningStore.hasStand(premiumGuid, in: defaults) else { continue }
-                ListeningStore.store(premiumGuid, entry: stored, in: defaults)
+                ListeningStore.store(premiumGuid, entry: stored, epoch: nil, in: defaults)
                 redirected += 1
             }
             Logger.rss.notice("SUBSCRIBE skipped free twin of premium \(show.title, privacy: .public): progress redirected=\(redirected)")
@@ -2470,7 +2500,7 @@ final class PodcastSubscriptions: ObservableObject {
             case .adopt(let entry, let reason):
                 adoption = (entry, reason)
             }
-            ListeningStore.store(match.targetID, entry: adoption.entry, in: defaults)
+            ListeningStore.store(match.targetID, entry: adoption.entry, epoch: nil, in: defaults)
             let tail = PlayedTail.seconds(forItemId: match.targetID, defaults: defaults)
             if HeardElsewhere.became(wasPlayed: HeardElsewhere.isPlayed(local, duration: duration, tail: tail),
                                      isPlayed: HeardElsewhere.isPlayed(adoption.entry, duration: duration, tail: tail)) {
@@ -2760,7 +2790,7 @@ final class PodcastSubscriptions: ObservableObject {
             },
             stored: { ListeningStore.backup($0, in: self.defaults) })
         for (guid, entry) in writes {
-            ListeningStore.store(guid, entry: entry, in: defaults)
+            ListeningStore.store(guid, entry: entry, epoch: nil, in: defaults)
         }
         if !writes.isEmpty {
             Logger.rss.notice("PODCAST healed \(writes.count) stored entries with the duration they were written against")

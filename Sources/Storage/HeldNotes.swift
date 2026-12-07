@@ -21,6 +21,8 @@ nonisolated struct HeldNotes<Note: Codable & Equatable> {
         var target: String?
         var previous: String?
         var waiting: [Waiting] = []
+
+        enum CodingKeys: String, CodingKey { case target, previous, waiting }
     }
 
     let file: URL
@@ -83,6 +85,33 @@ nonisolated struct HeldNotes<Note: Codable & Equatable> {
             _ = try manager.replaceItemAt(file, withItemAt: inFlight)
         } else {
             try manager.moveItem(at: inFlight, to: file)
+        }
+    }
+}
+
+/// The kept hold read by hand, in an extension so the memberwise init stays:
+/// a key that is missing reads as none, and a waiting entry of another form
+/// (a later build's note) is left out while the others stay. The decoder
+/// Swift writes failed the whole file for one of them, and the hold read as
+/// empty.
+nonisolated extension HeldNotes.Snapshot {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // bearable, because a target of another form is no target
+        let target = (try? c.decodeIfPresent(String.self, forKey: .target)) ?? nil
+        // bearable, because a previous owner of another form is none
+        let previous = (try? c.decodeIfPresent(String.self, forKey: .previous)) ?? nil
+        // bearable, because a list of another form holds nothing that reads
+        let entries = (try? c.decodeIfPresent([KeptWaiting].self, forKey: .waiting)) ?? nil
+        self.init(target: target, previous: previous, waiting: (entries ?? []).compactMap(\.value))
+    }
+
+    /// One waiting entry, or none when it is of another form.
+    private struct KeptWaiting: Decodable {
+        let value: Waiting?
+        init(from decoder: Decoder) throws {
+            // bearable, because an entry of another form is left out, the others stay
+            value = try? Waiting(from: decoder)
         }
     }
 }

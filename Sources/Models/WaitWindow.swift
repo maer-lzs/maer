@@ -45,9 +45,17 @@ nonisolated enum WaitLimit {
                 resume()
             }
             Task {
-                try? await Task.sleep(for: limit)
+                await pause(limit)
                 resume()
             }
         }
+    }
+
+    /// Returns after `limit`, or earlier when its task is cancelled. The
+    /// one sleep of the limits: `wait` and a limit that ends a hold by
+    /// itself (`ListeningStatsStore.sleepThenRun`) share it.
+    static func pause(_ limit: Duration) async {
+        // bearable, because a cancelled pause returns early and its caller asks again
+        try? await Task.sleep(for: limit)
     }
 }

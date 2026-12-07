@@ -9,8 +9,8 @@ import Foundation
 /// sheet appears and never tells whether the person rated, so the app keeps
 /// its own limit: at most once in 365 days from the last showing.
 ///
-/// The trigger is a book or a podcast episode heard to its
-/// natural end; that only marks the prompt as due. It is shown at the next
+/// The trigger is a book, a podcast episode or an audiobook of a free
+/// catalog heard to its natural end; that only marks the prompt as due. It is shown at the next
 /// quiet moment in the foreground on Start or in the library, only in the
 /// production environment, and only when Mär was in use on at least 7 of the
 /// last 30 days.
@@ -26,12 +26,19 @@ nonisolated enum ReviewPromptRules {
         case start, library, elsewhere
     }
 
-    /// Whether the end of an item marks the prompt as due. Only a book or a
-    /// podcast episode heard to its natural end does; the end of a chapter
-    /// played as an entry ends no book.
-    static func marksDue(family: MediaFamily, endedAsEntry: Bool) -> Bool {
+    /// Whether the end of an item marks the prompt as due. A book, a podcast
+    /// episode or an audiobook of a free catalog heard to its natural end
+    /// does; whether a catalog item is an audiobook says the rule of the
+    /// books tab with the form it was started in (a Gutenberg music work
+    /// started as an album is music). The end of a chapter played as an
+    /// entry ends no book.
+    static func marksDue(itemId: String, markedForm: ProgressMark.StartedForm?, endedAsEntry: Bool) -> Bool {
         guard !endedAsEntry else { return false }
-        return family == .book || family == .podcast
+        switch MediaFamily.of(itemId) {
+        case .book, .podcast: return true
+        case .catalog: return MediaFamily.booksTabMember(itemId, markedForm: markedForm)
+        case .music, .radio, .unknown: return false
+        }
     }
 
     /// The place of the visible tab: Start, the audiobook library, or

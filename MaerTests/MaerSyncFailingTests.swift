@@ -173,7 +173,10 @@ struct MaerSyncFailingTests {
         let names = pattern.matches(in: carriers, range: NSRange(carriers.startIndex..., in: carriers)).compactMap {
             Range($0.range(at: 1), in: carriers).map { String(carriers[$0]) }
         }
-        #expect(names.count == 10, "the ten ways: \(names)")
+        // Eight ways: the choices and the playlists go to the service as
+        // whole documents on one path, so their write and fetch are one way
+        // each (`"\(kind) write"`, `"\(kind) fetch"`) instead of two each.
+        #expect(names.count == 8, "the eight ways: \(names)")
         for name in names {
             #expect(carriers.contains("answered(on: \(name))"), "\(name) records no answer")
         }

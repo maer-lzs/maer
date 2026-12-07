@@ -29,34 +29,65 @@ struct ReviewPromptTests {
 
     // MARK: 1, 2, 3: what marks it due
 
-    @Test("a book and a podcast episode heard to their end mark it due, nothing else does",
+    /// A book, a podcast episode and an audiobook of a free catalog heard to
+    /// their end mark it due; a catalog item is an audiobook by the one rule
+    /// of the books tab (`MediaFamily.booksTabMember`) with its started form.
+    @Test("a book, an episode and a catalog audiobook heard to their end mark it due, music and radio do not",
           arguments: [
-            (MediaFamily.book, false, true),
-            (.podcast, false, true),
-            (.book, true, false),
-            (.podcast, true, false),
-            (.music, false, false),
-            (.radio, false, false),
-            (.catalog, false, false),
-            (.unknown, false, false),
-          ])
-    func theTrigger(family: MediaFamily, endedAsEntry: Bool, marks: Bool) {
-        #expect(ReviewPromptRules.marksDue(family: family, endedAsEntry: endedAsEntry) == marks,
-                "\(family) as entry \(endedAsEntry)")
+            ("li_book_1", nil, false, true),
+            ("rss:show#episode", nil, false, true),
+            ("li_book_1", nil, true, false),
+            ("rss:show#episode", nil, true, false),
+            ("sub:album:1", nil, false, false),
+            ("radio:station", nil, false, false),
+            ("unknownprefix:1", nil, false, false),
+            ("lv:123", nil, false, true),
+            ("lv:123", nil, true, false),
+            ("gut:77", nil, false, true),
+            ("gut:77", .work, false, true),
+            ("gut:77", .album, false, false),
+            ("lva:reading", nil, false, true),
+            ("lva:reading", .album, false, false),
+            ("lva:record#2", nil, false, false),
+            ("jam:9", nil, false, false),
+            ("mso:5", nil, false, false),
+          ] as [(String, ProgressMark.StartedForm?, Bool, Bool)])
+    func theTrigger(itemId: String, form: ProgressMark.StartedForm?, endedAsEntry: Bool, marks: Bool) {
+        #expect(ReviewPromptRules.marksDue(itemId: itemId, markedForm: form, endedAsEntry: endedAsEntry) == marks,
+                "\(itemId) form \(String(describing: form)) as entry \(endedAsEntry)")
     }
 
-    @Test("the natural end of a book and of an episode sets the mark in the store")
+    @Test("the natural end of a book, an episode and a catalog audiobook sets the mark in the store, of catalog music not")
     func theNaturalEndSetsTheMark() {
         Self.withCleanKeys {
-            ReviewPromptBook.noteNaturalEnd(itemId: "li_book_1", endedAsEntry: false)
+            ReviewPromptBook.noteNaturalEnd(itemId: "li_book_1", markedForm: nil, endedAsEntry: false)
             #expect(ReviewPromptBook.isDue, "the end of a book set no mark")
             UserDefaults.standard.removeObject(forKey: AppStorageKeys.reviewPromptDue)
-            ReviewPromptBook.noteNaturalEnd(itemId: "rss:show#episode", endedAsEntry: false)
+            ReviewPromptBook.noteNaturalEnd(itemId: "rss:show#episode", markedForm: nil, endedAsEntry: false)
             #expect(ReviewPromptBook.isDue, "the end of an episode set no mark")
             UserDefaults.standard.removeObject(forKey: AppStorageKeys.reviewPromptDue)
-            ReviewPromptBook.noteNaturalEnd(itemId: "radio:station", endedAsEntry: false)
+            ReviewPromptBook.noteNaturalEnd(itemId: "radio:station", markedForm: nil, endedAsEntry: false)
             #expect(!ReviewPromptBook.isDue, "the end of a radio item set the mark")
+            ReviewPromptBook.noteNaturalEnd(itemId: "lv:123", markedForm: nil, endedAsEntry: false)
+            #expect(ReviewPromptBook.isDue, "the end of a LibriVox reading set no mark")
+            UserDefaults.standard.removeObject(forKey: AppStorageKeys.reviewPromptDue)
+            ReviewPromptBook.noteNaturalEnd(itemId: "gut:77", markedForm: .work, endedAsEntry: false)
+            #expect(ReviewPromptBook.isDue, "the end of a Gutenberg audiobook set no mark")
+            UserDefaults.standard.removeObject(forKey: AppStorageKeys.reviewPromptDue)
+            ReviewPromptBook.noteNaturalEnd(itemId: "gut:77", markedForm: .album, endedAsEntry: false)
+            #expect(!ReviewPromptBook.isDue, "the end of a Gutenberg music work set the mark")
+            ReviewPromptBook.noteNaturalEnd(itemId: "jam:9", markedForm: nil, endedAsEntry: false)
+            #expect(!ReviewPromptBook.isDue, "the end of a Jamendo track set the mark")
         }
+    }
+
+    /// The player hands in the form the ended item was started with, so a
+    /// Gutenberg music work started as an album does not mark it due.
+    @Test("the player hands the started form of the ended item to the mark", .needsTheSources)
+    func thePlayerHandsTheForm() throws {
+        let player = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel.swift")
+        #expect(player.contains("ReviewPromptBook.noteNaturalEnd(itemId: endedId, markedForm: startedForm(of: endedId),"),
+                "the end is noted without the started form")
     }
 
     /// Only the natural end reaches the mark: it is noted in `finishBook`,

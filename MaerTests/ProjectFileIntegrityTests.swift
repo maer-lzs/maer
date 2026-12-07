@@ -1412,8 +1412,13 @@ extension ProjectFileIntegrityTests {
         // eleventh is `ContinueRows`, the rows of the large and medium
         // Continue widget, rewritten whole by every home pass, with a
         // decoder that leaves out a row of another form and its witness
-        // (`ContinueBySourceTests.aRowOfAnotherFormIsLeftOut`).
-        let drift = StockDrift.total(found.count, stock: 11)
+        // (`ContinueBySourceTests.aRowOfAnotherFormIsLeftOut`). The twelfth
+        // is `Snapshot` of `HeldNotes`, the hold of a log whose hand-over to
+        // an account waits, kept on the disk since 07.12.2026, with a decoder
+        // that reads a missing key as none and leaves out a waiting entry of
+        // another form, and its witness
+        // (`HeldNotesTests.aHoldOfAnotherFormReads`).
+        let drift = StockDrift.total(found.count, stock: 12)
         #expect(drift == nil,
                 "ein neuer gespeicherter Typ — er braucht einen handgeschriebenen Dekodierer und einen Testfall auf seine Altform, oder der Bestand liegt ueber der Zaehlung (\(drift ?? "")): \(found.sorted())")
     }

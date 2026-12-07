@@ -57,6 +57,8 @@ struct PodcastSourceView: View {
 
     @State private var isSyncing = false
     @State private var syncMessage: String?
+    /// The switch of the server the mirror writes to (`AppStorageKeys.absPrivateFeeds`).
+    @State private var privateFeedsOn = false
 
     /// The premium feed being edited (credentials sheet).
 
@@ -796,6 +798,7 @@ struct PodcastSourceView: View {
                 Label("Sync subscriptions to server", systemImage: "arrow.triangle.2.circlepath")
             }
             .disabled(isSyncing)
+            AppSwitch(isOn: privateFeedsBinding) { Text("Also transfer private feeds") }
             if isSyncing {
                 HStack { ProgressView(); Text("Syncing…").foregroundStyle(.secondary) }
             }
@@ -805,8 +808,23 @@ struct PodcastSourceView: View {
         } header: {
             Text("Server Sync")
         } footer: {
-            Text("Mirrors your local subscriptions to Audiobookshelf so they sync across devices. Nothing is deleted; archived shows are reactivated. Runs automatically too.")
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Mirrors your local subscriptions to Audiobookshelf so they sync across devices. Nothing is deleted; archived shows are reactivated.")
+                Text("Private and premium feeds carry your personal key in their address. Transferring them puts the key on the server, where every user of this library can see it. Feeds with a login stay on this device.")
+            }
         }
+        .onAppear { privateFeedsOn = AppStorageKeys.absPrivateFeeds(server: Self.absServer) }
+    }
+
+    /// The server the mirror writes to; its switch is its own.
+    private static var absServer: String { AppStorageKeys.string(AppStorageKeys.absSignedInServer) ?? "" }
+
+    /// The switch of this server, off until turned on here.
+    private var privateFeedsBinding: Binding<Bool> {
+        Binding(get: { privateFeedsOn }, set: { on in
+            privateFeedsOn = on
+            AppStorageKeys.setAbsPrivateFeeds(on, server: Self.absServer)
+        })
     }
 
     /// Read the selected file into the common library and open its

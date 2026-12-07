@@ -158,12 +158,9 @@ final class PlaybackClaimSync: ObservableObject {
     /// The carrier the access of this moment asks for, when it travels
     /// another way than the held one; see `PodcastCloudSync.follow`.
     func follow(_ next: @autoclosure () -> any ClaimCarrier, signedIn: Bool, identityChanged: Bool = false, by caller: String) {
-        guard CarrierWay.mustChange(holdsService: CarrierWay.isService(carrierName: carrier.name),
-                                    signedIn: signedIn, identityChanged: identityChanged) else { return }
-        carrier.stop()
-        CarrierRefreshers.unregister(carrier)
-        carrier = next()
-        generation.advance()
+        let held = carrier
+        guard CarrierFollow.change(&carrier, to: next, name: held.name, stop: { held.stop() },
+                                   generation: &generation, signedIn: signedIn, identityChanged: identityChanged) else { return }
         guard didStart else { return }
         startCarrier(by: caller)
         poll()
@@ -174,7 +171,7 @@ final class PlaybackClaimSync: ObservableObject {
     /// beat. The player calls this and knows no cadence.
     func claimIfDue(itemId: String, from writer: AnyObject? = nil,
                     position: Double? = nil, duration: Double? = nil, title: String? = nil,
-                    playAt: Double? = nil, epoch: Int? = nil, forced: Bool) {
+                    playAt: Double? = nil, epoch: Int?, forced: Bool) {
         // A playback that began under the account before claims nothing at
         // the account now (`ListeningStore.ownerEpoch`).
         if let epoch, epoch != ownerEpoch() { return }
@@ -182,21 +179,26 @@ final class PlaybackClaimSync: ObservableObject {
         guard PlaybackClaimRules.shouldRefreshClaim(lastClaimAtMs: lastClaimAtMs, nowMs: nowMs,
                                                     forced: forced, heartbeatSeconds: carrier.heartbeatSeconds)
         else { return }
-        lastClaimAtMs = nowMs
-        claim(itemId: itemId, from: writer, position: position, duration: duration, title: title, playAt: playAt)
+        // The beat counts from a claim that was written: one held by the
+        // switch or a missing device id made the next wait a whole beat.
+        if claim(itemId: itemId, from: writer, position: position, duration: duration, title: title, playAt: playAt) {
+            lastClaimAtMs = nowMs
+        }
     }
 
     /// Publishes/refreshes this device's claim. Called on play start and on
     /// every 30-s sync tick while playing. A claim that stops growing IS the
-    /// "stopped playing" signal, so no release marker is needed.
+    /// "stopped playing" signal, so no release marker is needed. Answers
+    /// whether the claim was written.
+    @discardableResult
     func claim(itemId: String, from writer: AnyObject? = nil,
                position: Double? = nil, duration: Double? = nil, title: String? = nil,
-               playAt: Double? = nil) {
-        if sharedMustStaySilent { return }
-        guard AppStorageKeys.syncAcrossDevicesEnabled else { return }
+               playAt: Double? = nil) -> Bool {
+        if sharedMustStaySilent { return false }
+        guard AppStorageKeys.syncAcrossDevicesEnabled else { return false }
         guard let lasting = deviceId() else {
             Logger.player.notice("CLAIM held: no lasting device id")
-            return
+            return false
         }
         let signpost = PerfSignpost.syncRound(.claim, signpostCarrier)
         defer { signpost.end() }
@@ -224,13 +226,14 @@ final class PlaybackClaimSync: ObservableObject {
         current = claim
         refreshHint()
         carrier.write(claim)
+        return true
     }
 
     /// Active withdrawal on pause: the hint on the other device
     /// dies in delivery seconds instead of the 90-s ageing (which stays the
     /// fallback for crash/dead-zone/app-kill). Only the OWN key is written;
     /// another device's claim lives in its own key and is never touched.
-    func release(itemId: String, position: Double? = nil, duration: Double? = nil, epoch: Int? = nil) {
+    func release(itemId: String, position: Double? = nil, duration: Double? = nil, epoch: Int?) {
         if sharedMustStaySilent { return }
         guard epoch == nil || epoch == ownerEpoch() else { return }
         guard AppStorageKeys.syncAcrossDevicesEnabled else { return }

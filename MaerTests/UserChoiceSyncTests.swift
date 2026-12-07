@@ -1114,6 +1114,9 @@ struct UserChoiceGateTests {
             // This device signed out of the sync service at an address; a
             // sign-in on another device does not sign this one in.
             "maerSyncSignedOut",
+            // The Audiobookshelf servers this device transfers private feeds
+            // to: it decides what leaves this device.
+            "absPrivateFeedsServers",
             "podcastFeedsNeedingSignIn", "podcastFeedRefusals", "serverlessMode",
             "podcastFreeTwinSearched", "podcastFreeTwinDeclined", "podcastPaidTwin",
             "nextStepsDismissed", "foreignImportsDone",

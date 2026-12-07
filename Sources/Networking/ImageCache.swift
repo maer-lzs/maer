@@ -832,13 +832,28 @@ final class ImageCache {
             #if DEBUG
             dispatchPrecondition(condition: .notOnQueue(.main))
             #endif
-            for file in candidates {
-                if let data = try? Data(contentsOf: file) {
-                    return Self.decodedThumbnail(data, maxPixelSize: maxPixelSize).map { ($0, file) }
-                }
-            }
-            return nil
+            return Self.firstDecoded(candidates,
+                                     read: { try? Data(contentsOf: $0) },
+                                     decode: { Self.decodedThumbnail($0, maxPixelSize: maxPixelSize) })
         }.value
+    }
+
+    /// The thumbnail of fetched bytes, the decode of a loaded cover, off
+    /// the main actor the cache lives on.
+    @concurrent nonisolated static func thumbnailOffMain(_ data: Data, maxPixelSize: CGFloat) async -> UIImage? {
+        OffMainProbe.note("thumbnailOffMain")
+        return decodedThumbnail(data, maxPixelSize: maxPixelSize)
+    }
+
+    /// The first candidate that reads and decodes, with its file. Pure.
+    nonisolated static func firstDecoded<Image>(_ candidates: [URL], read: (URL) -> Data?,
+                                                decode: (Data) -> Image?) -> (Image, URL)? {
+        // A file that reads but does not decode ends nothing: the next
+        // candidate may be whole. It used to end the search with nil.
+        for file in candidates {
+            if let data = read(file), let image = decode(data) { return (image, file) }
+        }
+        return nil
     }
 
     /// Cache first, NETWORK second. And it reports the SOURCE size alongside
@@ -877,7 +892,7 @@ final class ImageCache {
         do { reduced = try await Self.displaySized(data, maxPixelSize: displayPixelSize) } catch { return nil }
         let (shown, kept) = reduced ?? (full, data)
         set(shown, data: kept, for: url, startedAt: startedAt)
-        let display = Self.decodedThumbnail(data, maxPixelSize: target) ?? shown
+        let display = await Self.thumbnailOffMain(data, maxPixelSize: target) ?? shown
         return (display, source)
     }
 

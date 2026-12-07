@@ -33,6 +33,21 @@ struct HeldNotesTests {
         #expect(HeldNotes<String>(directory: folder, family: "listen-log").load() == .init(), "one family read another's hold")
     }
 
+    @Test("a kept hold of another form reads: a missing key is none, a waiting entry of another form is left out")
+    func aHoldOfAnotherFormReads() throws {
+        let folder = try directory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let held = HeldNotes<String>(directory: folder, family: "listen-history")
+        try FileManager.default.createDirectory(at: held.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"target":"B"}"#.utf8).write(to: held.file)
+        #expect(held.load() == .init(target: "B", previous: nil), "a hold without its waiting list read as empty")
+        try Data(#"{"target":"B","previous":"A","waiting":[{"scope":"B","note":"one"},{"scope":"C","note":7},{"scope":"C","note":"two"}]}"#.utf8)
+            .write(to: held.file)
+        let read = held.load()
+        #expect(read.waiting.map(\.note) == ["one", "two"], "one entry of another form failed the whole hold: \(read)")
+        #expect(read.target == "B" && read.previous == "A")
+    }
+
     @Test("a crash in the middle of a write leaves the last whole hold")
     func aCrashLeavesTheLastWholeHold() throws {
         let folder = try directory()

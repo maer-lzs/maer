@@ -25,6 +25,15 @@ func isTransientError(_ error: Error) -> Bool {
     return transientCodes.contains(ns.code)
 }
 
+/// Whether `withRetry` asks again after `error`, above the door: only a
+/// transport failure. A 429 or 5xx the door already asked again itself
+/// (`RequestRetryPolicy`); asked again here too, one 503 became nine
+/// requests. Pure.
+func outerRetries(_ error: Error) -> Bool {
+    if let api = error as? APIError, case .http = api { return false }
+    return isTransientError(error)
+}
+
 /// Runs `op` and retries transient errors with a short backoff before
 /// rethrowing. Final errors (offline, 401, decoding) throw immediately. The
 /// caller then decides about the cache fallback.
@@ -37,7 +46,7 @@ func withRetry<T>(attempts: Int = 3,
             return try await op()
         } catch {
             lastError = error
-            guard isTransientError(error), attempt < attempts - 1 else { throw error }
+            guard outerRetries(error), attempt < attempts - 1 else { throw error }
             let delay = attempt < backoff.count ? backoff[attempt] : (backoff.last ?? 1.0)
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
         }

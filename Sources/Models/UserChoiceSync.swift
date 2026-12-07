@@ -257,6 +257,9 @@ nonisolated enum UserChoiceCatalog {
         // Device: this device signed out of the sync service at these
         // addresses; a sign-in on another device does not sign this one in.
         "maerSyncSignedOut": .device,
+        // Device: the Audiobookshelf servers this device transfers private
+        // feeds to; it decides what leaves this device.
+        "absPrivateFeedsServers": .device,
         // Machine: sync/queue state
         "pendingBookmarkOps": .machine,
         "refusedBookmarkOps": .machine,

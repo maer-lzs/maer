@@ -168,8 +168,17 @@ nonisolated enum RadioLogoLookup {
         ArtistPortraitLookup.claimFileName(fromEntityData: data, entity: entity, property: "P154")
     }
 
+    /// The text of a fetched page, for the search of its icon: UTF-8, and a
+    /// page that is no UTF-8 as Latin-1, the older web's default. A home
+    /// page in Latin-1 with an umlaut read as nil before, and the touch
+    /// icon stage fell out for it.
+    static func pageText(_ data: Data) -> String? {
+        String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+    }
+
     /// apple-touch-icon extraction. One light tag scan (the itunes:image
-    /// pattern), href resolved against the page URL; nil when absent.
+    /// pattern), href resolved against the page URL; nil when absent. The
+    /// page's text comes from `pageText`.
     /// Houses declare MANY sizes, and by convention the FIRST tag
     /// is often the smallest. Sportschau lists 57 first and 152 later, and
     /// taking the first put a mushy 57-px icon on every Bundesliga tile.

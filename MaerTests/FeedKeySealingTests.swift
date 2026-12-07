@@ -113,12 +113,12 @@ struct FeedKeySealingTests {
         phone.start(session: phoneSession, by: "witness")
         pad.start(session: padSession, by: "witness")
         for _ in 0..<3 {
-            await phoneSession.refresh(by: "witness")
-            await padSession.refresh(by: "witness")
+            await phoneSession.refresh(by: "witness"); await phone.settled()
+            await padSession.refresh(by: "witness"); await pad.settled()
         }
         // One more round each, the one in which the code may go.
-        _ = phone.noteLocalChange(by: "witness")
-        _ = pad.noteLocalChange(by: "witness")
+        _ = await phone.noteLocalChange(by: "witness")
+        _ = await pad.noteLocalChange(by: "witness")
 
         #expect(phoneKeys.mine["a"]?.credentials.user == "anna", "the phone keeps its credentials")
         #expect(padKeys.mine["a"]?.credentials.user == "anna", "the pad carries the phone's credentials")
@@ -156,23 +156,23 @@ struct FeedKeySealingTests {
         phone.start(session: phoneSession, by: "witness")
         pad.start(session: padSession, by: "witness")
         for _ in 0..<3 {
-            await phoneSession.refresh(by: "witness")
-            await padSession.refresh(by: "witness")
+            await phoneSession.refresh(by: "witness"); await phone.settled()
+            await padSession.refresh(by: "witness"); await pad.settled()
         }
-        await phoneSession.refresh(by: "witness")
-        await padSession.refresh(by: "witness")
+        await phoneSession.refresh(by: "witness"); await phone.settled()
+        await padSession.refresh(by: "witness"); await pad.settled()
         let settled = (Self.feedWrites(transport, "dev-phone"), Self.feedWrites(transport, "dev-pad"))
         #expect(settled.0 >= 1 && settled.1 >= 1, "each device put its block up once to begin with")
         // Twenty change rounds on each side: every refresh brings the other
         // device's version, and every local note asks for a round.
         for _ in 0..<20 {
-            await phoneSession.refresh(by: "witness")
-            await padSession.refresh(by: "witness")
-            _ = phone.noteLocalChange(by: "change")
-            _ = pad.noteLocalChange(by: "change")
+            await phoneSession.refresh(by: "witness"); await phone.settled()
+            await padSession.refresh(by: "witness"); await pad.settled()
+            _ = await phone.noteLocalChange(by: "change")
+            _ = await pad.noteLocalChange(by: "change")
         }
-        await phoneSession.refresh(by: "witness")
-        await padSession.refresh(by: "witness")
+        await phoneSession.refresh(by: "witness"); await phone.settled()
+        await padSession.refresh(by: "witness"); await pad.settled()
         #expect(Self.feedWrites(transport, "dev-phone") == settled.0, "the phone keeps writing its unchanged block")
         #expect(Self.feedWrites(transport, "dev-pad") == settled.1, "the pad keeps writing its unchanged block")
     }
@@ -190,20 +190,20 @@ struct FeedKeySealingTests {
         pad.start(session: padSession, by: "witness")
         var rounds = 0
         while padKeys.mine["a"] == nil && rounds < 5 {
-            await phoneSession.refresh(by: "witness")
-            await padSession.refresh(by: "witness")
+            await phoneSession.refresh(by: "witness"); await phone.settled()
+            await padSession.refresh(by: "witness"); await pad.settled()
             rounds += 1
         }
         try #require(padKeys.mine["a"]?.credentials.user == "anna", "the pad took the phone's credentials over")
         let takenOver = (Self.feedWrites(transport, "dev-phone"), Self.feedWrites(transport, "dev-pad"))
         for _ in 0..<20 {
-            await phoneSession.refresh(by: "witness")
-            await padSession.refresh(by: "witness")
-            _ = phone.noteLocalChange(by: "change")
-            _ = pad.noteLocalChange(by: "change")
+            await phoneSession.refresh(by: "witness"); await phone.settled()
+            await padSession.refresh(by: "witness"); await pad.settled()
+            _ = await phone.noteLocalChange(by: "change")
+            _ = await pad.noteLocalChange(by: "change")
         }
-        await phoneSession.refresh(by: "witness")
-        await padSession.refresh(by: "witness")
+        await phoneSession.refresh(by: "witness"); await phone.settled()
+        await padSession.refresh(by: "witness"); await pad.settled()
         #expect(Self.feedWrites(transport, "dev-phone") - takenOver.0 <= 1, "the phone wrote on after the takeover")
         #expect(Self.feedWrites(transport, "dev-pad") - takenOver.1 <= 1, "the pad wrote on after the takeover")
     }
@@ -219,7 +219,7 @@ struct FeedKeySealingTests {
         let (session, runner, defaults, name) = Self.device("dev-phone", transport, keys)
         defer { defaults.removePersistentDomain(forName: name) }
         runner.start(session: session, by: "witness")
-        for _ in 0..<3 { await session.refresh(by: "witness") }
+        for _ in 0..<3 { await session.refresh(by: "witness"); await runner.settled() }
         #expect(Self.envelopes(transport)["dev-phone"] == 2,
                 "a block sealed with another code splits nothing when this device writes with the feed key")
         #expect(runner.block != .sealedForAnother)
@@ -232,8 +232,8 @@ struct FeedKeySealingTests {
         let (session, runner, defaults, name) = Self.device("dev-old", transport, keys)
         defer { defaults.removePersistentDomain(forName: name) }
         runner.start(session: session, by: "witness")
-        for _ in 0..<3 { await session.refresh(by: "witness") }
-        _ = runner.noteLocalChange(by: "witness")
+        for _ in 0..<3 { await session.refresh(by: "witness"); await runner.settled() }
+        _ = await runner.noteLocalChange(by: "witness")
         #expect(Self.envelopes(transport) == ["dev-old": 1], "sealed with its code, as before")
         #expect(keys.code == Self.codeX, "the code stays")
     }

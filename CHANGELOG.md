@@ -2,19 +2,19 @@
 
 ## Unreleased
 
-**Settings pages keep what you did not change.** Moving a switch while an
-address was half typed on the music server page could make Mär forget
-the password and the library of that server; addresses are now saved
-when you test, sync or leave the page. A switch you did not touch is
-left as your other device set it. Disconnecting gpodder turns it off.
-Pinchflat checks the server before it saves the address. The key of the
-sync service is kept for the address that was asked. A podcast with a
-login stays on your device instead of going to Audiobookshelf without it.
-Adding to a playlist keeps the server you picked and says when titles
-could not be added. Deleting a bookmark removes the one you swiped.
-Radio rows of an earlier country choice no longer arrive late, and
-automatic downloads no longer run twice at once or forget their episodes
-before the downloads on the device were read.
+**Radio logos stay put.** A station logo was sometimes looked up again,
+and replaced, just because you scrolled past its tile quickly. Only a
+logo that really fails to load counts now. Stations whose home page is
+not in unicode text find their icon too.
+
+**Albums across several music folders page correctly.** With a Subsonic
+or Navidrome server that feeds the music tab from more than one folder,
+a page of albums held too many entries, out of order, and paging skipped
+some. Each page is now one page of all folders together, in order.
+
+**The nightly podcast refresh keeps going.** When a background refresh
+was ended before it finished, no next one was planned until you opened
+the app. The next refresh is now planned first.
 
 **No crash from a number that cannot be counted.** Mär no longer closes
 when an import, a podcast, a server or the listening totals in iCloud
@@ -32,6 +32,21 @@ account could not finish yet were lost when the app was closed. They
 now wait on the device and land with their account at the next start.
 Listening totals, positions and subscriptions that could not be written
 at once are written with the next save instead of being dropped.
+
+**Audiobooks from the free catalogs count for the rating request.** An
+audiobook from LibriVox, Project Gutenberg or the Internet Archive heard
+to its end can now lead to the occasional request to rate Mär, like a
+book from your server or a podcast episode. Music from the catalogs does
+not.
+
+**Private feeds can go to Audiobookshelf if you want.** The button that
+puts your subscriptions on Audiobookshelf left private and premium feeds
+out without saying so. It now says how many it left out, and a new
+switch, off by default and set per server, also transfers the feeds
+whose key is in their address. The page says that the key is then on
+the server for every user of the library to see. Feeds that need a
+username and password stay on your device, because Audiobookshelf
+cannot sign in to them.
 
 **New episodes are announced even with an older date.** A new episode
 whose date lay before the newest one you had seen never got a
@@ -65,7 +80,8 @@ MP3 is no longer taken for a converted file when the server names the
 type differently. With LibriVox switched off, the app no longer loads
 its catalogue at start. A chapter without an end is left out. Lyrics,
 server extensions and error messages from a Subsonic server still load
-when one entry has an unexpected form.
+when one entry has an unexpected form. The listening history shows the
+authors of Project Gutenberg books by name after every start.
 
 **Wikimedia off means off for artist pictures too.** With Wikidata and
 Wikimedia Commons turned off under network services, artist pictures
