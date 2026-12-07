@@ -133,6 +133,16 @@ final class RowChain<Snapshot> {
         Logger.library.error("\(self.label, privacy: .public) start: skipped=\(skipped) rows=\(rowsSeen ? "some" : "none", privacy: .public) base=unknown")
     }
 
+    /// A start read that failed for part of the rows, with the base the
+    /// store reckoned of what it saw (the totals: one table read, the
+    /// other not): the mark set, so every write reads again first.
+    func startReadFailed(base: RowBase<Snapshot>, reason: String) {
+        self.base = base
+        startReadFailed = true
+        startIncomplete = true
+        Logger.library.error("\(self.label, privacy: .public) rows read failed reason=\(reason, privacy: .public) base=unknown")
+    }
+
     /// The start read failed as a whole: nothing read, the mark set.
     func startReadFailedAsAWhole(reason: String) {
         base = .unknown(seen: nil)

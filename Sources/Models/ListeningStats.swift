@@ -91,9 +91,19 @@ final class ListeningStatsStore: ObservableObject {
     /// What the rows hold, as far as this run knows: the last LANDED write
     /// or the start read. Advances only when a write landed; a start read
     /// that could not read every row leaves it unknown, and then no write
-    /// removes a row nobody read.
-    private var rowBase: RowBase<ListeningStatsData> = .fresh
-    private var pendingWrite: Task<Void, Never>?
+    /// removes a row nobody read. Held by the chain.
+    private var rowBase: RowBase<ListeningStatsData> { rowChain.base }
+    /// The writes of the totals, in order, on the one chain of every row
+    /// store (`RowChain`): a write over a table that stays unread holds and
+    /// goes again when the chain is next awaited. Before, the totals kept a
+    /// chain of their own, and a held save ended with nothing queued.
+    private lazy var rowChain: RowChain<ListeningStatsData> = {
+        let chain = RowChain<ListeningStatsData>(label: "STATS")
+        // The read rebuilds the stock itself (`rowsReadForWrite`): it must
+        // tell the two tables apart, so the adoption has nothing left to do.
+        chain.adopt = { _ in }
+        return chain
+    }()
     /// The own pot taken back over rows nobody could read: it counts in
     /// what is shown and published; when the rows are read it is the part
     /// of the stock that is NOT this run's counting (`rowsReadForWrite`).
@@ -175,19 +185,20 @@ final class ListeningStatsStore: ObservableObject {
         // by the rule of `ownerPot`: nothing of this device's while the
         // ledger is unread.
         composed = Self.ownerPot(device: stock, ledger: loadedLedger, unread: ledgerFailed)
-        rowBase = base
         if case .unknown = base { startMissedRows = true } else { startMissedRows = false }
         unreadDays = days == nil
         unreadItems = items == nil
-        if unreadDays || unreadItems { readAtStart = (days, items) }
+        if unreadDays || unreadItems {
+            readAtStart = (days, items)
+            rowChain.startReadFailed(base: base, reason: "unread days=\(unreadDays) items=\(unreadItems)")
+        } else {
+            rowChain.started(base: base, skipped: 0)
+        }
         let ms = Int(Date().timeIntervalSince(started) * 1000)
         // The base and its plan: rows that did not decode leave the base
         // unknown, as a later read line says too; the plan alone reads the
         // same for a fresh table and one nobody could read.
         Logger.library.notice("STATS start: days=\(stock.secondsPerDay.count) items=\(stock.secondsPerItem.count) base=\(base.basis, privacy: .public) plan=\(String(describing: base.plan), privacy: .public) ms=\(ms)")
-        // The totals keep a chain of their own (their rule, `save`); the
-        // app's two ends wait for it with every row chain.
-        RowKeepers.register(owner: self) { [weak self] in await self?.awaitPendingWrites() }
     }
 
     #if DEBUG
@@ -270,7 +281,7 @@ final class ListeningStatsStore: ObservableObject {
 
     /// The last handed-over write (tests, the app's two ends).
     func awaitPendingWrites() async {
-        await pendingWrite?.value
+        await rowChain.awaitPendingWrites()
     }
 
     /// The MIGRATION the order asks for. And it is deliberately a no-op by
@@ -491,7 +502,9 @@ final class ListeningStatsStore: ObservableObject {
         ownData = ListeningStatsSync.rebuilt(own: ownData, held: potHeld,
                                              readDays: unreadDays ? days.rows : nil,
                                              readItems: unreadItems ? items.rows : nil)
-        rowBase = Self.startBase(days: days, items: items).base
+        // The chain takes the base of the read; a read beside the chain (the
+        // move, `rekeyItems`) clears its mark too.
+        rowChain.started(base: Self.startBase(days: days, items: items).base, skipped: 0)
         if case .unknown = rowBase { startMissedRows = true } else { startMissedRows = false }
         Logger.library.notice("STATS rows read on save: days=\(days.rows.count) items=\(items.rows.count) plan=\(String(describing: self.rowBase.plan), privacy: .public)")
         potHeld = nil
@@ -839,37 +852,43 @@ final class ListeningStatsStore: ObservableObject {
         // bytes, and the reason for folding was the ceiling. Months already
         // folded by an earlier build stay in the pot as they are; a month
         // key is shorter than a day key and never collides with one.
-        // Only the pots' entries that changed go to the rows, in order. A
-        // failure is logged; the totals live on in memory and the next
-        // throttled save writes again.
-        let previous = pendingWrite
-        pendingWrite = Task { [weak self] in
-            await previous?.value
-            // Over a table nobody could read nothing is written; the stock
-            // is taken after a read that may have rebuilt it.
-            guard let self, await self.rowsReadForWrite() else { return }
-            let snapshot = self.ownData
-            guard let (days, items) = await self.openRows() else { return }
-            // The base is read HERE, after the write before landed or failed.
-            let base = self.rowBase
+        // Only the pots' entries that changed go to the rows, in order, on
+        // the chain. A failure is said by the chain; the totals live on in
+        // memory and the next throttled save writes again.
+        rowChain.write(read: { [weak self] in
+            // Over a table nobody could read nothing is written; a read
+            // rebuilds the stock, and the chain takes the base it found.
+            guard let self, await self.rowsReadForWrite() else { throw RowsHeld() }
+            return Self.load(of: self.rowBase)
+        }, take: { [weak self] in self?.ownData }, apply: { [weak self] snapshot, base, _ in
+            guard let self, let (days, items) = await self.openRows() else { return .skipped }
             let dayBase = base.map(\.secondsPerDay)
             let itemBase = base.map(\.secondsPerItem)
             // The totals only grow or change their keys, never empty: an
             // empty table here is never what a write means.
             if dayBase.refuses(snapshot.secondsPerDay, .refused) || itemBase.refuses(snapshot.secondsPerItem, .refused) {
                 Logger.library.error("STATS wipe REFUSED: empty table over days=\(dayBase.removable?.count ?? 0) items=\(itemBase.removable?.count ?? 0) plan=\(String(describing: base.plan), privacy: .public)")
-                return
+                return .refused(.suspected)
             }
-            do {
-                let d = try await days.apply(previous: dayBase.previous(for: snapshot.secondsPerDay), current: snapshot.secondsPerDay)
-                let i = try await items.apply(previous: itemBase.previous(for: snapshot.secondsPerItem), current: snapshot.secondsPerItem)
-                if base.plan != .diff || d.upserted + d.removed + i.upserted + i.removed > 0 {
-                    Logger.library.notice("STATS save: days=\(d.upserted)/-\(d.removed) items=\(i.upserted)/-\(i.removed) plan=\(String(describing: base.plan), privacy: .public)")
-                }
-                self.rowBase = .known(snapshot)
-            } catch {
-                Logger.library.error("STATS save failed reason=\(String(describing: error), privacy: .public) base kept")
+            let d = try await days.apply(previous: dayBase.previous(for: snapshot.secondsPerDay), current: snapshot.secondsPerDay)
+            let i = try await items.apply(previous: itemBase.previous(for: snapshot.secondsPerItem), current: snapshot.secondsPerItem)
+            if base.plan != .diff || d.upserted + d.removed + i.upserted + i.removed > 0 {
+                Logger.library.notice("STATS save: days=\(d.upserted)/-\(d.removed) items=\(i.upserted)/-\(i.removed) plan=\(String(describing: base.plan), privacy: .public)")
             }
+            return .landed
+        })
+    }
+
+    /// A table stays unread: the save holds.
+    private struct RowsHeld: Error {}
+
+    /// The read the chain takes its base from, said as rows and skipped
+    /// rows, so `RowBase.afterLoad` gives back `base`. Pure.
+    nonisolated static func load(of base: RowBase<ListeningStatsData>) -> (rows: ListeningStatsData?, skipped: Int) {
+        switch base {
+        case .known(let rows): return (rows, 0)
+        case .fresh: return (nil, 0)
+        case .unknown(let seen): return (seen, 1)
         }
     }
 

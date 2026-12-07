@@ -567,14 +567,15 @@ struct RowKeeperTests {
             #expect(here == adopted, "\(file.lastPathComponent): \(here) keepers and chains, \(adopted) adoptions")
             built += here
         }
-        // Fourteen keepers since the place of an estimated work (`EstimatedPlace`).
-        #expect(built == 16, "fourteen keepers and two chains of their own counted: \(built)")
+        // Fourteen keepers since the place of an estimated work
+        // (`EstimatedPlace`); three chains since the totals took the chain.
+        #expect(built == 17, "fourteen keepers and three chains of their own counted: \(built)")
     }
 
     /// The mechanism "read first over unread rows, adopt, then write" stands
     /// in one place, the chain; no store holds a copy of it (where it stood
-    /// twice, one fault stood twice). The totals keep their own rule, by
-    /// name: their rows are counters, and a read rebuilds them from the rows
+    /// twice, one fault stood twice). The totals write on the chain with a
+    /// read of their own: their rows are counters, and a read rebuilds them from the rows
     /// plus what the run counted (`ListeningStatsSync.rebuilt`).
     ///
     /// Held at the form, not at a log text: a base from a read
@@ -605,12 +606,12 @@ struct RowKeeperTests {
         }
         #expect(Set(reckoning) == ["RowChain.swift", "ListeningStats.swift", "PodcastSubscriptions.swift"],
                 "a base from a read reckoned in a second place: \(reckoning.sorted())")
-        // A write chain of its own outside the storage layer: the totals
-        // (their rule, above) and the stand carrier, which writes to a
-        // carrier, not to rows.
-        #expect(Set(ownChains) == ["ListeningStats.swift", "StandCarrier.swift"], "a chain of its own: \(ownChains.sorted())")
-        // The totals' chain writes to the rows: the app's two ends wait for it.
-        #expect(statsCode.contains("RowKeepers.register(owner: self)"), "the totals' chain is not waited on at the app's ends")
+        // A write chain of its own outside the storage layer: only the
+        // stand carrier, which writes to a carrier, not to rows. The totals
+        // write on the one chain (their rebuild is their read), which the
+        // app's two ends wait for.
+        #expect(Set(ownChains) == ["StandCarrier.swift"], "a chain of its own: \(ownChains.sorted())")
+        #expect(statsCode.contains("RowChain<ListeningStatsData>(label:"), "the totals do not write on the one chain")
     }
 
     /// Package 5, point 5: the rows a hand-over carries (`also`) went only

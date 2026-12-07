@@ -58,7 +58,7 @@ struct ErrorLogFenceTests {
         "GPodderSync.swift": (4, "the holder on the device, and the gpodder push whose client turns every transport error into its own (`GPodderError.network`), so no failed address reaches the line"),
         "JamendoLoader.swift": (2, "Jamendo; its address carries the app's public client id, no access of the person"),
         "LibraryViewModel.swift": (1, device),
-        "ListeningStats.swift": (8, device),
+        "ListeningStats.swift": (7, device),
         "MaerDatabase.swift": (1, device),
         "MaerSyncCarriers.swift": (1, device),
         "MetricReceiver.swift": (1, device),
