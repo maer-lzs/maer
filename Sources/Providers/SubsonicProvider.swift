@@ -1092,8 +1092,14 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     func isStarred(itemId: String) async -> Bool {
         guard let albumId = Self.id(itemId, kind: "album") else { return false }
         if starredAlbumIds == nil, let client {
-            starredAlbumIds = Set((try? await client.starredAlbums(
-                musicFolderIds: folderScope(for: .music)))?.map(\.id) ?? [])
+            // A failed fetch leaves the set unknown, and the next call asks
+            // again; before, it became an empty set that counted as loaded,
+            // and every page said "not starred" until the next start.
+            do {
+                starredAlbumIds = Set(try await client.starredAlbums(musicFolderIds: folderScope(for: .music)).map(\.id))
+            } catch {
+                Logger.music.notice("SUBSONIC starred albums not read, asked again next time: \(FailureReason.of(error), privacy: .public)")
+            }
         }
         return starredAlbumIds?.contains(albumId) ?? false
     }
