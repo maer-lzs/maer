@@ -114,11 +114,42 @@ final class MaerSyncSession {
     /// Under its own name since the documents moved into rows: an older
     /// build reads `maerSyncPlaylistsVersion` beside a body it no longer finds.
     nonisolated static let playlistsVersionKey = "maerSyncPlaylistsVersionRows"
-    private(set) var playlistsBody: Data?
-    private var playlistsVersion: String?
-    private var playlistsPending: Data?
-    private var playlistsRun: Task<Void, Never>?
-    var onPlaylistsChange: (@MainActor () -> Void)?
+    /// A whole document of the account (`playlists`, `choices`): one body
+    /// for all devices, compare-and-set, the pending body kept per identity.
+    /// The playlists and the choices take the same path (`writeWhole`).
+    final class WholeFamily {
+        let kind: String
+        let format: Int
+        var body: Data?
+        var version: String?
+        /// The own body on its way; a newer one replaces it.
+        var pending: Data?
+        var run: Task<Void, Never>?
+        var onChange: (@MainActor () -> Void)?
+
+        init(kind: String, format: Int) {
+            self.kind = kind
+            self.format = format
+        }
+    }
+
+    let playlistsFamily = WholeFamily(kind: MaerSyncSession.playlistsKind, format: MaerSyncPlaylistWire.format)
+    private(set) var playlistsBody: Data? {
+        get { playlistsFamily.body }
+        set { playlistsFamily.body = newValue }
+    }
+    private var playlistsVersion: String? {
+        get { playlistsFamily.version }
+        set { playlistsFamily.version = newValue }
+    }
+    private var playlistsPending: Data? {
+        get { playlistsFamily.pending }
+        set { playlistsFamily.pending = newValue }
+    }
+    var onPlaylistsChange: (@MainActor () -> Void)? {
+        get { playlistsFamily.onChange }
+        set { playlistsFamily.onChange = newValue }
+    }
     /// The user choices as ONE whole document (`choices`, scope ""), the
     /// same shape as the playlists: an opaque body the carrier encodes and
     /// decodes, compare-and-set, and on a version that moved the session
@@ -131,11 +162,23 @@ final class MaerSyncSession {
     /// Under its own name since the documents moved into rows (see the
     /// playlists).
     nonisolated static let choicesVersionKey = "maerSyncChoicesVersionRows"
-    private(set) var choicesBody: Data?
-    private var choicesVersion: String?
-    private var choicesPending: Data?
-    private var choicesRun: Task<Void, Never>?
-    var onChoicesChange: (@MainActor () -> Void)?
+    let choicesFamily = WholeFamily(kind: MaerSyncSession.choicesKind, format: MaerSyncChoiceWire.format)
+    private(set) var choicesBody: Data? {
+        get { choicesFamily.body }
+        set { choicesFamily.body = newValue }
+    }
+    private var choicesVersion: String? {
+        get { choicesFamily.version }
+        set { choicesFamily.version = newValue }
+    }
+    private var choicesPending: Data? {
+        get { choicesFamily.pending }
+        set { choicesFamily.pending = newValue }
+    }
+    var onChoicesChange: (@MainActor () -> Void)? {
+        get { choicesFamily.onChange }
+        set { choicesFamily.onChange = newValue }
+    }
     /// A family of documents with one document PER DEVICE (the scope is
     /// the device id): this device writes its own scope and reads every
     /// other. The claim and the statistics are two such families; a third
@@ -190,6 +233,8 @@ final class MaerSyncSession {
     let feedAuthFamily = ScopedFamily(kind: MaerSyncSession.feedAuthKind,
                                       format: FeedAuthCrypto.format, declaredShrink: true)
     private var families: [ScopedFamily] { [claimFamily, statsFamily, feedAuthFamily] }
+    /// The two whole documents, in the order the rounds take them.
+    private var wholeFamilies: [WholeFamily] { [playlistsFamily, choicesFamily] }
 
     var onStandsChange: (@MainActor () -> Void)?
     private var started = false
@@ -956,17 +1001,18 @@ final class MaerSyncSession {
             // writes wait for that (`unreadKinds`) and go out right after.
             if !self.unreadKinds.isEmpty {
                 await self.takeStands(by: caller)
-                if await self.takePlaylists(by: caller) { self.onPlaylistsChange?() }
-                if await self.takeChoices(by: caller) { self.onChoicesChange?() }
+                for whole in self.wholeFamilies {
+                    if await self.takeWhole(whole, by: caller) { whole.onChange?() }
+                }
                 for family in self.families { await self.take(family, by: caller) }
             }
             await self.flushStands(by: caller)
-            await self.flushPlaylists(by: caller)
-            await self.flushChoices(by: caller)
+            for whole in self.wholeFamilies { await self.flushWhole(whole, by: caller) }
             for family in self.families { await self.flush(family, by: caller) }
             await self.takeStands(by: caller)
-            if await self.takePlaylists(by: caller) { self.onPlaylistsChange?() }
-            if await self.takeChoices(by: caller) { self.onChoicesChange?() }
+            for whole in self.wholeFamilies {
+                if await self.takeWhole(whole, by: caller) { whole.onChange?() }
+            }
             for family in self.families { await self.take(family, by: caller) }
             // A way this round did not ask cannot keep a row that fails.
             self.failing.keep(only: self.askedThisRound)
@@ -1032,12 +1078,10 @@ final class MaerSyncSession {
         case Self.standsKind:
             guard announcement.version != standsVersion else { return }
             Task { await self.takeStands(by: "announcement") }
-        case Self.playlistsKind:
-            guard announcement.version != playlistsVersion else { return }
-            Task { if await self.takePlaylists(by: "announcement") { self.onPlaylistsChange?() } }
-        case Self.choicesKind:
-            guard announcement.version != choicesVersion else { return }
-            Task { if await self.takeChoices(by: "announcement") { self.onChoicesChange?() } }
+        case Self.playlistsKind, Self.choicesKind:
+            guard let whole = wholeFamilies.first(where: { $0.kind == announcement.kind }),
+                  announcement.version != whole.version else { return }
+            Task { if await self.takeWhole(whole, by: "announcement") { whole.onChange?() } }
         default:
             guard let family = families.first(where: { $0.kind == announcement.kind }),
                   announcement.scope != deviceId(),
@@ -1221,50 +1265,61 @@ final class MaerSyncSession {
         return true
     }
 
-    // MARK: - The playlists (one whole document)
+    // MARK: - The whole documents: the playlists and the choices
 
-    /// The own snapshot, on its way at once. The session holds the body
-    /// optimistically, so the runner's next synchronous read sees what it
-    /// just stored; a version that moved is taken and the runner nudged.
-    func writePlaylists(_ body: Data, by caller: String) {
+    /// The own snapshot of the playlists, on its way at once.
+    func writePlaylists(_ body: Data, by caller: String) { writeWhole(playlistsFamily, body, by: caller) }
+
+    /// The own blob of the choices, on its way at once. Notes arrive in
+    /// bursts (a sort, a rate); only the latest pending body is sent, the
+    /// chain sends one at a time.
+    func writeChoices(_ body: Data, by caller: String) { writeWhole(choicesFamily, body, by: caller) }
+
+    /// A whole document of the account on its way. The session holds the
+    /// body optimistically, so the runner's next synchronous read sees what
+    /// it just stored; a version that moved is taken and the runner nudged.
+    /// One path for the playlists and the choices: each kept a copy of it
+    /// line for line before.
+    private func writeWhole(_ family: WholeFamily, _ body: Data, by caller: String) {
         checkEchoes()
-        playlistsPending = body
-        playlistsBody = body
+        family.pending = body
+        family.body = body
         persist()
-        Task { await self.flushPlaylists(by: caller) }
+        Task { await self.flushWhole(family, by: caller) }
     }
 
-    private func flushPlaylists(by caller: String) async {
-        let previous = playlistsRun
+    private func flushWhole(_ family: WholeFamily, by caller: String) async {
+        let previous = family.run
         let run = Task {
             await previous?.value
-            await self.sendPlaylists(by: caller)
+            await self.sendWhole(family, by: caller)
         }
-        playlistsRun = run
+        family.run = run
         await run.value
     }
 
-    private func sendPlaylists(by caller: String) async {
-        guard !halted, !unreadKinds.contains(Self.playlistsKind), formatHolds[Self.playlistsKind] == nil else { return }
+    private func sendWhole(_ family: WholeFamily, by caller: String) async {
+        let kind = family.kind
+        guard !halted, !unreadKinds.contains(kind), formatHolds[kind] == nil else { return }
         let generation = identityGeneration
         var attempt = 0
-        while generation == identityGeneration, let access, let body = playlistsPending, attempt < Self.writeAttempts {
+        while generation == identityGeneration, let access, let body = family.pending, attempt < Self.writeAttempts {
             do {
-                let answer = try await transport.write(kind: Self.playlistsKind, scope: "", body: body,
-                                                       format: MaerSyncPlaylistWire.format, ifMatch: playlistsVersion,
+                let answer = try await transport.write(kind: kind, scope: "", body: body,
+                                                       format: family.format, ifMatch: family.version,
                                                        declaredShrink: true, access: access)
-                guard stillAsked(generation, "playlists write", by: caller) else { return }
-                answered(on: "playlists write")
+                guard stillAsked(generation, "\(kind) write", by: caller) else { return }
+                answered(on: "\(kind) write")
                 switch answer {
                 case .written(let etag):
-                    playlistsVersion = etag
-                    if playlistsPending == body { playlistsPending = nil }
-                    if lastRefusal?.kind == Self.playlistsKind { lastRefusal = nil }
+                    family.version = etag
+                    if family.pending == body { family.pending = nil }
+                    if lastRefusal?.kind == kind { lastRefusal = nil }
                     persist()
-                    Logger.library.notice("MAERSYNC playlists written bytes=\(body.count) version=\(etag, privacy: .public) by=\(caller, privacy: .public)")
-                    expectEcho(kind: Self.playlistsKind, scope: "", version: etag)
+                    Logger.library.notice("MAERSYNC \(kind, privacy: .public) written bytes=\(body.count) version=\(etag, privacy: .public) by=\(caller, privacy: .public)")
+                    expectEcho(kind: kind, scope: "", version: etag)
                 case .stale(let current):
-                    if let current { expectEcho(kind: Self.playlistsKind, scope: "", version: current) }
+                    if let current { expectEcho(kind: kind, scope: "", version: current) }
                     // A version moved under the write: take what the service
                     // holds and let the runner re-merge and write again. The
                     // merge is the runner's rule, never the session's.
@@ -1279,202 +1334,80 @@ final class MaerSyncSession {
                     // the playlists never).
                     attempt += 1
                     // Only the body that was sent: a later one queued meanwhile stays.
-                    if playlistsPending == body { playlistsPending = nil }
+                    if family.pending == body { family.pending = nil }
                     persist()
-                    _ = await takePlaylists(by: caller)
-                    onPlaylistsChange?()
+                    _ = await takeWhole(family, by: caller)
+                    family.onChange?()
                 case .refused(let reason):
                     // A shrink below the floor or a format the service holds
-                    // newer. Playlists MAY shrink (a deletion), so a refusal
-                    // here is the newer-format case: nothing is declared, the
-                    // runner keeps its lists, the write does not clobber.
-                    lastRefusal = MaerSyncRefusal(kind: Self.playlistsKind, reason: reason, at: Date())
-                    Logger.library.error("MAERSYNC playlists refused reason=\(reason, privacy: .public) by=\(caller, privacy: .public)")
+                    // newer. Both documents MAY shrink (a deleted list, a
+                    // pruned rate, an aged tombstone), so a refusal here is
+                    // the newer-format case: nothing is declared, the runner
+                    // keeps its state, the write does not clobber.
+                    lastRefusal = MaerSyncRefusal(kind: kind, reason: reason, at: Date())
+                    Logger.library.error("MAERSYNC \(kind, privacy: .public) refused reason=\(reason, privacy: .public) by=\(caller, privacy: .public)")
                     // At rest the body waits for the build that reads the form.
-                    let resting = await restsAfterRefusal(kind: Self.playlistsKind, scope: "", reason: reason, by: caller)
+                    let resting = await restsAfterRefusal(kind: kind, scope: "", reason: reason, by: caller)
                     if !resting {
-                        if playlistsPending == body { playlistsPending = nil }
+                        if family.pending == body { family.pending = nil }
                     }
                     persist()
                     return
                 }
             } catch {
-                guard stillAsked(generation, "playlists write", by: caller) else { return }
-                note(error, on: "playlists write", by: caller)
+                guard stillAsked(generation, "\(kind) write", by: caller) else { return }
+                note(error, on: "\(kind) write", by: caller)
                 return
             }
         }
     }
 
-    /// The service's playlists document into the mirror. Returns whether it
-    /// changed, so the caller can wake the runner. Unreadable is not empty:
-    /// the body stays and so does the version, so the next write names a
-    /// version that moved and comes back here rather than overwriting what
-    /// it never read.
+    /// The service's document of `family` into the mirror. Returns whether
+    /// it changed, so the caller can wake the runner. Unreadable is not
+    /// empty: the body stays and so does the version, so the next write
+    /// names a version that moved and comes back here rather than
+    /// overwriting what it never read.
     @discardableResult
-    private func takePlaylists(by caller: String) async -> Bool {
+    private func takeWhole(_ family: WholeFamily, by caller: String) async -> Bool {
+        let kind = family.kind
         guard let access else { return false }
         let generation = identityGeneration
         let fetched: MaerSyncDocument?
         do {
-            fetched = try await transport.fetch(kind: Self.playlistsKind, scope: "", access: access)
+            fetched = try await transport.fetch(kind: kind, scope: "", access: access)
         } catch {
-            guard stillAsked(generation, "playlists fetch", by: caller) else { return false }
-            note(error, on: "playlists fetch", by: caller)
+            guard stillAsked(generation, "\(kind) fetch", by: caller) else { return false }
+            note(error, on: "\(kind) fetch", by: caller)
             return false
         }
-        guard stillAsked(generation, "playlists fetch", by: caller) else { return false }
-        answered(on: "playlists fetch")
-        unreadKinds.remove(Self.playlistsKind)
+        guard stillAsked(generation, "\(kind) fetch", by: caller) else { return false }
+        answered(on: "\(kind) fetch")
+        unreadKinds.remove(kind)
         guard let fetched else {
             // The service holds none yet: the next write is the first.
-            if playlistsVersion != nil { playlistsVersion = nil; persist() }
-            _ = takesForm(Self.playlistsKind, nil, by: caller)
+            if family.version != nil { family.version = nil; persist() }
+            _ = takesForm(kind, nil, by: caller)
             return false
         }
-        guard takesForm(Self.playlistsKind, fetched, by: caller) else {
+        guard takesForm(kind, fetched, by: caller) else {
             // As for the stands: the version, never the body.
-            playlistsVersion = fetched.etag
+            family.version = fetched.etag
             persist()
             return false
         }
-        guard fetched.etag != playlistsVersion else { return false }
-        playlistsBody = fetched.body
-        playlistsVersion = fetched.etag
+        guard fetched.etag != family.version else { return false }
+        family.body = fetched.body
+        family.version = fetched.etag
         // A body still waiting was built on the version before; sent under
         // this one it would overwrite what another device just wrote (its
         // own answer may have been lost on the way). It goes; the runner,
         // told of the change, merges and writes again.
-        if playlistsPending != nil {
-            playlistsPending = nil
-            Logger.library.notice("MAERSYNC playlists pending dropped: the version moved, the runner merges again")
+        if family.pending != nil {
+            family.pending = nil
+            Logger.library.notice("MAERSYNC \(kind, privacy: .public) pending dropped: the version moved, the runner merges again")
         }
         persist()
-        Logger.library.notice("MAERSYNC playlists fetched bytes=\(fetched.body.count) version=\(fetched.etag, privacy: .public) by=\(caller, privacy: .public)")
-        return true
-    }
-
-    // MARK: - The choices (one whole document)
-
-    /// The own blob, on its way at once. Held optimistically like the
-    /// playlists, so the runner's next synchronous read sees what it just
-    /// stored; a version that moved is taken and the runner nudged. Notes
-    /// arrive in bursts (a sort, a rate); only the latest pending body is
-    /// sent, the chain sends one at a time.
-    func writeChoices(_ body: Data, by caller: String) {
-        checkEchoes()
-        choicesPending = body
-        choicesBody = body
-        persist()
-        Task { await self.flushChoices(by: caller) }
-    }
-
-    private func flushChoices(by caller: String) async {
-        let previous = choicesRun
-        let run = Task {
-            await previous?.value
-            await self.sendChoices(by: caller)
-        }
-        choicesRun = run
-        await run.value
-    }
-
-    private func sendChoices(by caller: String) async {
-        guard !halted, !unreadKinds.contains(Self.choicesKind), formatHolds[Self.choicesKind] == nil else { return }
-        let generation = identityGeneration
-        var attempt = 0
-        while generation == identityGeneration, let access, let body = choicesPending, attempt < Self.writeAttempts {
-            do {
-                let answer = try await transport.write(kind: Self.choicesKind, scope: "", body: body,
-                                                       format: MaerSyncChoiceWire.format, ifMatch: choicesVersion,
-                                                       declaredShrink: true, access: access)
-                guard stillAsked(generation, "choices write", by: caller) else { return }
-                answered(on: "choices write")
-                switch answer {
-                case .written(let etag):
-                    choicesVersion = etag
-                    if choicesPending == body { choicesPending = nil }
-                    if lastRefusal?.kind == Self.choicesKind { lastRefusal = nil }
-                    persist()
-                    Logger.library.notice("MAERSYNC choices written bytes=\(body.count) version=\(etag, privacy: .public) by=\(caller, privacy: .public)")
-                    expectEcho(kind: Self.choicesKind, scope: "", version: etag)
-                case .stale(let current):
-                    if let current { expectEcho(kind: Self.choicesKind, scope: "", version: current) }
-                    // Same shape and same reason as the playlists above: the
-                    // runner is asked either way, because taking answers
-                    // "did the document move", not "did my write land". This
-                    // path happened to work at the bench only because the
-                    // re-read did report a change there.
-                    attempt += 1
-                    // Only the body that was sent: a later one queued meanwhile stays.
-                    if choicesPending == body { choicesPending = nil }
-                    persist()
-                    _ = await takeChoices(by: caller)
-                    onChoicesChange?()
-                case .refused(let reason):
-                    // The blob MAY shrink (the rate cap prunes, a tombstone
-                    // ages out), so a refusal here is the newer-format case:
-                    // nothing is declared, the runner keeps its state, the
-                    // write does not clobber.
-                    lastRefusal = MaerSyncRefusal(kind: Self.choicesKind, reason: reason, at: Date())
-                    Logger.library.error("MAERSYNC choices refused reason=\(reason, privacy: .public) by=\(caller, privacy: .public)")
-                    // At rest the body waits for the build that reads the form.
-                    let resting = await restsAfterRefusal(kind: Self.choicesKind, scope: "", reason: reason, by: caller)
-                    if !resting {
-                        if choicesPending == body { choicesPending = nil }
-                    }
-                    persist()
-                    return
-                }
-            } catch {
-                guard stillAsked(generation, "choices write", by: caller) else { return }
-                note(error, on: "choices write", by: caller)
-                return
-            }
-        }
-    }
-
-    /// The service's choices document into the mirror. Returns whether it
-    /// changed, so the caller can wake the runner. Unreadable is not empty:
-    /// body and version stay, so the next write names a version that moved
-    /// and comes back here rather than overwriting what it never read.
-    @discardableResult
-    private func takeChoices(by caller: String) async -> Bool {
-        guard let access else { return false }
-        let generation = identityGeneration
-        let fetched: MaerSyncDocument?
-        do {
-            fetched = try await transport.fetch(kind: Self.choicesKind, scope: "", access: access)
-        } catch {
-            guard stillAsked(generation, "choices fetch", by: caller) else { return false }
-            note(error, on: "choices fetch", by: caller)
-            return false
-        }
-        guard stillAsked(generation, "choices fetch", by: caller) else { return false }
-        answered(on: "choices fetch")
-        unreadKinds.remove(Self.choicesKind)
-        guard let fetched else {
-            if choicesVersion != nil { choicesVersion = nil; persist() }
-            _ = takesForm(Self.choicesKind, nil, by: caller)
-            return false
-        }
-        guard takesForm(Self.choicesKind, fetched, by: caller) else {
-            // As for the stands: the version, never the body.
-            choicesVersion = fetched.etag
-            persist()
-            return false
-        }
-        guard fetched.etag != choicesVersion else { return false }
-        choicesBody = fetched.body
-        choicesVersion = fetched.etag
-        // As for the playlists: a waiting body built on the version before
-        // goes, and the runner merges again.
-        if choicesPending != nil {
-            choicesPending = nil
-            Logger.library.notice("MAERSYNC choices pending dropped: the version moved, the runner merges again")
-        }
-        persist()
-        Logger.library.notice("MAERSYNC choices fetched bytes=\(fetched.body.count) version=\(fetched.etag, privacy: .public) by=\(caller, privacy: .public)")
+        Logger.library.notice("MAERSYNC \(kind, privacy: .public) fetched bytes=\(fetched.body.count) version=\(fetched.etag, privacy: .public) by=\(caller, privacy: .public)")
         return true
     }
 

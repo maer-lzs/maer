@@ -1021,7 +1021,9 @@ struct MaerSyncCarrierTests {
             .appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift")
         let source = try SourceTree.text(file)
         let branches = source.components(separatedBy: "case .stale").dropFirst()
-        try #require(branches.count >= 4, "der Sucher findet die Schreibwege nicht mehr (\(branches.count))")
+        // Three write paths: the stands, the whole documents (playlists and
+        // choices share one) and the families per device.
+        try #require(branches.count >= 3, "der Sucher findet die Schreibwege nicht mehr (\(branches.count))")
         for branch in branches {
             // Look only up to the next case, otherwise the fence catches the
             // whole rest of the file as well.
