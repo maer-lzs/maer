@@ -280,6 +280,13 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         } else {
             client = nil
         }
+        // The favorites, the songs of a title, the play counts and the
+        // pictures of the playlists belong to the server they were learned
+        // from; before, they survived a change of server or account.
+        favoriteAlbumIds = nil
+        songsByItemId = [:]
+        playCountsByItemId = [:]
+        playlistMosaicCache = [:]
         Logger.music.notice("jellyfin config reloaded (active=\(AppStorageKeys.jellyfinActive), client=\(self.client != nil))")
         sourcesChanged()
         Task { await refreshKnownLibraries() }

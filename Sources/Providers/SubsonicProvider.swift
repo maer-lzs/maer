@@ -204,6 +204,14 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         // so do the songs it did not answer for.
         songCoverStore = nil
         songCoversUnanswered = UnansweredSongs(server: "")
+        // So do the starred albums, the songs of a title, the play counts and
+        // the pictures of the playlists; before, they survived a change of
+        // server or account and the next server's pages showed them.
+        starredAlbumIds = nil
+        songsByItemId = [:]
+        playCountsByItemId = [:]
+        playlistMosaicCache = [:]
+        playlistArtistCache = [:]
         // Availability may have flipped (toggle, credentials). The tab
         // bar reacts live in both directions.
         Logger.music.notice("subsonic config reloaded (active=\(AppStorageKeys.subsonicActive), client=\(self.client != nil))")
