@@ -670,31 +670,25 @@ final class PodcastSubscriptions: ObservableObject {
         Set(defaults.stringArray(forKey: AppStorageKeys.blockedFeedKeys) ?? [])
     }
 
-    nonisolated static func noteFeedBlocked(_ feedURL: String,
+    /// The feed's block mark as the fetch found it (`FeedBlockMark`): noted,
+    /// cleared (the feed was read whole with its access and carries no
+    /// tag), or kept as it stands.
+    nonisolated static func noteFeedBlocked(_ feedURL: String, _ mark: FeedBlockMark = .note,
                                             defaults: UserDefaults = .standard) {
         var keys = blockedFeedKeys(defaults: defaults)
-        guard keys.insert(PodcastIdentity.feedKey(feedURL)).inserted else { return }
-        defaults.set(Array(keys).sorted(), forKey: AppStorageKeys.blockedFeedKeys)
-        Logger.rss.notice("PREMIUM feed-blocked signal: \(PodcastIdentity.shownFeedAddress(feedURL), privacy: .public)")
-        // A block signal is a statement about the FEED, not about
-        // this device. It travels with the choice family.
         let key = PodcastIdentity.feedKey(feedURL)
-        Task { @MainActor in
-            UserChoiceCloudSync.shared.noteFeedBlock(key)
+        switch mark {
+        case .note: guard keys.insert(key).inserted else { return }
+        case .clear: guard keys.remove(key) != nil else { return }
+        case .keep: return
         }
-    }
-
-    /// The feed was read whole with its access and carries no block tag:
-    /// the mark goes, here and for the account (`FeedBlockMark.clear`).
-    nonisolated static func clearFeedBlocked(_ feedURL: String,
-                                             defaults: UserDefaults = .standard) {
-        var keys = blockedFeedKeys(defaults: defaults)
-        let key = PodcastIdentity.feedKey(feedURL)
-        guard keys.remove(key) != nil else { return }
         defaults.set(Array(keys).sorted(), forKey: AppStorageKeys.blockedFeedKeys)
-        Logger.rss.notice("PREMIUM feed-blocked signal cleared: \(PodcastIdentity.shownFeedAddress(feedURL), privacy: .public)")
+        Logger.rss.notice("PREMIUM feed-blocked signal \(mark == .note ? "noted" : "cleared", privacy: .public): \(PodcastIdentity.shownFeedAddress(feedURL), privacy: .public)")
+        // A block signal is a statement about the FEED, not about
+        // this device. It travels with the choice family, its removal too.
         Task { @MainActor in
-            UserChoiceCloudSync.shared.noteFeedUnblock(key)
+            let cloud = UserChoiceCloudSync.shared
+            if mark == .note { cloud.noteFeedBlock(key) } else { cloud.noteFeedUnblock(key) }
         }
     }
 
@@ -2890,12 +2884,8 @@ final class PodcastSubscriptions: ObservableObject {
         let head = String(decoding: data.prefix(FeedArtworkLookup.headByteCount), as: UTF8.self)
         let parser = RSSFeedParser(feedURL: feedURL.absoluteString)
         let show = parser.parse(data)
-        switch FeedBlockMark.after(blocked: PodcastFeedBlock.isBlocked(feedHead: head),
-                                   withAccess: sendsAccess, read: show != nil) {
-        case .note: noteFeedBlocked(feedURL.absoluteString)
-        case .clear: clearFeedBlocked(feedURL.absoluteString)
-        case .keep: break
-        }
+        noteFeedBlocked(feedURL.absoluteString, FeedBlockMark.after(blocked: PodcastFeedBlock.isBlocked(feedHead: head),
+                                                                    withAccess: sendsAccess, read: show != nil))
         guard let show else { return .failed(.unreadable) }
         return .show(show)
     }

@@ -88,7 +88,7 @@ struct ProviderEdgesTests {
     func theFetchAsksTheBlockRule() throws {
         let subs = try FetchAnswerTests.squeezedSource("Sources/Providers/PodcastSubscriptions.swift")
         #expect(subs.contains("FeedBlockMark.after("), "the fetch notes the block whatever sent it")
-        #expect(subs.contains("func clearFeedBlocked("), "the block mark has no way out")
+        #expect(subs.contains("noteFeedUnblock("), "the block mark has no way out")
     }
 }
 #endif

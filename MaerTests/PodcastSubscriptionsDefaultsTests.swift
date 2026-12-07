@@ -95,7 +95,9 @@ struct PodcastSubscriptionsDefaultsTests {
     /// cannot be sent into it, so a channel block it finds is noted in the
     /// app's domain; a store built for a test fetches through
     /// `_testFeedFetcher` and never reaches it. Held in both directions.
-    nonisolated static let namedExceptions = ["noteFeedBlocked(feedURL.absoluteString)"]
+    nonisolated static let namedExceptions = [
+        "noteFeedBlocked(feedURL.absoluteString, FeedBlockMark.after(blocked: PodcastFeedBlock.isBlocked(feedHead: head), withAccess: sendsAccess, read: show != nil))"
+    ]
 
     /// The functions in `code` that take a `UserDefaults` parameter named
     /// `defaults`, each with the label it is passed by (`defaults`, or the

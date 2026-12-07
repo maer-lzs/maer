@@ -345,6 +345,12 @@ final class UserChoiceCloudSync {
         note(cloudKey: UserChoiceCatalog.feedBlockPrefix + feedKey, value: .bool(true))
     }
 
+    /// The feed's block mark went (`FeedBlockMark.clear`): its removal
+    /// travels like the mark did.
+    func noteFeedUnblock(_ feedKey: String) {
+        note(cloudKey: UserChoiceCatalog.feedBlockPrefix + feedKey, value: nil)
+    }
+
     private func note(cloudKey: String, value: UserChoiceValue?) {
         if sharedMustStaySilent { return }
         // A note right after a switch (the known servers of the sign-in)
