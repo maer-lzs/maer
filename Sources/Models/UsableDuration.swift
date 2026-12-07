@@ -8,8 +8,10 @@ import Foundation
 /// A duration from a foreign source (an import, another app's listening
 /// state): one that can be counted, or nil. Pure.
 nonisolated enum UsableDuration {
+    /// Finite and above zero; an infinite or undefined number is none.
+    /// Before, `inf` passed `> 0` and became an episode's duration.
     static func of(_ duration: Double?) -> Double? {
-        guard let duration, duration > 0 else { return nil }
+        guard let duration, duration.isFinite, duration > 0 else { return nil }
         return duration
     }
 }

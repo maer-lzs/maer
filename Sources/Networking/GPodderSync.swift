@@ -893,7 +893,7 @@ final class GPodderSync {
                 "timestamp": Self.isoTimestamp(entry.tsMs),
                 "started": 0,
                 "position": position,
-                "total": Int(entry.duration)
+                "total": GPodderPushRules.total(entry.duration)
             ])
         }
         if !out.isEmpty {

@@ -2430,7 +2430,7 @@ final class PodcastSubscriptions: ObservableObject {
             // A feed without a duration takes the source's, otherwise a
             // finished mark could never be read back as finished.
             if updated[idx.show].episodes[idx.episode].duration <= 0,
-               let known = match.state.duration, known > 0 {
+               let known = UsableDuration.of(match.state.duration) {
                 updated[idx.show].episodes[idx.episode].duration = known
             }
             let duration = updated[idx.show].episodes[idx.episode].duration

@@ -91,7 +91,7 @@ nonisolated enum AntennaPodDatabase {
                 episodeLink: item.link.flatMap { $0.isEmpty ? nil : $0 },
                 episodeTitle: item.title.flatMap { $0.isEmpty ? nil : $0 },
                 position: position,
-                duration: duration > 0 ? duration : nil,
+                duration: UsableDuration.of(duration),
                 finished: finished,
                 stampedAt: stamp > 0 ? Double(stamp) : nil))
         }

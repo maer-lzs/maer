@@ -282,7 +282,7 @@ enum PodcastImport {
                         feedURL: show?.feed, showTitle: show?.title,
                         episodeGUID: nil, enclosureURL: enclosure,
                         episodeLink: nil, episodeTitle: title,
-                        position: playhead, duration: duration > 0 ? duration : nil,
+                        position: playhead, duration: UsableDuration.of(duration),
                         finished: isPlayed, stampedAt: timestamp))
                 }
             }
