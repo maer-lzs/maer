@@ -78,7 +78,7 @@ struct ViewWritesTests {
                 "the key change takes the address in the field when the answer arrives")
     }
 
-    @Test("point 6: an empty list of libraries keeps the chosen one")
+    @Test("point 6: an empty list of libraries keeps the chosen one", .needsTheSources)
     func anEmptyAnswerKeepsTheLibrary() throws {
         #expect(LibraryChoice.kept(selected: "lib1", answer: []) == "lib1", "an empty answer replaced the choice with none")
         #expect(LibraryChoice.kept(selected: "", answer: ["a", "b"]) == "a")
@@ -100,7 +100,7 @@ struct ViewWritesTests {
         }
     }
 
-    @Test("point 9: a feed with a typed login is not handed to the server's subscription")
+    @Test("point 9: a feed with a typed login is not handed to the server's subscription", .needsTheSources)
     func aLoginStaysOnTheDevice() throws {
         #expect(!FeedSubscribeWay.mayGoToServer(withLogin: true), "the server subscribes a feed without the login typed for it")
         #expect(FeedSubscribeWay.mayGoToServer(withLogin: false))
@@ -129,7 +129,7 @@ struct ViewWritesTests {
                 "the indexes are read after a reload may have changed the list")
     }
 
-    @Test("point 14: before the disk was read, and while a download begins, the automation keeps its episodes")
+    @Test("point 14: before the disk was read, and while a download begins, the automation keeps its episodes", .needsTheSources)
     func theSweepKeepsWhatItCannotKnow() throws {
         #expect(PodcastAutoDownloadRules.stillOwned(owned: ["a", "b"], present: [], scanned: false, begun: []) == ["a", "b"],
                 "an episode counts as gone before the disk was read")
