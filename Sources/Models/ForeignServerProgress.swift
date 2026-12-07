@@ -18,8 +18,10 @@ nonisolated struct ServerEpisodeHandle: Sendable, Equatable {
 nonisolated enum ForeignServerProgress {
     /// Whether the history push sends a local entry: newer than the server's,
     /// and `fresh`: the server's progress was read just before.
+    /// Before, a push over a failed read compared with the stand held from
+    /// before and wrote over a newer one on the server.
     static func mayPush(localTs: Double, serverTs: Double, fresh: Bool) -> Bool {
-        localTs > serverTs
+        fresh && localTs > serverTs
     }
 
     /// The ladder's targets: one per server episode whose feed handles are

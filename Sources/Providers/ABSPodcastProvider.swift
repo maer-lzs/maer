@@ -432,13 +432,18 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// server progress after the push. Applies only to episodes that exist on
     /// the server (downloaded); older ones stay via local+iCloud.
     func pushLocalHistoryToServer() async {
+        // The server's progress is read first: a local stand goes only over
+        // one the server holds now, never over one held from before a
+        // failed read (`ForeignServerProgress.mayPush`).
+        let fresh = await freshEpisodeProgress() != nil
+        if !fresh { Logger.library.notice("ABSPOD history push held: the server's progress did not read") }
         var didPush = false
         for (absId, rssId) in absToRSS {
             guard let arr = ListeningStore.backup(rssId),
                   arr.count >= 2 else { continue }
             let localTs = arr[1]
             let serverTs = episodeProgress[absId]?.lastUpdate ?? -1
-            guard localTs > serverTs else { continue }
+            guard ForeignServerProgress.mayPush(localTs: localTs, serverTs: serverTs, fresh: fresh) else { continue }
 
             let (showId, episodeId) = Self.split(absId)
             guard let episodeId,
