@@ -338,6 +338,8 @@ struct PodcastShowView: View {
                         if subs.shows.first(where: { $0.id == show.id }) == nil { dismiss() }
                     case .keptApart(let title):
                         newLinkKeptApart = PodcastSubscriptions.keptApartSentence(title)
+                    case .merged:
+                        break
                     case .failed:
                         newLinkFailed = true
                     }

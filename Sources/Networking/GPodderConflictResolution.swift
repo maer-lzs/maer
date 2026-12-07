@@ -32,6 +32,12 @@ nonisolated enum GPodderConflictResolution {
         (local.subtracting(server).sorted(), server.subtracting(local).sorted())
     }
 
+    /// How many subscriptions on this device the actions remove: the
+    /// number the question before Apply names.
+    static func removedHere(_ actions: Actions) -> Int {
+        0
+    }
+
     /// Turn per-feed choices into apply actions + the converged set. A feed with
     /// NO explicit choice defaults to UNION (keep whichever side has it → nothing
     /// is lost), the safe pre-selection. The feeds it decides are the ones the

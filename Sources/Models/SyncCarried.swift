@@ -98,10 +98,19 @@ nonisolated enum SyncCarried {
         isCatalog(itemId) || ItemNamespace.isRadio(itemId) || ItemNamespace.isRSS(itemId)
     }
 
+    /// Whether the picture of a feed stays on this device: the feed is
+    /// private (`premium`), its paid state cannot be read now (nil), or
+    /// the picture's address carries access.
+    static func coverStaysHome(cover: String, premium: Bool?) -> Bool {
+        false
+    }
+
     /// The snapshot of a locally known item. Nil when the item does not
     /// name itself (a stub, the unknown-title placeholder): a placeholder
     /// written into synced data would poison every device's rows.
-    static func snapshot(forId itemId: String, known: LibraryItem?, coverURL: URL?) -> CarriedItem? {
+    /// `premium` is the paid state of a podcast episode's feed.
+    static func snapshot(forId itemId: String, known: LibraryItem?, coverURL: URL?,
+                         premium: Bool? = nil) -> CarriedItem? {
         guard let known, let title = usableTitle(known.media?.metadata?.title, for: itemId) else { return nil }
         return CarriedItem(id: itemId, title: title, subtitle: known.author,
                            duration: known.media?.duration,

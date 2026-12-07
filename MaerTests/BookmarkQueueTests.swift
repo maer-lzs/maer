@@ -61,6 +61,41 @@ struct BookmarkQueueTests {
         }
     }
 
+    /// Question 54, answered A: each refusal is heard once, so Notices
+    /// says it once per bookmark; a refused bookmark is not sent again.
+    @Test("each bookmark refused for good is heard once, a second run hears none")
+    func eachRefusalIsHeardOnce() async {
+        reset()
+        defer { reset() }
+        let other = itemId + "-other"
+        defer { BookmarkQueue.shared.cache([], forItemId: other) }
+        let keptHistory = BookmarkQueue.shared.history
+        BookmarkQueue.shared.history = RecordingHistory()
+        defer { BookmarkQueue.shared.history = keptHistory }
+        var heard: [[BookmarkQueue.Operation]] = []
+        BookmarkQueue.shared.onRefused = { heard.append($0) }
+        defer { BookmarkQueue.shared.onRefused = nil }
+        BookmarkQueue.shared.enqueue(.delete(itemId: itemId, time: 5))
+        BookmarkQueue.shared.enqueue(.delete(itemId: other, time: 9))
+        let provider = HookProvider()
+        provider.deleteFails = APIError.http(400, "")
+        await BookmarkQueue.shared.flush(provider: provider)
+        #expect(heard == [[.delete(itemId: itemId, time: 5), .delete(itemId: other, time: 9)]], "heard: \(heard)")
+        await BookmarkQueue.shared.flush(provider: provider)
+        #expect(heard.count == 1, "a refused bookmark was heard again")
+    }
+
+    @Test("the session lays the refused bookmarks into Notices", .needsTheSources)
+    func theSessionSaysThemInNotices() throws {
+        let wired = SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources"))
+            .filter { $0.pathExtension == "swift" }
+            .filter { file in
+                let text = (try? SourceTree.text(file)) ?? ""
+                return text.contains("BookmarkQueue.shared.onRefused = {") && text.contains(".bookmarksRefused(titles:")
+            }
+        #expect(wired.count == 1, "the refusals reach Notices in \(wired.count) places")
+    }
+
     @Test("Created offline + deleted offline cancel each other out")
     func createThenDeleteCancelsOut() {
         reset()

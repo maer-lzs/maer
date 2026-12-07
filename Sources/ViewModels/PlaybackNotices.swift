@@ -205,6 +205,10 @@ final class PlaybackNotices: ObservableObject {
         }
     }
 
+    /// Bookmarks the server refused for good: one line each in the log,
+    /// with the book's title where this device knows it.
+    func bookmarksRefused(titles: [String?]) {}
+
     /// Playback started: a stopping error falls.
     func played() { apply(.played) }
 

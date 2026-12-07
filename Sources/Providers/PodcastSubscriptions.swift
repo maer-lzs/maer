@@ -1145,6 +1145,9 @@ final class PodcastSubscriptions: ObservableObject {
         case followed
         /// The link counts as a followed show that is another feed.
         case keptApart(title: String)
+        /// The link is another show already subscribed: what was heard
+        /// went to it, and the old show left.
+        case merged(title: String)
         case failed
     }
 

@@ -27,6 +27,7 @@ struct PlaybackNoticesTests {
         typealias Row = (pops: Bool, holds: Bool, error: Bool)
         let table: [PlaybackNotice.Kind: Row] = [
             .saved: (false, false, false), .queued: (false, false, false), .offline: (false, false, false),
+            .bookmarkRefused: (false, false, false),
             .serverAdopted: (true, false, false), .localUsed: (true, false, false),
             .conflict: (true, false, true), .downloadUnreadable: (true, false, true),
             .trackFailed: (true, true, true), .streamFailed: (true, true, true),
@@ -232,6 +233,19 @@ struct PlaybackNoticesTests {
         #expect(kept.count == 1 && kept.first?.at == now - 10, "an entry older than the limit stayed")
         let many = (0..<(NoticeLogEntry.limit + 5)).map { entry(now - Double($0)) }.reversed()
         #expect(NoticeLogEntry.trimmed(Array(many), now: now).count == NoticeLogEntry.limit)
+    }
+
+    /// Question 54, answered A: a bookmark the server refused for good is
+    /// said under Notices too, once per refusal, without a pill.
+    @Test("every refused bookmark is one line in the log, with its book where known, and no pill")
+    func refusedBookmarksAreLines() {
+        let (notices, folder) = channel()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        notices.bookmarksRefused(titles: ["Buch A", nil])
+        #expect(notices.log.map(\.kind) == [.bookmarkRefused, .bookmarkRefused], "lines: \(notices.log.map(\.kind))")
+        #expect(notices.log.map(\.title) == ["Buch A", nil])
+        #expect(notices.log.first?.label == String(localized: "The server refused a bookmark made on this device. It stays on this device and is not sent again."))
+        #expect(notices.shown == nil, "a refused bookmark popped up over playback")
     }
 
     /// A later build writes a kind this one does not know. The log is one

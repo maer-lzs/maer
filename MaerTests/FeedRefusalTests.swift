@@ -188,42 +188,78 @@ struct FeedRefusalTests {
         #expect(ListeningStore.backup("rss:gleich-1", in: h.defaults)?.first == 600)
     }
 
-    /// Package 6, point 5: a new link that is another show already
-    /// subscribed reported `.followed`, though nothing moved and the old
-    /// show stayed. What it reports instead is a question to the owner;
-    /// until the answer only this witness stands, red.
-    @Test("a new link that is another subscribed show does not report followed")
-    func aLinkToAnotherSubscribedShowIsNotFollowed() async throws {
-        let h = try harness("anderes-abo")
-        defer { h.close() }
+    /// A refused show beside another subscribed one: the old address is
+    /// refused for good, the other feed answers with `other`.
+    private func refusedBeside(_ h: (subs: PodcastSubscriptions, defaults: UserDefaults, close: () -> Void),
+                               other: @escaping @Sendable (URL) -> PodcastShow) async throws -> (old: PodcastShow, otherURL: URL) {
         let run = UUID().uuidString.prefix(8)
         let old = try #require(URL(string: "https://paid.example/\(run)/feed?token=alt"))
-        let other = try #require(URL(string: "https://other.example/\(run)/feed.xml"))
+        let otherURL = try #require(URL(string: "https://other.example/\(run)/feed.xml"))
         var now = 1_000_000.0
         h.subs.clock = { now }
         await h.subs.ensureLoaded()
         h.subs._testFeedFetcher = { url in
-            url.absoluteString.contains("other")
-                ? .show(Self.otherShow(url, guidStem: "anders")) : .show(Self.show(url, guidStem: "alt", episodes: 0..<4))
+            url.absoluteString.contains("other") ? .show(other(url)) : .show(Self.show(url, guidStem: "alt", episodes: 0..<4))
         }
         try #require(await h.subs.subscribe(urlString: old.absoluteString, notesCloud: false))
-        try #require(await h.subs.subscribe(urlString: other.absoluteString, notesCloud: false))
+        try #require(await h.subs.subscribe(urlString: otherURL.absoluteString, notesCloud: false))
         try #require(h.subs.shows.count == 2, "the precondition: both shows are subscribed")
         let oldShow = try #require(h.subs.shows.first { $0.feedURL == old.absoluteString })
-        h.subs._testFeedFetcher = { url in
-            url.absoluteString.contains("other") ? .show(Self.otherShow(url, guidStem: "anders")) : .status(403)
-        }
+        h.subs._testFeedFetcher = { url in url.absoluteString.contains("other") ? .show(other(url)) : .status(403) }
         for _ in 0..<3 { await h.subs.refreshAll(); now += day / 2 }
         try #require(h.subs.isAccessRefused(oldShow))
+        return (oldShow, otherURL)
+    }
+
+    /// Package 6, point 5, answered with A (question 50): a new link that
+    /// is another show already subscribed merges. What was heard goes to
+    /// it, the old show leaves, and the answer names the show it went to.
+    @Test("a new link that is another subscribed show merges into it and says so")
+    func aLinkToAnotherSubscribedShowIsNotFollowed() async throws {
+        let h = try harness("anderes-abo")
+        defer { h.close() }
+        let (oldShow, other) = try await refusedBeside(h) { Self.otherShow($0, guidStem: "anders") }
 
         let answer = await h.subs.replaceShowLink(showId: oldShow.id, newURL: other.absoluteString, notesCloud: false)
 
-        // Red on purpose until question 50 is answered: the form of the
-        // answer is a product decision. Known, so a full run counts it as known and
-        // the red stays visible; the answer turns it into a plain expectation.
-        withKnownIssue("question 50: a link to another subscribed show still reports followed") {
-            #expect(answer != .followed, "the link to another subscribed show reported followed, the old show stays: \(h.subs.shows.map(\.feedURL))")
-        }
+        #expect(answer == .merged(title: "Gartenfunk"), "the answer: \(answer)")
+        #expect(h.subs.shows.map(\.feedURL) == [other.absoluteString], "the old show stayed: \(h.subs.shows.map(\.feedURL))")
+        #expect(FeedRefusal.all(defaults: h.defaults).isEmpty, "the old address's refusal stayed")
+    }
+
+    @Test("merged into a subscribed show with the same episodes, the stand of an episode goes over")
+    func aMergeCarriesTheStands() async throws {
+        let h = try harness("anderes-abo-staende")
+        defer { h.close() }
+        let (oldShow, other) = try await refusedBeside(h) { Self.show($0, guidStem: "anders", episodes: 0..<4) }
+        ListeningStore.store("rss:alt-2", entry: [900, 1_700_000_000_000, 3000], in: h.defaults)
+
+        let answer = await h.subs.replaceShowLink(showId: oldShow.id, newURL: other.absoluteString, notesCloud: false)
+
+        #expect(answer == .merged(title: "Verbrechen"), "the answer: \(answer)")
+        #expect(ListeningStore.backup("rss:anders-2", in: h.defaults)?.first == 900, "the stand did not go over")
+        #expect(ListeningStore.backup("rss:alt-2", in: h.defaults) == nil)
+    }
+
+    @Test("the same link typed again merges nothing, nothing leaves")
+    func theSameLinkAgainMergesNothing() async throws {
+        let h = try harness("gleicher-link")
+        defer { h.close() }
+        let (oldShow, _) = try await refusedBeside(h) { Self.otherShow($0, guidStem: "anders") }
+
+        let answer = await h.subs.replaceShowLink(showId: oldShow.id, newURL: oldShow.feedURL, notesCloud: false)
+
+        #expect(answer != .merged(title: oldShow.title), "a show merged into itself")
+        #expect(h.subs.shows.count == 2, "a show left: \(h.subs.shows.map(\.feedURL))")
+    }
+
+    @Test("the page says the merge in its own sentence, in German as asked", .needsTheSources)
+    func thePageSaysTheMerge() throws {
+        let page = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/PodcastShowView.swift")
+        #expect(page.contains("case .merged(let title):"), "the page does not take the merge")
+        #expect(page.contains("PodcastSubscriptions.mergedSentence"), "the page does not say the merge")
+        #expect(try AnswerSentences.german("You already have this show. Your listening positions moved to it.")
+                == "Diese Sendung hast du schon. Die Hörstände sind zu ihr umgezogen.")
     }
 
     // MARK: - Wiring

@@ -36,13 +36,16 @@ nonisolated enum PlaybackNotice: Equatable, Sendable {
     /// Playback waits on a stream that stopped delivering; it stands while
     /// the wait lasts.
     case waitingForNetwork
+    /// The server refused a bookmark made on this device for good; it
+    /// stays on the device and is not sent again.
+    case bookmarkRefused
 
     /// The case without its payload, so a table can name every case and a
     /// new one without a row is caught.
     enum Kind: String, CaseIterable, Sendable, Codable {
         case saved, serverAdopted, localUsed, queued, offline, conflict
         case trackFailed, streamFailed, loadFailed, downloadUnreadable, downloadUnreadableOffline
-        case syncFailed, openFailed, cannotPlay, waitingForNetwork
+        case syncFailed, openFailed, cannotPlay, waitingForNetwork, bookmarkRefused
     }
 
     var kind: Kind {
@@ -62,6 +65,7 @@ nonisolated enum PlaybackNotice: Equatable, Sendable {
         case .openFailed: return .openFailed
         case .cannotPlay: return .cannotPlay
         case .waitingForNetwork: return .waitingForNetwork
+        case .bookmarkRefused: return .bookmarkRefused
         }
     }
 
@@ -82,6 +86,8 @@ nonisolated enum PlaybackNotice: Equatable, Sendable {
         case .openFailed(let sentence, _): return sentence
         case .cannotPlay(let sentence): return sentence
         case .waitingForNetwork: return String(localized: "Waiting for the network…")
+        case .bookmarkRefused:
+            return String(localized: "The server refused a bookmark made on this device. It stays on this device and is not sent again.")
         }
     }
 
@@ -101,7 +107,7 @@ nonisolated enum PlaybackNotice: Equatable, Sendable {
         case .downloadUnreadableOffline: return String(localized: "download unreadable")
         case .cannotPlay: return String(localized: "cannot play")
         case .saved, .serverAdopted, .localUsed, .queued, .offline, .conflict, .downloadUnreadable,
-             .syncFailed, .openFailed, .waitingForNetwork:
+             .syncFailed, .openFailed, .waitingForNetwork, .bookmarkRefused:
             return nil
         }
     }
@@ -123,6 +129,7 @@ nonisolated enum PlaybackNotice: Equatable, Sendable {
         case .openFailed(_, let cause): return cause.icon
         case .cannotPlay: return "exclamationmark.triangle"
         case .waitingForNetwork: return "wifi.exclamationmark"
+        case .bookmarkRefused: return "bookmark.slash"
         }
     }
 }
@@ -241,7 +248,7 @@ nonisolated enum NoticeRule {
             return Answer(pops: false, holdsUntilPlay: false, isError: false)
         case .serverAdopted, .localUsed:
             return Answer(pops: true, holdsUntilPlay: false, isError: false)
-        case .conflict, .downloadUnreadable, .syncFailed, .openFailed:
+        case .conflict, .downloadUnreadable, .syncFailed, .openFailed, .bookmarkRefused:
             return Answer(pops: true, holdsUntilPlay: false, isError: true)
         case .trackFailed, .streamFailed, .loadFailed, .downloadUnreadableOffline, .cannotPlay:
             return Answer(pops: true, holdsUntilPlay: true, isError: true)

@@ -152,6 +152,12 @@ final class PlaylistPresenter: ObservableObject {
         }
     }
 
+    /// What the sheet does once the playlist was created: whether it
+    /// closes, and the sentence the place that showed it says.
+    nonisolated static func afterCreate(added: Bool) -> (closes: Bool, sentence: String?) {
+        (added, nil)
+    }
+
     /// Create in the chosen world and put the carried entries in. Returns
     /// false when the server refused. The caller then keeps the form open.
     func create(name rawName: String, place: PlaylistPlace, server: MusicSourceRule.Server?,

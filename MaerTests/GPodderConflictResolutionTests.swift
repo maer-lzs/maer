@@ -178,5 +178,44 @@ struct GPodderConflictResolutionTests {
         #expect(GPodderConflictResolutionView.shownName(feed: feed, raw: raw, title: "A Show") == "A Show")
         #expect(GPodderConflictResolutionView.shownName(feed: feed, raw: raw, title: nil) == raw)
     }
+
+    /// Question 52, answered A: before Apply removes subscriptions on this
+    /// device, the page asks with their number, from the state loaded anew.
+    @Test("the number the question names is what leaves this device, not what leaves the server")
+    func theQuestionCountsWhatLeavesHere() {
+        let here: Set<String> = ["a", "b", "c", "shared"]
+        let there: Set<String> = ["shared", "x", "y"]
+        let onlyServer = GPodderConflictResolution.resolve(
+            local: here, server: there,
+            choices: ["a": .takeServer, "b": .takeServer, "c": .takeServer, "x": .takeServer, "y": .takeServer])
+        #expect(GPodderConflictResolution.removedHere(onlyServer) == 3, "three leave this device")
+        let onlyHere = GPodderConflictResolution.resolve(
+            local: here, server: there,
+            choices: ["a": .keepLocal, "b": .keepLocal, "c": .keepLocal, "x": .keepLocal, "y": .keepLocal])
+        #expect(GPodderConflictResolution.removedHere(onlyHere) == 0, "removing on the server takes nothing from this device")
+    }
+
+    @Test("a choice taken on the old state removes nothing the server has meanwhile")
+    func theFreshStateDecides() {
+        let choices: [String: GPodderConflictResolution.Choice] = ["a": .takeServer, "b": .takeServer]
+        let fresh = GPodderConflictResolution.resolve(local: ["a", "b"], server: ["a"], choices: choices)
+        #expect(fresh.unsubscribeLocally == ["b"], "a feed now on the server was removed: \(fresh.unsubscribeLocally)")
+        #expect(GPodderConflictResolution.removedHere(fresh) == 1)
+    }
+
+    @Test("Apply loads the state anew and asks with the number before it removes here", .needsTheSources)
+    func applyAsksFirst() throws {
+        let view = try FetchAnswerTests.squeezedSource("Sources/Views/GPodderConflictResolutionView.swift")
+        let apply = try #require(view.range(of: "private func apply() async {"), "the precondition: apply was read")
+        let body = String(view[apply.upperBound...])
+        let loaded = try #require(body.range(of: "await GPodderSync.shared.conflictSnapshot()"), "Apply does not load anew")
+        let resolved = try #require(body.range(of: "GPodderConflictResolution.resolve("))
+        #expect(loaded.lowerBound < resolved.lowerBound, "Apply resolves on the state it had")
+        #expect(body.contains("GPodderConflictResolution.removedHere("), "Apply does not count what leaves")
+        #expect(try AnswerSentences.german("%lld subscriptions on this device will be removed. Continue?", plural: "other")
+                == "%lld Abos auf diesem Gerät werden entfernt. Fortfahren?")
+        #expect(try AnswerSentences.german("%lld subscriptions on this device will be removed. Continue?", plural: "one")
+                == "%lld Abo auf diesem Gerät wird entfernt. Fortfahren?")
+    }
 }
 #endif

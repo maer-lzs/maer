@@ -61,5 +61,44 @@ struct SyncCarriedTests {
         #expect(SyncCarried.resolve(itemId: "abspod:ep", carried: nil, known: nil, sourceConfigured: true).reason == .showNotFollowed)
         #expect(SyncCarried.resolve(itemId: "zz:1", carried: nil, known: nil, sourceConfigured: true).reason == .unknownSource)
     }
+
+    /// Question 51, answered A: the picture of a private feed's episode
+    /// stays on this device; it no longer travels in a playlist's snapshot.
+    @Test("an episode of a private feed travels without its cover, an open feed's with it")
+    func aPrivateFeedsCoverStaysHome() {
+        let cover = URL(string: "https://cdn.example/show.jpg")!
+        let withAccess = URL(string: "https://cdn.example/show.jpg?token=secret")!
+        func carried(_ url: URL, premium: Bool?) -> String? {
+            SyncCarried.snapshot(forId: "rss:ep-1", known: item("rss:ep-1"), coverURL: url, premium: premium)?.coverURL
+        }
+        #expect(carried(cover, premium: true) == nil, "a private feed's cover travelled")
+        #expect(carried(cover, premium: nil) == nil, "a feed whose paid state is unread let its cover travel")
+        #expect(carried(withAccess, premium: false) == nil, "a cover address with access travelled")
+        #expect(carried(cover, premium: false) == cover.absoluteString, "an open feed's cover stayed home")
+        // Catalogue and radio covers are public as before.
+        #expect(SyncCarried.snapshot(forId: "lva:x", known: item("lva:x"), coverURL: cover)?.coverURL == cover.absoluteString)
+    }
+
+    @Test("one rule for a feed's picture: the snapshot of a show and of an episode answer alike")
+    func oneRuleForAFeedsPicture() {
+        let cases: [(String, Bool?)] = [("https://cdn.example/a.jpg", true), ("https://cdn.example/a.jpg", nil),
+                                        ("https://cdn.example/a.jpg", false), ("https://cdn.example/a.jpg?token=x", false)]
+        for (cover, premium) in cases {
+            let show = PodcastShow(id: "feed:x", title: "Morgen", author: nil, artworkURL: cover,
+                                   description: nil, feedURL: "https://feed.example/x.xml", episodes: [])
+            let travels = RoutinePlayback.snapshot("rule:x", show: show, premium: premium)?.coverURL != nil
+            #expect(SyncCarried.coverStaysHome(cover: cover, premium: premium) == !travels, "\(cover) \(String(describing: premium))")
+        }
+    }
+
+    @Test("both ways a title is carried hand in the paid state of its feed", .needsTheSources)
+    func bothCarriersHandInThePaidState() throws {
+        let session = try FetchAnswerTests.squeezedSource("Sources/AppSession.swift")
+        #expect(session.contains("return SyncCarried.snapshot(forId: itemId, known: libraryItem(forId: itemId), coverURL: coverURL(forItemId: itemId), premium:"))
+        let lists = try FetchAnswerTests.squeezedSource("Sources/Providers/MaerPlaylists.swift")
+        #expect(lists.contains("SyncCarried.snapshot(forId: id, known: fetched, coverURL: provider.coverURL(forItemId: id), premium:"))
+        let routine = try FetchAnswerTests.squeezedSource("Sources/Providers/RoutinePlayback.swift")
+        #expect(routine.contains("SyncCarried.coverStaysHome(cover:"), "the show's snapshot keeps a rule of its own")
+    }
 }
 #endif

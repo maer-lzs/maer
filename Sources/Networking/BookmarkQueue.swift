@@ -31,6 +31,9 @@ final class BookmarkQueue {
     private let opsKey = AppStorageKeys.pendingBookmarkOps
     /// Where a refusal is said; a witness hands in its own.
     var history: any SyncHistoryStoring = SyncHistoryStore.shared
+    /// Hears the operations a run refused for good and kept; the session
+    /// lays them into the notices, a witness hands in its own.
+    var onRefused: (([Operation]) -> Void)?
 
     /// The operations the server refused for good, kept on this device.
     /// Read by the rule of unreadable stores: an unreadable list is kept
