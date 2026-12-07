@@ -216,15 +216,14 @@ final class PodcastSubscriptions: ObservableObject {
     func switchToFreeTwin(showId: String, notesCloud: Bool = true) async -> Bool {
         await ensureLoaded()
         guard let paid = shows.first(where: { $0.id == showId }), let offer = freeTwinOffer(paid) else { return false }
-        let before = Set(shows.map(\.id))
         let outcome = await follow(urlString: offer.feedURL, notesCloud: notesCloud, isSingleUserAct: true,
                                    allowingFreeTwinOf: paid.id)
         // A new show, or the free show that was already subscribed: then
-        // the follow refreshed it and the move goes onto that one.
-        let offered = PodcastIdentity.normalizeFeedURL(offer.feedURL)
-        guard case .followed = outcome,
-              let free = shows.first(where: { !before.contains($0.id) })
-                ?? shows.first(where: { $0.id != paid.id && PodcastIdentity.normalizeFeedURL($0.feedURL) == offered }) else {
+        // the follow refreshed it and the move goes onto that one. The show
+        // is the one this follow holds; a show subscribed elsewhere while it
+        // waited is never the target.
+        guard case .followed(_, _, _, let freeId) = outcome,
+              let free = shows.first(where: { $0.id == freeId }), free.id != paid.id else {
             Logger.rss.notice("SUBSCRIBE free twin for refused show: \(showId, privacy: .private(mask: .hash)) ok=false")
             return false
         }
@@ -853,7 +852,9 @@ final class PodcastSubscriptions: ObservableObject {
     /// skip could land on the wrong feed.
     enum FollowOutcome: Equatable {
         /// The show is held after the call; `wasNew` is false for a refresh.
-        case followed(title: String, wasNew: Bool, episodes: Int)
+        /// `showId` names the show this follow holds, so a caller never
+        /// takes another one that came in while the follow waited.
+        case followed(title: String, wasNew: Bool, episodes: Int, showId: String)
         /// The free twin of a held premium show: not subscribed, its stored
         /// progress moved onto the premium episodes.
         case freeTwin(title: String, redirected: Int)
@@ -1022,7 +1023,7 @@ final class PodcastSubscriptions: ObservableObject {
         if notesCloud {
             Self.stateSubscription(show.feedURL, subscribed: true)
         }
-        return .followed(title: show.title, wasNew: wasNew, episodes: show.episodes.count)
+        return .followed(title: show.title, wasNew: wasNew, episodes: show.episodes.count, showId: show.id)
     }
 
     /// Move the matched episodes' local progress free→premium
@@ -1080,14 +1081,15 @@ final class PodcastSubscriptions: ObservableObject {
     func replaceShowLink(showId: String, newURL: String, notesCloud: Bool = true) async -> NewLink {
         await ensureLoaded()
         guard let old = shows.first(where: { $0.id == showId }) else { return .failed }
-        let before = Set(shows.map(\.id))
         let outcome = await follow(urlString: newURL, notesCloud: notesCloud, isSingleUserAct: true)
         if case .keptApart(let title) = outcome { return .keptApart(title: title) }
-        guard case .followed = outcome else {
+        guard case .followed(_, let wasNew, _, let newId) = outcome else {
             Logger.rss.notice("SUBSCRIBE new link for refused show: \(showId, privacy: .private(mask: .hash)) ok=false")
             return .failed
         }
-        guard let new = shows.first(where: { !before.contains($0.id) }), new.id != old.id else {
+        // The show this follow holds, and only a new one; a show subscribed
+        // elsewhere while the follow waited is never the target.
+        guard wasNew, let new = shows.first(where: { $0.id == newId }), new.id != old.id else {
             // The same feed: the fetch above was the fresh answer.
             await recheckAccess(showId: showId)
             return .followed
@@ -1866,7 +1868,8 @@ final class PodcastSubscriptions: ObservableObject {
                     let freshLine = PodcastIdentity.addressLine(feed)
                     Logger.rss.notice("SUBSCRIBE kept apart by=import verdict=notFetched held=\(heldLine, privacy: .public) fresh=\(freshLine, privacy: .public)")
                 }
-                let outcome = FollowOutcome.followed(title: held.title, wasNew: false, episodes: held.episodes.count)
+                let outcome = FollowOutcome.followed(title: held.title, wasNew: false, episodes: held.episodes.count,
+                                                     showId: held.id)
                 outcomes[index] = outcome
                 answered(index, outcome)
             } else if let server = onServer[key] {
@@ -2212,7 +2215,7 @@ final class PodcastSubscriptions: ObservableObject {
             case .onServer(let title)?:
                 result.onServer += 1
                 result.onServerTitles.append(title)
-            case .followed(let title, let wasNew, let episodes)?:
+            case .followed(let title, let wasNew, let episodes, _)?:
                 // A show already followed is refreshed, not imported: the
                 // summary must not count it as new. The empty ones are
                 // counted here and reported in this summary.
