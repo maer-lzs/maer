@@ -86,7 +86,7 @@ struct ReviewPromptTests {
     @Test("the player hands the started form of the ended item to the mark", .needsTheSources)
     func thePlayerHandsTheForm() throws {
         let player = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel.swift")
-        #expect(player.contains("ReviewPromptBook.noteNaturalEnd(itemId:endedId,markedForm:startedForm(of:endedId),"),
+        #expect(player.contains("ReviewPromptBook.noteNaturalEnd(itemId: endedId, markedForm: startedForm(of: endedId),"),
                 "the end is noted without the started form")
     }
 
