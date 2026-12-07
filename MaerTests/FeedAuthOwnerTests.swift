@@ -138,8 +138,8 @@ struct FeedAuthOwnerTests {
         rig.transport.documents = pots[identity.scope] ?? [:]
         rig.box.identity = identity
         rig.session.reloadAccess()
-        for _ in 0..<3 { await rig.session.refresh(by: "witness") }
-        _ = rig.runner.noteLocalChange(by: "witness")
+        for _ in 0..<3 { await rig.session.refresh(by: "witness"); await rig.runner.settled() }
+        _ = await rig.runner.noteLocalChange(by: "witness")
     }
 
     /// What this device's own block in the pot says, opened with its keys.
@@ -162,7 +162,7 @@ struct FeedAuthOwnerTests {
         var pots: [String: [String: FakeTransport.Stored]] = [:]
         rig.keychain.signIn(Self.premium, user: "anna", at: 1000)
         rig.runner.start(session: rig.session, by: "witness")
-        for _ in 0..<3 { await rig.session.refresh(by: "witness") }
+        for _ in 0..<3 { await rig.session.refresh(by: "witness"); await rig.runner.settled() }
         #expect(ownBlock(rig)?[Self.premium]?.credentials.user == "anna", "A's block did not go up")
 
         // Under the build before, this device's block in B's pot carried
@@ -195,8 +195,8 @@ struct FeedAuthOwnerTests {
 
         // B signs in to the same feed with its own credential.
         rig.keychain.signIn(Self.premium, user: "bert", at: 2000)
-        _ = rig.runner.noteLocalChange(by: "witness")
-        for _ in 0..<3 { await rig.session.refresh(by: "witness") }
+        _ = await rig.runner.noteLocalChange(by: "witness")
+        for _ in 0..<3 { await rig.session.refresh(by: "witness"); await rig.runner.settled() }
         #expect(ownBlock(rig)?[Self.premium]?.credentials.user == "bert")
 
         await switchTo(rig, Self.identityA, pots: &pots)
@@ -226,8 +226,8 @@ struct FeedAuthOwnerTests {
         try rig.shelf.setHolding(.init(owner: scopeB, replacing: true, from: scopeA, replacement: "open"), of: "feedAuth")
         rig.box.identity = MaerSyncIdentity(service: "fp-service", owner: "carl")
         rig.runner.start(session: rig.session, by: "witness")
-        for _ in 0..<3 { await rig.session.refresh(by: "witness") }
-        _ = rig.runner.noteLocalChange(by: "witness")
+        for _ in 0..<3 { await rig.session.refresh(by: "witness"); await rig.runner.settled() }
+        _ = await rig.runner.noteLocalChange(by: "witness")
         #expect(rig.keychain.keys.rested(scopeB, [Self.premium])?.credentials[Self.premium] == nil, "A's credential was laid as B's")
         #expect(try rig.shelf.rest(FeedAuthSync.Resting.self, of: "feedAuth", owner: scopeB)?.moments.keys.sorted() == [other])
         #expect(rig.keychain.keys.rested(scopeA, [Self.premium])?.credentials[Self.premium]?.user == "anna")
@@ -367,7 +367,7 @@ struct FeedAuthOwnerTests {
         var pots: [String: [String: FakeTransport.Stored]] = [:]
         rig.keychain.signIn(Self.premium, user: "anna", at: 1000)
         rig.runner.start(session: rig.session, by: "witness")
-        for _ in 0..<3 { await rig.session.refresh(by: "witness") }
+        for _ in 0..<3 { await rig.session.refresh(by: "witness"); await rig.runner.settled() }
 
         rig.keychain.restReadsBackWrong = true
         await switchTo(rig, Self.identityB, pots: &pots)
@@ -384,10 +384,10 @@ struct FeedAuthOwnerTests {
         var pots: [String: [String: FakeTransport.Stored]] = [:]
         rig.keychain.signIn(Self.premium, user: "anna", at: 1000)
         rig.runner.start(session: rig.session, by: "witness")
-        for _ in 0..<3 { await rig.session.refresh(by: "witness") }
+        for _ in 0..<3 { await rig.session.refresh(by: "witness"); await rig.runner.settled() }
         await switchTo(rig, Self.identityB, pots: &pots)
         rig.keychain.signIn(Self.premium, user: "bert", at: 2000)
-        _ = rig.runner.noteLocalChange(by: "witness")
+        _ = await rig.runner.noteLocalChange(by: "witness")
         await switchTo(rig, Self.identityA, pots: &pots)
         #expect(rig.keychain.live[Self.premium]?.credentials.user == "anna")
 

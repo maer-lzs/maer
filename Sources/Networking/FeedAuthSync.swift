@@ -51,6 +51,10 @@ final class FeedAuthSync: ObservableObject {
         var feed: (URL) -> Data?
         var mine: () -> [String: FeedAuthBlock.Entry]?
         var apply: (_ merged: [String: FeedAuthBlock.Entry], _ mine: [String: FeedAuthBlock.Entry]) -> Void
+        /// Whether a round lists the device's keychain off the main thread
+        /// (`listedOffMain`); otherwise it reads `mine` there (a witness's
+        /// keychain in memory costs nothing).
+        var listsOffMain = false
         /// Lays the credentials down for an account and reads them back;
         /// false when one did not land.
         var rest: (_ scope: String, _ entries: [String: FeedAuthBlock.Entry]) -> Bool = { _, _ in false }
@@ -69,6 +73,7 @@ final class FeedAuthSync: ObservableObject {
             feed: { FeedKeyStore.held(for: $0) },
             mine: { PodcastFeedAuth.all() },
             apply: { PodcastFeedAuth.apply($0, mine: $1) },
+            listsOffMain: true,
             rest: { PodcastFeedAuth.rest($1, for: $0) },
             rested: { PodcastFeedAuth.rested($1, of: $0) },
             replace: { PodcastFeedAuth.replaceForNewOwner(with: $0, leaving: $1) },
@@ -197,20 +202,29 @@ final class FeedAuthSync: ObservableObject {
 
     /// A local edit happened: put it up.
     @discardableResult
-    func noteLocalChange(by caller: String) -> FeedAuthStanding.Block {
+    func noteLocalChange(by caller: String) async -> FeedAuthStanding.Block {
         guard started else { return block }
         reconcile(by: caller)
         // The new standing comes back with the action instead of being
-        // fetched afterwards. A caller that had to ask again would be two
-        // reaches for one question, and the second one could see a state
-        // from between two rounds.
+        // fetched afterwards: the call waits for its round. A caller that
+        // had to ask again would be two reaches for one question, and the
+        // second one could see a state from between two rounds.
+        await settled()
         return block
     }
 
+    /// The credentials of this device from the keychain, off the main
+    /// thread: the listing of the round, its larger part (17 ms for 200).
+    @concurrent nonisolated static func listedOffMain() async -> [String: FeedAuthBlock.Entry]? {
+        OffMainProbe.note("listedOffMain")
+        return PodcastFeedAuth.all()
+    }
+
     /// The blocks of the other devices, each opened with the code or the
-    /// feed key, and the entries of those that read. The heavy part of a
-    /// round: a decryption per device.
-    nonisolated static func openedBodies(_ bodies: [String: Data], except own: String, code: String?, feed: Data?)
+    /// feed key, and the entries of those that read. A decryption per
+    /// device, off the main thread.
+    @concurrent nonisolated static func openedBodies(_ bodies: [String: Data], except own: String, code: String?,
+                                                     feed: Data?) async
         -> (openings: [FeedAuthBlock.Opening], theirs: [[String: FeedAuthBlock.Entry]]) {
         OffMainProbe.note("openedBodies")
         var openings: [FeedAuthBlock.Opening] = []
@@ -257,11 +271,43 @@ final class FeedAuthSync: ObservableObject {
             Logger.library.notice("FEEDAUTH code forgotten: the own block sealed with the feed key stands")
         }
         guard feed != nil || code != nil else { return }
+        // The listing of the keychain and the opening of the other devices'
+        // blocks are the heavy part (measured 07.12.2026: 200 sign-ins, three
+        // devices, about 21 ms a round), so they run off the main thread and
+        // the round ends there. Numbered: a round that a newer one overtook
+        // writes nothing.
+        roundNumber += 1
+        let number = roundNumber
+        let bodies = session.feedAuthBodies
+        let offMain = keys.listsOffMain
+        let listedNow = offMain ? nil : keys.mine()
+        roundTask = Task { [weak self] in
+            let mine = offMain ? await Self.listedOffMain() : listedNow
+            await self?.finishRound(number: number, mine: mine, bodies: bodies, code: code, feed: feed, caller: caller)
+        }
+    }
+
+    /// The number of the last round started, and its task.
+    private var roundNumber = 0
+    private var roundTask: Task<Void, Never>?
+
+    /// Returns once the rounds started so far have ended. For a caller that
+    /// reads what a round decided (the page after an edit, a witness).
+    func settled() async {
+        while let task = roundTask {
+            await task.value
+            if roundTask == task { return }
+        }
+    }
+
+    private func finishRound(number: Int, mine: [String: FeedAuthBlock.Entry]?, bodies: [String: Data],
+                             code: String?, feed: Data?, caller: String) async {
+        guard number == roundNumber, let session else { return }
         // A keychain that could not be listed is NOT an empty keychain. The
         // difference decides whether this device may contribute at all: an
         // empty reading would put up a block that says "no credentials" and
         // the other devices would merge that silence with their own.
-        guard let mine = keys.mine() else {
+        guard let mine else {
             Logger.library.notice("FEEDAUTH keychain not listable, round skipped by=\(caller, privacy: .public)")
             return
         }
@@ -271,7 +317,8 @@ final class FeedAuthSync: ObservableObject {
             Logger.library.notice("FEEDAUTH round held: no lasting device id by=\(caller, privacy: .public)")
             return
         }
-        let (openings, theirs) = Self.openedBodies(session.feedAuthBodies, except: own, code: code, feed: feed)
+        let (openings, theirs) = await Self.openedBodies(bodies, except: own, code: code, feed: feed)
+        guard number == roundNumber else { return }
 
         // Everything that could lose a credential is decided in there, pure.
         let plan = FeedAuthRound.plan(mine: mine, theirs: theirs, openings: openings,
