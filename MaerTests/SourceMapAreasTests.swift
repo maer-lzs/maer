@@ -188,7 +188,8 @@ struct SourceMapAreasTests {
         #expect(leser.contains("MaerSyncAccess.stored()"))
         #expect(!leser.contains("maerSyncTokenValue"))
         let seite = try sourceText("Sources/Views/MaerSyncSettingsView.swift")
-        #expect(seite.contains("signedIn = MaerSyncAccess.stored() != nil"))
+        // Through the one reader; an access that does not read yet is signed in.
+        #expect(seite.contains("signedIn = MaerSyncAccess.read().servesFamilies"))
         #expect(!seite.contains("signedIn = !AppStorageKeys.maerSyncTokenValue"))
     }
 

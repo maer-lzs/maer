@@ -435,7 +435,10 @@ struct FeedAuthBlockTests {
         #expect(body.contains("!keyChange.stands(forAddress:address){self.keyChange=nil}"),
                 "typing another address leaves the old address's key change standing")
         #expect(code.contains("KeyChange(held:change.held,offered:change.offered,address:serverURL)"))
-        #expect(code.contains("KeyChange(held:held,offered:offered,address:serverURL)"))
+        // An answer's key change carries the address that was asked, and
+        // stands only while the field still shows it.
+        #expect(code.contains("KeyChange(held:held,offered:offered,address:asked)"))
+        #expect(code.contains("AskedStill.current(asked:asked,now:serverURL)"))
     }
 
     /// The page reads the session again after every change it makes,

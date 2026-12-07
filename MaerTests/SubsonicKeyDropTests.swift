@@ -159,7 +159,10 @@ struct SubsonicKeyDropTests {
         #expect(rule.contains("private static func scheme(of address: String) -> String { Self.address(of: address)?.scheme?.lowercased() ?? \"https\" }"))
         #expect(rule.contains("private static func place(of address: String) -> Place? { guard let url = Self.address(of: address)"))
         let form = try FetchAnswerTests.squeezedSource("Sources/Views/SubsonicSourceView.swift")
-        #expect(form.contains("private func save() { let stored = Self.storeAddress(serverURL: serverURL, username: username, password: password)"),
+        // A committed save walks the address part; a switch moved while the
+        // field is half typed does not.
+        #expect(form.contains("private func save(committed: Bool) {"), "save is gone")
+        #expect(form.contains("let stored = Self.storeAddress(serverURL: field, username: username, password: password)"),
                 "save does not walk the address part")
         #expect(form.ranges(of: "AppStorageKeys.subsonicServerURLValue =").count == 1, "the form writes the address in another place")
     }
