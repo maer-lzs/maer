@@ -46,8 +46,11 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// The server left the device (`AuthViewModel.forgetFormerServer`): the
     /// episodes it named and held unfinished are no baseline for the next
     /// server or account, neither the sets kept across starts nor this
-    /// run's progress.
+    /// run's progress. The played marks queued for it go too: their ids name
+    /// no server, and the next one may hold the same id. The marks stay on
+    /// this device. Before, they went to the next server.
     func forgetServerSets() {
+        pendingPlayedWrites = [:]
         known.forget()
         heldUnfinished.forget()
         episodeProgress = [:]
