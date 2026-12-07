@@ -370,7 +370,7 @@ nonisolated final class StandMirror: Sendable {
                 } catch {
                     if let family, let itemId {
                         self.state.withLock { $0.failed.append(FailedWrite(family: family, itemId: itemId, work: work)) }
-                        Logger.library.error("STAND mirror failed, tried again with the next write reason=\(String(describing: error), privacy: .public)")
+                        Logger.library.error("STAND mirror failed, tried again with the next write reason=\(FailureReason.of(error), privacy: .public)")
                     } else {
                         Logger.library.error("STAND mirror failed reason=\(String(describing: error), privacy: .public)")
                     }
