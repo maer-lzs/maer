@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**No crash from a number that cannot be counted.** Mär no longer closes
+when an import, a podcast or a server sends a length, a position or a
+count that is endless, undefined or too large.
+
+**Moving to the free version of a show keeps what you heard.** When you
+switch a paid show to its free version or give it a new link, what you
+have heard goes with it, never to another show that was added at the
+same moment.
+
 **What waits during an account switch is kept.** Listening history,
 played episodes and playback notices that came in while a switch of
 account could not finish yet were lost when the app was closed. They
