@@ -779,7 +779,7 @@ struct PodcastSourceView: View {
         } header: {
             Text("Server Sync")
         } footer: {
-            Text("Mirrors your local subscriptions to Audiobookshelf so they sync across devices. Nothing is deleted; archived shows are reactivated. Runs automatically too.")
+            Text("Mirrors your local subscriptions to Audiobookshelf so they sync across devices. Nothing is deleted; archived shows are reactivated.")
         }
     }
 

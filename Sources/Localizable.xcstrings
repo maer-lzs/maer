@@ -19192,30 +19192,30 @@
         }
       }
     },
-    "Mirrors your local subscriptions to Audiobookshelf so they sync across devices. Nothing is deleted; archived shows are reactivated. Runs automatically too." : {
+    "Mirrors your local subscriptions to Audiobookshelf so they sync across devices. Nothing is deleted; archived shows are reactivated." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Spiegelt deine lokalen Abos auf Audiobookshelf, damit sie geräteübergreifend synchronisieren. Es wird nichts gelöscht; archivierte Sendungen werden reaktiviert. Läuft auch automatisch."
+            "value" : "Spiegelt deine lokalen Abos auf Audiobookshelf, damit sie geräteübergreifend synchronisieren. Es wird nichts gelöscht; archivierte Sendungen werden reaktiviert."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Refleja tus suscripciones locales en Audiobookshelf para que se sincronicen entre dispositivos. No se elimina nada; los programas archivados se reactivan. También se ejecuta automáticamente."
+            "value" : "Refleja tus suscripciones locales en Audiobookshelf para que se sincronicen entre dispositivos. No se elimina nada; los programas archivados se reactivan."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reproduit vos abonnements locaux sur Audiobookshelf pour qu’ils se synchronisent entre appareils. Rien n’est supprimé ; les émissions archivées sont réactivées. S’exécute aussi automatiquement."
+            "value" : "Reproduit vos abonnements locaux sur Audiobookshelf pour qu’ils se synchronisent entre appareils. Rien n’est supprimé ; les émissions archivées sont réactivées."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Replica le tue iscrizioni locali su Audiobookshelf così si sincronizzano tra i dispositivi. Nulla viene eliminato; i programmi archiviati vengono riattivati. Avviene anche in automatico."
+            "value" : "Replica le tue iscrizioni locali su Audiobookshelf così si sincronizzano tra i dispositivi. Nulla viene eliminato; i programmi archiviati vengono riattivati."
           }
         }
       }
