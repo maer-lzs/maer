@@ -113,12 +113,16 @@ struct SourcesWidgetsShowTests {
 
     @Test("a kept reading holds while nothing was written on its connection")
     func aKeptReadingHolds() {
-        let connection = ObjectIdentifier(NSObject())
+        // Both objects live to the end, so their identities differ.
+        let first = NSObject()
+        let second = NSObject()
+        let connection = ObjectIdentifier(first)
         let key = LibraryRowStore.ReadKey(connection: connection, changes: 7)
         #expect(BookQuery.memoHolds(cached: key, now: key), "every query reads the whole library from the disk")
         #expect(!BookQuery.memoHolds(cached: key, now: LibraryRowStore.ReadKey(connection: connection, changes: 8)))
-        #expect(!BookQuery.memoHolds(cached: key, now: LibraryRowStore.ReadKey(connection: ObjectIdentifier(NSObject()), changes: 7)))
+        #expect(!BookQuery.memoHolds(cached: key, now: LibraryRowStore.ReadKey(connection: ObjectIdentifier(second), changes: 7)))
         #expect(!BookQuery.memoHolds(cached: nil, now: key))
+        withExtendedLifetime((first, second)) {}
     }
 
     @Test("two queries read the rows once, a write reads them again")
@@ -133,6 +137,28 @@ struct SourcesWidgetsShowTests {
         let after = await BookQuery.read(rows: store)
         #expect(after?.map(\.id) == ["a", "b", "c"], "a kept reading hides a write")
         #expect(await BookQuery.diskReads(of: store) == 2)
+    }
+
+    /// The kept reading is keyed by the change count of its own connection,
+    /// which counts only that connection's writes. It holds because the
+    /// library file has one writer and the queries run in the app on it:
+    /// the database opens one connection of its own and the catalog one on
+    /// its own file, and the widget does not compile the queries.
+    @Test("the library has one writing connection and the queries run beside it", .needsTheSources, .needsTheProjectFile)
+    func theQueriesShareTheWriter() throws {
+        var opened: [String: Int] = [:]
+        for file in ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]) {
+            let n = FetchAnswerTests.squeezed(file.text).components(separatedBy: "SQLiteConnection(path:").count - 1
+            if n > 0 { opened[file.name] = n }
+        }
+        #expect(opened == ["MaerDatabase.swift": 1, "CatalogRowStore.swift": 1],
+                "another connection writes beside the one the queries key on: \(opened)")
+        let project = try SourceTree.text(SourceTree.root.appendingPathComponent("Maer.xcodeproj/project.pbxproj"))
+        let widget = project.components(separatedBy: "Exceptions for \"Sources\" folder in \"MaerWidgetsExtension\" target").dropFirst().first?
+            .components(separatedBy: "};").first ?? ""
+        #expect(!widget.isEmpty, "the widget's list of sources was not found")
+        #expect(!widget.contains("AppShortcuts.swift") && !widget.contains("Storage/"),
+                "the widget runs the queries or the rows in a process of its own")
     }
 
     private static func item(_ id: String) -> Maer.LibraryItem {
