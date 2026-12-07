@@ -104,8 +104,10 @@ struct CarPlayShowTests {
     func everyPageNamesItsSentence() throws {
         let code = try car()
         let calls = code.components(separatedBy: "pushList(").count - 1 + code.components(separatedBy: "pushRows(").count - 1
-        let named = code.components(separatedBy: "empty: .").count - 1
-        // Each of the two helpers is declared once and hands its page on once.
+        // Each of the two helpers is declared once (`empty page:`) and the
+        // list hands its page on once (`empty: page`); every other call
+        // names the page it pushes.
+        let named = code.components(separatedBy: "empty: ").count - 1 - 1
         #expect(named == calls - 3, "a page is pushed without its empty sentence: \(named) of \(calls - 3)")
         #expect(!code.contains("template.emptyViewTitleVariants = []"), "a filled tab drops its empty sentence")
     }
@@ -135,8 +137,10 @@ struct CarPlayShowTests {
     @Test("a station's picture comes only through the gate", .needsTheSources)
     func theStationPictureKeepsTheGate() throws {
         let code = try car()
+        // The squeezed text has no line breaks: the body ends where the
+        // next function begins.
         let image = code.components(separatedBy: "private func stationImage(_ station: RadioStation) async -> UIImage {").dropFirst().first?
-            .components(separatedBy: "\n    }\n").first ?? ""
+            .components(separatedBy: "private static func isWide").first ?? ""
         #expect(!image.contains("artwork("), "a wide logo loads the icon past the gate")
     }
 
