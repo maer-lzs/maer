@@ -31,9 +31,12 @@ enum CatalogShuffle {
     static let batch = 12
 
     /// How many pages of `pageSize` a total the server reports fills, at
-    /// least one. Pure.
+    /// least one, for any total. Before, `(total + pageSize - 1)` overflowed
+    /// near the end of Int and stopped the app. Pure.
     nonisolated static func pageCount(total: Int, pageSize: Int) -> Int {
-        0
+        guard total > 0, pageSize > 0 else { return 1 }
+        let (whole, rest) = total.quotientAndRemainder(dividingBy: pageSize)
+        return rest == 0 ? whole : whole + 1
     }
 
     /// Deepest page the draw may reach: the whole stock as far as the
@@ -205,7 +208,7 @@ enum CatalogShuffle {
             bookTotals[key] = total
             if (total ?? 0) <= gutenbergPageSize { return CatalogShelfEntries.books(first.books) }
         }
-        let pages = max(1, ((total ?? 0) + gutenbergPageSize - 1) / gutenbergPageSize)
+        let pages = Self.pageCount(total: total ?? 0, pageSize: gutenbergPageSize)
         let books = try await GutenbergClient.audiobooks(languages: codes, page: Int.random(in: 1...pages))
         return CatalogShelfEntries.books(books)
     }
