@@ -137,6 +137,38 @@ struct ProviderShowTests {
         #expect(same.value(forHTTPHeaderField: "Authorization") != nil, "the access stays on its own origin")
     }
 
+    /// Point 26, the decision on it, measured at the wire: the session drops
+    /// `Authorization` at every redirect, its own origin too (measured with
+    /// local servers), so a private feed that redirects on its own server
+    /// arrived there without its access. It comes back on the same origin,
+    /// as on Android, and never goes to another.
+    @Test("point 26: at the wire, a redirect on the feed's own origin carries its access once, to another port none")
+    @MainActor
+    func theAccessFollowsOnlyItsOwnOrigin() async throws {
+        let origin = try HeaderRedirectMeasureTests.RecordingHost(body: Data("<rss/>".utf8), contentType: "application/rss+xml")
+        let other = try HeaderRedirectMeasureTests.RecordingHost(body: Data("<rss/>".utf8), contentType: "application/rss+xml")
+        try await origin.start()
+        try await other.start()
+        defer { origin.stop(); other.stop() }
+        let value = "Basic cHJvYmU6cHJvYmU="
+        for (tag, finalURL, host) in [("home", "http://127.0.0.1:\(origin.port)/final-home.xml", origin),
+                                      ("away", "http://127.0.0.1:\(other.port)/final-away.xml", other)] {
+            origin.redirect(to: try #require(URL(string: finalURL)))
+            var request = URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(origin.port)/start-\(tag)")))
+            request.setValue(value, forHTTPHeaderField: "Authorization")
+            // bearable, because the measured fact is the head the host recorded, not the answer
+            _ = try? await RequestRetryPolicy.fetch(request, once: true)
+            let finals = host.recorded.filter { $0.contains("/final-\(tag).xml") }
+            try #require(!finals.isEmpty, "the redirect target was asked: \(tag)")
+            let carried = finals.map { $0.components(separatedBy: "authorization: \(value.lowercased())").count - 1 }
+            if tag == "home" {
+                #expect(carried.allSatisfy { $0 == 1 }, "the feed's own origin lost its access at the redirect: \(carried)")
+            } else {
+                #expect(carried.allSatisfy { $0 == 0 }, "another origin got the feed's access: \(carried)")
+            }
+        }
+    }
+
     @Test("point 27: a transcript is fetched only over https and read only up to its limit")
     func aTranscriptIsFetchedOnlyWhereItMay() throws {
         #expect(PodcastTranscript.fetchable(try #require(URL(string: "https://cdn.example/t.vtt"))))
