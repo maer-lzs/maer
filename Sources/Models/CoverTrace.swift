@@ -56,9 +56,13 @@ nonisolated enum CoverTrace {
         return "COVER pot=\(pot.rawValue) outcome=\(outcome.rawValue) attempt=\(attempt)\(size) \(address(url))"
     }
 
-    /// Host and path of an address, the query dropped.
+    /// Host and path of an address, the query dropped. An address that
+    /// carries access (a private feed's token in its path) keeps only its
+    /// host: the line is public.
     static func address(_ url: URL) -> String {
-        (url.host ?? "-") + url.path
+        let host = url.host ?? "-"
+        if PodcastFeedAddress.carriesAccess(url.absoluteString) { return host + "/…" }
+        return host + url.path
     }
 
     /// How often each address has been asked this session. A plain tally,

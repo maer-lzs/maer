@@ -636,7 +636,9 @@ nonisolated enum FreeCatalog {
         // Years arrive as "1945", sometimes as "1945-06-01". Take the leading
         // four digits, and treat anything else as no year rather than guessing.
         let digits = raw.prefix(4)
-        guard digits.count == 4, let value = Int(digits) else { return .unknown }
+        // A year below 1000 ("0000" for none) is no year, as in
+        // `recordingIsPublicDomain`; it fell into `..<1923` before.
+        guard digits.count == 4, let value = Int(digits), value >= 1000 else { return .unknown }
         return usTermExpired(year: value, currentYear: currentYear)
             ? .publicDomain : .termsApply(year: String(digits))
     }

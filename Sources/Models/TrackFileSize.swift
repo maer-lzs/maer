@@ -67,11 +67,35 @@ nonisolated enum TrackFileSize {
         let named = answerTotal ?? answerLength
         guard named > 0 else { return (nil, .noLength) }
         guard named == claim.size, let answerType,
-              answerType.lowercased() == claim.contentType.lowercased() else {
+              sameType(answerType, claim.contentType) else {
             return (nil, .transcoded)
         }
         return (claim.size, nil)
     }
+
+    /// Whether two content types name one kind of file: case and
+    /// parameters aside, and the other names servers use for the same type
+    /// (`audio/mp3` for `audio/mpeg`). Before, only case was aside, and the
+    /// same file under its other name counted as transcoded, with no size to
+    /// hold a short download to.
+    static func sameType(_ a: String, _ b: String) -> Bool {
+        canonicalType(a) == canonicalType(b)
+    }
+
+    static func canonicalType(_ raw: String) -> String {
+        let bare = raw.split(separator: ";").first.map(String.init) ?? raw
+        let type = bare.trimmingCharacters(in: .whitespaces).lowercased()
+        return typeAliases[type] ?? type
+    }
+
+    /// The other names of a type, each to the name it stands for.
+    static let typeAliases: [String: String] = [
+        "audio/mp3": "audio/mpeg", "audio/mpeg3": "audio/mpeg", "audio/x-mpeg": "audio/mpeg",
+        "audio/x-mp3": "audio/mpeg", "audio/x-mpeg-3": "audio/mpeg",
+        "audio/x-m4a": "audio/mp4", "audio/m4a": "audio/mp4", "audio/x-m4b": "audio/mp4", "audio/m4b": "audio/mp4",
+        "audio/x-flac": "audio/flac", "audio/x-wav": "audio/wav", "audio/wave": "audio/wav", "audio/vnd.wave": "audio/wav",
+        "audio/x-aac": "audio/aac", "audio/x-ogg": "audio/ogg", "application/ogg": "audio/ogg",
+    ]
 
     /// The whole size a partial answer names in `Content-Range`
     /// (`bytes 0-99/1234` → 1234); nil without one or for `*`.

@@ -64,6 +64,10 @@ nonisolated enum PodcastFeedBlock {
             let body = channel[open.upperBound..<tagEnd.lowerBound]
             searchStart = tagEnd.upperBound
             if body.range(of: "platform", options: .caseInsensitive) != nil { continue }
+            // `id` binds the block to one service as `platform` does
+            // (`<podcast:block id="spotify">yes</podcast:block>`); the whole
+            // name, so a longer attribute that ends in it does not count.
+            if body.contains(#/(?i)(^|\s)id\s*=/#) { continue }
             if attribute("value", in: body)?.lowercased() == "yes" { return true }
             // The element form `<podcast:block>yes</podcast:block>` occurs too.
             if elementSaysYes(in: channel[open.lowerBound...], tag: "podcast:block") { return true }

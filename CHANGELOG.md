@@ -44,6 +44,15 @@ listening state of another app that has none either. A recent search
 that began like a name of the app's test data is no longer removed on
 all your devices.
 
+**Small things that showed or did the wrong thing.** A podcast that
+blocks only one directory is no longer treated as private. A recording
+without a real year no longer counts as free of rights. A song saved as
+MP3 is no longer taken for a converted file when the server names the
+type differently. With LibriVox switched off, the app no longer loads
+its catalogue at start. A chapter without an end is left out. Lyrics,
+server extensions and error messages from a Subsonic server still load
+when one entry has an unexpected form.
+
 **Wikimedia off means off for artist pictures too.** With Wikidata and
 Wikimedia Commons turned off under network services, artist pictures
 still asked Wikidata. They now look nowhere while the source is off.
