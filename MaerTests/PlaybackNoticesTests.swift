@@ -234,6 +234,27 @@ struct PlaybackNoticesTests {
         #expect(NoticeLogEntry.trimmed(Array(many), now: now).count == NoticeLogEntry.limit)
     }
 
+    /// A later build writes a kind this one does not know. The log is one
+    /// document of lines; one line that does not read is that line, not
+    /// the whole log.
+    @Test("a line of an unknown kind drops alone, the lines around it stay")
+    func aLineOfAnUnknownKindDropsAlone() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("notices-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let at = Date().timeIntervalSince1970 - 60
+        func line(_ kind: String, _ title: String) -> String {
+            #"{"id":"\#(UUID().uuidString)","at":\#(at),"kind":"\#(kind)","label":"L","icon":"i","title":"\#(title)"}"#
+        }
+        let document = "[" + [line("conflict", "A"), line("fromALaterBuild", "B"), line("saved", "C")].joined(separator: ",") + "]"
+        try Data(document.utf8).write(to: folder.appendingPathComponent(PlaybackNotices.documentName))
+
+        let notices = PlaybackNotices(ablage: Ablage(directory: folder))
+
+        #expect(notices.log.map(\.kind) == [.conflict, .saved], "one unknown line took the log: \(notices.log.map(\.kind))")
+        #expect(notices.log.map(\.title) == ["A", "C"])
+    }
+
     @Test("every start of playback drops the halt error, also from the lock screen and headphones")
     func everyStartLetsTheStoppingErrorFall() throws {
         let id = "rss:notice-start:\(UUID().uuidString)"
