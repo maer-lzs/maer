@@ -64,7 +64,8 @@ struct StorageTwinsTests {
         let body = rows[finish.upperBound...].prefix(500)
         #expect(!body.contains("dictionaryRepresentation()") && !body.contains("removeObject("),
                 "the finished move clears the defaults on the main thread")
-        #expect(body.contains("Task.detached"), "the finished move does not leave the main thread")
+        #expect(body.contains("Self.clearOffMain(") && rows.contains("@concurrent private nonisolated static func clearOffMain("),
+                "the finished move does not leave the main thread")
     }
 }
 #endif
