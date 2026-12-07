@@ -63,8 +63,11 @@ struct RestCostTwinsTests {
         let follows = sources.filter { $0.1.contains("CarrierWay.mustChange(") }.map(\.0).sorted()
         #expect(follows.count == 1, "the follow of the carriers stands more than once: \(follows)")
         let carriers = try FetchAnswerTests.squeezedSource("Sources/Networking/MaerSyncCarriers.swift")
-        let twins = ["func writePlaylists(", "func flushPlaylists(", "func sendPlaylists(", "func takePlaylists(",
-                     "func writeChoices(", "func flushChoices(", "func sendChoices(", "func takeChoices("]
+        // The entry points `writePlaylists` and `writeChoices` stay, one line
+        // each onto the shared path, like `writeClaim` for the families per
+        // device; the twins are the paths behind them.
+        let twins = ["func flushPlaylists(", "func sendPlaylists(", "func takePlaylists(",
+                     "func flushChoices(", "func sendChoices(", "func takeChoices("]
             .filter { carriers.contains($0) }
         #expect(twins.isEmpty, "the playlists and the choices keep their own path: \(twins)")
     }
