@@ -103,13 +103,38 @@ struct CarPlayShowTests {
     @Test("every page the car shows names its empty sentence, and a filled tab keeps it", .needsTheSources)
     func everyPageNamesItsSentence() throws {
         let code = try car()
-        let calls = code.components(separatedBy: "pushList(").count - 1 + code.components(separatedBy: "pushRows(").count - 1
-        // Each of the two helpers is declared once (`empty page:`) and the
-        // list hands its page on once (`empty: page`); every other call
-        // names the page it pushes.
-        let named = code.components(separatedBy: "empty: ").count - 1 - 1
-        #expect(named == calls - 3, "a page is pushed without its empty sentence: \(named) of \(calls - 3)")
+        let calls = Self.calls(of: ["pushList(", "pushRows("], in: code)
+        #expect(!calls.isEmpty, "no page call found: the witness reads another form")
+        let silent = calls.filter { !$0.contains("empty:") }
+        #expect(silent.isEmpty, "a page is pushed without its empty sentence: \(silent)")
         #expect(!code.contains("template.emptyViewTitleVariants = []"), "a filled tab drops its empty sentence")
+    }
+
+    /// The argument lists of every call of `names` in `code`, each up to its
+    /// matching parenthesis; a declaration (`func name(`) is no call.
+    static func calls(of names: [String], in code: String) -> [String] {
+        var found: [String] = []
+        for name in names {
+            var rest = code[...]
+            while let range = rest.range(of: name) {
+                let before = rest[..<range.lowerBound].suffix(5)
+                var depth = 1
+                var end = range.upperBound
+                while end < rest.endIndex, depth > 0 {
+                    if rest[end] == "(" { depth += 1 } else if rest[end] == ")" { depth -= 1 }
+                    end = rest.index(after: end)
+                }
+                if before != "func " { found.append(String(rest[range.upperBound..<end])) }
+                rest = rest[end...]
+            }
+        }
+        return found
+    }
+
+    @Test("the reader of the page calls takes calls, leaves declarations and reads to the matching parenthesis")
+    func theCallReaderReadsCalls() {
+        let code = "private func pushRows(_ a: Int, empty page: Page) { } pushRows(a, b(c), empty: .x) pushList(t, f(g(h)))"
+        #expect(Self.calls(of: ["pushList(", "pushRows("], in: code) == ["t, f(g(h)))", "a, b(c), empty: .x)"])
     }
 
     // MARK: The limits of a list
