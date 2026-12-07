@@ -65,10 +65,12 @@ struct HandOverHoldTests {
         for (name, text) in ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]) where name != "HandOverHold.swift" {
             let code = SyncContractFenceTests.stripped(text)
             if Self.ownHolds(in: code) > 0 { own.append(name) }
-            if code.contains("HandOverHold<") { taking.append(name) }
+            // The two logs in rows take the hold through their one hand-over.
+            if code.contains("HandOverHold<") || code.contains("ShelfLogOwner<") { taking.append(name) }
         }
         #expect(own.isEmpty, "a log keeps its own held hand-over again: \(own)")
-        #expect(Set(taking).isSuperset(of: ["PodcastListenLog.swift", "PlaybackNotices.swift", "ListenHistory.swift"]),
+        #expect(Set(taking).isSuperset(of: ["PodcastListenLog.swift", "PlaybackNotices.swift", "ListenHistory.swift",
+                                            "ShelfLogOwner.swift"]),
                 "a log that follows the account does not take the one hold: \(taking.sorted())")
         let caught = Self.ownHolds(in: """
             private var held: (scope: String, previous: String?)?

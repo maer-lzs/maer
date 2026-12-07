@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**What waits during an account switch is kept.** Listening history,
+played episodes and playback notices that came in while a switch of
+account could not finish yet were lost when the app was closed. They
+now wait on the device and land with their account at the next start.
+Listening totals, positions and subscriptions that could not be written
+at once are written with the next save instead of being dropped.
+
 **New episodes are announced even with an older date.** A new episode
 whose date lay before the newest one you had seen never got a
 notification. Mär now remembers which episodes a show carried, so every

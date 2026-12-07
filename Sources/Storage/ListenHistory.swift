@@ -59,18 +59,14 @@ final class ListenHistory {
     /// in a database file of its own.
     private let keeper: RowKeeper<Entry>
     private let database: MaerDatabase
-    /// Hands the history to the account that holds the device's stock.
-    private let follower: ShelfFollower?
     /// The account signed in now; a witness hands in its own.
-    private let identity: () -> String?
-    /// A hand-over that could not happen (rows unread, a rest not laid),
-    /// tried again before every entry and at every change of way, and the
-    /// entries taken meanwhile, written once the history belongs to the
-    /// account they were heard under. Kept on the disk beside the rests
-    /// (`heldNotes`) and made again from there at the next start; before,
-    /// it lived in memory only and went with the process.
-    private var hold = HandOverHold<HeldNote>()
-    private var heldNotes: HeldNotes<HeldNote>?
+    let identity: () -> String?
+    /// Hands the history to the account that holds the device's stock, by
+    /// the one hand-over of the logs (`ShelfLogOwner`): a hand-over that
+    /// could not happen holds, and the entries taken meanwhile wait on the
+    /// disk for the account they were heard under.
+    let shelfOwner: ShelfLogOwner<Entry, HeldNote>
+    typealias Resting = ShelfLogOwner<Entry, HeldNote>.Resting
     nonisolated static let shelfFamily = "listen-history"
 
     /// What waits for a held hand-over: the call, as data.
@@ -83,20 +79,18 @@ final class ListenHistory {
         self.database = database
         self.identity = identity
         keeper = RowKeeper(database: database, table: .listenHistory, label: "HISTORY", logsSaves: true)
-        let follower = database.restingShelf.map { ShelfFollower(family: Self.shelfFamily, shelf: $0, label: "HISTORY") }
-        self.follower = follower
-        heldNotes = database.restingShelf.map { HeldNotes(directory: $0.directory, family: Self.shelfFamily) }
-        if let kept = heldNotes?.restore(), kept != .init() {
-            hold = HandOverHold(kept: kept)
-            Logger.library.notice("HISTORY hold read back waiting=\(kept.waiting.count) held=\(kept.target != nil)")
-        }
+        shelfOwner = ShelfLogOwner(family: Self.shelfFamily, label: "HISTORY", logger: .library, one: "entry",
+                                   many: "entries", keeper: keeper, database: database)
         // Rows read after a failed start join by the history's own rule: a
         // tombstone yields only to a newer hearing (`merged`).
         keeper.adopt = { [weak self] read in
             guard let self else { return }
             self.entries = Self.adopted(read: read.mapValues(Self.readable), run: self.entries)
         }
-        keeper.mark = { [weak follower] in follower?.mark() }
+        shelfOwner.entries = { [weak self] in self?.entries ?? [:] }
+        shelfOwner.setEntries = { [weak self] in self?.entries = $0 }
+        shelfOwner.loadIfNeeded = { [weak self] in self?.loadIfNeeded() }
+        shelfOwner.release = { [weak self] notes in notes.forEach { self?.run($0) } }
     }
 
     // MARK: - The rules (pure)
@@ -233,54 +227,7 @@ final class ListenHistory {
         }
     }
 
-    // MARK: - Owner (the history follows the account like every family)
-
-    /// What rests for an account: its entries, and its rows this build
-    /// cannot decode, as stored, so they come back unread.
-    nonisolated struct Resting: Codable, Equatable {
-        var entries: [String: Entry]
-        var unread: [String: Data]? = nil
-    }
-
-    /// The rows are being written; their unread part is read after.
-    private struct RowsStillWriting: Error {}
-
-    /// The rows this build cannot decode, as stored; nil when there are
-    /// none. Throws when the read fails, so a hand-over holds.
-    private func undecodedRows() throws -> [String: Data]? {
-        guard keeper.startIncomplete else { return nil }
-        // Read after the chain, never beside it: a hand-over right after a
-        // replacement would see the rows before its write landed.
-        guard keeper.mayReadBesideTheChain else {
-            Logger.library.notice("HISTORY owner held: a write of the rows is on its way")
-            throw RowsStillWriting()
-        }
-        let rows = try keeper.undecodedNow()
-        return rows.isEmpty ? nil : rows
-    }
-
-    /// Hands the history to `scope` by the shelf's one rule
-    /// (`RestingShelf.handOver`). False while the hand-over cannot happen;
-    /// it is then tried again before the next entry, and entries wait for it.
-    @discardableResult
-    func follow(owner scope: String, previous: String? = nil) -> Bool {
-        guard handOver(to: scope, previous: previous) else {
-            hold.hold(scope: scope, previous: previous)
-            keepHold()
-            return false
-        }
-        let (waited, elsewhere) = hold.handedOver(to: scope)
-        if elsewhere > 0 {
-            Logger.library.notice("HISTORY entries wait for another account count=\(elsewhere) handedTo=\(scope, privacy: .private(mask: .hash))")
-        }
-        if !waited.isEmpty {
-            Logger.library.notice("HISTORY entries written after the hand-over count=\(waited.count)")
-            waited.forEach(run)
-        }
-        // After the entries are in the memory and their write is queued.
-        keepHold()
-        return true
-    }
+    // MARK: - Owner (the history follows the account like every family, `shelfOwner`)
 
     /// A held call, run now.
     private func run(_ note: HeldNote) {
@@ -292,78 +239,13 @@ final class ListenHistory {
         }
     }
 
-    /// The hold as it stands now, on the disk (`HeldNotes.keep`).
-    private func keepHold() {
-        heldNotes?.keep(hold.kept, label: "HISTORY")
-    }
-
-    private func handOver(to scope: String, previous: String?) -> Bool {
-        guard let follower else { return true }
-        loadIfNeeded()
-        // Rows the start could not read are read again first.
-        _ = keeper.readAgainNow()
-        let rested = entries.count
-        guard let step = follower.follow(
-            to: scope, previous: previous, unread: keeper.startReadFailed, landing: .marked,
-            landed: { [database] name in
-                try OwnerMark.stands(family: Self.shelfFamily, replacement: name, database: database)
-            },
-            current: {
-                let unread = try undecodedRows()
-                Logger.library.notice("HISTORY owner rest taken at=\(Date().timeIntervalSince1970, privacy: .public) entries=\(self.entries.count) unread=\(unread?.count ?? 0)")
-                return Resting(entries: entries, unread: unread)
-            },
-            replace: { rest, _, _ in try replace(with: rest) }) else { return false }
-        switch step {
-        case .kept: return true
-        case .first: Logger.library.notice("HISTORY owner first entries=\(rested)")
-        case .unread: Logger.library.notice("HISTORY owner held: rows unread")
-        case .moved: Logger.library.notice("HISTORY owner moved rested=\(rested) entries=\(self.entries.count)")
-        }
-        return step != .unread
-    }
-
-    /// The entries of the new owner replace the ones here, in the same
-    /// transaction as the mark.
-    private func replace(with incoming: Resting?) throws {
-        // What can throw comes first: a replacement that throws touches nothing.
-        let leaving = try undecodedRows() ?? [:]
-        entries = incoming?.entries ?? [:]
-        let carried = keeper.carriedRows(leaving: leaving, coming: incoming?.unread ?? [:], kept: Set(entries.keys))
-        keeper.write(emptying: .allowed, also: carried) { [weak self] in self?.entries }
-        if !(incoming?.unread ?? [:]).isEmpty { keeper.noteRowsNotRead() }
-    }
-
-    /// At start: the history follows the account signed in now, against
-    /// the device's stock owner; signed out, it stays with the stock.
-    func followAtStart() {
-        guard let scope = identity() else { return }
-        follow(owner: scope, previous: StockOwner.owner(in: .standard))
-    }
-
-    /// A held hand-over, tried again.
-    private func followIfHeld() {
-        guard let target = hold.target else { return }
-        follow(owner: target.scope, previous: target.previous)
-    }
-
-    /// Whether an entry waits for a held hand-over: tried again first;
-    /// while it still holds, the entry is kept for after it.
-    private func waitsForHandOver(_ entry: HeldNote) -> Bool {
-        followIfHeld()
-        guard hold.keep(entry) else { return false }
-        keepHold()
-        Logger.library.notice("HISTORY entry waits for the hand-over waiting=\(self.hold.waiting.count)")
-        return true
-    }
-
     // MARK: - Recording
 
     /// A hearing of `id` at `at` (epoch ms): its one entry takes the time
     /// and moves to the top; a tombstone yields only to a newer hearing.
     func noteHeard(id: String, family: Family, title: String, subtitle: String,
                    at: Double = Date().timeIntervalSince1970 * 1000) {
-        if waitsForHandOver(.heard(id: id, family: family, title: title, subtitle: subtitle, at: at)) { return }
+        if shelfOwner.waits(.heard(id: id, family: family, title: title, subtitle: subtitle, at: at)) { return }
         loadIfNeeded()
         let heard = Entry(id: id, family: family, title: title, subtitle: subtitle, heardAt: at)
         let next = entries[id].map { Self.merged(read: $0, run: heard) } ?? heard
@@ -376,7 +258,7 @@ final class ListenHistory {
     /// "Finished" taken back: the entry stays, flagged, and leaves the page
     /// until a newer hearing.
     func markUnheard(id: String, at: Double = Date().timeIntervalSince1970 * 1000) {
-        if waitsForHandOver(.unheard(id: id, at: at)) { return }
+        if shelfOwner.waits(.unheard(id: id, at: at)) { return }
         loadIfNeeded()
         guard var entry = entries[id] else { return }
         entry.unheardAt = max(entry.unheardAt ?? 0, at)
@@ -462,18 +344,7 @@ final class ListenHistory {
     }
 }
 
-extension ListenHistory: AccessFollower {
+/// The account calls come from the one hand-over of the logs (`ShelfLog`).
+extension ListenHistory: ShelfLog {
     var followerName: String { "listen-history" }
-
-    /// The history follows a change of account at the moment of the change.
-    func followOwner(previous: String?) {
-        guard let scope = identity() else { return }
-        follow(owner: scope, previous: previous)
-    }
-
-    /// No carrier: the history stays on this device. A held hand-over is
-    /// tried again at every change of way, besides before the next entry.
-    func followAccess(signedIn: Bool, identityChanged: Bool, by caller: String) {
-        followIfHeld()
-    }
 }
