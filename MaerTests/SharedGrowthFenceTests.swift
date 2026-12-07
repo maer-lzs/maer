@@ -103,7 +103,7 @@ struct SharedGrowthFenceTests {
     /// Gutenberg row, like the classical page.
     /// 387: Start and the page behind "Listen Again" no longer build the
     /// row; they read the one row of `SharedRows`, which the car reads too.
-    nonisolated static let stock = 387
+    nonisolated static let stock = 386
 
     /// The same count over all of `Sources`, measured 747 (the car's Up Next
     /// lists the rest of what was started behind the orders, one grip on the
@@ -260,7 +260,7 @@ struct SharedGrowthFenceTests {
     /// at every session start is gone, and with it two reaches.
     /// 802: the rating prompt reads the days in use from the listening
     /// stock once, when it is due and asked (`ReviewPromptBook.asksNow`).
-    nonisolated static let sourcesStock = 802
+    nonisolated static let sourcesStock = 801
 
     /// A line that names `.shared` as the browser session of the system's
     /// sign-in window (`preferredBrowserSession: .shared`) chooses a policy,
