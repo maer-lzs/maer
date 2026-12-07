@@ -39,6 +39,15 @@ to its end can now lead to the occasional request to rate Mär, like a
 book from your server or a podcast episode. Music from the catalogs does
 not.
 
+**Private feeds can go to Audiobookshelf if you want.** The button that
+puts your subscriptions on Audiobookshelf left private and premium feeds
+out without saying so. It now says how many it left out, and a new
+switch, off by default and set per server, also transfers the feeds
+whose key is in their address. The page says that the key is then on
+the server for every user of the library to see. Feeds that need a
+username and password stay on your device, because Audiobookshelf
+cannot sign in to them.
+
 **New episodes are announced even with an older date.** A new episode
 whose date lay before the newest one you had seen never got a
 notification. Mär now remembers which episodes a show carried, so every
