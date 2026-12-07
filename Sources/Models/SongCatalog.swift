@@ -49,14 +49,21 @@ nonisolated enum SongCatalogRule {
     /// Whether a fetched list takes the place of the one held: `fetched`
     /// songs came back, the server counts `serverCount` (nil when it did
     /// not say).
+    /// A list that holds less than the server counts, beyond one in a
+    /// hundred, broke off early (a page came back short) and does not
+    /// replace the held one. The hundredth allows for songs the count holds
+    /// and the search does not give. Before, any list replaced the held one.
     static func replaces(fetched: Int, serverCount: Int?) -> Bool {
-        true
+        guard let serverCount, serverCount > 0 else { return true }
+        return fetched * 100 >= serverCount * 99
     }
 
     /// Whether a list fetched for the server named `fetchedFor` lands while
-    /// the provider's server is named `current`.
+    /// the provider's server is named `current`: only under its own server.
+    /// Before, a list fetched before a change of server landed under the
+    /// new one's name.
     static func lands(fetchedFor: String, current: String) -> Bool {
-        true
+        fetchedFor == current
     }
 
     /// How old a whole list may get before it is loaded whole again. The

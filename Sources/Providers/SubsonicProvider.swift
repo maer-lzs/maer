@@ -766,6 +766,10 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     private var songCatalogKept: SongCatalog?
     private var songCatalogName: String?
     private var songCatalogCheckedAt: Date?
+    /// The fetch of the list that runs, by its server's name: a second call
+    /// for the same server awaits it instead of fetching beside it.
+    private var songCatalogRunning: (run: Int, name: String, task: Task<SongCatalog, Error>)?
+    private var songCatalogRuns = 0
     private var sortedSongs: [MusicSortOption: [MusicTopSong]] = [:]
 
     nonisolated static func songCatalogName(for client: SubsonicClient) -> String {
@@ -849,7 +853,21 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         }
     }
 
+    /// The list for `client`'s server; a fetch for the same server that runs
+    /// already is awaited. Before, two calls fetched side by side and the
+    /// later overwrote the list.
     private func songCatalog(client: SubsonicClient, opening: Bool) async throws -> SongCatalog {
+        let name = Self.songCatalogName(for: client)
+        if let running = songCatalogRunning, running.name == name { return try await running.task.value }
+        songCatalogRuns += 1
+        let run = songCatalogRuns
+        let task = Task { try await self.songCatalogNow(client: client, opening: opening) }
+        songCatalogRunning = (run, name, task)
+        defer { if songCatalogRunning?.run == run { songCatalogRunning = nil } }
+        return try await task.value
+    }
+
+    private func songCatalogNow(client: SubsonicClient, opening: Bool) async throws -> SongCatalog {
         let name = Self.songCatalogName(for: client)
         if name != songCatalogName {
             songCatalogName = name
@@ -888,6 +906,19 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             // one the failure goes to the page as a sentence.
             if let kept = songCatalogKept { return kept }
             throw error
+        }
+        // A list fetched before the server changed is its caller's answer
+        // and lands nowhere.
+        guard SongCatalogRule.lands(fetchedFor: name, current: songCatalogName ?? "") else {
+            Logger.music.notice("SONGS list of a former server not kept entries=\(next.entries.count)")
+            return next
+        }
+        // A whole list shorter than the server counts broke off early: the
+        // held one stays.
+        if case .whole = step, let kept = songCatalogKept,
+           !SongCatalogRule.replaces(fetched: next.entries.count, serverCount: status?.count) {
+            Logger.music.notice("SONGS whole list short, kept entries=\(next.entries.count) serverCount=\(status?.count ?? -1) kept=\(kept.entries.count)")
+            return kept
         }
         songCatalogCheckedAt = Date()
         if next != songCatalogKept {
