@@ -33,6 +33,12 @@ now wait on the device and land with their account at the next start.
 Listening totals, positions and subscriptions that could not be written
 at once are written with the next save instead of being dropped.
 
+**Audiobooks from the free catalogs count for the rating request.** An
+audiobook from LibriVox, Project Gutenberg or the Internet Archive heard
+to its end can now lead to the occasional request to rate Mär, like a
+book from your server or a podcast episode. Music from the catalogs does
+not.
+
 **New episodes are announced even with an older date.** A new episode
 whose date lay before the newest one you had seen never got a
 notification. Mär now remembers which episodes a show carried, so every
