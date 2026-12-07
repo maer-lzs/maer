@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+**Radio logos stay put.** A station logo was sometimes looked up again,
+and replaced, just because you scrolled past its tile quickly. Only a
+logo that really fails to load counts now. Stations whose home page is
+not in unicode text find their icon too.
+
+**Albums across several music folders page correctly.** With a Subsonic
+or Navidrome server that feeds the music tab from more than one folder,
+a page of albums held too many entries, out of order, and paging skipped
+some. Each page is now one page of all folders together, in order.
+
+**The nightly podcast refresh keeps going.** When a background refresh
+was ended before it finished, no next one was planned until you opened
+the app. The next refresh is now planned first.
+
 **No crash from a number that cannot be counted.** Mär no longer closes
 when an import, a podcast, a server or the listening totals in iCloud
 send a length, a position or a count that is endless, undefined or too
