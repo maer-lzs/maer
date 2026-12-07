@@ -112,7 +112,9 @@ nonisolated enum PodcastTranscript {
         var total = seconds
         if parts.count >= 2, let minutes = Double(parts[parts.count - 2]) { total += minutes * 60 }
         if parts.count == 3, let hours = Double(parts[0]) { total += hours * 3600 }
-        return total
+        // A mark that is endless or no number is none; before, it became a
+        // line's start.
+        return total.isFinite ? total : nil
     }
 
     static func stripTags(_ line: String) -> String {
