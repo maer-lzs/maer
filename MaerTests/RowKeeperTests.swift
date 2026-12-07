@@ -107,7 +107,8 @@ struct RowKeeperTests {
         #expect(found.contains("RowKeeper.swift"), "the fence read the sources")
         #expect(found == Set(Self.openers.keys), "an opener of the connection nobody waits for, or a named one gone: \(found.symmetricDifference(Set(Self.openers.keys)).sorted())")
         #expect(codeOf["RowChain.swift"]?.contains("RowKeepers.register(owner: self)") == true, "a row chain no longer registers")
-        #expect(codeOf["ListeningStats.swift"]?.contains("RowKeepers.register(owner: self)") == true, "the totals no longer register")
+        // The totals write on a row chain, which registers itself.
+        #expect(codeOf["ListeningStats.swift"]?.contains("RowChain<ListeningStatsData>(label:") == true, "the totals no longer write on a registered chain")
         let keepers = try #require(codeOf["RowKeeper.swift"])
         let awaitAll = try #require(keepers.range(of: "static func awaitAll()").map { String(keepers[$0.upperBound...].prefix(500)) })
         #expect(awaitAll.contains("StandMirror.shared.awaitPendingWrites()"), "the stand rows are no longer waited on")
