@@ -642,12 +642,9 @@ final class ListeningStatsStore: ObservableObject {
     /// The carrier the access of this moment asks for, when it travels
     /// another way than the held one; see `PodcastCloudSync.follow`.
     func follow(_ next: @autoclosure () -> any StatsCarrier, signedIn: Bool, identityChanged: Bool = false, by caller: String) {
-        guard CarrierWay.mustChange(holdsService: CarrierWay.isService(carrierName: carrier.name),
-                                    signedIn: signedIn, identityChanged: identityChanged) else { return }
-        carrier.stop()
-        CarrierRefreshers.unregister(carrier)
-        carrier = next()
-        generation.advance()
+        let held = carrier
+        guard CarrierFollow.change(&carrier, to: next, name: held.name, stop: { held.stop() },
+                                   generation: &generation, signedIn: signedIn, identityChanged: identityChanged) else { return }
         guard didStart else { return }
         startCarrier(by: caller)
     }

@@ -197,12 +197,9 @@ final class UserChoiceCloudSync {
     /// subscriptions and the known servers are choices, so they arrive with
     /// the first reconcile over the new carrier.
     func follow(_ next: @autoclosure () -> any ChoiceCarrier, signedIn: Bool, identityChanged: Bool = false, by caller: String) {
-        guard CarrierWay.mustChange(holdsService: CarrierWay.isService(carrierName: carrier.name),
-                                    signedIn: signedIn, identityChanged: identityChanged) else { return }
-        carrier.stop()
-        CarrierRefreshers.unregister(carrier)
-        carrier = next()
-        generation.advance()
+        let held = carrier
+        guard CarrierFollow.change(&carrier, to: next, name: held.name, stop: { held.stop() },
+                                   generation: &generation, signedIn: signedIn, identityChanged: identityChanged) else { return }
         guard didStart else { return }
         startCarrier(by: caller)
         reconcile()
