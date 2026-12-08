@@ -154,12 +154,15 @@ final class PlaylistPresenter: ObservableObject {
 
     /// What the sheet does once the playlist was created: whether it
     /// closes, and the sentence the place that showed it says.
+    /// The playlist stands either way, so the sheet always closes: open, a
+    /// second tap made a second list of the same name.
     nonisolated static func afterCreate(added: Bool) -> (closes: Bool, sentence: String?) {
-        (added, nil)
+        (true, added ? nil : String(localized: "Playlist created, but the title was not added."))
     }
 
     /// Create in the chosen world and put the carried entries in. Returns
-    /// false when the server refused. The caller then keeps the form open.
+    /// false when the playlist could not be created; the caller then keeps
+    /// the form open. Once it stands, the form closes (`afterCreate`).
     func create(name rawName: String, place: PlaylistPlace, server: MusicSourceRule.Server?,
                 ids: [String], titles: [String: String]) async -> Bool {
         let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -188,7 +191,12 @@ final class PlaylistPresenter: ObservableObject {
             // only after the next sync.
             music.librarySynced.send()
             guard !ids.isEmpty else { return true }
-            return await addToServer(ids, playlistItemId: playlistItemId)
+            let added = await addToServer(ids, playlistItemId: playlistItemId)
+            let after = Self.afterCreate(added: added)
+            // The add's own sentence gives way to the one that says the
+            // playlist stands.
+            if let sentence = after.sentence { message = sentence }
+            return after.closes
         }
     }
 

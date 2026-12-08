@@ -91,7 +91,7 @@ struct BookmarkQueueTests {
             .filter { $0.pathExtension == "swift" }
             .filter { file in
                 let text = (try? SourceTree.text(file)) ?? ""
-                return text.contains("BookmarkQueue.shared.onRefused = {") && text.contains(".bookmarksRefused(titles:")
+                return text.contains(".onRefused = {") && text.contains(".bookmarksRefused(titles:")
             }
         #expect(wired.count == 1, "the refusals reach Notices in \(wired.count) places")
     }

@@ -246,9 +246,13 @@ nonisolated enum NoticeRule {
         switch kind {
         case .saved, .queued, .offline:
             return Answer(pops: false, holdsUntilPlay: false, isError: false)
+        case .bookmarkRefused:
+            // Said once per refusal under Notices; it is about a bookmark,
+            // not about what plays now, so no pill over playback.
+            return Answer(pops: false, holdsUntilPlay: false, isError: false)
         case .serverAdopted, .localUsed:
             return Answer(pops: true, holdsUntilPlay: false, isError: false)
-        case .conflict, .downloadUnreadable, .syncFailed, .openFailed, .bookmarkRefused:
+        case .conflict, .downloadUnreadable, .syncFailed, .openFailed:
             return Answer(pops: true, holdsUntilPlay: false, isError: true)
         case .trackFailed, .streamFailed, .loadFailed, .downloadUnreadableOffline, .cannotPlay:
             return Answer(pops: true, holdsUntilPlay: true, isError: true)
@@ -339,5 +343,34 @@ nonisolated struct NoticeLogEntry: Codable, Equatable, Sendable, Identifiable {
 
     static func trimmed(_ entries: [NoticeLogEntry], now: Double) -> [NoticeLogEntry] {
         Array(entries.filter { now - $0.at <= maxAge }.suffix(limit))
+    }
+}
+
+/// The notice log as it lies on disk, read line by line: a line this build
+/// cannot read (a kind a later build wrote) drops alone, the lines around it
+/// stay. Before, one such line made the whole document unreadable, and the
+/// log started empty. The dropped line is not carried on for a later build,
+/// as other stores carry what they cannot read: the log stays on this
+/// device (its document is in no carrier), so no other device loses a
+/// line, and it keeps a week at most.
+nonisolated struct NoticeLogLines: Decodable, Sendable {
+    let lines: [NoticeLogEntry]
+
+    init(from decoder: Decoder) throws {
+        var list = try decoder.unkeyedContainer()
+        var read: [NoticeLogEntry] = []
+        while !list.isAtEnd {
+            if let line = try list.decode(KeptLine.self).line { read.append(line) }
+        }
+        lines = read
+    }
+
+    /// One line, or none when it does not read in this build.
+    private struct KeptLine: Decodable {
+        let line: NoticeLogEntry?
+        init(from decoder: Decoder) throws {
+            // bearable, because a line of another form is one line, not the log
+            line = try? NoticeLogEntry(from: decoder)
+        }
     }
 }

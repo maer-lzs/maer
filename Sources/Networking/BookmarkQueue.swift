@@ -33,7 +33,7 @@ final class BookmarkQueue {
     var history: any SyncHistoryStoring = SyncHistoryStore.shared
     /// Hears the operations a run refused for good and kept; the session
     /// lays them into the notices, a witness hands in its own.
-    var onRefused: (([Operation]) -> Void)?
+    var onRefused: (@MainActor ([Operation]) -> Void)?
 
     /// The operations the server refused for good, kept on this device.
     /// Read by the rule of unreadable stores: an unreadable list is kept
@@ -231,6 +231,9 @@ final class BookmarkQueue {
             service: .absProgress, direction: .up, counters: [], duration: 0,
             error: String(localized: "The server refused a bookmark made on this device. It stays on this device and is not sent again."),
             deviceId: SyncHistoryStore.entryDeviceId))
+        // The sync history shows only in builds from Xcode; Notices shows
+        // everywhere, once per refused bookmark.
+        onRefused?(refused)
     }
 
     /// Whether a refusal is for good: a 4xx that is no sign-in (401, 403),

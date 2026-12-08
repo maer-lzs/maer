@@ -35,7 +35,7 @@ nonisolated enum GPodderConflictResolution {
     /// How many subscriptions on this device the actions remove: the
     /// number the question before Apply names.
     static func removedHere(_ actions: Actions) -> Int {
-        0
+        actions.unsubscribeLocally.count
     }
 
     /// Turn per-feed choices into apply actions + the converged set. A feed with

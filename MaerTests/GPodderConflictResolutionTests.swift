@@ -208,7 +208,7 @@ struct GPodderConflictResolutionTests {
         let view = try FetchAnswerTests.squeezedSource("Sources/Views/GPodderConflictResolutionView.swift")
         let apply = try #require(view.range(of: "private func apply() async {"), "the precondition: apply was read")
         let body = String(view[apply.upperBound...])
-        let loaded = try #require(body.range(of: "await GPodderSync.shared.conflictSnapshot()"), "Apply does not load anew")
+        let loaded = try #require(body.range(of: "await sync.conflictSnapshot()"), "Apply does not load anew")
         let resolved = try #require(body.range(of: "GPodderConflictResolution.resolve("))
         #expect(loaded.lowerBound < resolved.lowerBound, "Apply resolves on the state it had")
         #expect(body.contains("GPodderConflictResolution.removedHere("), "Apply does not count what leaves")

@@ -30,7 +30,15 @@ enum AppHousekeeping {
         // stays out here: an entry without an owner is kept, never offered
         // to anyone.
         await SyncQueue.shared.flush(targetFor: AppSession.shared.progressTarget)
-        await BookmarkQueue.shared.flush(provider: provider)
+        let (bookmarks, session) = (BookmarkQueue.shared, AppSession.shared)
+        // A bookmark the server refused for good is said under Notices too,
+        // with its book where this device knows it; the sync history that
+        // says it as well shows only in builds from Xcode.
+        bookmarks.onRefused = { refused in
+            let titles = refused.map { session.libraryItem(forId: $0.itemId)?.media?.metadata?.title }
+            session.playerCoordinator.notices.bookmarksRefused(titles: titles)
+        }
+        await bookmarks.flush(provider: provider)
     }
 
     private static var unlockObserverAttached = false

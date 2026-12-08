@@ -393,15 +393,17 @@ final class MaerPlaylists: ObservableObject {
     /// travels to every device with the list.
     func fetchMissingTitles(_ itemIds: [String], playlistId: String) async {
         var learned: [String: CarriedItem] = [:]
+        let session = AppSession.shared
         for id in itemIds {
-            let provider = AppSession.shared.provider(for: id)
+            let provider = session.provider(for: id)
             // Healing in the background is an automatic question.
             guard let detail = try? await LookupOccasion.automatic({
                 try await provider.fetchItemDetail(itemId: id)
             }) else { continue }
             let fetched = LibraryItem(id: id, media: detail.media, addedAt: nil)
             if let carried = SyncCarried.snapshot(forId: id, known: fetched,
-                                                  coverURL: provider.coverURL(forItemId: id)) {
+                                                  coverURL: provider.coverURL(forItemId: id),
+                                                  premium: session.feedPaidState(of: id)) {
                 learned[id] = carried
             }
         }

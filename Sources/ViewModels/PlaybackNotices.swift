@@ -64,14 +64,14 @@ final class PlaybackNotices: ObservableObject {
         self.identity = identity
         self.now = now
         follower = shelf.map { ShelfFollower(family: Self.shelfFamily, shelf: $0, label: "NOTICES") }
-        let read = ablage.loadNow([NoticeLogEntry].self, name: Self.documentName)
+        let read = ablage.loadNow(NoticeLogLines.self, name: Self.documentName)
         if case .corrupt = read {
             // A document that does not decode lies aside by the rule of the
             // seam; one that stands and cannot be read stays where it is.
             unread = ablage.stands(Self.documentName)
             Logger.player.error("NOTICES log unreadable, starts empty this run standing=\(self.unread)")
         }
-        log = NoticeLogEntry.trimmed(read.value ?? [], now: now().timeIntervalSince1970)
+        log = NoticeLogEntry.trimmed(read.value?.lines ?? [], now: now().timeIntervalSince1970)
         heldNotes = shelf.map { HeldNotes(directory: $0.directory, family: Self.shelfFamily) }
         if let kept = heldNotes?.restore(), kept != .init() {
             hold = HandOverHold(kept: kept)
@@ -90,8 +90,9 @@ final class PlaybackNotices: ObservableObject {
     /// come before the ones this run said, and the log is saved again.
     private func readAgainIfUnread() {
         guard unread else { return }
-        switch ablage.loadNow([NoticeLogEntry].self, name: Self.documentName) {
-        case .loaded(let lines):
+        switch ablage.loadNow(NoticeLogLines.self, name: Self.documentName) {
+        case .loaded(let document):
+            let lines = document.lines
             unread = false
             log = NoticeLogEntry.trimmed(lines + log, now: now().timeIntervalSince1970)
             Logger.player.notice("NOTICES log read again lines=\(lines.count)")
@@ -207,7 +208,9 @@ final class PlaybackNotices: ObservableObject {
 
     /// Bookmarks the server refused for good: one line each in the log,
     /// with the book's title where this device knows it.
-    func bookmarksRefused(titles: [String?]) {}
+    func bookmarksRefused(titles: [String?]) {
+        for title in titles { show(.bookmarkRefused, title: title) }
+    }
 
     /// Playback started: a stopping error falls.
     func played() { apply(.played) }

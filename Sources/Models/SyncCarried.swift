@@ -102,19 +102,25 @@ nonisolated enum SyncCarried {
     /// private (`premium`), its paid state cannot be read now (nil), or
     /// the picture's address carries access.
     static func coverStaysHome(cover: String, premium: Bool?) -> Bool {
-        false
+        (premium ?? true) || PodcastFeedAddress.carriesAccess(cover)
     }
 
     /// The snapshot of a locally known item. Nil when the item does not
     /// name itself (a stub, the unknown-title placeholder): a placeholder
     /// written into synced data would poison every device's rows.
-    /// `premium` is the paid state of a podcast episode's feed.
+    /// `premium` is the paid state of a podcast episode's feed: a private
+    /// feed's picture stays home (`coverStaysHome`), and so does the
+    /// picture of an episode whose feed is not known here, since a picture
+    /// that travelled stays on the other devices.
     static func snapshot(forId itemId: String, known: LibraryItem?, coverURL: URL?,
                          premium: Bool? = nil) -> CarriedItem? {
         guard let known, let title = usableTitle(known.media?.metadata?.title, for: itemId) else { return nil }
+        let cover = coverURL?.absoluteString
+        let travels = coverMayTravel(itemId)
+            && !(ItemNamespace.isRSS(itemId) && cover.map { coverStaysHome(cover: $0, premium: premium) } == true)
         return CarriedItem(id: itemId, title: title, subtitle: known.author,
                            duration: known.media?.duration,
-                           coverURL: coverMayTravel(itemId) ? coverURL?.absoluteString : nil)
+                           coverURL: travels ? cover : nil)
     }
 
     /// A title is only worth carrying when it NAMES the entry: never the

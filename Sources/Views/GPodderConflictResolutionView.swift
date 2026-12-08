@@ -24,6 +24,16 @@ struct GPodderConflictResolutionView: View {
     @State private var loadErrorText: String?
     /// Apply failed. The list, selection and retry must STAY visible.
     @State private var applyErrorText: String?
+    /// What Apply would do, held while the page asks: it removes
+    /// subscriptions on this device, and the person confirms their number.
+    @State private var asking: Asking?
+
+    private struct Asking {
+        let actions: GPodderConflictResolution.Actions
+        let snapshot: GPodderSync.ConflictSnapshot
+        let removed: Int
+        let sync: GPodderSync
+    }
 
     private var conflicts: (localOnly: [String], serverOnly: [String]) {
         guard let s = snapshot else { return ([], []) }
@@ -95,6 +105,17 @@ struct GPodderConflictResolutionView: View {
         .navigationBarTitleDisplayMode(.inline)
         .bottomBarClearance()
         .task { await load() }
+        .confirmationDialog(Text("\(asking?.removed ?? 0) subscriptions on this device will be removed. Continue?"),
+                            isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+                            titleVisibility: .visible) {
+            Button("Continue", role: .destructive) {
+                guard let held = asking else { return }
+                asking = nil
+                Task { await commit(held.actions, snapshot: held.snapshot, sync: held.sync) }
+            }
+            .accessibilityIdentifier("gpodder-conflict-confirm")
+            Button("Cancel", role: .cancel) { asking = nil }
+        }
     }
 
     private func feedToggle(_ feed: String, raw: String?) -> some View {
@@ -134,10 +155,21 @@ struct GPodderConflictResolutionView: View {
         loading = false
     }
 
+    /// Apply on the state as it is now: the page may have stood open while
+    /// this device or the server changed. What would leave this device is
+    /// asked first, with its number; the rest is applied at once.
     private func apply() async {
-        guard let s = snapshot else { return }
+        let sync = GPodderSync.shared
         applying = true
         applyErrorText = nil
+        guard let s = await sync.conflictSnapshot() else {
+            applyErrorText = String(localized: "Couldn't reach the gpodder server.")
+            applying = false
+            return
+        }
+        // The page shows the state it applies; a feed new in the conflict
+        // keeps its default, kept.
+        snapshot = s
         // Map the per-feed "keep" toggles to the pure resolution choices.
         var choices: [String: GPodderConflictResolution.Choice] = [:]
         for feed in localOnly {   // local-only: keep = keepLocal (push), else takeServer (drop)
@@ -148,7 +180,20 @@ struct GPodderConflictResolutionView: View {
         }
         let actions = GPodderConflictResolution.resolve(
             local: s.localNorms, server: s.serverNorms, choices: choices)
-        if let err = await GPodderSync.shared.applyConflictResolution(actions, snapshot: s) {
+        let removed = GPodderConflictResolution.removedHere(actions)
+        guard removed == 0 else {
+            asking = Asking(actions: actions, snapshot: s, removed: removed, sync: sync)
+            applying = false
+            return
+        }
+        await commit(actions, snapshot: s, sync: sync)
+    }
+
+    private func commit(_ actions: GPodderConflictResolution.Actions, snapshot s: GPodderSync.ConflictSnapshot,
+                        sync: GPodderSync) async {
+        applying = true
+        applyErrorText = nil
+        if let err = await sync.applyConflictResolution(actions, snapshot: s) {
             applyErrorText = err
             applying = false
         } else {

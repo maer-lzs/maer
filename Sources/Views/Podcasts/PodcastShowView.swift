@@ -72,6 +72,9 @@ struct PodcastShowView: View {
     @State private var newLinkFailed = false
     /// The sentence for a new link that counts as a followed show.
     @State private var newLinkKeptApart: String?
+    /// The sentence of a new link that merged into a show already followed;
+    /// the page closes once it is read.
+    @State private var newLinkMerged: String?
     @State private var freeTwinFailed = false
     /// Counts the page's reads; see `readPreferences`.
     @State private var readCount = 0
@@ -339,7 +342,9 @@ struct PodcastShowView: View {
                     case .keptApart(let title):
                         newLinkKeptApart = PodcastSubscriptions.keptApartSentence(title)
                     case .merged:
-                        break
+                        // The old show left; the page says where its
+                        // stands went, and closes once that is read.
+                        newLinkMerged = PodcastSubscriptions.mergedSentence
                     case .failed:
                         newLinkFailed = true
                     }
@@ -357,6 +362,11 @@ struct PodcastShowView: View {
             Button("OK", role: .cancel) { newLinkKeptApart = nil }
         } message: {
             Text(verbatim: newLinkKeptApart ?? "")
+        }
+        .sentenceAlert($newLinkMerged)
+        .onChange(of: newLinkMerged) { said, now in
+            // The page stood for the show that left.
+            if said != nil, now == nil { dismiss() }
         }
         .alert("The free feed could not be followed", isPresented: $freeTwinFailed) {
             Button("OK", role: .cancel) {}

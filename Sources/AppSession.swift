@@ -322,7 +322,15 @@ final class AppSession: ObservableObject {
     func carried(forId itemId: String) -> CarriedItem? {
         if ItemNamespace.standsForShow(itemId) { return RoutinePlayback.carried(forRule: itemId) }
         return SyncCarried.snapshot(forId: itemId, known: libraryItem(forId: itemId),
-                                    coverURL: coverURL(forItemId: itemId))
+                                    coverURL: coverURL(forItemId: itemId), premium: feedPaidState(of: itemId))
+    }
+
+    /// The paid state of a podcast episode's feed, for the picture its
+    /// snapshot may carry. Nil when it cannot be read now or the episode's
+    /// show is not followed here (a browsed episode): its picture stays home.
+    func feedPaidState(of itemId: String) -> Bool? {
+        guard ItemNamespace.isRSS(itemId), let show = rssProvider.show(forEpisodeId: itemId) else { return nil }
+        return PodcastSubscriptions.premiumAnswer(show.feedURL)
     }
 
     /// What this device makes of an id plus its carried snapshot: a

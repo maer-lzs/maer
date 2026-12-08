@@ -258,8 +258,9 @@ struct FeedRefusalTests {
     @Test("the page says the merge in its own sentence, in German as asked", .needsTheSources)
     func thePageSaysTheMerge() throws {
         let page = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/PodcastShowView.swift")
-        #expect(page.contains("case .merged(let title):"), "the page does not take the merge")
-        #expect(page.contains("PodcastSubscriptions.mergedSentence"), "the page does not say the merge")
+        #expect(page.contains("case .merged: newLinkMerged = PodcastSubscriptions.mergedSentence"),
+                "the page does not say the merge")
+        #expect(page.contains(".sentenceAlert($newLinkMerged)"), "the merge is said past the one alert")
         #expect(try AnswerSentences.german("You already have this show. Your listening positions moved to it.")
                 == "Diese Sendung hast du schon. Die Hörstände sind zu ihr umgezogen.")
     }

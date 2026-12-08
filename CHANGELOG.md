@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+**Fewer surprises when things change.** A new feed link for a show
+that turns out to be another show you already follow now merges the two:
+your listening positions move to it, and Mär says so. Resolving a
+gpodder conflict asks before it removes subscriptions from this device,
+with their number, and looks at the current state first. When a new
+playlist is created but the title cannot be added, the sheet closes and
+says the playlist stands without it. A bookmark the server refuses for
+good now also appears under Notices. Episodes of private feeds no longer
+carry their cover to your other devices in a playlist. The Notices list
+keeps its lines when one of them comes from a newer version of Mär.
+
 **CarPlay shows what is there.** A list or routine starts as it is now,
 not as it was when the car last built its tabs. A new radio favourite
 appears in the car at once. After a restart, the Audiobooks tab stays

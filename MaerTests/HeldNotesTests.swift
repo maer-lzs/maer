@@ -48,6 +48,24 @@ struct HeldNotesTests {
         #expect(read.target == "B" && read.previous == "A")
     }
 
+    /// The hold of the notice log keeps the same lines across a change of
+    /// account; a kind a later build wrote drops alone there too.
+    @Test("a held notice line of an unknown kind drops alone, the others wait on")
+    func aHeldNoticeOfAnUnknownKindDropsAlone() throws {
+        let folder = try directory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let held = HeldNotes<NoticeLogEntry>(directory: folder, family: PlaybackNotices.shelfFamily)
+        try FileManager.default.createDirectory(at: held.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        func line(_ kind: String, _ title: String) -> String {
+            #"{"scope":"B","note":{"id":"\#(UUID().uuidString)","at":1,"kind":"\#(kind)","label":"L","icon":"i","title":"\#(title)"}}"#
+        }
+        let lines = [line("conflict", "A"), line("fromALaterBuild", "B"), line("bookmarkRefused", "C")]
+        try Data(#"{"target":"B","previous":"A","waiting":[\#(lines.joined(separator: ","))]}"#.utf8).write(to: held.file)
+        let read = held.load()
+        #expect(read.waiting.map(\.note.kind) == [.conflict, .bookmarkRefused], "waiting: \(read.waiting.map(\.note.kind))")
+        #expect(read.target == "B")
+    }
+
     @Test("a crash in the middle of a write leaves the last whole hold")
     func aCrashLeavesTheLastWholeHold() throws {
         let folder = try directory()

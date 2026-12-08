@@ -177,13 +177,12 @@ enum RoutinePlayback {
         return snapshot(itemId, show: show, premium: PodcastSubscriptions.premiumAnswer(show.feedURL))
     }
 
-    /// The snapshot from a show, pure. A premium feed's picture or a
-    /// picture address that carries access stays home. `premium` is nil
-    /// while the feed's paid state cannot be read now; the picture stays
-    /// home then too, since one that travelled stays on the other devices.
+    /// The snapshot from a show, pure. Its picture travels by the one rule
+    /// of a feed's picture (`SyncCarried.coverStaysHome`), the same an
+    /// episode's snapshot asks.
     nonisolated static func snapshot(_ itemId: String, show: PodcastShow, premium: Bool?) -> CarriedItem? {
         guard let title = SyncCarried.usableTitle(show.title, for: itemId) else { return nil }
-        let picture = show.artworkURL.flatMap { (premium ?? true) || PodcastFeedAddress.carriesAccess($0) ? nil : $0 }
+        let picture = show.artworkURL.flatMap { SyncCarried.coverStaysHome(cover: $0, premium: premium) ? nil : $0 }
         return CarriedItem(id: itemId, title: title, coverURL: picture)
     }
 

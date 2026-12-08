@@ -1115,7 +1115,9 @@ final class PodcastSubscriptions: ObservableObject {
     /// and the old address leaves the account as the person's unsubscribe.
     /// The same address typed again only asks the feed once more. A link
     /// that counts as a followed show of another feed (`keptApart`) is
-    /// said as such.
+    /// said as such. A link that is another show already subscribed
+    /// merges into it, the same move as for a new one, and says so
+    /// (`merged`); before, it reported followed while nothing moved.
     func replaceShowLink(showId: String, newURL: String, notesCloud: Bool = true) async -> NewLink {
         await ensureLoaded()
         guard let old = shows.first(where: { $0.id == showId }) else { return .failed }
@@ -1125,9 +1127,7 @@ final class PodcastSubscriptions: ObservableObject {
             Logger.rss.notice("SUBSCRIBE new link for refused show: \(showId, privacy: .private(mask: .hash)) ok=false")
             return .failed
         }
-        // The show this follow holds, and only a new one; a show subscribed
-        // elsewhere while the follow waited is never the target.
-        guard wasNew, let new = shows.first(where: { $0.id == newId }), new.id != old.id else {
+        guard let new = shows.first(where: { $0.id == newId }), new.id != old.id else {
             // The same feed: the fetch above was the fresh answer.
             await recheckAccess(showId: showId)
             return .followed
@@ -1136,8 +1136,8 @@ final class PodcastSubscriptions: ObservableObject {
         // The unsubscribe also clears the old address's refusal record.
         unsubscribe(id: old.id, notesCloud: notesCloud)
         reloadProgress()
-        Logger.rss.notice("SUBSCRIBE new link for refused show: \(showId, privacy: .private(mask: .hash)) ok=true matched=\(carried.matched) moved=\(carried.moved) adopted=\(carried.adopted)")
-        return .followed
+        Logger.rss.notice("SUBSCRIBE new link for refused show: \(showId, privacy: .private(mask: .hash)) ok=true merged=\(!wasNew) matched=\(carried.matched) moved=\(carried.moved) adopted=\(carried.adopted)")
+        return wasNew ? .followed : .merged(title: new.title)
     }
 
     /// What a new link for a show did.
@@ -1661,6 +1661,12 @@ final class PodcastSubscriptions: ObservableObject {
         }
         Logger.rss.notice("SUBSCRIBE kept apart by=\(entry, privacy: .public) verdict=\(String(describing: verdict), privacy: .public) held=\(heldLine, privacy: .public) fresh=\(freshLine, privacy: .public)")
         return .keptApart(title: held.title)
+    }
+
+    /// What the person hears when a new link was a show they already follow
+    /// and what they heard moved to it.
+    static var mergedSentence: String {
+        String(localized: "You already have this show. Your listening positions moved to it.")
     }
 
     /// What the person hears when an address counts as a show they follow.
