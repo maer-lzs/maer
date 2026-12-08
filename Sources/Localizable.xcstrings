@@ -32227,6 +32227,24 @@
             "state" : "translated",
             "value" : "Trotzdem anmelden"
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Iniciar sesión de todos modos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter quand même"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Accedi comunque"
+          }
         }
       }
     },
@@ -32350,6 +32368,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ohne Verschlüsselung anmelden?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "¿Iniciar sesión sin cifrado?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter sans chiffrement ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Accedere senza cifratura?"
           }
         }
       }
@@ -39594,6 +39630,24 @@
             "state" : "translated",
             "value" : "Diese Verbindung ist nicht verschlüsselt. Dein Passwort und was du hörst, können unterwegs mitgelesen werden."
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta conexión no está cifrada. Tu contraseña y lo que escuchas pueden leerse por el camino."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette connexion n’est pas chiffrée. Votre mot de passe et ce que vous écoutez peuvent être lus en chemin."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questa connessione non è cifrata. La tua password e ciò che ascolti possono essere letti lungo il percorso."
+          }
         }
       }
     },
@@ -40192,6 +40246,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dieser Server wird über http erreicht, dein Passwort wird also unverschlüsselt gesendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A este servidor se accede por http, así que tu contraseña se envía sin cifrar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur est joint en http, votre mot de passe est donc envoyé en clair."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questo server è raggiunto tramite http, quindi la tua password viene inviata senza cifratura."
           }
         }
       }
