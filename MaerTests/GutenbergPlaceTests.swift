@@ -31,6 +31,9 @@ struct GutenbergPlaceTests {
         async throws -> (PlayerViewModel, String, GutenbergFirstSoundTests.Reads, EstimatedPlace) {
         let number = drawn ?? 950_000 + Int.random(in: 1...9_999)
         let id = FreeCatalog.gutenbergPrefix + String(number)
+        // A stand an earlier witness left under the same number would make
+        // the detail a start inside the book: the number starts empty.
+        ListeningStore.clearBackup(id)
         let (works, reads, _) = GutenbergFirstSoundTests.works(number, sizes: sizes, kbps: kbps, failFrom: failFrom,
                                                                holdFrom: holdBehind ? behindFrom : nil)
         pendingReads = reads
