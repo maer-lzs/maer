@@ -58,9 +58,37 @@ struct WatchProbeApartTests {
         #expect(Set(configurations.map { "\($0.id) \($0.name)" }) == [
             "fm.maer.probe Debug", "fm.maer.probe Release",
             "fm.maer.probe.watchkitapp Debug", "fm.maer.probe.watchkitapp Release",
-        ], "the precondition: the two targets read as \(configurations.map { "\($0.id) \($0.name)" })")
+            "fm.maer.probe.tests Debug", "fm.maer.probe.tests Release",
+        ], "the precondition: the three targets read as \(configurations.map { "\($0.id) \($0.name)" })")
         let silent = configurations.filter { !$0.body.contains("INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;") }
         #expect(silent.isEmpty, "the encryption question comes back with every build of \(silent.map { "\($0.id) \($0.name)" })")
+    }
+
+    @Test("Fence: every check of the measuring app starts with the line of the path monitor", .needsTheSources)
+    func everyCheckStartsWithTheMonitor() throws {
+        let app = try Self.text("tools/watch-probe/WatchProbe/WatchProbeApp.swift")
+        #expect(app.contains("let network = await Probes.network()"), "a check runs without the monitor line")
+        #expect(app.contains("results[key] = network + \" · \" + line"), "the result does not start with the monitor line")
+    }
+
+    @Test("Fence: the server check runs twice, first without an audio session, then while one plays", .needsTheSources)
+    func theServerRunsTwice() throws {
+        let probes = try Self.text("tools/watch-probe/WatchProbe/Probes.swift")
+        guard let without = probes.range(of: "reachServer(address, withAudio: false)"),
+              let with = probes.range(of: "reachServer(address, withAudio: true)") else {
+            Issue.record("the server check does not run with and without an audio session")
+            return
+        }
+        #expect(without.lowerBound < with.lowerBound, "the check with the session runs first")
+    }
+
+    @Test("Fence: the measuring app logs no address in clear text, only a hash or a kind", .needsTheSources)
+    func theLogCarriesNoAddress() throws {
+        let probes = try Self.text("tools/watch-probe/WatchProbe/Probes.swift")
+        let logLines = probes.components(separatedBy: "\n").filter { $0.contains("log.notice(") }
+        #expect(!logLines.isEmpty, "the precondition: the probe logs")
+        let open = logLines.filter { $0.contains("\\(url") || $0.contains("localAddress") || $0.contains("\\(address") }
+        #expect(open.isEmpty, "a log line carries an address: \(open)")
     }
 }
 #endif

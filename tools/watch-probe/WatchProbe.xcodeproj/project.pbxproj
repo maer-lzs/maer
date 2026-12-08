@@ -37,14 +37,35 @@
 /* Begin PBXFileReference section */
 		A1F0000000000000000000A1 /* WatchProbe Watch App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "WatchProbe Watch App.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1F0000000000000000000A2 /* WatchProbe.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WatchProbe.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1F0000000000000000000A6 /* WatchProbeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WatchProbeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		A1F0000000000000000000B3 /* Exceptions for "WatchProbe" folder in "WatchProbeTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Assets.xcassets,
+				Probes.swift,
+				WatchProbeApp.swift,
+			);
+			target = A1F0000000000000000000E3 /* WatchProbeTests */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		A1F0000000000000000000B1 /* WatchProbe */ = {isa = PBXFileSystemSynchronizedRootGroup; path = WatchProbe; sourceTree = "<group>"; };
+		A1F0000000000000000000B1 /* WatchProbe */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A1F0000000000000000000B3 /* Exceptions for "WatchProbe" folder in "WatchProbeTests" target */, ); path = WatchProbe; sourceTree = "<group>"; };
+		A1F0000000000000000000B2 /* WatchProbeTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = WatchProbeTests; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		A1F0000000000000000000C1 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1F0000000000000000000C7 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -58,6 +79,7 @@
 			isa = PBXGroup;
 			children = (
 				A1F0000000000000000000B1 /* WatchProbe */,
+				A1F0000000000000000000B2 /* WatchProbeTests */,
 				A1F0000000000000000000D2 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -67,6 +89,7 @@
 			children = (
 				A1F0000000000000000000A1 /* WatchProbe Watch App.app */,
 				A1F0000000000000000000A2 /* WatchProbe.app */,
+				A1F0000000000000000000A6 /* WatchProbeTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -111,6 +134,27 @@
 			productReference = A1F0000000000000000000A2 /* WatchProbe.app */;
 			productType = "com.apple.product-type.application.watchapp2-container";
 		};
+		A1F0000000000000000000E3 /* WatchProbeTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1F0000000000000000000F4 /* Build configuration list for PBXNativeTarget "WatchProbeTests" */;
+			buildPhases = (
+				A1F0000000000000000000C6 /* Sources */,
+				A1F0000000000000000000C7 /* Frameworks */,
+				A1F0000000000000000000C8 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A1F0000000000000000000B1 /* WatchProbe */,
+				A1F0000000000000000000B2 /* WatchProbeTests */,
+			);
+			name = WatchProbeTests;
+			productName = WatchProbeTests;
+			productReference = A1F0000000000000000000A6 /* WatchProbeTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -137,6 +181,7 @@
 			targets = (
 				A1F0000000000000000000E2 /* WatchProbe */,
 				A1F0000000000000000000E1 /* WatchProbe Watch App */,
+				A1F0000000000000000000E3 /* WatchProbeTests */,
 			);
 		};
 /* End PBXProject section */
@@ -156,10 +201,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1F0000000000000000000C8 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		A1F0000000000000000000C2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1F0000000000000000000C6 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -288,6 +347,42 @@
 			};
 			name = Release;
 		};
+		A1F000000000000000000027 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = WA68UQ6KAH;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = fm.maer.probe.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A1F000000000000000000028 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = WA68UQ6KAH;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = fm.maer.probe.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -314,6 +409,15 @@
 			buildConfigurations = (
 				A1F000000000000000000025 /* Debug */,
 				A1F000000000000000000026 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1F0000000000000000000F4 /* Build configuration list for PBXNativeTarget "WatchProbeTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1F000000000000000000027 /* Debug */,
+				A1F000000000000000000028 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
