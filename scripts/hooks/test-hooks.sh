@@ -66,6 +66,7 @@ expect pass   "a test vector of the Noise fixtures carries hex" MaerTests/Fixtur
 expect refuse "hex outside the Noise fixtures"                MaerTests/Fixtures/Other/v.json "{\"key\": \"$VECTOR\"}" "A test vector"
 TOKEN="$(printf 'b2%.0s' {1..12})"
 expect refuse "a token in the Noise fixtures"                 MaerTests/Fixtures/Noise/w.json "let token = \"$TOKEN\"" "A test vector"
+expect refuse "a password in the Noise fixtures"              MaerTests/Fixtures/Noise/x.json "password = \"$TOKEN\"" "A test vector"
 expect refuse "new markdown line carries a dash" docs/d.md "The row – four buttons" "A line in the docs"
 expect pass   "new markdown line without a dash" docs/e.md "The row, four buttons" "A line in the docs"
 
