@@ -95,7 +95,7 @@ nonisolated enum ServerHeaders {
     /// servers at a public plain http address the person did not agree to
     /// (`ServerHeaderRule.consented`). The form reads the whole table.
     static func outgoing(now: Date = Date()) -> [ServerHeaderRule.Entry]? {
-        entries(now: now)
+        entries(now: now).map { ServerHeaderRule.consented($0) { CleartextConsent.mayReach($0) } }
     }
 
     /// Reads the table, after lifting items kept under another spelling of
@@ -178,7 +178,7 @@ nonisolated enum ServerHeaders {
     /// Sets the headers of the request's server. Each of the four ways out
     /// calls it next to the app's identity.
     static func apply(to request: inout URLRequest) {
-        guard let entries = entries() else { return }
+        guard let entries = outgoing() else { return }
         request = ServerHeaderRule.applied(request, entries: entries)
     }
 
@@ -208,7 +208,7 @@ nonisolated enum ServerHeaders {
     /// Whether any server has headers, or may have while the keychain
     /// cannot be read; without one no stream is asked ahead.
     static func anyServer() -> Bool {
-        guard let entries = entries() else { return !keys.bases().isEmpty }
+        guard let entries = outgoing() else { return !keys.bases().isEmpty }
         return !entries.isEmpty
     }
 
@@ -216,7 +216,7 @@ nonisolated enum ServerHeaders {
     /// has headers, or may have while the keychain cannot be read.
     static func needsPlan(_ url: URL) -> Bool {
         guard !url.isFileURL else { return false }
-        if let entries = entries() { return ServerHeaderRule.entry(for: url, in: entries) != nil }
+        if let entries = outgoing() { return ServerHeaderRule.entry(for: url, in: entries) != nil }
         let known = keys.bases().compactMap(URL.init(string:)).map { ServerHeaderRule.Entry(base: $0, headers: []) }
         return ServerHeaderRule.entry(for: url, in: known) != nil
     }
@@ -243,7 +243,7 @@ nonisolated enum ServerHeaders {
     /// redirect itself, and its later requests go straight to the end of
     /// the redirect with every header of the asset, `Authorization` too.
     static func stream(for url: URL, sourceHeaders: [String: String]) async -> Stream {
-        guard let entries = entries() else {
+        guard let entries = outgoing() else {
             do {
                 try admit(URLRequest(url: url))
                 return .plain
@@ -280,7 +280,7 @@ nonisolated enum ServerHeaders {
             Logger.library.notice("SERVERHEADERS not asked host=\(url.host ?? "-", privacy: .public): the end of its redirects is unknown")
             return nil
         }
-        guard let entries = entries(), ServerHeaderRule.entry(for: end, in: entries) == server else {
+        guard let entries = outgoing(), ServerHeaderRule.entry(for: end, in: entries) == server else {
             var bare = URLRequest(url: end)
             bare.timeoutInterval = request.timeoutInterval
             return bare

@@ -17,6 +17,9 @@ for that exact address and forgotten when you sign out. A source already
 set up that way before this update keeps working. Addresses at home, in a
 Tailscale network or behind names like `nas`, `.lan` or `fritz.box` stay
 quiet, as does Mär Sync, whose own encryption covers it either way.
+Headers you entered for such a server travel there only once you agree,
+also with downloads and streams. On Android and the desktop this follows
+later.
 
 **Fewer surprises when things change.** A new feed link for a show
 that turns out to be another show you already follow now merges the two:

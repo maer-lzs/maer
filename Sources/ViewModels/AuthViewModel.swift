@@ -306,6 +306,12 @@ final class AuthViewModel: ObservableObject {
             errorMessage = String(localized: "Please enter a valid server address, e.g. https://audio.example.com")
             return
         }
+        // Nothing goes to a public plain address without the person's
+        // consent, at this door too, not only in the form before it.
+        guard CleartextConsent.mayReach(url.absoluteString) else {
+            errorMessage = ErrorSentence.of(CleartextRefusal(host: url.host ?? ""))
+            return
+        }
         running = .singleSignOn
         defer { running = nil }
         let flow = HTTP.SignInFlow()

@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 
 /// The sentence a person reads about a failure. The ONE place for it.
 ///
@@ -87,6 +88,13 @@ nonisolated enum ErrorSentence {
     }
 
     private static func sentence(of error: Error) -> String {
+        // A request held back for want of the person's consent to a public
+        // plain address: its own case, said in the log. Its sentence is the
+        // fallback until its own wording is decided.
+        if let refusal = error as? CleartextRefusal {
+            Logger.library.notice("CLEARTEXT refused, no consent host=\(refusal.host, privacy: .public)")
+            return String(localized: "Something went wrong. Please try again.")
+        }
         if let own = (error as? LocalizedError)?.errorDescription, !own.isEmpty { return own }
         if error is CancellationError { return String(localized: "The action was cancelled.") }
         if error is DecodingError { return String(localized: "The server response could not be read.") }

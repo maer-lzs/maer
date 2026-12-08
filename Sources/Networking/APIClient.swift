@@ -146,6 +146,11 @@ final class APIClient {
     /// nothing on the server that a second try would double.
     func login(username: String, password: String) async throws -> Secret {
         guard !accessUnknown else { throw APIError.accessUnknown }
+        // The password goes to a public plain address only with the
+        // person's consent, at this door too, not only in the form before it.
+        guard CleartextConsent.mayReach(baseURL.absoluteString) else {
+            throw CleartextRefusal(host: baseURL.host ?? "")
+        }
         var request = URLRequest(url: baseURL.appendingPathComponent("login"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

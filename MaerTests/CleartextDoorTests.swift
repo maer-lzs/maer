@@ -103,6 +103,19 @@ struct CleartextDoorTests {
                 "the downloads read the whole table")
     }
 
+    @Test("Fence: no way out reads the whole table; only the list of the ways out, the keychain's check and the form do", .needsTheSources)
+    func noWayOutReadsTheWholeTable() throws {
+        let texts = ProjectFileIntegrityTests.sourceTexts(in: ["Sources"])
+        let outside = texts.filter { $0.name != "ServerHeaders.swift" && SyncContractFenceTests.stripped($0.text).contains("ServerHeaders.entries(") }
+        #expect(outside.isEmpty, "a way out reads the whole table: \(outside.map(\.name))")
+        let headers = SyncContractFenceTests.stripped(try String(
+            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/ServerHeaders.swift"), encoding: .utf8))
+        let readers = Self.functions(in: headers)
+            .filter { $0.body.contains("entries()") || $0.body.contains("entries(now:") }
+            .map(\.name)
+        #expect(Set(readers) == ["outgoing", "admit", "stored"], "the whole table is read by \(readers.sorted())")
+    }
+
     @Test("a refusal for want of the consent is its own case with a line in the log", .needsTheSources)
     func theRefusalIsItsOwnCase() throws {
         let sentence = try FetchAnswerTests.squeezedSource("Sources/Models/ErrorSentence.swift")

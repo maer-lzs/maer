@@ -27,7 +27,7 @@ nonisolated enum ServerHeaderRule {
     /// plain http address without the person's consent, so its headers do
     /// not travel in clear text on any way out.
     static func consented(_ entries: [Entry], mayReach: (String) -> Bool) -> [Entry] {
-        entries
+        entries.filter { mayReach($0.base.absoluteString) }
     }
 
     /// Headers the app sets itself. One entered under such a name would be

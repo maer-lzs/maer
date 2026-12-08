@@ -215,7 +215,7 @@ nonisolated final class RedirectGuard: NSObject, URLSessionTaskDelegate, Sendabl
     /// no header of the server it reaches.
     init(allows: @escaping @Sendable (URL) -> Bool, carriesServerHeaders: Bool = true) {
         self.allows = allows
-        serverHeaders = carriesServerHeaders ? ServerHeaders.entries() : nil
+        serverHeaders = carriesServerHeaders ? ServerHeaders.outgoing() : nil
     }
 
     /// Follows every redirect; only the server headers stay behind.

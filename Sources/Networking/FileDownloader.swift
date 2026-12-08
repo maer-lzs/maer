@@ -230,7 +230,7 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
         ServerHeaders.apply(to: &identified)
         try ServerHeaders.admit(identified)
         let server = identified.url.flatMap { url in
-            ServerHeaders.entries().flatMap { ServerHeaderRule.entry(for: url, in: $0) }
+            ServerHeaders.outgoing().flatMap { ServerHeaderRule.entry(for: url, in: $0) }
         }
         // The background session follows a redirect without asking its
         // delegate and carries the headers along (measured), so a server

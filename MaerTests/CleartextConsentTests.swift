@@ -77,27 +77,8 @@ struct CleartextConsentTests {
         }
     }
 
-    /// The one door of each source, and the call that sends.
-    static let doors: [(file: String, sends: String)] = [
-        ("Sources/Networking/APIClient.swift", "let (data, http) = try await HTTP.data(for: request, lane: .api, repeatable: repeatable)"),
-        ("Sources/Networking/APIClient.swift", "guard let (_, http) = try? await HTTP.data(for: request, lane: .stream)"),
-        ("Sources/Networking/SubsonicClient.swift", "(data, http) = try await RequestRetryPolicy.fetch( URLRequest(url: url), redirects: redirects,"),
-        ("Sources/Networking/SubsonicClient.swift", "let (data, _) = try await RequestRetryPolicy.fetch(URLRequest(url: url))"),
-        ("Sources/Networking/JellyfinClient.swift", "return try await RequestRetryPolicy.fetch(request, repeatable: repeatable)"),
-        ("Sources/Networking/GPodderClient.swift", "do { (data, resp) = try await HTTP.data(for: req, lane: .cookies, retry: false) }"),
-        ("Sources/Networking/PinchflatClient.swift", "(data, response) = try await HTTP.data(for: request, lane: .api)"),
-    ]
-
-    @Test("every source's door asks for the consent before it sends", .needsTheSources)
-    func everyDoorAsks() throws {
-        for door in Self.doors {
-            let text = try FetchAnswerTests.squeezedSource(door.file)
-            let sends = try #require(text.range(of: door.sends), "the precondition: \(door.file) sends as read")
-            let before = text[..<sends.lowerBound]
-            let asked = before.range(of: "CleartextConsent.mayReach(", options: .backwards)
-            #expect(asked != nil, "\(door.file) sends without asking for the consent")
-        }
-    }
+    // Every door asks: `CleartextDoorTests.everySendingFunctionAsks`, read by
+    // the form of the code; a list of lines missed the sign-in.
 
     @Test("signing out forgets the consent, and only the question gives it", .needsTheSources)
     func signingOutForgets() throws {
