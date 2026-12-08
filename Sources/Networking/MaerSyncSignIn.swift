@@ -513,7 +513,9 @@ enum MaerSyncSignIn {
     /// time behind the seam.
     @discardableResult
     static func signOut(delete: @escaping (String) -> Void = { KeychainStore.delete(forKey: $0) }) -> MaerSyncSignOutReadBack {
-        let base = MaerSyncPaths.normalized(AppStorageKeys.maerSyncURLValue)
+        // The root of an address stored with a path too: the feed key lives
+        // under host and port, and the next sign-in signs in there.
+        let base = MaerSyncPaths.signOutBase(AppStorageKeys.maerSyncURLValue)
         if let base { MaerSyncSignedOutMark.set(base) }
         let readBack = deleteAndReadBack(at: base, delete: delete, by: "sign-out")
         MaerSyncCarriers.session.reloadAccess()
@@ -529,7 +531,7 @@ enum MaerSyncSignIn {
     /// no sign-out is marked there; nothing is deleted when both are gone.
     @discardableResult
     static func repeatSignOutAtStart(delete: @escaping (String) -> Void = { KeychainStore.delete(forKey: $0) }) -> MaerSyncSignOutReadBack? {
-        guard let base = MaerSyncPaths.normalized(AppStorageKeys.maerSyncURLValue),
+        guard let base = MaerSyncPaths.signOutBase(AppStorageKeys.maerSyncURLValue),
               MaerSyncSignedOutMark.isSet(base) else { return nil }
         let now = readBack(at: base)
         guard now != MaerSyncSignOutReadBack(token: .gone, feedKey: .gone) else { return now }

@@ -5,6 +5,7 @@
 
 import Foundation
 import OSLog
+import Synchronization
 
 /// Where the Mär sync service is and the token this device holds for it.
 /// The token was issued to ONE device by the sign-in; it rides in a
@@ -31,7 +32,22 @@ nonisolated struct MaerSyncAccess: Equatable, Sendable {
         // address stays on purpose, and with it a token would be a whole
         // sign-in again after a restart.
         if let base = MaerSyncPaths.normalized(url), MaerSyncSignedOutMark.isSet(base) { return .absent }
+        // An address stored with a path, before the path was refused, reads
+        // as signed out; the log says so once per start.
+        if MaerSyncPaths.readsSignedOutForPath(url) { MaerSyncPathSilence.sayOnce(url) }
         return MaerSyncAccessRead.of(url: url, token: AppStorageKeys.maerSyncTokenRead)
+    }
+}
+
+/// The one line per start that says why the sync service is gone for an
+/// address stored with a path.
+nonisolated enum MaerSyncPathSilence {
+    private static let said = Mutex(false)
+
+    static func sayOnce(_ url: String) {
+        guard said.withLock({ before in defer { before = true }; return !before }) else { return }
+        let host = MaerSyncPaths.signOutBase(url)?.host ?? "-"
+        Logger.library.notice("MAERSYNC stored address with a path reads as signed out host=\(host, privacy: .public)")
     }
 }
 
@@ -452,13 +468,24 @@ nonisolated enum MaerSyncPaths {
     /// path was refused, its root (scheme, host and port), where the feed
     /// key lives and the next sign-in signs in. Pure.
     static func signOutBase(_ raw: String) -> URL? {
-        normalized(raw)
+        if let base = normalized(raw) { return base }
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while text.hasSuffix("/") { text.removeLast() }
+        guard let url = URL(string: text), hasPath(url),
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        // Scheme, host and port only: no path, query, fragment or credentials.
+        parts.path = ""
+        parts.query = nil
+        parts.fragment = nil
+        parts.user = nil
+        parts.password = nil
+        return parts.url.flatMap { normalized($0.absoluteString) }
     }
 
     /// Whether a stored address reads as signed out for its path alone:
     /// there is one, it does not read as a base, and its root does. Pure.
     static func readsSignedOutForPath(_ raw: String) -> Bool {
-        false
+        normalized(raw) == nil && signOutBase(raw) != nil
     }
 
     /// Whether an address names a path after its host. A path is refused:

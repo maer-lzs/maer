@@ -7,6 +7,9 @@ Headers you entered for a server now travel sealed with the sign-ins of
 your private feeds, so Mär on Android and the desktop gets them too, not
 only your Apple devices through iCloud. Removing them travels the same
 way. They go only with the Mär Sync account they were set under.
+Signing out of Mär Sync at an address saved with a path, from before
+such addresses were refused, now also removes the key of your private
+feeds from this device. On Android and the desktop this follows later.
 
 **Small things that held on too long.** With RSS switched off, its shows
 no longer appear on Start, in the car or in the search of your device;
