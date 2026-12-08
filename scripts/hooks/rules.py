@@ -141,6 +141,19 @@ ACCESS = [
     re.compile(r"(?i)authorization:\s*(token|bearer|basic)\s+\S{8,}"),
 ]
 
+# The published test vectors of the Noise handshake are long hex strings by
+# nature (keys, hashes, messages); there the hex rule alone stands aside, on
+# the owner's word of 08.12.2026. Every other access rule holds there too.
+TEST_VECTORS = ("MaerTests/Fixtures/Noise/",)
+HEX_ACCESS = ACCESS[1]
+
+
+def access_rules(path):
+    """The access rules a staged line of this path answers to."""
+    if path.startswith(TEST_VECTORS):
+        return [pattern for pattern in ACCESS if pattern is not HEX_ACCESS]
+    return ACCESS
+
 TEMP_ROOTS = ("/private/tmp/", "/tmp/", "/private/var/folders/", "/var/folders/")
 
 
@@ -249,7 +262,7 @@ def check_staged():
     for path, number, line in added_lines():
         files.add(path)
         where = f"{path}: {line.strip()[:80]}"
-        if any(pattern.search(line) for pattern in ACCESS):
+        if any(pattern.search(line) for pattern in access_rules(path)):
             found.append(f"an access value: {where}")
         if path.endswith(".md") and DASH.search(line):
             found.append(f"a dash in a new markdown line: {where}")
