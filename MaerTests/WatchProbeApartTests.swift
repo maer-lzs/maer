@@ -38,11 +38,29 @@ struct WatchProbeApartTests {
         #expect(probe.contains("Embed Watch Content"))
     }
 
-    @Test("the measuring app says in both configurations that it uses only the system's encryption", .needsTheSources)
+    /// Each build configuration of an app target in the project: its bundle
+    /// id, its name, and the settings in between.
+    static func appConfigurations(_ project: String) -> [(id: String, name: String, body: String)] {
+        project.components(separatedBy: "isa = XCBuildConfiguration;").dropFirst().compactMap { block in
+            let body = block.components(separatedBy: "\n\t\t};").first ?? block
+            guard let idRange = body.range(of: "PRODUCT_BUNDLE_IDENTIFIER = "),
+                  let nameRange = body.range(of: "name = ") else { return nil }
+            let id = body[idRange.upperBound...].prefix { $0 != ";" }
+            let name = body[nameRange.upperBound...].prefix { $0 != ";" }
+            return (String(id), String(name), body)
+        }
+    }
+
+    @Test("every configuration of both targets, the container and the watch app, says it uses only the system's encryption", .needsTheSources)
     func theProbeAnswersTheEncryptionQuestion() throws {
         let probe = try Self.text("tools/watch-probe/WatchProbe.xcodeproj/project.pbxproj")
-        let said = probe.components(separatedBy: "INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;").count - 1
-        #expect(said == 2, "the encryption question comes back with every build: \(said) configurations answer it")
+        let configurations = Self.appConfigurations(probe)
+        #expect(Set(configurations.map { "\($0.id) \($0.name)" }) == [
+            "fm.maer.probe Debug", "fm.maer.probe Release",
+            "fm.maer.probe.watchkitapp Debug", "fm.maer.probe.watchkitapp Release",
+        ], "the precondition: the two targets read as \(configurations.map { "\($0.id) \($0.name)" })")
+        let silent = configurations.filter { !$0.body.contains("INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;") }
+        #expect(silent.isEmpty, "the encryption question comes back with every build of \(silent.map { "\($0.id) \($0.name)" })")
     }
 }
 #endif
