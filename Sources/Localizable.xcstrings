@@ -2566,6 +2566,60 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Se eliminará %lld suscripción de este dispositivo. ¿Continuar?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Se eliminarán %lld suscripciones de este dispositivo. ¿Continuar?"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld abonnement sur cet appareil sera supprimé. Continuer ?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld abonnements sur cet appareil seront supprimés. Continuer ?"
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld iscrizione su questo dispositivo verrà rimossa. Continuare?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld iscrizioni su questo dispositivo verranno rimosse. Continuare?"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -26308,6 +26362,24 @@
             "state" : "translated",
             "value" : "Playlist angelegt, der Titel wurde nicht hinzugefügt."
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lista creada, pero el título no se ha añadido."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playlist créée, mais le titre n’a pas été ajouté."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Playlist creata, ma il titolo non è stato aggiunto."
+          }
         }
       }
     },
@@ -43768,6 +43840,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Diese Sendung hast du schon. Die Hörstände sind zu ihr umgezogen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ya tienes este programa. Tus posiciones de escucha se han trasladado a él."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez déjà cette émission. Vos positions d’écoute y ont été transférées."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hai già questo programma. Le tue posizioni di ascolto sono state spostate lì."
           }
         }
       }
