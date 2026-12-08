@@ -833,12 +833,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
         syncStatus = .synced
         // Hint only when a state was actually adopted. For a fresh book (start
         // at 0) "adopted server position" would be misleading.
-        if isOfflineFallback || restoredFromLocal {
-            showSourceHint(.localUsed)
-        } else if serverProgress > 0 && !restart && !restoredFromFlushed {
-            // A start from the flushed witness is this device's own last
-            // push, newer than the server's entry: nothing was adopted.
-            showSourceHint(.serverAdopted)
+        if let hint = StartHint.notice(offlineFallback: isOfflineFallback, restoredFromLocal: restoredFromLocal,
+                                       restoredFromFlushed: restoredFromFlushed, serverProgress: serverProgress,
+                                       restart: restart) {
+            showSourceHint(hint)
         }
         if restoredFromLocal {
             // Flush the restored state immediately (offline → queue). No conflict
@@ -1733,7 +1731,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// only after the player's seek, and two fast taps on +30 both counted
     /// from the same place.
     func skip(by seconds: Double) {
-        let target = (pendingSkipTarget ?? currentTime) + seconds
+        let target = SkipTarget.next(from: pendingSkipTarget ?? currentTime, by: seconds, duration: duration)
         pendingSkipTarget = target
         Task {
             await seek(to: target)

@@ -449,8 +449,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// A station's picture as the app shows it: its logo by the one
     /// resolver, else the app's placeholder for that station.
     private func stationImage(_ station: RadioStation) async -> UIImage {
-        guard let logo = await RadioArtwork.gatedImage(for: station.faviconURL.flatMap { URL(string: $0) },
-                                                       stationID: station.id) else {
+        let address = station.faviconURL.flatMap { URL(string: $0) }
+        guard let logo = await RadioArtwork.gatedImage(for: address, stationID: station.id) else {
             return RadioArtwork.placeholderImage(stationID: station.id, name: RadioMapping.displayName(station.name),
                                                  side: Self.coverSide)
         }
@@ -458,8 +458,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // icon stands for it where it is closer to a square, through the
         // same gate as every picture of a station.
         if Self.isWide(logo),
-           let icon = await RadioArtwork.faviconImage(for: station.faviconURL.flatMap { URL(string: $0) },
-                                                      stationID: station.id),
+           let icon = await RadioArtwork.faviconImage(for: address, stationID: station.id),
            !Self.isWide(icon) {
             return icon
         }

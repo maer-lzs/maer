@@ -1366,22 +1366,46 @@ extension ProjectFileIntegrityTests {
     ///
     /// Network responses are deliberately out. A decode failure there is a
     /// visible network error with a retry; nothing stored is lost.
+    ///
+    /// A comment never names a source: the lines of comments are left out
+    /// before the reading. A pure reader (`read(data:)`) has its bytes from
+    /// its caller: its decode counts when a call of it in the same file reads
+    /// a local source.
     static func persistedDecodes(in text: String) -> [(line: Int, type: String)] {
-        let lines = text.components(separatedBy: "\n")
+        let lines = SyncContractFenceTests.stripped(text).components(separatedBy: "\n")
         let localSources = ["Data(contentsOf", ".data(forKey", "UserDefaults",
                             "NSUbiquitousKeyValueStore", "containerURL"]
+        func readsLocally(around index: Int) -> Bool {
+            let window = lines[max(0, index - 6)...min(lines.count - 1, index + 1)].joined(separator: "\n")
+            return localSources.contains(where: window.contains)
+        }
         var out: [(Int, String)] = []
         for (index, line) in lines.enumerated() {
             guard let range = line.range(of: "decode(") else { continue }
             let tail = line[range.upperBound...]
             let name = tail.drop { "[ ".contains($0) }.prefix { $0.isLetter || $0.isNumber || $0 == "_" }
-            guard !name.isEmpty else { continue }
-            let window = lines[max(0, index - 6)...min(lines.count - 1, index + 1)].joined(separator: "\n")
-            if localSources.contains(where: window.contains) {
+            // A type, not a generic helper's parameter (`decode(type, from:)`)
+            // or an image's bytes (`decode(data)`).
+            guard let first = name.first, first.isUppercase else { continue }
+            if readsLocally(around: index) || Self.calledFromLocalSource(lines, decodeAt: index, readsLocally: readsLocally) {
                 out.append((index + 1, String(name)))
             }
         }
         return out
+    }
+
+    /// Whether the function around the decode at `decodeAt` is called in the
+    /// same text where a local source is read.
+    private static func calledFromLocalSource(_ lines: [String], decodeAt: Int,
+                                              readsLocally: (Int) -> Bool) -> Bool {
+        guard let head = lines[...decodeAt].lastIndex(where: { $0.contains("func ") }),
+              let funcRange = lines[head].range(of: "func ") else { return false }
+        let name = lines[head][funcRange.upperBound...].prefix { $0.isLetter || $0.isNumber || $0 == "_" }
+        guard !name.isEmpty else { return false }
+        for (index, line) in lines.enumerated() where index != head && line.contains("\(name)(") && !line.contains("func \(name)(") {
+            if readsLocally(index) { return true }
+        }
+        return false
     }
 
     /// A decode that falls back to an EMPTY value and whose holder writes that

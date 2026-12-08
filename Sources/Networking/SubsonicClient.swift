@@ -305,6 +305,10 @@ struct SubsonicClient {
     /// per call keeps the token from being replayable.
     private func requestURL(_ endpoint: String, _ params: [String: String] = [:],
                             extraItems: [URLQueryItem] = []) -> URL? {
+        // Every address here carries the sign-in, also those the player and
+        // the picture loader take (`mediaURL`): none to a public plain
+        // address without the consent.
+        guard CleartextConsent.mayReach(baseURL.absoluteString) else { return nil }
         let mode = signInMode
         let salt = mode == .token ? Self.randomSalt() : ""
         // The one door of the Subsonic secrets: the token of the password,

@@ -527,6 +527,9 @@ final class UserChoiceCloudSync {
         NotificationCenter.default.post(name: .continueHiddenChanged, object: nil)
         NotificationCenter.default.post(name: .userChoicesAdopted, object: nil, userInfo: ["keys": keys])
         if UserChoiceCatalog.touchesSources(keys) { sourcesAdopted() }
+        // The lists of stations were written here, not through
+        // `RadioStore.save`: the car and Start hear it all the same.
+        if UserChoiceCatalog.touchesStations(keys) { NotificationCenter.default.post(name: .radioStationsChanged, object: nil) }
         isAdopting = false
         // After the adoption: during it every statement is dropped, and the
         // turn-off must travel; a turn-off changes the sources, so they hear it.

@@ -84,7 +84,9 @@ struct SubsonicKeyChoiceTests {
     func aPlainAddressNeverCarriesTheKey() {
         #expect(Self.decide(41, .token, offers: true, safe: false) == .needsEncryption)
         let host = Self.fresh()
-        defer { Self.forget("\(host)/sub") }
+        // With the consent: without it a plain public address gets no address at all.
+        CleartextConsent.give("http://\(host)/sub")
+        defer { Self.forget("\(host)/sub"); CleartextConsent.forget("http://\(host)/sub") }
         SubsonicClient.noteKeyOffered(server: "\(host)/sub")
         SubsonicClient.persistSignIn(.apiKey, server: "\(host)/sub")
         #expect(Self.firstName("http://\(host)/sub") == "u", "ueber http der Token")

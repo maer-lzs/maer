@@ -127,7 +127,7 @@ struct BookQuery: EntityStringQuery {
     /// What a reading of the rows says: no stock yet is no reading, an empty
     /// stock is an empty library. Pure.
     nonisolated static func readItems(_ loaded: [LibraryItem]?) -> [LibraryItem]? {
-        loaded ?? []
+        loaded
     }
 
     /// The items the rows hold, or nil when there are no rows or they did
@@ -137,7 +137,7 @@ struct BookQuery: EntityStringQuery {
         let key = await rows.readKey()
         if let kept = memo.withLock({ $0 }), memoHolds(cached: kept.key, now: key) { return kept.items }
         do {
-            let items = try await rows.loadAll()?.items ?? []
+            guard let items = readItems(try await rows.loadAll()?.items) else { return nil }
             loads.withLock { $0[key.connection, default: 0] += 1 }
             memo.withLock { $0 = (key, items) }
             return items

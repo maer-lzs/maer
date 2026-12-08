@@ -18,6 +18,7 @@ struct SkipTargetTests {
         #expect(SkipTarget.next(from: back, by: 30, duration: 600) == 30)
         #expect(SkipTarget.next(from: 590, by: 30, duration: 600) == 600)
         #expect(SkipTarget.next(from: 100, by: 30, duration: 600) == 130)
+        #expect(SkipTarget.next(from: 10, by: 30, duration: 0) == 40, "a length not yet known holds no end")
     }
 
     @Test("the skip keeps the target through the rule", .needsTheSources)

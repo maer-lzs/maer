@@ -8,9 +8,11 @@ import Foundation
 /// The target of a skip, which the next fast skip counts from.
 nonisolated enum SkipTarget {
     /// The place a skip of `seconds` from `start` lands, within the title:
-    /// not before its start, not past its end, the bounds the seek keeps
-    /// (`seek(to:)`), so the next skip counts from where this one lands. Pure.
+    /// not before its start, not past its end where the length is known
+    /// (`duration` above 0), so the next skip counts from where this one
+    /// lands. Pure.
     static func next(from start: Double, by seconds: Double, duration: Double) -> Double {
-        start + seconds
+        let target = start + seconds
+        return max(0, duration > 0 ? min(target, duration) : target)
     }
 }

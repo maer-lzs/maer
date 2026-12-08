@@ -100,10 +100,10 @@ struct HTTPDoorFenceTests {
 
     /// The stock of `try?` without a reason in Networking and Providers,
     /// measured; it is the count, a file below it is red as much as above.
-    // BESTAND OHNE EINZELGRUENDE: a pure inventory over 32 files, equal to the
+    // BESTAND OHNE EINZELGRUENDE: a pure inventory over 30 files, equal to the
     // count. Why a single `try?` is bearable belongs at the spot itself,
     // by the inventory convention.
-    nonisolated static let tryStock: [String: Int] = ["DownloadManager.swift": 16, "SubsonicProvider.swift": 12, "ImageCache.swift": 17, "JellyfinProvider.swift": 11, "LocalLibrary.swift": 13, "LibriVoxImporter.swift": 8, "JellyfinClient.swift": 6, "MaerPlaylists.swift": 6, "PodcastRecommendationsStore.swift": 5, "GPodderClient.swift": 4, "GPodderSync.swift": 4, "UserChoiceCloudSync.swift": 4, "BookmarkQueue.swift": 1, "CatalogStockStore.swift": 3, "PodcastSubscriptions.swift": 3, "ResolutionCacheStore.swift": 3, "APIClient.swift": 2, "ArtistPortraitService.swift": 2, "FreeCatalogClients.swift": 2, "PodcastRefreshService.swift": 2, "RSSProvider.swift": 2, "SubsonicClient.swift": 2, "CatalogShuffle.swift": 1, "DeadCatalogItems.swift": 1, "OERRLiveStore.swift": 1, "PinchflatClient.swift": 1,"PodcastServerSave.swift": 1, "PodcastTranscript.swift": 1, "RadioArtworkService.swift": 1, "Retry.swift": 1, "SourceBudget.swift": 1]
+    nonisolated static let tryStock: [String: Int] = ["DownloadManager.swift": 16, "SubsonicProvider.swift": 12, "ImageCache.swift": 17, "JellyfinProvider.swift": 11, "LocalLibrary.swift": 13, "LibriVoxImporter.swift": 8, "JellyfinClient.swift": 6, "MaerPlaylists.swift": 6, "PodcastRecommendationsStore.swift": 5, "GPodderClient.swift": 4, "GPodderSync.swift": 4, "UserChoiceCloudSync.swift": 4,"CatalogStockStore.swift": 3, "PodcastSubscriptions.swift": 3, "ResolutionCacheStore.swift": 3, "APIClient.swift": 2, "ArtistPortraitService.swift": 2, "FreeCatalogClients.swift": 2, "PodcastRefreshService.swift": 2, "RSSProvider.swift": 2, "SubsonicClient.swift": 2, "CatalogShuffle.swift": 1, "DeadCatalogItems.swift": 1, "OERRLiveStore.swift": 1, "PinchflatClient.swift": 1,"PodcastServerSave.swift": 1, "PodcastTranscript.swift": 1, "RadioArtworkService.swift": 1, "Retry.swift": 1, "SourceBudget.swift": 1]
 
     @Test("try? in Networking and Providers carries a reason, or the stock shrinks", .needsTheSources)
     func tryCarriesAReasonOrShrinks() throws {

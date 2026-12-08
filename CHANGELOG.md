@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+**Small things that held on too long.** With RSS switched off, its shows
+no longer appear on Start, in the car or in the search of your device;
+your subscriptions stay. The widget no longer shows a title as playing
+after the system ended the app. Skipping back at the start and forward
+at once now lands where you expect. A bookmark the server refused and
+that still waits shows once. The car shows the stations of the account
+you switched to at once. Before your library is first loaded, the
+search of your device keeps what it had. A track kept from a server
+whose address changed to plain http over the internet plays only once
+you agree to that address. On Android and the desktop the RSS switch
+and the plain http streams follow later.
+
 **An API key of its own for a Subsonic server.** The form has an
 optional API key field. Fill it with a key from your server's settings,
 and where the server offers it over https, Mär signs in with the key

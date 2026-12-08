@@ -8,7 +8,7 @@ import Testing
 import Foundation
 @testable import Maer
 
-/// Package 8a: views that write or delete the wrong thing. The decisions
+/// Views that write or delete the wrong thing. The decisions
 /// stand in pure rules; the source witnesses say the views ask them.
 struct ViewWritesTests {
     private func source(_ path: String) throws -> String {

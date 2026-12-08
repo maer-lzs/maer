@@ -493,6 +493,9 @@ final class APIClient {
     }
 
     private func coverAddress(_ itemId: String, form: URLQueryItem) -> URL? {
+        // The address carries the token: none to a public plain address
+        // without the consent.
+        guard CleartextConsent.mayReach(baseURL.absoluteString) else { return nil }
         guard var components = URLComponents(
             url: baseURL.appendingPathComponent("api/items/\(itemId)/cover"),
             resolvingAgainstBaseURL: false
@@ -508,6 +511,7 @@ final class APIClient {
     /// token-in-query auth as the covers, cached through the shared cover
     /// infrastructure (ImageCache), no cache path of its own.
     func authorImageURL(authorId: String) -> URL? {
+        guard CleartextConsent.mayReach(baseURL.absoluteString) else { return nil }
         guard var components = URLComponents(
             url: baseURL.appendingPathComponent("api/authors/\(authorId)/image"),
             resolvingAgainstBaseURL: false
@@ -527,6 +531,9 @@ final class APIClient {
         // The seeded books play a silence file on the device.
         if UITestSeed.isActive, contentPath.hasPrefix("file://") { return URL(string: contentPath) }
         #endif
+        // The player sets the sign-in on the stream's request: no stream of
+        // a public plain address without the consent.
+        guard CleartextConsent.mayReach(baseURL.absoluteString) else { return nil }
         // Some server configurations already return absolute URLs.
         if contentPath.hasPrefix("http://") || contentPath.hasPrefix("https://") {
             return URL(string: contentPath)

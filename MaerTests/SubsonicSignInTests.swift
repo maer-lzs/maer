@@ -123,7 +123,9 @@ struct SubsonicSignInTests {
     @Test("a remembered key mode does not apply to an http address")
     func aStoredKeyModeStaysOffPlainHTTP() throws {
         let server = Self.freshServer()
-        defer { AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)/sub") }
+        // With the consent: without it a plain public address gets no address at all.
+        CleartextConsent.give("http://\(server)/sub")
+        defer { AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)/sub"); CleartextConsent.forget("http://\(server)/sub") }
         SubsonicClient.persistSignIn(.apiKey, server: "\(server)/sub")
         let plain = try #require(SubsonicClient(serverURL: "http://\(server)/sub", username: "hoerer", password: "geheim-42"))
         let url = plain.mediaURL("stream", ["id": "x"])

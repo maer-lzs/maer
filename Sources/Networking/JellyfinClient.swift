@@ -771,7 +771,10 @@ final class JellyfinClient {
     // MARK: - Media URLs (query-param auth, like the Subsonic client)
 
     func streamURL(songId: String) -> URL? {
-        guard let accessToken, let userId, let base = try? base() else { return nil }
+        // The address carries the token: none to a public plain address
+        // without the consent.
+        guard let accessToken, let userId, let base = try? base(),
+              CleartextConsent.mayReach(base.absoluteString) else { return nil }
         var comps = URLComponents(url: base.appendingPathComponent("Audio/\(songId)/universal"),
                                   resolvingAgainstBaseURL: false)
         comps?.setQuery([
@@ -787,7 +790,8 @@ final class JellyfinClient {
     }
 
     func imageURL(itemId: String, maxWidth: Int) -> URL? {
-        guard let accessToken, let base = try? base() else { return nil }
+        guard let accessToken, let base = try? base(),
+              CleartextConsent.mayReach(base.absoluteString) else { return nil }
         var comps = URLComponents(url: base.appendingPathComponent("Items/\(itemId)/Images/Primary"),
                                   resolvingAgainstBaseURL: false)
         comps?.setQuery([

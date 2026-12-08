@@ -40,6 +40,17 @@ nonisolated enum CatalogValues {
                         out.append(Value(catalog: catalog, key: key, language: language, part: form, text: text))
                     }
                 }
+                // A sentence with more than one count carries the forms of
+                // each in a substitution: each form is a part of its own.
+                let substitutions = localization["substitutions"] as? [String: Any] ?? [:]
+                for (name, rawSubstitution) in substitutions {
+                    let forms = ((rawSubstitution as? [String: Any])?["variations"] as? [String: Any])?["plural"] as? [String: Any] ?? [:]
+                    for (form, rawForm) in forms {
+                        if let text = ((rawForm as? [String: Any])?["stringUnit"] as? [String: Any])?["value"] as? String {
+                            out.append(Value(catalog: catalog, key: key, language: language, part: "\(name).\(form)", text: text))
+                        }
+                    }
+                }
                 let phrases = (localization["stringSet"] as? [String: Any])?["values"] as? [String] ?? []
                 for (index, text) in phrases.enumerated() {
                     out.append(Value(catalog: catalog, key: key, language: language, part: "\(index + 1)", text: text))
@@ -92,11 +103,11 @@ struct CatalogLanguagesFenceTests {
     /// in the middle; it now stands behind the phrase. 56: six counts gained
     /// their forms (books, all played, refused twice, private feeds, the
     /// connected channels); the seventh, shows and episodes with a state,
-    /// carries its forms per count in substitutions, which this reader
-    /// does not read, so it still stands here. 57: the note of a rescued
-    /// bookmark queue (bookmarks sent, bookmarks kept) carries its forms
-    /// per count in substitutions the same way.
-    nonisolated static let countsWithOneForm = 57
+    /// carries its forms per count in substitutions. 57: the note of a
+    /// rescued bookmark queue (bookmarks sent, bookmarks kept) carries its
+    /// forms per count in substitutions the same way. 55, measured: the
+    /// reader takes the forms of substitutions, so these two left.
+    nonisolated static let countsWithOneForm = 55
 
     /// The keys with a counted number whose value in `language` has no
     /// plural forms.

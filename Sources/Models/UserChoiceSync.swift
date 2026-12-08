@@ -337,7 +337,8 @@ nonisolated enum UserChoiceCatalog {
     /// Whether an adoption of these keys changes a list of stations: the
     /// favourites, the stations entered by hand, the recents.
     static func touchesStations(_ keys: [String]) -> Bool {
-        false
+        let lists: Set<String> = [RadioStore.favoritesKey, RadioStore.manualKey, RadioStore.recentsKey]
+        return keys.contains { lists.contains($0) || $0.hasPrefix(manualStationPrefix) }
     }
 
     /// Dynamic key families (`<prefix><id>`) → class.

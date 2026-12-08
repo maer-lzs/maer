@@ -61,6 +61,10 @@ struct SchemelessAddressTests {
         #expect(image("h.example/")?.hasPrefix("https://h.example/Items/it/Images/Primary") == true,
                 "an address without a scheme asks no server: \(String(describing: image("h.example/")))")
         #expect(image("https://") == nil, "an address without a host builds a request")
+        // A plain public address builds its picture only with the consent.
+        let plain = Self.withScheme.filter { $0.hasPrefix("http://") }
+        for address in plain { CleartextConsent.give(address) }
+        defer { for address in plain { CleartextConsent.forget(address) } }
         for address in Self.withScheme {
             var trimmed = address
             while trimmed.hasSuffix("/") { trimmed.removeLast() }

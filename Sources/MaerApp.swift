@@ -273,6 +273,10 @@ struct MaerApp: App {
         SubsonicKeyMove.run()
         // A key kept in the password field moves to its own field, once.
         SubsonicApiKeyMove.run()
+        // A process that starts plays nothing: a widget left playing by an
+        // end without the system's notice (the system ended the app, a
+        // crash, a suspended app swiped away) pauses at its last step.
+        Self.stopWidgetPlayback()
         // A source set up over plain public http before this build keeps
         // working: it has the consent, once, before the first client sends.
         CleartextConsent.seedFromConfigured(KnownServers.configuredAddresses().map(\.url))

@@ -14,7 +14,7 @@ import Foundation
 @MainActor
 @Suite(.serialized)
 struct FastSkipsTests {
-    @Test("two fast skips of 30 seconds aim 60 seconds ahead")
+    @Test("two fast skips of 20 seconds aim 40 seconds ahead, within the title of 60")
     func twoFastSkipsAdd() async throws {
         let id = "fast-skips-\(UUID().uuidString)"
         let server = HaltStandTests.Server(file: "/dev/null", position: 5)
@@ -22,9 +22,9 @@ struct FastSkipsTests {
         await model.load(item: try await server.fetchItemDetail(itemId: id))
         defer { model.stop(); ListeningStore.clearBackup(id) }
         model.currentTime = 10
-        model.skip(by: 30)
-        model.skip(by: 30)
-        #expect(model.pendingSkipTarget == 70, "the second skip counted from the old place: \(String(describing: model.pendingSkipTarget))")
+        model.skip(by: 20)
+        model.skip(by: 20)
+        #expect(model.pendingSkipTarget == 50, "the second skip counted from the old place: \(String(describing: model.pendingSkipTarget))")
     }
 }
 #endif

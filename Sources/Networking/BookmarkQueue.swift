@@ -158,7 +158,14 @@ final class BookmarkQueue {
             Logger.library.error("bookmark queue NOT saved: the stored queue was unreadable and this state is empty")
             return
         }
-        AppStorageKeys.set(try? JSONEncoder().encode(ops), for: opsKey)
+        // A queue that does not encode is not written: the write of nothing
+        // would empty the stored queue.
+        do {
+            AppStorageKeys.set(try JSONEncoder().encode(ops), for: opsKey)
+        } catch {
+            Logger.library.error("bookmark queue NOT saved: it does not encode")
+            return
+        }
         readFailed = false
     }
 
@@ -265,8 +272,14 @@ final class BookmarkQueue {
     /// server never held it, so nothing is sent. False when none stands there.
     func forgetRefused(itemId: String, time: Double) -> Bool {
         guard let rest = Self.withoutRefused(refusedOps(), itemId: itemId, time: time) else { return false }
-        // bearable, because a list of Codable cases with text and numbers always encodes
-        AppStorageKeys.set(try? JSONEncoder().encode(rest), for: AppStorageKeys.refusedBookmarkOps)
+        // A list that does not encode is not written: the write of nothing
+        // would forget every refused bookmark, not only this one.
+        do {
+            AppStorageKeys.set(try JSONEncoder().encode(rest), for: AppStorageKeys.refusedBookmarkOps)
+        } catch {
+            Logger.library.error("bookmark refused list NOT saved: it does not encode")
+            return false
+        }
         return true
     }
 
@@ -331,17 +344,21 @@ final class BookmarkQueue {
 
     /// The bookmarks a book's sheet shows: the server's last list, the
     /// queued changes, and the bookmarks made here that the server refused,
-    /// like any other. Pure.
+    /// like any other, each once by its second. Pure.
     nonisolated static func shown(cached: [ABSBookmark], pending: [Operation], refused: [Operation],
                                   itemId: String) -> [ABSBookmark] {
         var bookmarks = cached
-        for case .create(let id, let time, let title) in refused where id == itemId {
+        func add(_ id: String, _ time: Double, _ title: String) {
+            guard !bookmarks.contains(where: { sameSecond($0.time, time) }) else { return }
             bookmarks.append(ABSBookmark(libraryItemId: id, title: title, time: time, createdAt: nil))
+        }
+        for case .create(let id, let time, let title) in refused where id == itemId {
+            add(id, time, title)
         }
         for op in pending where op.itemId == itemId {
             switch op {
             case .create(let id, let time, let title):
-                bookmarks.append(ABSBookmark(libraryItemId: id, title: title, time: time, createdAt: nil))
+                add(id, time, title)
             case .delete(_, let time):
                 bookmarks.removeAll { sameSecond($0.time, time) }
             }

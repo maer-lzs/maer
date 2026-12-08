@@ -16,13 +16,13 @@ enum PodcastShowSources {
     /// Every show the user should see right now, from both sources, each
     /// once. A source that is switched off contributes nothing.
     static func active() -> [PodcastShow] {
-        PodcastShowMerge.merge(abs: absShows(), rss: PodcastSubscriptions.shared.shows)
+        PodcastShowMerge.merge(abs: absShows(), rss: rssSide(PodcastSubscriptions.shared.shows, active: AppStorageKeys.rssActive))
     }
 
     /// The RSS side, gated by its switch like the Audiobookshelf side: with
     /// RSS off its shows are kept but shown nowhere. Pure.
     nonisolated static func rssSide(_ shows: [PodcastShow], active: Bool) -> [PodcastShow] {
-        shows
+        active ? shows : []
     }
 
     /// The ABS side alone, already gated by the source switch.
