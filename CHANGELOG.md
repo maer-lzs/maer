@@ -6,7 +6,8 @@
 many episodes shows the first ten in its order (twenty on a wide screen) and below
 them "Show All" with the count, so the similar shows under the list are
 in reach. The episode that is playing always stays in the list. A show
-with up to twelve episodes shows all of them, as before.
+with up to twelve episodes (twenty-two on a wide screen) shows all of
+them, as before.
 
 **Your server headers reach your other devices through Mär Sync.**
 Headers you entered for a server now travel sealed with the sign-ins of
