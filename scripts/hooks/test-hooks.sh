@@ -57,6 +57,15 @@ expect pass   "comment is English"          Sources/B.swift "// The row is shown
 expect refuse "comment names a role"        Sources/C.swift "// $ROLE_CAPITAL asked for this" "A comment in the source"
 expect refuse "line carries an access value" Sources/D.swift 'let token = "abcdef0123456789abcdef0123"' "A constant in the source"
 expect pass   "line names a key without its value" Sources/E.swift 'let tokenKey = AppKeys.podcastIndex' "A constant in the source"
+# The published test vectors of the Noise handshake are long hex strings by
+# nature: under MaerTests/Fixtures/Noise/ the hex rule alone stands aside,
+# every other access rule still holds there. The value is built here, so
+# this script carries no such string itself.
+VECTOR="$(printf 'a1%.0s' {1..32})"
+expect pass   "a test vector of the Noise fixtures carries hex" MaerTests/Fixtures/Noise/v.json "{\"key\": \"$VECTOR\"}" "A test vector"
+expect refuse "hex outside the Noise fixtures"                MaerTests/Fixtures/Other/v.json "{\"key\": \"$VECTOR\"}" "A test vector"
+TOKEN="$(printf 'b2%.0s' {1..12})"
+expect refuse "a token in the Noise fixtures"                 MaerTests/Fixtures/Noise/w.json "let token = \"$TOKEN\"" "A test vector"
 expect refuse "new markdown line carries a dash" docs/d.md "The row – four buttons" "A line in the docs"
 expect pass   "new markdown line without a dash" docs/e.md "The row, four buttons" "A line in the docs"
 
