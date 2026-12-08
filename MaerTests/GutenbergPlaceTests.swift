@@ -18,17 +18,53 @@ struct GutenbergPlaceTests {
     /// part five starts at 2060.44 s.
     static let sizes = [967_056] + Array(repeating: 2_000_000, count: 11)
 
-    static func playerWithEstimates(failFrom: Int? = nil, kbps: [Int: Double] = [:])
+    /// The read the works start behind the first three parts reads parts
+    /// three to eleven; held, it ends only when the witness opens it.
+    static let behindFrom = 3
+
+    static func playerWithEstimates(failFrom: Int? = nil, kbps: [Int: Double] = [:], holdBehind: Bool = false)
         async throws -> (PlayerViewModel, String, GutenbergFirstSoundTests.Reads, EstimatedPlace) {
         let number = 950_000 + Int.random(in: 1...9_999)
         let id = FreeCatalog.gutenbergPrefix + String(number)
-        let (works, reads, _) = GutenbergFirstSoundTests.works(number, sizes: sizes, kbps: kbps, failFrom: failFrom)
+        let (works, reads, _) = GutenbergFirstSoundTests.works(number, sizes: sizes, kbps: kbps, failFrom: failFrom,
+                                                               holdFrom: holdBehind ? behindFrom : nil)
         let detail = try await FreeCatalogProvider.shared.gutenbergDetail(itemId: id, works: works)
         let places = EstimatedPlace(database: nil)
         let player = PlayerViewModel(provider: FreeCatalogProvider.shared, localTracks: { _ in [:] }, isOnline: { true },
                                      estimatedPlaces: places)
         await player.load(item: detail)
         return (player, id, reads, places)
+    }
+
+    /// Waits up to two seconds for a stand to be allowed.
+    static func awaitAllowed(_ id: String) async -> Bool {
+        for _ in 0..<100 {
+            if StandWrite.allowed(itemId: id, provider: FreeCatalogProvider.shared) { return true }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return false
+    }
+
+    @Test("the witnesses' gate: while it is closed the read behind does not end and the durations stay estimated; opened, they become real")
+    func theHeldReadBehindKeepsTheEstimates() async throws {
+        let (player, id, reads, _) = try await Self.playerWithEstimates(holdBehind: true)
+        defer { reads.open(); player.stop() }
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(!StandWrite.allowed(itemId: id, provider: FreeCatalogProvider.shared),
+                "the read behind ended while its gate was closed")
+        reads.open()
+        #expect(await Self.awaitAllowed(id), "the opened gate gave no real durations")
+    }
+
+    @Test("the app is right: with the real durations read before the halt, the halt writes a stand and keeps no place")
+    func realDurationsBeforeTheHaltWriteAStand() async throws {
+        let (player, id, _, places) = try await Self.playerWithEstimates()
+        defer { player.stop() }
+        try #require(await Self.awaitAllowed(id), "the precondition: the read behind ended")
+        await player.seek(to: 2_090.44)
+        player.recordHaltStand()
+        #expect(ListeningStore.position(id) != nil, "real durations and no stand")
+        #expect(places.place(id) == nil, "a place kept beside real durations")
     }
 
     @Test("the rule: the place in a part is the start of the part plus the time in it")

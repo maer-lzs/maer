@@ -47,6 +47,11 @@ struct GutenbergFirstSoundTests {
         var sizes: [String: Int] = [:]
         /// From this part on a read fails, for a read behind that breaks.
         var failFrom: Int?
+        /// From this part on a read waits until the witness opens the gate
+        /// (`open()`): the read behind ends when the witness says so, not
+        /// when the machine happens to get to it.
+        var holdFrom: Int?
+        func open() {}
         func read(_ url: URL) async -> GutenbergPartReading.Outcome {
             lock.withLock { count += 1; inFlight += 1; most = max(most, inFlight) }
             try? await Task.sleep(for: .milliseconds(20))
@@ -151,12 +156,13 @@ struct GutenbergFirstSoundTests {
     }
 
     /// The works and reads of one generated work, for the follow-up witnesses.
-    static func works(_ number: Int, sizes: [Int], kbps: [Int: Double] = [:], failFrom: Int? = nil)
-        -> (GutenbergWorks, Reads, RecordCount) {
+    static func works(_ number: Int, sizes: [Int], kbps: [Int: Double] = [:], failFrom: Int? = nil,
+                      holdFrom: Int? = nil) -> (GutenbergWorks, Reads, RecordCount) {
         let data = Self.record(number, sizes: sizes)
         let reads = Reads()
         reads.kbps = kbps
         reads.failFrom = failFrom
+        reads.holdFrom = holdFrom
         for (index, size) in sizes.enumerated() { reads.sizes[String(format: "%d-%03d.mp3", number, index)] = size }
         let records = RecordCount()
         let works = GutenbergWorks(wire: GutenbergWorks.Wire(record: { _ in records.add(); return (data, 200) },
