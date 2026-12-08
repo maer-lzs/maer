@@ -72,6 +72,7 @@ enum PinchflatClient {
 
     /// The explicit remove path of the management surface.
     static func disconnect() {
+        if let address = serverURL?.absoluteString { CleartextConsent.forget(address) }
         if let old = serverURL?.host {
             KeychainStore.delete(forKey: tokenKey(old))
             KeychainStore.delete(forKey: loginKey(old))
@@ -113,6 +114,9 @@ enum PinchflatClient {
     static func fetchFeedURLs(base: URL, token: String?,
                               login: (user: String, password: String)?) async throws -> [String] {
         guard let host = base.host else { throw FetchError.unreachable }
+        // Nothing goes to a public plain address without the consent: the
+        // route token and the feeds' login ride in the request.
+        guard CleartextConsent.mayReach(base.absoluteString) else { throw CleartextRefusal(host: host) }
         var comp = URLComponents(url: base.appendingPathComponent("sources/opml"),
                                  resolvingAgainstBaseURL: false)
         if let token, !token.isEmpty {

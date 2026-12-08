@@ -1111,6 +1111,10 @@ struct UserChoiceGateTests {
             "podcastICloudSync", "warnCellularDownload",
             "driveModeCarRouteUID", "driveModeCarRouteName", "driveModeAutoStart",
             "lastSelectedTab",
+            // The public plain http addresses the person agreed to send to on
+            // this device, and the mark of the step of the update: another
+            // device asks its own question.
+            "cleartextConsents", "cleartextConsentsSeeded",
             // This device signed out of the sync service at an address; a
             // sign-in on another device does not sign this one in.
             "maerSyncSignedOut",

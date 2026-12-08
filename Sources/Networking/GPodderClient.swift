@@ -210,6 +210,11 @@ final class GPodderClient {
     /// login retry after a 401 stays, nothing was stored there.
     private func send(_ req: URLRequest, allowAuthRetry: Bool = true, attempt: Int = 0,
                       repeatable: Bool = true) async throws -> Data {
+        // Nothing goes to a public plain address without the consent: the
+        // password rides in every request (Basic).
+        guard CleartextConsent.mayReach(config.baseURL.absoluteString) else {
+            throw CleartextRefusal(host: config.baseURL.host ?? "")
+        }
         let (data, resp): (Data, HTTPURLResponse?)
         // The cookie lane: session-based servers keep their login this way.
         // No door-side retry: this client runs its own loop, which knows

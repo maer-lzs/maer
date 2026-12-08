@@ -180,7 +180,7 @@ struct GPodderSettingsView: View {
             if password.isEmpty { password = Self.storedPassword() }
             sayNotStored()
         }
-        .cleartextSignInQuestion(isPresented: $askingCleartext) {
+        .cleartextSignInQuestion(isPresented: $askingCleartext, address: serverURL) {
             cleartextSignIn?()
             cleartextSignIn = nil
         }

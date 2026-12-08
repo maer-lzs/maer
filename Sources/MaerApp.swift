@@ -271,6 +271,9 @@ struct MaerApp: App {
         // A Subsonic server at a foreign port finds what it kept under the
         // key without the port, before the first client reads it.
         SubsonicKeyMove.run()
+        // A source set up over plain public http before this build keeps
+        // working: it has the consent, once, before the first client sends.
+        CleartextConsent.seedFromConfigured(KnownServers.configuredAddresses().map(\.url))
         // The widget's play command runs in this process, also when the
         // system starts it in the background for the command alone.
         ResumeListeningIntent.handler = { itemId in

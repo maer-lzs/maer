@@ -638,6 +638,8 @@ final class APIClient {
         var request = URLRequest(url: baseURL.appendingPathComponent("api/me"))
         request.setValue(authorization, forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 15
+        // Nothing goes to a public plain address without the consent.
+        guard CleartextConsent.mayReach(baseURL.absoluteString) else { return .unreachable }
         // bearable, because the outcome itself is the state: unreachable is an answer of this probe.
         guard let (_, http) = try? await HTTP.data(for: request, lane: .stream),
               let http else { return .unreachable }
@@ -656,6 +658,11 @@ final class APIClient {
         // without a token, the server would answer 401, and the doubt and
         // its probe would end in a sign-in that nothing called for.
         guard !accessUnknown else { throw APIError.accessUnknown }
+        // Nothing goes to a public plain address without the consent: no
+        // sign-in, no request in the background.
+        guard CleartextConsent.mayReach(baseURL.absoluteString) else {
+            throw CleartextRefusal(host: baseURL.host ?? "")
+        }
         // The door runs the policy (401 probed once, 429 and 5xx backed off
         // twice, transient URL errors likewise) and hands back the LAST
         // response; the logout hook stays here, at the one place that

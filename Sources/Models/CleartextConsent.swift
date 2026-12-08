@@ -14,25 +14,46 @@ nonisolated enum CleartextConsent {
     /// The key of an address: scheme, host without case, port and path,
     /// without a trailing slash. Nil for an address that does not read.
     static func key(of address: String) -> String? {
-        nil
+        guard let url = ServerAddressSwitch.address(of: address), let scheme = url.scheme?.lowercased(),
+              let host = url.host?.lowercased() else { return nil }
+        var path = url.path
+        while path.hasSuffix("/") { path.removeLast() }
+        return "\(scheme)://\(host)\(url.port.map { ":\($0)" } ?? "")\(path)"
+    }
+
+    private static func given(_ defaults: UserDefaults) -> [String] {
+        defaults.stringArray(forKey: AppStorageKeys.cleartextConsents) ?? []
     }
 
     static func isGiven(_ address: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
-        false
+        guard let key = key(of: address) else { return false }
+        return given(defaults).contains(key)
     }
 
-    static func give(_ address: String, defaults: UserDefaults = AppStorageKeys.store) {}
+    static func give(_ address: String, defaults: UserDefaults = AppStorageKeys.store) {
+        guard let key = key(of: address), !given(defaults).contains(key) else { return }
+        defaults.set(given(defaults) + [key], forKey: AppStorageKeys.cleartextConsents)
+    }
 
-    static func forget(_ address: String, defaults: UserDefaults = AppStorageKeys.store) {}
+    static func forget(_ address: String, defaults: UserDefaults = AppStorageKeys.store) {
+        guard let key = key(of: address), given(defaults).contains(key) else { return }
+        defaults.set(given(defaults).filter { $0 != key }, forKey: AppStorageKeys.cleartextConsents)
+    }
 
     /// Whether a request may go to this address now.
     static func mayReach(_ address: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
-        true
+        CleartextAddress.reach(of: address) != .public || isGiven(address, defaults: defaults)
     }
 
     /// The step of the update: a source signed in over public http before
     /// this build has the consent, once, so nothing breaks off.
-    static func seedFromConfigured(_ addresses: [String], defaults: UserDefaults = AppStorageKeys.store) {}
+    static func seedFromConfigured(_ addresses: [String], defaults: UserDefaults = AppStorageKeys.store) {
+        guard !defaults.bool(forKey: AppStorageKeys.cleartextConsentsSeeded) else { return }
+        for address in addresses where CleartextAddress.reach(of: address) == .public {
+            give(address, defaults: defaults)
+        }
+        defaults.set(true, forKey: AppStorageKeys.cleartextConsentsSeeded)
+    }
 }
 
 /// A request to a public http address without the person's consent, not sent.

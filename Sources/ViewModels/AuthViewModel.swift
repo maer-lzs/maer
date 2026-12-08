@@ -561,6 +561,8 @@ final class AuthViewModel: ObservableObject {
 
     /// The USER's sign-out. The only path that may drop the token.
     func logout() {
+        // Signing out forgets the consent to send to a plain public address.
+        CleartextConsent.forget(serverAddress)
         deleteKey(KeychainKey.apiToken)
         // Empty the client too. `isAvailable` (tab visibility, search
         // fan-out) must flip with the logout, not only the root switch.

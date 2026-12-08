@@ -501,7 +501,7 @@ struct PodcastSourceView: View {
         } footer: {
             Text("Mirrors every channel of your Pinchflat server as its own group. Manage channels in Pinchflat, Mär serves them. Content plays from your server; provenance is shown as YouTube.")
         }
-        .cleartextSignInQuestion(isPresented: $askingCleartext) {
+        .cleartextSignInQuestion(isPresented: $askingCleartext, address: pinchflatURL) {
             cleartextSignIn?()
             cleartextSignIn = nil
         }

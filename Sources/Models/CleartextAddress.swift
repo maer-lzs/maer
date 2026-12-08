@@ -29,9 +29,10 @@ nonisolated enum CleartextAddress {
         return insideHomeOrMesh(host) ? .privateOrMesh : .public
     }
 
-    /// Whether a sign-in at this address asks first.
+    /// Whether a sign-in at this address asks first: a public address
+    /// without the person's consent (`CleartextConsent`).
     static func asksBeforeSignIn(_ typed: String) -> Bool {
-        reach(of: typed) == .public
+        reach(of: typed) == .public && !CleartextConsent.isGiven(typed)
     }
 
     /// The names of a home network that no public resolver answers, and the

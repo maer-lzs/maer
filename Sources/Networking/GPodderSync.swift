@@ -428,6 +428,8 @@ final class GPodderSync {
     /// then follows the account that holds the subscriptions, so a new
     /// sign-in starts as a first one.
     func disconnect(shelf: RestingShelf? = MaerDatabase.restingShelf) {
+        // Disconnecting forgets the consent to send to a plain public address.
+        CleartextConsent.forget(AppStorageKeys.gpodderServerURLValue)
         for key in [AppStorageKeys.gpodderServerURL, AppStorageKeys.gpodderUsername,
                     AppStorageKeys.gpodderLastSyncedFeeds, AppStorageKeys.gpodderPendingRemoveLocal,
                     AppStorageKeys.gpodderPendingRemoveServer, AppStorageKeys.gpodderLeftOnServer,

@@ -326,6 +326,12 @@ final class JellyfinClient {
     // MARK: - Request core
 
     private func fetch(_ request: URLRequest, repeatable: Bool = true) async throws -> (Data, HTTPURLResponse?) {
+        // Nothing goes to a public plain address without the consent: the
+        // password at the sign-in, the token in every request after it.
+        let server = try base()
+        guard CleartextConsent.mayReach(server.absoluteString) else {
+            throw CleartextRefusal(host: server.host ?? "")
+        }
         do {
             return try await RequestRetryPolicy.fetch(request, repeatable: repeatable)
         } catch {

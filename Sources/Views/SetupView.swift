@@ -208,8 +208,8 @@ struct ABSLoginForm: View {
         // appears with an address and when an address is submitted.
         .task { await viewModel.checkSignInMethods() }
         .onSubmit { Task { await viewModel.checkSignInMethods() } }
-        .cleartextSignInQuestion(isPresented: $askingConnect) { connect() }
-        .cleartextSignInQuestion(isPresented: $askingSSO) { connectWithSSO() }
+        .cleartextSignInQuestion(isPresented: $askingConnect, address: viewModel.serverURLString) { connect() }
+        .cleartextSignInQuestion(isPresented: $askingSSO, address: viewModel.serverURLString) { connectWithSSO() }
     }
 
     /// A press gets the answer of now, even during the rest after a refused

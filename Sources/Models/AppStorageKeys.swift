@@ -1003,6 +1003,12 @@ nonisolated enum AppStorageKeys {
     /// subscription mirror also transfers private feeds to. Off for every
     /// server until the person turns it on there.
     static let absPrivateFeedsServers = "absPrivateFeedsServers"
+    /// The public plain http addresses this device may send to, by
+    /// `CleartextConsent.key(of:)`: given by the person's question before a
+    /// sign-in, never anything else.
+    static let cleartextConsents = "cleartextConsents"
+    /// The step of the update ran: sources set up before have the consent.
+    static let cleartextConsentsSeeded = "cleartextConsentsSeeded"
 
     /// Whether the mirror transfers private feeds to this server.
     static func absPrivateFeeds(server: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {

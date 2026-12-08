@@ -4,7 +4,10 @@
 
 **Plain http over the internet is said out loud.** When a server is
 reached over http at a public address, its form says the connection is
-not encrypted, and signing in asks first. Addresses at home, in a
+not encrypted, and signing in asks first. Until you agree, Mär sends
+nothing to that address, not even in the background; the answer is kept
+for that exact address and forgotten when you sign out. A source already
+set up that way before this update keeps working. Addresses at home, in a
 Tailscale network or behind names like `nas`, `.lan` or `fritz.box` stay
 quiet, as does Mär Sync, whose own encryption covers it either way.
 

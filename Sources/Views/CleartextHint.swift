@@ -23,11 +23,16 @@ struct CleartextHint: View {
 
 extension View {
     /// The one question before a sign-in at a public http address: only
-    /// „Sign In Anyway“ sends, „Cancel“ leaves the form as it is.
-    func cleartextSignInQuestion(isPresented: Binding<Bool>, signIn: @escaping () -> Void) -> some View {
+    /// „Sign In Anyway“ sends, and it is the one place that gives the
+    /// consent for this exact address; „Cancel“ leaves the form as it is.
+    func cleartextSignInQuestion(isPresented: Binding<Bool>, address: String,
+                                 signIn: @escaping () -> Void) -> some View {
         alert("Sign in without encryption?", isPresented: isPresented) {
-            Button("Sign In Anyway", action: signIn)
-                .accessibilityIdentifier("cleartext-sign-in-anyway")
+            Button("Sign In Anyway") {
+                CleartextConsent.give(address)
+                signIn()
+            }
+            .accessibilityIdentifier("cleartext-sign-in-anyway")
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This server is reached over http, so your password is sent unencrypted.")

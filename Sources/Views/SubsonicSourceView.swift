@@ -198,7 +198,7 @@ struct SubsonicSourceView: View {
         }
         // The switch shows the choice kept for the typed server.
         .onChange(of: serverURL) { _, address in keySignIn = Self.keySignInChosen(address: address) }
-        .cleartextSignInQuestion(isPresented: $askingCleartext) {
+        .cleartextSignInQuestion(isPresented: $askingCleartext, address: serverURL) {
             cleartextSignIn?()
             cleartextSignIn = nil
         }

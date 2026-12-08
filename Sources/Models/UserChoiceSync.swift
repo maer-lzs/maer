@@ -257,6 +257,11 @@ nonisolated enum UserChoiceCatalog {
         // Device: this device signed out of the sync service at these
         // addresses; a sign-in on another device does not sign this one in.
         "maerSyncSignedOut": .device,
+        // Device: the public plain http addresses the person agreed to send
+        // to on this device; it decides what leaves this device, and another
+        // device asks its own question.
+        "cleartextConsents": .device,
+        "cleartextConsentsSeeded": .device,
         // Device: the Audiobookshelf servers this device transfers private
         // feeds to; it decides what leaves this device.
         "absPrivateFeedsServers": .device,

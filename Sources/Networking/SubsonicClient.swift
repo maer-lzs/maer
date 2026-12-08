@@ -370,6 +370,12 @@ struct SubsonicClient {
         // 401 probe run INSIDE the shared policy fetch; on top the Subsonic
         // specialty: auth errors arrive as API code 40/41 in a 200 envelope,
         // so those get the SAME single probe before they count.
+        // Nothing goes to a public plain address without the consent: the
+        // token and its salt ride in every request.
+        guard CleartextConsent.mayReach(baseURL.absoluteString) else {
+            let server = baseURL.host ?? ""
+            throw CleartextRefusal(host: server)
+        }
         var envelopeAuthAttempt = 0
         var versionRetried = false
         var signInRetried = false
@@ -481,7 +487,7 @@ struct SubsonicClient {
         comps?.setQuery([URLQueryItem(name: "v", value: apiVersion),
                              URLQueryItem(name: "c", value: clientName),
                              URLQueryItem(name: "f", value: "json")])
-        guard let url = comps?.url else { return false }
+        guard let url = comps?.url, CleartextConsent.mayReach(baseURL.absoluteString) else { return false }
         do {
             let (data, _) = try await RequestRetryPolicy.fetch(URLRequest(url: url))
             let body = try JSONDecoder().decode(SubsonicEnvelope.self, from: data).subsonicResponse
