@@ -21,6 +21,8 @@ struct SubsonicClient {
     /// nil without a stored password: the client then asks as it always
     /// did with an empty one.
     private let password: Secret?
+    /// The person's own API key from the form; nil when the field is empty.
+    private let apiKey: Secret?
 
     /// API version we speak and a stable client name (both required by the API).
     /// Booksonic compat: the version NEGOTIATES. Booksonic-Air
@@ -177,12 +179,13 @@ struct SubsonicClient {
     /// client).
     nonisolated static func address(_ setting: String) -> URL? { ServerAddressSwitch.address(of: setting) }
 
-    init?(serverURL: String, username: String, password: Secret?,
+    init?(serverURL: String, username: String, password: Secret?, apiKey: Secret? = nil,
           keyTransportIsSafe: @escaping @Sendable (URL) -> Bool = SubsonicSignIn.keyTransportIsSafe) {
         guard let url = Self.address(serverURL), !username.isEmpty else { return nil }
         self.baseURL = url
         self.username = username
         self.password = password
+        self.apiKey = apiKey
         self.keyTransportIsSafe = keyTransportIsSafe
     }
 

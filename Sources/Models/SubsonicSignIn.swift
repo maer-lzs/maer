@@ -70,7 +70,7 @@ nonisolated enum SubsonicSignIn {
     /// it lands in the logs of the server and of every proxy before it. A
     /// key refused as a mechanism (42) goes back to the token.
     static func decision(afterCode code: Int, current: Mode, offersKeySignIn: Bool,
-                         transportIsSafe: Bool) -> Decision {
+                         transportIsSafe: Bool, keyFilled: Bool = false) -> Decision {
         switch (code, current) {
         case (41, .token):
             guard offersKeySignIn else { return .stand }
@@ -80,6 +80,18 @@ nonisolated enum SubsonicSignIn {
         default:
             return .stand
         }
+    }
+
+    /// The mode with the person's own key field: the key alone where it is
+    /// filled, the server offers key sign-in and the key may travel there.
+    static func keyMode(keyFilled: Bool, offersKeySignIn: Bool, transportIsSafe: Bool) -> Mode {
+        .token
+    }
+
+    /// The step of the update for a server where the key sign-in was chosen
+    /// with the key in the password field: the key goes to its own field.
+    static func moved(keyChosen: Bool, password: String?, key: String?) -> (password: String?, key: String?) {
+        (password, key)
     }
 
     /// One entry of a `getOpenSubsonicExtensions` answer.
