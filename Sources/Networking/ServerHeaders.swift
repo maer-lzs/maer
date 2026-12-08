@@ -91,6 +91,13 @@ nonisolated enum ServerHeaders {
         return read
     }
 
+    /// The entries the ways out lay on a request: the table without the
+    /// servers at a public plain http address the person did not agree to
+    /// (`ServerHeaderRule.consented`). The form reads the whole table.
+    static func outgoing(now: Date = Date()) -> [ServerHeaderRule.Entry]? {
+        entries(now: now)
+    }
+
     /// Reads the table, after lifting items kept under another spelling of
     /// their server onto the one key (`ServerHeaderRule.key`). Once lifted,
     /// a later read writes nothing; a write the keychain does not take

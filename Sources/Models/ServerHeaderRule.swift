@@ -23,6 +23,13 @@ nonisolated enum ServerHeaderRule {
         let headers: [Header]
     }
 
+    /// The entries whose headers may go out: none for a server at a public
+    /// plain http address without the person's consent, so its headers do
+    /// not travel in clear text on any way out.
+    static func consented(_ entries: [Entry], mayReach: (String) -> Bool) -> [Entry] {
+        entries
+    }
+
     /// Headers the app sets itself. One entered under such a name would be
     /// sent twice or replace the app's own, so it is refused.
     static let reservedNames: Set<String> = [

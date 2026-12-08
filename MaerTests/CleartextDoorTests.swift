@@ -1,0 +1,114 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import Foundation
+import Testing
+@testable import Maer
+
+/// Every way a source sends asks for the consent at its own door, and a
+/// server's own headers travel to a public plain http address only with it.
+struct CleartextDoorTests {
+    /// What sends from a source's code.
+    static let sendingCalls = ["HTTP.data(", "HTTP.SignInFlow(", "RequestRetryPolicy.fetch(", "URLSession("]
+
+    /// Every function of a text with its body, read to its matching brace.
+    static func functions(in text: String) -> [(name: String, body: String)] {
+        var found: [(name: String, body: String)] = []
+        var search = text.startIndex
+        while let head = text.range(of: "func ", range: search..<text.endIndex) {
+            search = head.upperBound
+            let rest = text[head.upperBound...]
+            let name = String(rest.prefix { $0.isLetter || $0.isNumber || $0 == "_" })
+            guard let open = rest.firstIndex(of: "{") else { break }
+            var depth = 0
+            var index = open
+            var end: String.Index?
+            while index < text.endIndex {
+                if text[index] == "{" { depth += 1 }
+                if text[index] == "}" { depth -= 1; if depth == 0 { end = index; break } }
+                index = text.index(after: index)
+            }
+            guard let end else { break }
+            found.append((name, String(text[open...end])))
+        }
+        return found
+    }
+
+    @Test("the reader of functions: a body to its matching brace, nested braces read through")
+    func theReaderReadsFunctions() {
+        let text = "func a() { if x { y() } HTTP.data(r) }\nfunc b() { z() }"
+        let read = Self.functions(in: text)
+        #expect(read.map(\.name) == ["a", "b"])
+        #expect(read.first?.body == "{ if x { y() } HTTP.data(r) }")
+    }
+
+    /// The code of the sources that send, and the sign-in of the form.
+    static let doors = ["Sources/Networking/APIClient.swift", "Sources/Networking/SubsonicClient.swift",
+                        "Sources/Networking/JellyfinClient.swift", "Sources/Networking/GPodderClient.swift",
+                        "Sources/Networking/PinchflatClient.swift", "Sources/ViewModels/AuthViewModel.swift"]
+
+    @Test("every function of a source that sends asks for the consent in its own body", .needsTheSources)
+    func everySendingFunctionAsks() throws {
+        var silent: [String] = []
+        var sending = 0
+        for path in Self.doors {
+            let text = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
+            for function in Self.functions(in: text) where Self.sendingCalls.contains(where: function.body.contains) {
+                sending += 1
+                if !function.body.contains("CleartextConsent.mayReach(") {
+                    silent.append("\((path as NSString).lastPathComponent) \(function.name)")
+                }
+            }
+        }
+        #expect(sending >= 8, "the fence read too few doors: \(sending)")
+        #expect(silent.isEmpty, "a door sends without asking: \(silent)")
+    }
+
+    @Test("the sign-in of Audiobookshelf sends nothing to a public plain address without the consent")
+    func theSignInAsks() async throws {
+        let base = try #require(URL(string: "http://signin-\(UUID().uuidString.prefix(8).lowercased()).example.com"))
+        await #expect(throws: CleartextRefusal.self) {
+            _ = try await APIClient(baseURL: base).login(username: "hoerer", password: "geheim-42")
+        }
+    }
+
+    @Test("a server's own headers go out only where the consent allows: never to a public plain address without it")
+    func theHeadersFollowTheConsent() throws {
+        func entry(_ address: String) throws -> ServerHeaderRule.Entry {
+            ServerHeaderRule.Entry(base: try #require(URL(string: address)), headers: [.init(name: "X-Gate", value: "v")])
+        }
+        let all = [try entry("https://safe.example.com"), try entry("http://open.example.com"),
+                   try entry("http://192.168.1.20"), try entry("http://agreed.example.com")]
+        let kept = ServerHeaderRule.consented(all) { $0 != "http://open.example.com" }
+        #expect(kept.map(\.base.absoluteString) == ["https://safe.example.com", "http://192.168.1.20", "http://agreed.example.com"],
+                "kept: \(kept.map(\.base.absoluteString))")
+    }
+
+    @Test("all four ways out read the consented list, the form reads the whole table", .needsTheSources)
+    func theWaysOutReadTheConsentedList() throws {
+        let headers = try FetchAnswerTests.squeezedSource("Sources/Networking/ServerHeaders.swift")
+        #expect(headers.contains("static func apply(to request: inout URLRequest) { guard let entries = outgoing() else { return }"),
+                "the door reads the whole table")
+        #expect(headers.contains("ServerHeaderRule.consented("), "the list is not filtered")
+        #expect(headers.contains("static func stored(for base: URL) -> [ServerHeaderRule.Header]? { guard let entries = entries() else { return nil }"),
+                "the form no longer sees every header")
+        let stream = try #require(headers.range(of: "static func stream(for url: URL"))
+        #expect(headers[stream.upperBound...].prefix(200).contains("outgoing()"), "the stream reads the whole table")
+        #expect(try FetchAnswerTests.squeezedSource("Sources/Networking/Retry.swift").contains("ServerHeaders.outgoing()"),
+                "the retried way reads the whole table")
+        #expect(try FetchAnswerTests.squeezedSource("Sources/Networking/FileDownloader.swift").contains("ServerHeaders.outgoing()"),
+                "the downloads read the whole table")
+    }
+
+    @Test("a refusal for want of the consent is its own case with a line in the log", .needsTheSources)
+    func theRefusalIsItsOwnCase() throws {
+        let sentence = try FetchAnswerTests.squeezedSource("Sources/Models/ErrorSentence.swift")
+        #expect(sentence.contains("as? CleartextRefusal"), "the refusal falls into the fallback unseen")
+        #expect(ErrorSentence.of(CleartextRefusal(host: "x.example.com")) == String(localized: "Something went wrong. Please try again."),
+                "the sentence stays the fallback until the owner's answer")
+    }
+}
+#endif
