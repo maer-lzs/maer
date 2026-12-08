@@ -40,6 +40,8 @@ struct PodcastShowView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var descriptionExpanded = false
+    @State private var episodesExpanded = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showDeleteConfirm = false
     @State private var showUnsubscribeConfirm = false
     /// "Mark All as Unplayed" takes every position of the show, on every
@@ -159,6 +161,11 @@ struct PodcastShowView: View {
         PodcastEpisodeOrder.ordered(show, newestFirst: newestFirst)
     }
 
+    /// The episodes a collapsed list shows: more on a wide page.
+    private var episodeLimit: Int {
+        sizeClass == .regular ? EpisodeCollapse.regularLimit : EpisodeCollapse.compactLimit
+    }
+
     /// What the list shows. The filter's edge is "counts as played"
     /// (`ProgressMark`, the one decision), never "has progress": a half-heard
     /// episode stays. The RUNNING episode stays too, even once it counts as
@@ -261,7 +268,8 @@ struct PodcastShowView: View {
                 }
                 .listRowSeparator(.hidden)
             }
-            ForEach(visibleItems) { item in
+            ForEach(EpisodeCollapse.shown(visibleItems, expanded: episodesExpanded, limit: episodeLimit,
+                                          playingId: playerCoordinator.activeItem?.id)) { item in
                 // The row eyebrow repeating the show title is
                 // noise. The show page hands its title in, the pure rule
                 // decides (parity: other surfaces list MANY shows and keep it).
@@ -271,6 +279,13 @@ struct PodcastShowView: View {
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.visible)
             }
+            // A long feed starts collapsed, so the similar shows below
+            // the episodes are reached without scrolling past all of them.
+            ShowMoreRow(expanded: $episodesExpanded,
+                        hasMore: EpisodeCollapse.collapses(count: visibleItems.count, limit: episodeLimit),
+                        accessibilityId: "show-episodes-more",
+                        moreLabel: String(localized: "Show All (\(visibleItems.count))"))
+                .listRowSeparator(.hidden)
             loadingOrFailureRow
                 .listRowSeparator(.hidden)
             if caps.fetchesMoreEpisodes {

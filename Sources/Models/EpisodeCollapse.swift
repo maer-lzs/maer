@@ -17,7 +17,7 @@ nonisolated enum EpisodeCollapse {
     /// would stay hidden, so the button never stands for one or two rows.
     /// Pure.
     static func collapses(count: Int, limit: Int) -> Bool {
-        false
+        count > limit + 2
     }
 
     /// The episodes shown: collapsed, the first `limit` and the playing one
@@ -25,6 +25,10 @@ nonisolated enum EpisodeCollapse {
     /// them. Pure.
     static func shown<Item: Identifiable>(_ items: [Item], expanded: Bool, limit: Int,
                                           playingId: Item.ID?) -> [Item] {
-        items
+        guard !expanded, collapses(count: items.count, limit: limit) else { return items }
+        let first = Array(items.prefix(limit))
+        guard let playingId, !first.contains(where: { $0.id == playingId }),
+              let playing = items.first(where: { $0.id == playingId }) else { return first }
+        return first + [playing]
     }
 }
