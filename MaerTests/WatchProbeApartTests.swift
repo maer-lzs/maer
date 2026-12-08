@@ -32,5 +32,12 @@ struct WatchProbeApartTests {
         #expect(probe.contains("PRODUCT_BUNDLE_IDENTIFIER = fm.maer.probe;"))
         #expect(!probe.contains("PRODUCT_BUNDLE_IDENTIFIER = fm.maer.app"))
     }
+
+    @Test("the measuring app says in both configurations that it uses only the system's encryption", .needsTheSources)
+    func theProbeAnswersTheEncryptionQuestion() throws {
+        let probe = try Self.text("tools/watch-probe/WatchProbe.xcodeproj/project.pbxproj")
+        let said = probe.components(separatedBy: "INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;").count - 1
+        #expect(said == 2, "the encryption question comes back with every build: \(said) configurations answer it")
+    }
 }
 #endif

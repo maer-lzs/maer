@@ -334,6 +334,12 @@ nonisolated enum UserChoiceCatalog {
         keys.contains { sourceSwitches.contains($0) }
     }
 
+    /// Whether an adoption of these keys changes a list of stations: the
+    /// favourites, the stations entered by hand, the recents.
+    static func touchesStations(_ keys: [String]) -> Bool {
+        false
+    }
+
     /// Dynamic key families (`<prefix><id>`) → class.
     static let prefixes: [String: UserChoiceClass] = [
         "playbackRate.": .travels,

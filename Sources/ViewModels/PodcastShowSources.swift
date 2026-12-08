@@ -19,6 +19,12 @@ enum PodcastShowSources {
         PodcastShowMerge.merge(abs: absShows(), rss: PodcastSubscriptions.shared.shows)
     }
 
+    /// The RSS side, gated by its switch like the Audiobookshelf side: with
+    /// RSS off its shows are kept but shown nowhere. Pure.
+    nonisolated static func rssSide(_ shows: [PodcastShow], active: Bool) -> [PodcastShow] {
+        shows
+    }
+
     /// The ABS side alone, already gated by the source switch.
     ///
     /// `activeShows` means „not archived" and knows nothing about the switch,

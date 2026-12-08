@@ -163,5 +163,26 @@ struct CatalogLanguagesFenceTests {
         let values = CatalogValues.values(catalog: "Probe", strings: strings)
         #expect(Set(values.map { "\($0.language)#\($0.part)" }) == ["it#one", "it#other", "es#", "fr#1"])
     }
+
+    @Test("the reader takes the forms of a substitution as forms, and a count that has them is no count with one form")
+    func theReaderTakesSubstitutions() {
+        let strings: [String: Any] = [
+            "%lld shows, %lld episodes": ["localizations": ["de": [
+                "stringUnit": ["state": "translated", "value": "%#@shows@, %#@episodes@"],
+                "substitutions": [
+                    "shows": ["argNum": 1, "formatSpecifier": "lld", "variations": ["plural": [
+                        "one": ["stringUnit": ["state": "translated", "value": "%arg Sendung"]],
+                        "other": ["stringUnit": ["state": "translated", "value": "%arg Sendungen"]]]]],
+                    "episodes": ["argNum": 2, "formatSpecifier": "lld", "variations": ["plural": [
+                        "one": ["stringUnit": ["state": "translated", "value": "%arg Folge"]],
+                        "other": ["stringUnit": ["state": "translated", "value": "%arg Folgen"]]]]],
+                ]]]],
+            "%lld plain": ["localizations": ["de": ["stringUnit": ["state": "translated", "value": "%lld schlicht"]]]],
+        ]
+        let values = CatalogValues.values(catalog: "Localizable", strings: strings)
+        #expect(Set(values.filter { $0.key == "%lld shows, %lld episodes" }.map(\.part))
+                == ["", "shows.one", "shows.other", "episodes.one", "episodes.other"])
+        #expect(Self.countsWithOneForm(values, language: "de") == ["%lld plain"], "a count with its forms in substitutions counted as one form")
+    }
 }
 #endif

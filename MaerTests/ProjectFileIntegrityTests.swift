@@ -1446,6 +1446,30 @@ extension ProjectFileIntegrityTests {
         #expect(Self.persistedDecodes(in: network).isEmpty)
     }
 
+    @Test("the persistence fence follows a pure reader to its caller, and a comment never names a source")
+    func persistedFenceFollowsPureReaders() {
+        // A pure reader whose bytes the file reads further down: stored.
+        let pure = """
+        static func read(data: Data?) -> Read {
+            guard let data else { return .absent }
+            return .rows(try JSONDecoder().decode(ContinueRows.self, from: data))
+        }
+        static func other() {}
+        static func more() {}
+        static func readFile() -> Read {
+            guard let url else { return .absent }
+            return read(data: try Data(contentsOf: url))
+        }
+        """
+        #expect(Self.persistedDecodes(in: pure).map(\.type) == ["ContinueRows"], "the pure reader fell out of the count")
+        // A comment naming a source over a decode of a response: not stored.
+        let comment = """
+        /// Unlike the file (`Data(contentsOf:)`), this is the server's answer.
+        let response = try JSONDecoder().decode(SearchResponse.self, from: data)
+        """
+        #expect(Self.persistedDecodes(in: comment).isEmpty, "a comment counted as a source")
+    }
+
     // MARK: - Resolving is not listening
 
     /// The body of every `fetchItemDetail`, brace-exact. A character window

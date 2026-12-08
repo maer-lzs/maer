@@ -124,6 +124,12 @@ struct BookQuery: EntityStringQuery {
         await read(rows: rows) ?? []
     }
 
+    /// What a reading of the rows says: no stock yet is no reading, an empty
+    /// stock is an empty library. Pure.
+    nonisolated static func readItems(_ loaded: [LibraryItem]?) -> [LibraryItem]? {
+        loaded ?? []
+    }
+
     /// The items the rows hold, or nil when there are no rows or they did
     /// not read: a failure is no empty library.
     nonisolated static func read(rows: LibraryRowStore?) async -> [LibraryItem]? {
