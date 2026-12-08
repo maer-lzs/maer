@@ -69,8 +69,8 @@ struct GutenbergPlaceTests {
     func aLeftStandDoesNotHoldTheGate() async throws {
         let number = 950_000 + Int.random(in: 1...9_999)
         let id = FreeCatalog.gutenbergPrefix + String(number)
-        // The shape of the hang of 08.12.: a stand under the number makes the
-        // detail a start inside the book, which reads every duration itself.
+        // A stand under the number makes the detail a start inside the book,
+        // which reads every duration itself, behind the gate.
         ListeningStore.record(id, position: 100, duration: 5_560, atMs: Date().timeIntervalSince1970 * 1000)
         defer { ListeningStore.clearBackup(id) }
         let started = Date()
