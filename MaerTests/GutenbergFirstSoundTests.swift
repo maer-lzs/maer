@@ -51,11 +51,15 @@ struct GutenbergFirstSoundTests {
         /// (`open()`): the read behind ends when the witness says so, not
         /// when the machine happens to get to it.
         var holdFrom: Int?
-        func open() {}
+        private var opened = false
+        func open() { lock.withLock { opened = true } }
         func read(_ url: URL) async -> GutenbergPartReading.Outcome {
+            let index = Int(url.deletingPathExtension().lastPathComponent.split(separator: "-").last ?? "0") ?? 0
+            while lock.withLock({ holdFrom.map { index >= $0 } == true && !opened }) {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
             lock.withLock { count += 1; inFlight += 1; most = max(most, inFlight) }
             try? await Task.sleep(for: .milliseconds(20))
-            let index = Int(url.deletingPathExtension().lastPathComponent.split(separator: "-").last ?? "0") ?? 0
             let bytes = lock.withLock { sizes.first { url.absoluteString.hasSuffix($0.key.split(separator: "/").last ?? "") }?.value } ?? 0
             let rate = (index == 0 ? 128_000 : (kbps[index] ?? 32_000))
             lock.withLock { inFlight -= 1 }

@@ -78,7 +78,8 @@ struct GutenbergPlaceTests {
 
     @Test("estimated durations: the halt writes no stand, but keeps the part and the place in it on this device")
     func halt() async throws {
-        let (player, id, _, places) = try await Self.playerWithEstimates()
+        let (player, id, reads, places) = try await Self.playerWithEstimates(holdBehind: true)
+        defer { reads.open() }
         #expect(player.durationsEstimated, "the precondition: estimated")
         await player.seek(to: 2_090.44)
         player.recordHaltStand()
@@ -91,7 +92,8 @@ struct GutenbergPlaceTests {
 
     @Test("a new start with durations still estimated and no stand begins at the kept place")
     func startFromThePlace() async throws {
-        let (player, id, _, places) = try await Self.playerWithEstimates()
+        let (player, id, reads, places) = try await Self.playerWithEstimates(holdBehind: true)
+        defer { reads.open() }
         player.stop()
         places.note(id, track: 5, offset: 30, atMs: 1)
         let again = PlayerViewModel(provider: FreeCatalogProvider.shared, localTracks: { _ in [:] }, isOnline: { true },
@@ -104,10 +106,12 @@ struct GutenbergPlaceTests {
 
     @Test("taking the real durations turns the place into a stand that travels, and the place goes")
     func adoption() async throws {
-        let (player, id, _, places) = try await Self.playerWithEstimates()
+        let (player, id, reads, places) = try await Self.playerWithEstimates(holdBehind: true)
         await player.seek(to: 2_090.44)
         player.recordHaltStand()
         #expect(places.place(id) != nil)
+        // The halt on estimated durations is over: now the real ones may come.
+        reads.open()
         #expect(await player.realDurationsForAMark(id))
         #expect(!player.durationsEstimated)
         let stand = try #require(ListeningStore.position(id), "no stand after the real durations")
@@ -120,11 +124,12 @@ struct GutenbergPlaceTests {
     func adoptionWithOtherDurations() async throws {
         // Parts three and four at 40 kbit/s: 400 s each instead of the
         // estimated 500. Part five starts at 1860.44 s, not at 2060.44 s.
-        let (player, id, _, places) = try await Self.playerWithEstimates(kbps: [3: 40_000, 4: 40_000])
+        let (player, id, reads, places) = try await Self.playerWithEstimates(kbps: [3: 40_000, 4: 40_000], holdBehind: true)
         #expect(player.durationsEstimated)
         await player.seek(to: 2_090.44)
         player.recordHaltStand()
         #expect(places.place(id) == EstimatedPlace.Place(track: 5, offset: places.place(id)?.offset ?? -1))
+        reads.open()
         #expect(await player.realDurationsForAMark(id))
         let stand = try #require(ListeningStore.position(id))
         #expect(abs(stand - 1_890.44) < 1, "the stand travelled in estimated coordinates: \(stand)")
@@ -235,9 +240,11 @@ struct GutenbergPlaceTests {
 
     @Test("a stopped player takes no real durations and writes no stand; the kept place stays for the next start")
     func stoppedPlayerWritesNothing() async throws {
-        let (player, id, _, places) = try await Self.playerWithEstimates()
+        let (player, id, reads, places) = try await Self.playerWithEstimates(holdBehind: true)
         places.note(id, track: 5, offset: 30, atMs: 1)
         player.stop()
+        // Stopped on estimated durations: now the real ones may come.
+        reads.open()
         #expect(await FreeCatalogProvider.shared.resolveDurations(itemId: id))
         await player.adoptResolvedDurations(itemId: id)
         #expect(ListeningStore.position(id) == nil, "a stopped player wrote a stand")
