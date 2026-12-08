@@ -78,8 +78,11 @@ nonisolated enum FeedAuthBlock {
     }
 
     /// The block as bytes, before encryption. Sorted, so the same state
-    /// gives the same bytes and a difference means a real change.
-    static func encode(_ entries: [String: Entry]) -> Data? {
+    /// gives the same bytes and a difference means a real change. A
+    /// server's headers stand beside the credentials under their own key
+    /// (`ServerHeaderTravel`); a block without them is written as before.
+    static func encode(_ entries: [String: Entry],
+                       headers: [String: ServerHeaderTravel.Entry] = [:]) -> Data? {
         var out: [String: Any] = [:]
         for (key, value) in entries {
             // The door of the password into the block, sealed before it travels.

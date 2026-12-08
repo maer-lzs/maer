@@ -284,6 +284,7 @@ nonisolated enum UserChoiceCatalog {
         "cloudQuotaViolationAt": .machine,
         "pendingDownloadDestinations": .machine,
         "serverHeaderBases": .machine,
+        "serverHeaderMoments": .machine,
         "absSignedInServer": .machine,
         "absSignedInUser": .machine,
         "absLastFullLoadServer": .machine,

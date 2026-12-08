@@ -66,6 +66,11 @@ final class FeedAuthSync: ObservableObject {
         var replace: (_ incoming: [String: FeedAuthBlock.Entry], _ leaving: Set<String>) -> Bool = { _, _ in false }
         /// The resting copies of an account whose credentials are live again.
         var clearRest: (_ scope: String, _ feedKeys: [String]) -> Void = { _, _ in }
+        /// A server's own headers this device carries for an account
+        /// (`ServerHeaders.travelling`); nil while they cannot be read.
+        var headers: (_ owner: String) -> [String: ServerHeaderTravel.Entry]? = { _ in [:] }
+        /// Lays down the newer headers of other devices (`ServerHeaders.arrive`).
+        var arriveHeaders: (_ entries: [String: ServerHeaderTravel.Entry]) -> Void = { _ in }
 
         static let device = Keys(
             code: { DeviceLinkCodeStore.current() },

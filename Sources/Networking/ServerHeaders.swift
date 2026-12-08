@@ -38,6 +38,15 @@ nonisolated enum ServerHeaders {
         var write: @Sendable (_ account: String, _ value: String?) -> Bool
         var bases: @Sendable () -> [String]
         var setBases: @Sendable ([String]) -> Void
+        /// The directory of moments and accounts per server, never a value.
+        var moments: @Sendable () -> [String: ServerHeaderTravel.Noted] = { [:] }
+        var setMoments: @Sendable ([String: ServerHeaderTravel.Noted]) -> Void = { _ in }
+        /// The moment items of the iCloud keychain, account to value.
+        var momentItems: @Sendable () -> [String: String]? = { [:] }
+        /// Now, in epoch milliseconds.
+        var now: @Sendable () -> Double = { Date().timeIntervalSince1970 * 1000 }
+        /// The Mär Sync account signed in now, nil without one.
+        var owner: @Sendable () -> String? = { nil }
     }
 
     #if DEBUG
@@ -417,9 +426,25 @@ nonisolated enum ServerHeaders {
         return .moved
     }
 
+    // MARK: Over Mär Sync
+
+    /// The entries this device carries for the account `owner`
+    /// (`ServerHeaderTravel.travelling`); nil while the keychain cannot be
+    /// read, never empty for that.
+    static func travelling(owner: String) -> [String: ServerHeaderTravel.Entry]? {
+        [:]
+    }
+
+    /// Lays down the entries of other devices that are newer than this
+    /// device's, each with its own moment, under the account signed in now;
+    /// a tombstone removes. Nothing while the keychain cannot be read.
+    static func arrive(_ entries: [String: ServerHeaderTravel.Entry]) {
+    }
+
     /// Removes a server from the register by hand, and its headers on every
-    /// device with it.
-    static func forget(_ entry: KnownServer, defaults: UserDefaults? = nil) {
+    /// device with it. `at` is the moment of a removal that arrived over the
+    /// choices; without it the removal is now.
+    static func forget(_ entry: KnownServer, defaults: UserDefaults? = nil, at: Double? = nil) {
         KnownServers.forget(entry, defaults: defaults ?? AppStorageKeys.store)
         keychainTurn.withLock { _ in
             guard let items = keys.list() else {
