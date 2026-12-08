@@ -94,6 +94,19 @@ struct SourcesWidgetsShowTests {
         #expect(app.contains(".stopped(at:"), "the end does not pause the snapshot")
     }
 
+    /// An end without the notice (the system ends the app, a crash, an app
+    /// already suspended swiped away) leaves the snapshot playing, measured
+    /// in the simulator with `simctl terminate`, in front and behind, and the
+    /// next start left it so. A process that starts has no player running.
+    @Test("the start of the app pauses a snapshot left playing", .needsTheSources)
+    func theStartWritesThePause() throws {
+        let app = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/MaerApp.swift"), encoding: .utf8)
+        let start = app.components(separatedBy: "\n    init() {").dropFirst().first ?? ""
+        #expect(!start.isEmpty, "the precondition: the app has its start")
+        let body = start.components(separatedBy: "\n    }\n").first ?? ""
+        #expect(body.contains("Self.stopWidgetPlayback()"), "a start leaves a widget playing that no player plays")
+    }
+
     // MARK: The answer to a silent push
 
     @Test("a silent push that asked no carrier answers no data")
