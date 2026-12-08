@@ -10,7 +10,7 @@ import Testing
 
 /// A source reached over plain http across the open internet says so, and
 /// a sign-in there asks first; inside a home network or a mesh both stay
-/// silent (wording decided by the owner, 07.12.2026).
+/// silent.
 struct CleartextAddressTests {
     typealias Reach = CleartextAddress.Reach
 
