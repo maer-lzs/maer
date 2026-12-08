@@ -440,6 +440,10 @@ nonisolated enum MaerSyncPaths {
     /// Where a handshake is traded for an encrypted session.
     static func session(_ base: URL) -> URL { base.appendingPathComponent("v1/session") }
 
+    /// Where a hybrid handshake is traded for the same session
+    /// (`NoiseNKHFS`, contract addition session-pq-1).
+    static func hybridSession(_ base: URL) -> URL { session(base) }
+
     /// The socket's address: the same host, over wss where the service is
     /// reached over https and over ws otherwise.
     static func changes(_ base: URL) -> URL? {
@@ -881,6 +885,18 @@ nonisolated enum MaerSyncAnswer {
         case 503 where reason(in: reply.body) == noKeySentence: throw MaerSyncFailure.serviceHasNoKey
         default: throw MaerSyncFailure.status(reply.status)
         }
+    }
+
+    /// The answer at the hybrid path: the reply and the session's name, or
+    /// a service that does not carry the addition.
+    enum HybridSession: Equatable {
+        case opened(reply: Data, session: String)
+        case absent
+    }
+
+    static func hybridSession(_ reply: MaerSyncReply) throws -> HybridSession {
+        let (body, name) = try session(reply)
+        return .opened(reply: body, session: name)
     }
 
     /// The OUTER answer to a sealed request: the sealed reply, or what the

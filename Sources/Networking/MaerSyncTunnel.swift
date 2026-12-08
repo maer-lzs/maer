@@ -62,11 +62,16 @@ actor MaerSyncTunnel {
     /// witness can let it refuse; the app passes nothing.
     private let pinAdding: @Sendable (CFDictionary) -> OSStatus
 
+    /// Whether this device can do ML-KEM-768; a witness hands in its own.
+    private let canKEM: Bool
+
     init(base: URL, wire: @escaping MaerSyncWire = MaerSyncWires.guarded,
-         pinAdding: @escaping @Sendable (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) {
+         pinAdding: @escaping @Sendable (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) },
+         canKEM: Bool = MaerSyncHandshakeForm.deviceCanKEM) {
         self.base = base
         self.wire = wire
         self.pinAdding = pinAdding
+        self.canKEM = canKEM
     }
 
     /// The meeting, then the handshake: a fresh line for a service.
