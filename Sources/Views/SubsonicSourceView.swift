@@ -34,8 +34,11 @@ struct SubsonicSourceView: View {
         return { await loadLibraries() }
     }
     @State private var isTesting = false
-    /// The person's choice of the key sign-in for the typed address.
-    @State private var keySignIn = Self.keySignInChosen(address: AppStorageKeys.subsonicServerURLValue)
+    /// The person's own API key, and the key as the page read it: an
+    /// emptied field forgets the stored key, a field the keychain could not
+    /// fill does not.
+    @State private var apiKey = Self.storedApiKey()
+    @State private var apiKeyAtOpen = Self.storedApiKey()
     @State private var statusMessage: String?
     @State private var statusIsError = false
     /// The question before a sign-in at a public http address, and the
@@ -59,6 +62,10 @@ struct SubsonicSourceView: View {
                                          id: "subsonic-username")
                 CredentialField.secret("Password", text: $password,
                                        id: "subsonic-password")
+                // Filled and offered by the server over https, the key
+                // alone signs in, never the password.
+                CredentialField.secret("API key", text: $apiKey,
+                                       id: "subsonic-api-key")
             } header: {
                 Text("Subsonic Server")
             } footer: {
@@ -68,17 +75,17 @@ struct SubsonicSourceView: View {
                 }
             }
 
-            // Asked, never switched on its own: the key travels in every
-            // address, and the field may hold the account password.
-            if Self.keySwitchShown(address: serverURL) {
+            // The key is the person's own field: never switched on here,
+            // and never the password. The server's offer is said where the
+            // field is still empty.
+            if Self.keyOfferShown(address: serverURL, keyFilled: !apiKey.isEmpty) {
                 Section {
-                    AppSwitch("Sign in with an API key", isOn: $keySignIn)
-                        .accessibilityIdentifier("subsonic-key-sign-in")
-                        .onChange(of: keySignIn) { _, on in Self.chooseKeySignIn(on, address: serverURL) }
-                } footer: {
                     Text(SubsonicClient.SubsonicError.keySignInOffered.errorDescription ?? "")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("subsonic-key-offered")
                 }
-            } else if Self.keyNeedsEncryptionShown(address: serverURL) {
+            } else if Self.keyNeedsEncryptionShown(address: serverURL, keyFilled: !apiKey.isEmpty) {
                 Section {
                     Text(SubsonicClient.SubsonicError.keySignInNeedsEncryption.errorDescription ?? "")
                         .font(.footnote)
@@ -193,11 +200,12 @@ struct SubsonicSourceView: View {
             if serverURL.isEmpty { serverURL = AppStorageKeys.subsonicServerURLValue }
             if username.isEmpty { username = AppStorageKeys.subsonicUsernameValue }
             if password.isEmpty { password = Self.storedPassword() }
-            keySignIn = Self.keySignInChosen(address: serverURL)
+            if apiKey.isEmpty {
+                apiKey = Self.storedApiKey()
+                apiKeyAtOpen = apiKey
+            }
             sayNotStored()
         }
-        // The switch shows the choice kept for the typed server.
-        .onChange(of: serverURL) { _, address in keySignIn = Self.keySignInChosen(address: address) }
         .cleartextSignInQuestion(isPresented: $askingCleartext, address: serverURL) {
             cleartextSignIn?()
             cleartextSignIn = nil
@@ -256,39 +264,39 @@ struct SubsonicSourceView: View {
         SubsonicClient.keyOffered(server: server) || SubsonicClient.negotiatedSignIn(server: server) == .apiKey
     }
 
-    /// Whether the form shows the switch for the key sign-in at this
-    /// address: the server offered it, or the key is already chosen there,
-    /// and the key may travel there. Over http the wire takes the token,
-    /// so a switch there would say what does not happen.
-    static func keySwitchShown(address: String) -> Bool {
-        guard let server = signInServer(address), keyMayTravel(address) else { return false }
-        return keyInPlay(server)
+    /// Whether the form says the server's offer of key sign-in: offered,
+    /// the key may travel there, and the person's key field is still empty.
+    static func keyOfferShown(address: String, keyFilled: Bool) -> Bool {
+        guard !keyFilled, let server = signInServer(address), keyMayTravel(address) else { return false }
+        return SubsonicClient.keyOffered(server: server)
     }
 
-    /// Whether the form says, in the switch's place, that the key needs an
-    /// encrypted address: the key is in play, but the address is plain.
-    static func keyNeedsEncryptionShown(address: String) -> Bool {
+    /// Whether the form says that the key needs an encrypted address: a key
+    /// is in play (the field filled, offered, or chosen before the field),
+    /// but the address is plain. Over http the wire takes the token.
+    static func keyNeedsEncryptionShown(address: String, keyFilled: Bool = false) -> Bool {
         guard let server = signInServer(address), !keyMayTravel(address) else { return false }
-        return keyInPlay(server)
+        return keyFilled || keyInPlay(server)
     }
 
+    /// The key sign-in chosen at this address before the own key field,
+    /// when the key was the password; the step of the update reads it.
     static func keySignInChosen(address: String) -> Bool {
         signInServer(address).flatMap(SubsonicClient.negotiatedSignIn(server:)) == .apiKey
     }
 
-    /// The person's switch: the one way the key sign-in is chosen. Only a
-    /// change is written, so following a typed address writes nothing.
-    static func chooseKeySignIn(_ on: Bool, address: String) {
-        guard let server = signInServer(address), on != keySignInChosen(address: address) else { return }
-        SubsonicClient.persistSignIn(on ? .apiKey : .token, server: server)
+    /// The stored key into the field the person edits.
+    private static func storedApiKey() -> String {
+        AppStorageKeys.subsonicStoredApiKey?.reveal() ?? ""
     }
 
     /// The address part of saving the form, from the fields as typed: the
     /// rules of a switch and of a dropped encryption are asked before the
-    /// address is written. Gives the password the field keeps and whether
-    /// the encryption was dropped. Its own step so a witness walks the
-    /// form's one way without the view's state.
-    static func storeAddress(serverURL: String, username: String, password: String) -> (password: String, dropped: Bool) {
+    /// address is written. Gives the password and the API key the fields
+    /// keep and whether the encryption was dropped. Its own step so a
+    /// witness walks the form's one way without the view's state.
+    static func storeAddress(serverURL: String, username: String, password: String,
+                             apiKey: String = "") -> (password: String, apiKey: String, dropped: Bool) {
         // A transiently EMPTY field must never erase the stored value. An
         // unconditional save on disappear would clear the server URL, and
         // the Music tab reacts to that live and drops on the spot.
@@ -307,11 +315,13 @@ struct SubsonicSourceView: View {
         let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.subsonicServerURLValue, to: serverURL.trimmingCharacters(in: .whitespaces))
         // The same server, no longer encrypted: its key choice stays behind.
         SubsonicProvider.forgetKeyChoiceOnDrop(to: address)
+        // The key goes the way of the password, by the same rule.
+        let apiKey = SubsonicProvider.apiKeyAfterAddress(address, user: newUser, typed: apiKey)
         var password = password
         password = SubsonicProvider.passwordAfterAddress(address, user: newUser, typed: password)
         SubsonicProvider.forgetAccessOnSwitch(to: address, user: newUser)
         if !trimmedURL.isEmpty { AppStorageKeys.subsonicServerURLValue = trimmedURL }
-        return (password, dropped)
+        return (password, apiKey, dropped)
     }
 
     /// `committed`: the person is done with the fields (a test, a sync, the
@@ -324,8 +334,9 @@ struct SubsonicSourceView: View {
             // An empty field reaches the address step as empty: it keeps
             // the stored address, as before.
             let field = SourcePageWrite.addressToStore(field: serverURL, committed: committed) ?? ""
-            let stored = Self.storeAddress(serverURL: field, username: username, password: password)
+            let stored = Self.storeAddress(serverURL: field, username: username, password: password, apiKey: apiKey)
             password = stored.password
+            apiKey = stored.apiKey
             dropped = stored.dropped
             let trimmedUser = username.trimmingCharacters(in: .whitespaces)
             if !trimmedUser.isEmpty {
@@ -338,6 +349,15 @@ struct SubsonicSourceView: View {
             if !password.isEmpty {
                 if !AppStorageKeys.setSubsonicPassword(password) { sayNotStored() }
             }
+            // The key: kept when filled; forgotten only when the person
+            // emptied a field that held one, never for a field the keychain
+            // could not fill.
+            if !apiKey.isEmpty {
+                if !AppStorageKeys.setSubsonicApiKey(apiKey) { sayNotStored() }
+            } else if !apiKeyAtOpen.isEmpty {
+                AppStorageKeys.setSubsonicApiKey("")
+            }
+            apiKeyAtOpen = apiKey
         }
         // Only a switch the person moved on this page is written: one that
         // came from the other device meanwhile stays.

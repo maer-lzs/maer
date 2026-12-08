@@ -69,7 +69,7 @@ struct SubsonicApiKeyTests {
         #expect(form.contains("id: \"subsonic-api-key\""), "the form has no key field")
         #expect(!form.contains("Sign in with an API key"), "the switch of the password field as key is still there")
         #expect(form.contains("SubsonicProvider.apiKeyAfterAddress("), "the key does not follow the password at a switch")
-        let keys = try FetchAnswerTests.squeezedSource("Sources/Models/AppStorageKeys.swift")
+        let keys = try FetchAnswerTests.squeezedSource("Sources/Networking/KeychainStore.swift")
         #expect(keys.contains("KeychainStore.save(value, forKey: KeychainKey.subsonicApiKey)"),
                 "the key is not stored like the password")
         let provider = try FetchAnswerTests.squeezedSource("Sources/Providers/SubsonicProvider.swift")

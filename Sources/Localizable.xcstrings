@@ -5497,6 +5497,35 @@
         }
       }
     },
+    "API key" : {
+      "comment" : "Field of a Subsonic source: the person's own API key from the server's settings. Filled and offered by the server, Mär signs in with it alone, never with the password.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API-Schlüssel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Clave de API"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clé d’API"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chiave API"
+          }
+        }
+      }
+    },
     "API Secret" : {
       "localizations" : {
         "de" : {
@@ -32273,34 +32302,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Accedi qui sotto con l'e-mail e la password del tuo account Pocket Casts."
-          }
-        }
-      }
-    },
-    "Sign in with an API key" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mit API-Schlüssel anmelden"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Iniciar sesión con una clave API"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se connecter avec une clé API"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Accedi con una chiave API"
           }
         }
       }

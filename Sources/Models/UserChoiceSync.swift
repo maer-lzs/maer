@@ -246,6 +246,7 @@ nonisolated enum UserChoiceCatalog {
         "gpodderUsername": .machine,
         "subsonicServerURL": .machine,
         "subsonicUsername": .machine,
+        "subsonicKeyFieldMoved": .machine,
         "jellyfinServerURL": .machine,
         "jellyfinUsername": .machine,
         "pinchflatServerURL": .machine,

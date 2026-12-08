@@ -61,10 +61,19 @@ struct SubsonicClient {
         AppStorageKeys.set(version, for: "subsonicApiVersion.\(server)")
     }
 
-    /// The sign-in mode, chosen by the person in the form and kept per
-    /// server address (host, port and path: two servers can share a host).
-    /// Only the mode is stored here, never the key; the key is the password.
+    /// Whether the person's own key field is filled.
+    private var keyFilled: Bool { !(apiKey?.isEmpty ?? true) }
+
+    /// The sign-in mode. With the person's own key field filled, the rule
+    /// of the field (`SubsonicSignIn.keyMode`): the key alone where the
+    /// server offered it and it may travel. With the field empty, the mode
+    /// kept per server address (host, port and path) from before the field,
+    /// where the key was the password.
     private var signInMode: SubsonicSignIn.Mode {
+        if keyFilled {
+            return SubsonicSignIn.keyMode(keyFilled: true, offersKeySignIn: Self.keyOffered(server: signInServer),
+                                          transportIsSafe: keyTransportIsSafe(baseURL))
+        }
         // A stored key mode counts only where the key may travel: an
         // address that changed from https to http falls back to the token.
         let stored = Self.negotiatedSignIn(server: signInServer) ?? .token
@@ -130,10 +139,20 @@ struct SubsonicClient {
         AppStorageKeys.set(mode.rawValue, for: "subsonicSignIn.\(server)")
     }
 
-    /// Whether this server refused the token and offered key sign-in. Only
-    /// the fact is kept, so the form can show the person's switch.
+    /// Whether this server offered key sign-in, asked after a refused token
+    /// or before the first sign-in with the key field filled. Only the fact
+    /// is kept; "0" is a server asked that did not offer it.
     nonisolated static func keyOffered(server: String) -> Bool {
+        AppStorageKeys.string("subsonicKeyOffered.\(server)") == "1"
+    }
+
+    /// Whether the server was asked about key sign-in at all.
+    nonisolated static func keyOfferKnown(server: String) -> Bool {
         AppStorageKeys.string("subsonicKeyOffered.\(server)") != nil
+    }
+
+    nonisolated static func noteKeyNotOffered(server: String) {
+        AppStorageKeys.set("0", for: "subsonicKeyOffered.\(server)")
     }
 
     /// Forgets the key sign-in of a server: the mode chosen and the offer.
@@ -288,9 +307,12 @@ struct SubsonicClient {
                             extraItems: [URLQueryItem] = []) -> URL? {
         let mode = signInMode
         let salt = mode == .token ? Self.randomSalt() : ""
-        // The one door of the Subsonic password: the token or the key of
-        // the request. No stored password asks as an empty one always did.
-        let plain = password?.reveal() ?? ""
+        // The one door of the Subsonic secrets: the token of the password,
+        // or the key of the request, from the person's own field where it is
+        // filled (before the field, the key was the password). No stored
+        // secret asks as an empty one always did.
+        let secret = mode == .apiKey && keyFilled ? apiKey : password
+        let plain = secret?.reveal() ?? ""
         let token = mode == .token ? Self.md5Hex(plain + salt) : ""
         var comps = URLComponents(url: baseURL.appendingPathComponent("rest/\(endpoint).view"),
                                   resolvingAgainstBaseURL: false)
@@ -378,6 +400,16 @@ struct SubsonicClient {
         guard CleartextConsent.mayReach(baseURL.absoluteString) else {
             let server = baseURL.host ?? ""
             throw CleartextRefusal(host: server)
+        }
+        // With the person's own key field filled, the server is asked
+        // before the first sign-in whether it offers the key, once: the
+        // answer is kept per server, so the field decides from then on.
+        if keyFilled, keyTransportIsSafe(baseURL), !Self.keyOfferKnown(server: signInServer) {
+            switch try await keyOfferAnswer() {
+            case true?: Self.noteKeyOffered(server: signInServer)
+            case false?: Self.noteKeyNotOffered(server: signInServer)
+            case nil: break
+            }
         }
         var envelopeAuthAttempt = 0
         var versionRetried = false
@@ -477,14 +509,20 @@ struct SubsonicClient {
         let current = signInMode
         let offers = code == 41 && current == .token ? try await offersKeySignIn() : false
         return SubsonicSignIn.decision(afterCode: code, current: current, offersKeySignIn: offers,
-                                       transportIsSafe: keyTransportIsSafe(baseURL))
+                                       transportIsSafe: keyTransportIsSafe(baseURL), keyFilled: keyFilled)
+    }
+
+    /// A failed answer counts as "no key sign-in", so the refusal keeps its
+    /// sentence.
+    private func offersKeySignIn() async throws -> Bool {
+        try await keyOfferAnswer() ?? false
     }
 
     /// Asks the server's OpenSubsonic extensions WITHOUT any sign-in: the
-    /// list is public (measured on Nextcloud Music and on Navidrome). A
-    /// failed answer counts as "no key sign-in", so the refusal keeps its
-    /// sentence; a cancellation propagates untranslated.
-    private func offersKeySignIn() async throws -> Bool {
+    /// list is public (measured on Nextcloud Music and on Navidrome). Nil
+    /// when the answer does not read: a failure is no answer, and is not
+    /// kept. A cancellation propagates untranslated.
+    private func keyOfferAnswer() async throws -> Bool? {
         var comps = URLComponents(url: baseURL.appendingPathComponent("rest/getOpenSubsonicExtensions.view"),
                                   resolvingAgainstBaseURL: false)
         comps?.setQuery([URLQueryItem(name: "v", value: apiVersion),
@@ -498,7 +536,7 @@ struct SubsonicClient {
         } catch {
             if Self.isCancellation(error) { throw error }
             Logger.music.notice("subsonic extensions unreadable for \(self.baseURL.host ?? "?", privacy: .public): \(FailureReason.of(error), privacy: .public)")
-            return false
+            return nil
         }
     }
 

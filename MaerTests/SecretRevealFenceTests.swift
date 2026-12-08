@@ -128,8 +128,9 @@ struct SecretRevealFenceTests {
         "PinchflatClient.swift": (2, "the Pinchflat login and route token"),
         "PodcastFeedAuth.swift": (3, "user and password of a private feed, and the read back after a write"),
         "ServiceKeyPin.swift": (1, "the pinned key of the service"),
-        "SubsonicClient.swift": (1, "the Subsonic password into the token or the key of every request"),
-        "SubsonicSourceView.swift": (1, "the stored Subsonic password into the field the person edits"),
+        "SubsonicApiKeyMove.swift": (2, "the step of the update reads the password field and the key field once, to move the key between them"),
+        "SubsonicClient.swift": (1, "the Subsonic secrets: the password into the token, or the key of every request"),
+        "SubsonicSourceView.swift": (2, "the stored Subsonic password and the stored API key into the fields the person edits"),
         "SyncHistoryStore.swift": (1, "the id of the device in the sync history"),
     ]
 

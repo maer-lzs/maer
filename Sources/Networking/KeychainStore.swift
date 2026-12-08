@@ -259,11 +259,27 @@ nonisolated enum KeychainKey {
     static let podcastIndexSecret = "podcastIndexSecret"
     static let gpodderPassword = "gpodderPassword"
     static let subsonicPassword = "subsonicPassword"
+    static let subsonicApiKey = "subsonicApiKey"
     static let jellyfinPassword = "jellyfinPassword"
     static let jellyfinToken = "jellyfinToken"
     static let maerSyncToken = "maerSyncToken"
     // The second places of the names this device keeps for itself stand
     // beside their rule (`StoredIdentity.ShelfKey`).
+}
+
+/// The person's own Subsonic API key, kept like the password: in the
+/// keychain, on this device only; nil when the field is empty. Beside the
+/// keychain rather than in `AppStorageKeys`, so the model layer reaches up
+/// no further.
+nonisolated extension AppStorageKeys {
+    static var subsonicStoredApiKey: Secret? {
+        KeychainStore.load(forKey: KeychainKey.subsonicApiKey)
+    }
+    @discardableResult
+    static func setSubsonicApiKey(_ value: String) -> Bool {
+        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.subsonicApiKey); return true }
+        return KeychainStore.save(value, forKey: KeychainKey.subsonicApiKey)
+    }
 }
 
 /// Whether a failure of a key is the first in this run: the line is

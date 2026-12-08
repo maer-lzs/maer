@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**An API key of its own for a Subsonic server.** The form has an
+optional API key field. Fill it with a key from your server's settings,
+and where the server offers it over https, Mär signs in with the key
+alone and never sends your password. It replaces the switch that used
+the password field as the key; a key kept there moves to the new field
+by itself.
+
 **Plain http over the internet is said out loud.** When a server is
 reached over http at a public address, its form says the connection is
 not encrypted, and signing in asks first. Until you agree, Mär sends

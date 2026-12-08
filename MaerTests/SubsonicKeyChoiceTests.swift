@@ -22,8 +22,8 @@ struct SubsonicKeyChoiceTests {
         }
     }
 
-    static func firstName(_ address: String) -> String? {
-        let client = SubsonicClient(serverURL: address, username: "hoerer", password: "geheim-42")
+    static func firstName(_ address: String, key: Secret? = nil) -> String? {
+        let client = SubsonicClient(serverURL: address, username: "hoerer", password: "geheim-42", apiKey: key)
         return SubsonicSignInTests.names(client?.mediaURL("stream", ["id": "x"])).first
     }
 
@@ -52,19 +52,18 @@ struct SubsonicKeyChoiceTests {
         #expect(SubsonicClient.keyOffered(server: server), "das Angebot ist gemerkt, fuer den Schalter")
     }
 
-    @Test("the key travels only after the switch; switched off, the token again")
+    @Test("the key travels only from the filled field at a server that offered it; empty, the token")
     func theKeyTravelsOnlyAfterTheSwitch() {
         let host = Self.fresh()
         let address = "https://\(host)/sub"
         defer { Self.forget("\(host)/sub") }
-        #expect(Self.firstName(address) == "u", "ohne Schalter der Token")
-        SubsonicSourceView.chooseKeySignIn(true, address: address)
-        let on = SubsonicClient(serverURL: address, username: "hoerer", password: "geheim-42")?
+        SubsonicClient.noteKeyOffered(server: "\(host)/sub")
+        #expect(Self.firstName(address) == "u", "ohne Feld der Token")
+        let on = SubsonicClient(serverURL: address, username: "hoerer", password: "geheim-42", apiKey: "schluessel-7")?
             .mediaURL("stream", ["id": "x"])
         #expect(SubsonicSignInTests.names(on).prefix(1) == ["apiKey"])
         #expect(Set(SubsonicSignInTests.names(on)).isDisjoint(with: ["u", "t", "s", "p"]))
-        SubsonicSourceView.chooseKeySignIn(false, address: address)
-        #expect(Self.firstName(address) == "u", "ausgeschaltet wieder der Token")
+        #expect(Self.firstName(address, key: "") == "u", "ein leeres Feld wieder der Token")
     }
 
     @Test("the choice is kept per server with its port")
@@ -76,18 +75,20 @@ struct SubsonicKeyChoiceTests {
         #expect(try key("http://\(host):80/x") == "\(host)/x")
         #expect(try key("https://\(host):80/x") == "\(host):80/x", "ein fremder Standard bleibt")
         defer { Self.forget("\(host):4533/x", "\(host):4534/x") }
-        SubsonicSourceView.chooseKeySignIn(true, address: "https://\(host):4533/x")
-        #expect(Self.firstName("https://\(host):4533/x") == "apiKey")
-        #expect(Self.firstName("https://\(host):4534/x") == "u", "die Wahl gilt nicht am anderen Port")
+        SubsonicClient.noteKeyOffered(server: "\(host):4533/x")
+        #expect(Self.firstName("https://\(host):4533/x", key: "schluessel-7") == "apiKey")
+        #expect(Self.firstName("https://\(host):4534/x", key: "schluessel-7") == "u", "das Angebot gilt nicht am anderen Port")
     }
 
-    @Test("a plain address never carries the key, switch or not")
+    @Test("a plain address never carries the key, field or old choice")
     func aPlainAddressNeverCarriesTheKey() {
         #expect(Self.decide(41, .token, offers: true, safe: false) == .needsEncryption)
         let host = Self.fresh()
         defer { Self.forget("\(host)/sub") }
-        SubsonicSourceView.chooseKeySignIn(true, address: "http://\(host)/sub")
+        SubsonicClient.noteKeyOffered(server: "\(host)/sub")
+        SubsonicClient.persistSignIn(.apiKey, server: "\(host)/sub")
         #expect(Self.firstName("http://\(host)/sub") == "u", "ueber http der Token")
+        #expect(Self.firstName("http://\(host)/sub", key: "schluessel-7") == "u", "ueber http der Token, auch mit Feld")
     }
 
     @Test("42 in the key mode goes back to the token, as before")
@@ -96,7 +97,7 @@ struct SubsonicKeyChoiceTests {
         #expect(Self.decide(42, .apiKey, offers: false, safe: false) == .retry(.token))
     }
 
-    @Test("the sentence of the offer, and the form shows the switch after it", .needsTheSources)
+    @Test("the sentence of the offer, and the form says it while the key field is empty", .needsTheSources)
     func theSentenceIsSaid() throws {
         let words = "This server signs in with an API key from its settings, not with the account password."
         let sentence = SubsonicClient.SubsonicError.keySignInOffered.errorDescription
@@ -105,15 +106,16 @@ struct SubsonicKeyChoiceTests {
         #expect(sentence != SubsonicClient.SubsonicError.keySignInNeedsEncryption.errorDescription)
         let host = Self.fresh()
         defer { Self.forget("\(host)/sub") }
-        #expect(!SubsonicSourceView.keySwitchShown(address: "https://\(host)/sub"), "ohne Angebot kein Schalter")
+        #expect(!SubsonicSourceView.keyOfferShown(address: "https://\(host)/sub", keyFilled: false), "ohne Angebot kein Satz")
         AppStorageKeys.set("1", for: "subsonicKeyOffered.\(host)/sub")
-        #expect(SubsonicSourceView.keySwitchShown(address: "https://\(host)/sub"), "nach dem Angebot der Schalter")
+        #expect(SubsonicSourceView.keyOfferShown(address: "https://\(host)/sub", keyFilled: false), "nach dem Angebot der Satz")
+        #expect(!SubsonicSourceView.keyOfferShown(address: "https://\(host)/sub", keyFilled: true), "mit Feld kein Satz mehr")
         let form = try FetchAnswerTests.squeezedSource("Sources/Views/SubsonicSourceView.swift")
-        #expect(form.contains("if Self.keySwitchShown(address: serverURL) { Section { AppSwitch(\"Sign in with an API key\", isOn: $keySignIn)"),
-                "der Schalter steht im Formular unter seiner Bedingung")
+        #expect(form.contains("if Self.keyOfferShown(address: serverURL, keyFilled: !apiKey.isEmpty) { Section { Text(SubsonicClient.SubsonicError.keySignInOffered.errorDescription"),
+                "der Satz steht im Formular unter seiner Bedingung")
     }
 
-    @Test("no automatic way from 41 to the key: only the person's choice stores it", .needsTheSources)
+    @Test("no automatic way from 41 to the key: only the person's own field brings it", .needsTheSources)
     func noAutomaticKeyRetry() throws {
         for code in [10, 30, 40, 41, 42, 43, 44, 70] {
             for mode in [SubsonicSignIn.Mode.token, .apiKey] {
@@ -130,8 +132,9 @@ struct SubsonicKeyChoiceTests {
         #expect(!client.contains("persistSignIn(.apiKey"), "der Client speichert den Schluessel nie selbst")
         #expect(!rule.contains(".retry(.apiKey)"), "die Regel wiederholt nie mit dem Schluessel")
         let form = try FetchAnswerTests.squeezedSource("Sources/Views/SubsonicSourceView.swift")
-        #expect(form.contains("SubsonicClient.persistSignIn(on ? .apiKey : .token, server: server)"),
-                "der Schalter der Person ist der eine Weg")
+        #expect(!form.contains("persistSignIn("), "das Formular speichert keine Art mehr")
+        #expect(form.contains("CredentialField.secret(\"API key\", text: $apiKey, id: \"subsonic-api-key\")"),
+                "das Feld der Person ist der eine Weg")
     }
 
     @Test("an old choice under the key without a port stays at the default port")

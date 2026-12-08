@@ -68,7 +68,9 @@ nonisolated enum SubsonicSignIn {
     /// password in clear text. The key never goes out on its own: what is
     /// in the password field may be the account password, and in the query
     /// it lands in the logs of the server and of every proxy before it. A
-    /// key refused as a mechanism (42) goes back to the token.
+    /// key refused as a mechanism (42) goes back to the token, unless the
+    /// person's own key field is filled: that field promises the password
+    /// never travels, so the refusal stands.
     static func decision(afterCode code: Int, current: Mode, offersKeySignIn: Bool,
                          transportIsSafe: Bool, keyFilled: Bool = false) -> Decision {
         switch (code, current) {
@@ -76,7 +78,7 @@ nonisolated enum SubsonicSignIn {
             guard offersKeySignIn else { return .stand }
             return transportIsSafe ? .offerKey : .needsEncryption
         case (42, .apiKey):
-            return .retry(.token)
+            return keyFilled ? .stand : .retry(.token)
         default:
             return .stand
         }
@@ -85,13 +87,16 @@ nonisolated enum SubsonicSignIn {
     /// The mode with the person's own key field: the key alone where it is
     /// filled, the server offers key sign-in and the key may travel there.
     static func keyMode(keyFilled: Bool, offersKeySignIn: Bool, transportIsSafe: Bool) -> Mode {
-        .token
+        keyFilled && offersKeySignIn && transportIsSafe ? .apiKey : .token
     }
 
     /// The step of the update for a server where the key sign-in was chosen
-    /// with the key in the password field: the key goes to its own field.
+    /// with the key in the password field: the key goes to its own field and
+    /// the password field is emptied, once. A key typed already stays, and a
+    /// server signed in with the token keeps its password.
     static func moved(keyChosen: Bool, password: String?, key: String?) -> (password: String?, key: String?) {
-        (password, key)
+        guard keyChosen, (key ?? "").isEmpty, let password, !password.isEmpty else { return (password, key) }
+        return (nil, password)
     }
 
     /// One entry of a `getOpenSubsonicExtensions` answer.

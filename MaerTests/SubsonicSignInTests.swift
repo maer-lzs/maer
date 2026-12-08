@@ -166,13 +166,15 @@ struct SubsonicSignInTests {
         #expect(seen.dropFirst().first.map { !$0.names.contains("u") && !$0.names.contains("apiKey") } == true,
                 "die Erweiterungen werden ohne jede Anmeldung gefragt")
         #expect(SubsonicClient.negotiatedSignIn(server: server) == nil, "nichts von selbst gewechselt")
-        // The person's switch, then the key alone.
-        SubsonicSourceView.chooseKeySignIn(true, address: base)
-        try await client.ping()
+        // The person's own key field, then the key alone: the offer is
+        // known, so no second question to the server.
+        let keyed = try #require(SubsonicClient(serverURL: base, username: "hoerer", password: "geheim-42",
+                                                apiKey: "geheim-42", keyTransportIsSafe: trustsLoopback))
+        try await keyed.ping()
         #expect(stand.requests.count == 3 && stand.requests.last?.names.first == "apiKey")
         #expect(stand.requests.last.map { Set($0.names).isDisjoint(with: ["u", "t", "s", "p"]) } == true)
         // The next request goes straight to the key, no second negotiation.
-        try await client.ping()
+        try await keyed.ping()
         #expect(stand.requests.count == 4 && stand.requests.last?.names.first == "apiKey")
     }
 

@@ -278,6 +278,8 @@ nonisolated enum AppStorageKeys {
         if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.subsonicPassword); return true }
         return KeychainStore.save(value, forKey: KeychainKey.subsonicPassword)
     }
+    /// The step of the update moved a key out of the password field.
+    static let subsonicKeyFieldMoved = "subsonicKeyFieldMoved"
 
     // Jellyfin music server (Etappe 2). Mirrors the Subsonic key family.
     static let jellyfinServerURL = "jellyfinServerURL"

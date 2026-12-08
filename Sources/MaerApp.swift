@@ -271,6 +271,8 @@ struct MaerApp: App {
         // A Subsonic server at a foreign port finds what it kept under the
         // key without the port, before the first client reads it.
         SubsonicKeyMove.run()
+        // A key kept in the password field moves to its own field, once.
+        SubsonicApiKeyMove.run()
         // A source set up over plain public http before this build keeps
         // working: it has the consent, once, before the first client sends.
         CleartextConsent.seedFromConfigured(KnownServers.configuredAddresses().map(\.url))

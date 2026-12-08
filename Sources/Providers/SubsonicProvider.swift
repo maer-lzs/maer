@@ -166,12 +166,28 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         return after.field
     }
 
+    /// The person's own API key goes the way of the password: on a switch
+    /// of server or user it is forgotten with the stored server, by the
+    /// same rule.
+    static func apiKeyAfterAddress(_ newURL: String, user newUser: String? = nil, typed: String) -> String {
+        let storedUser = AppStorageKeys.subsonicUsernameValue
+        let after = ServerAddressSwitch.password(typed: typed, stored: AppStorageKeys.subsonicStoredApiKey,
+                                                 from: AppStorageKeys.subsonicServerURLValue, to: newURL,
+                                                 fromUser: storedUser, toUser: newUser ?? storedUser)
+        if after.forgetsStored {
+            AppStorageKeys.setSubsonicApiKey("")
+            Logger.music.notice("SUBSONIC address switch: the API key of the stored server is forgotten")
+        }
+        return after.field
+    }
+
     /// The client the stored settings describe; nil without an address or
     /// a user.
     static func storedClient() -> SubsonicClient? {
         SubsonicClient(serverURL: AppStorageKeys.subsonicServerURLValue,
                        username: AppStorageKeys.subsonicUsernameValue,
-                       password: AppStorageKeys.subsonicStoredPassword)
+                       password: AppStorageKeys.subsonicStoredPassword,
+                       apiKey: AppStorageKeys.subsonicStoredApiKey)
     }
 
     /// Whether the stored sign-in cannot be read yet (the device not
