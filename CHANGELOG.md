@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Plain http over the internet is said out loud.** When a server is
+reached over http at a public address, its form says the connection is
+not encrypted, and signing in asks first. Addresses at home, in a
+Tailscale network or behind names like `nas`, `.lan` or `fritz.box` stay
+quiet, as does Mär Sync, whose own encryption covers it either way.
+
 **Fewer surprises when things change.** A new feed link for a show
 that turns out to be another show you already follow now merges the two:
 your listening positions move to it, and Mär says so. Resolving a

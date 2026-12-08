@@ -391,6 +391,16 @@ struct PodcastSourceView: View {
     @State private var pinchflatStatus: String?
     @State private var pinchflatBusy = false
     @State private var showPinchflat = false
+    /// The question before a sign-in at a public http address, and the
+    /// action it holds until „Sign In Anyway“.
+    @State private var askingCleartext = false
+    @State private var cleartextSignIn: (() -> Void)?
+
+    private func signInAsking(_ action: @escaping () -> Void) {
+        guard CleartextAddress.asksBeforeSignIn(pinchflatURL) else { return action() }
+        cleartextSignIn = action
+        askingCleartext = true
+    }
 
     /// Connect = done. The server's channel list
     /// MIRRORS into its own group; new channels arrive on refresh, hiding is
@@ -426,6 +436,7 @@ struct PodcastSourceView: View {
                 CredentialField.serverURL("Server URL", text: $pinchflatURL,
                                           id: "pinchflat-url",
                                           service: .pinchflat)
+                CleartextHint(address: pinchflatURL)
                 // Token FIELD + help line. No HTML scraping.
                 CredentialField.secret("Route token", text: $pinchflatToken,
                                        id: "pinchflat-token")
@@ -449,14 +460,14 @@ struct PodcastSourceView: View {
                     .foregroundStyle(.secondary)
                 }
                 Button {
-                    Task { await connectPinchflat() }
+                    signInAsking { Task { await connectPinchflat() } }
                 } label: {
                     if pinchflatBusy { ProgressView() } else { Text("Connect") }
                 }
                 .disabled(pinchflatBusy || pinchflatURL.trimmingCharacters(in: .whitespaces).isEmpty)
                 if PinchflatClient.isConfigured {
                     Button("Refresh channel list") {
-                        Task { await connectPinchflat(reconnect: true) }
+                        signInAsking { Task { await connectPinchflat(reconnect: true) } }
                     }
                     .disabled(pinchflatBusy)
                     Button("Disconnect server", role: .destructive) {
@@ -489,6 +500,10 @@ struct PodcastSourceView: View {
             }
         } footer: {
             Text("Mirrors every channel of your Pinchflat server as its own group. Manage channels in Pinchflat, Mär serves them. Content plays from your server; provenance is shown as YouTube.")
+        }
+        .cleartextSignInQuestion(isPresented: $askingCleartext) {
+            cleartextSignIn?()
+            cleartextSignIn = nil
         }
         if showPinchflat {
             CustomHeadersSection(address: pinchflatURL, idPrefix: "pinchflat")

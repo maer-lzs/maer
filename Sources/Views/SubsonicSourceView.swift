@@ -38,6 +38,16 @@ struct SubsonicSourceView: View {
     @State private var keySignIn = Self.keySignInChosen(address: AppStorageKeys.subsonicServerURLValue)
     @State private var statusMessage: String?
     @State private var statusIsError = false
+    /// The question before a sign-in at a public http address, and the
+    /// action it holds until „Sign In Anyway“.
+    @State private var askingCleartext = false
+    @State private var cleartextSignIn: (() -> Void)?
+
+    private func signInAsking(_ action: @escaping () -> Void) {
+        guard CleartextAddress.asksBeforeSignIn(serverURL) else { return action() }
+        cleartextSignIn = action
+        askingCleartext = true
+    }
 
     var body: some View {
         Form {
@@ -52,7 +62,10 @@ struct SubsonicSourceView: View {
             } header: {
                 Text("Subsonic Server")
             } footer: {
-                Text("Works with Navidrome, Gonic and Airsonic. Example: https://music.example.com")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Works with Navidrome, Gonic and Airsonic. Example: https://music.example.com")
+                    CleartextHint(address: serverURL)
+                }
             }
 
             // Asked, never switched on its own: the key travels in every
@@ -139,20 +152,7 @@ struct SubsonicSourceView: View {
             // Settings (provider-wide, not source access). See musicSection.
             Section {
                 Button {
-                    save(committed: true)
-                    if sayNotStored() { return }
-                    isTesting = true
-                    Task {
-                        // A press gets the answer of now, even during the
-                        // rest after a refused connection.
-                        var err = await LookupOccasion.deliberate { await SubsonicProvider.shared.testConnection() }
-                        // Only a WORKING address is remembered: the stored
-                        // one the test asked, not what the field holds now.
-                        if err == nil { KnownServers.remember(AppStorageKeys.subsonicServerURLValue, service: .subsonic) }
-                        if let failure = err { err = await AccessGuard.sentence(after: failure, address: serverURL) }
-                        setStatus(err ?? String(localized: "Connected."), isError: err != nil)
-                        isTesting = false
-                    }
+                    signInAsking { testConnection() }
                 } label: {
                     Label("Test connection", systemImage: "bolt.horizontal")
                 }
@@ -162,14 +162,7 @@ struct SubsonicSourceView: View {
                 // The library refresh as a VISIBLE sync (parity with the
                 // other sources). Lands in Settings → Sync → Sync History.
                 Button {
-                    save(committed: true)
-                    if sayNotStored() { return }
-                    isTesting = true
-                    Task {
-                        let err = await SubsonicProvider.shared.syncLibraryNow()
-                        setStatus(err ?? String(localized: "Music library synced."), isError: err != nil)
-                        isTesting = false
-                    }
+                    signInAsking { syncNow() }
                 } label: {
                     Label("Sync Now", systemImage: "arrow.clockwise")
                 }
@@ -205,6 +198,40 @@ struct SubsonicSourceView: View {
         }
         // The switch shows the choice kept for the typed server.
         .onChange(of: serverURL) { _, address in keySignIn = Self.keySignInChosen(address: address) }
+        .cleartextSignInQuestion(isPresented: $askingCleartext) {
+            cleartextSignIn?()
+            cleartextSignIn = nil
+        }
+    }
+
+    private func testConnection() {
+        save(committed: true)
+        if sayNotStored() { return }
+        isTesting = true
+        Task {
+            // A press gets the answer of now, even during the
+            // rest after a refused connection.
+            var err = await LookupOccasion.deliberate { await SubsonicProvider.shared.testConnection() }
+            // Only a WORKING address is remembered: the stored
+            // one the test asked, not what the field holds now.
+            if err == nil { KnownServers.remember(AppStorageKeys.subsonicServerURLValue, service: .subsonic) }
+            if let failure = err { err = await AccessGuard.sentence(after: failure, address: serverURL) }
+            setStatus(err ?? String(localized: "Connected."), isError: err != nil)
+            isTesting = false
+        }
+    }
+
+    /// The library refresh as a VISIBLE sync (parity with the other
+    /// sources). Lands in Settings → Sync → Sync History.
+    private func syncNow() {
+        save(committed: true)
+        if sayNotStored() { return }
+        isTesting = true
+        Task {
+            let err = await SubsonicProvider.shared.syncLibraryNow()
+            setStatus(err ?? String(localized: "Music library synced."), isError: err != nil)
+            isTesting = false
+        }
     }
 
     /// The stored password into the field the person edits: a secure field

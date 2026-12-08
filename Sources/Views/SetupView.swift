@@ -105,6 +105,9 @@ struct ABSLoginForm: View {
     }
 
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
+    /// The question before a sign-in at a public http address, per way.
+    @State private var askingConnect = false
+    @State private var askingSSO = false
 
     /// The server's offer of single sign-on, for the address in the field.
     private var ssoOffer: ABSSignInMethods? {
@@ -122,6 +125,8 @@ struct ABSLoginForm: View {
                                           service: .audiobookshelf)
             } header: {
                 Text("Server")
+            } footer: {
+                CleartextHint(address: viewModel.serverURLString)
             }
 
             Section {
@@ -163,9 +168,7 @@ struct ABSLoginForm: View {
 
             Section {
                 Button {
-                    // A press gets the answer of now, even during the rest
-                    // after a refused connection.
-                    Task { await LookupOccasion.deliberate { await viewModel.connect() } }
+                    if CleartextAddress.asksBeforeSignIn(viewModel.serverURLString) { askingConnect = true } else { connect() }
                 } label: {
                     actionRow {
                         if AuthViewModel.showsProgress(.connect, running: viewModel.running) {
@@ -184,8 +187,7 @@ struct ABSLoginForm: View {
             if let methods = ssoOffer {
                 Section {
                     Button {
-                        let window = SystemSignInWindow(session: webAuthenticationSession)
-                        Task { await LookupOccasion.deliberate { await viewModel.connectWithSSO(window: window) } }
+                        if CleartextAddress.asksBeforeSignIn(viewModel.serverURLString) { askingSSO = true } else { connectWithSSO() }
                     } label: {
                         actionRow {
                             if AuthViewModel.showsProgress(.singleSignOn, running: viewModel.running) {
@@ -206,6 +208,19 @@ struct ABSLoginForm: View {
         // appears with an address and when an address is submitted.
         .task { await viewModel.checkSignInMethods() }
         .onSubmit { Task { await viewModel.checkSignInMethods() } }
+        .cleartextSignInQuestion(isPresented: $askingConnect) { connect() }
+        .cleartextSignInQuestion(isPresented: $askingSSO) { connectWithSSO() }
+    }
+
+    /// A press gets the answer of now, even during the rest after a refused
+    /// connection.
+    private func connect() {
+        Task { await LookupOccasion.deliberate { await viewModel.connect() } }
+    }
+
+    private func connectWithSSO() {
+        let window = SystemSignInWindow(session: webAuthenticationSession)
+        Task { await LookupOccasion.deliberate { await viewModel.connectWithSSO(window: window) } }
     }
 
     /// The one shape of an action row of the form: its label centred

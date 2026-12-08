@@ -24,6 +24,16 @@ struct JellyfinSourceView: View {
     /// The code shown while a Quick Connect sign-in waits for approval.
     @State private var quickConnectCode: String?
     @State private var quickConnectTask: Task<Void, Never>?
+    /// The question before a sign-in at a public http address, and the
+    /// action it holds until „Sign In Anyway“.
+    @State private var askingCleartext = false
+    @State private var cleartextSignIn: (() -> Void)?
+
+    private func signInAsking(_ action: @escaping () -> Void) {
+        guard CleartextAddress.asksBeforeSignIn(serverURL) else { return action() }
+        cleartextSignIn = action
+        askingCleartext = true
+    }
 
     var body: some View {
         Form {
@@ -38,7 +48,10 @@ struct JellyfinSourceView: View {
             } header: {
                 Text("Jellyfin Server")
             } footer: {
-                Text("Example: https://jellyfin.example.com. Sign-in stores an access token in the keychain.")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Example: https://jellyfin.example.com. Sign-in stores an access token in the keychain.")
+                    CleartextHint(address: serverURL)
+                }
             }
 
             if quickConnectOffered {
@@ -54,7 +67,7 @@ struct JellyfinSourceView: View {
                         Button("Cancel", role: .cancel) { quickConnectTask?.cancel() }
                     } else {
                         Button {
-                            startQuickConnect()
+                            signInAsking { startQuickConnect() }
                         } label: {
                             Label("Sign in with Quick Connect", systemImage: "qrcode")
                         }
@@ -79,35 +92,14 @@ struct JellyfinSourceView: View {
 
             Section {
                 Button {
-                    save()
-                    if sayNotStored() { return }
-                    isTesting = true
-                    Task {
-                        // A press gets the answer of now, even during the
-                        // rest after a refused connection.
-                        var err = await LookupOccasion.deliberate { await JellyfinProvider.shared.testConnection() }
-                        // Only a WORKING address is remembered.
-                        if err == nil { KnownServers.remember(serverURL, service: .jellyfin) }
-                        if let failure = err { err = await AccessGuard.sentence(after: failure, address: serverURL) }
-                        setStatus(err ?? String(localized: "Connected."), isError: err != nil)
-                        // The sign-in of the test stores its token.
-                        if err == nil { sayNotStored() }
-                        isTesting = false
-                    }
+                    signInAsking { testConnection() }
                 } label: {
                     Label("Test connection", systemImage: "bolt.horizontal")
                 }
                 .disabled(isTesting || !SourceReadiness.fieldsFilled(address: serverURL, username: username))
 
                 Button {
-                    save()
-                    if sayNotStored() { return }
-                    isTesting = true
-                    Task {
-                        let err = await JellyfinProvider.shared.syncLibraryNow()
-                        setStatus(err ?? String(localized: "Music library synced."), isError: err != nil)
-                        isTesting = false
-                    }
+                    signInAsking { syncNow() }
                 } label: {
                     Label("Sync Now", systemImage: "arrow.clockwise")
                 }
@@ -149,6 +141,39 @@ struct JellyfinSourceView: View {
             if username.isEmpty { username = AppStorageKeys.jellyfinUsernameValue }
             if password.isEmpty { password = Self.storedPassword() }
             sayNotStored()
+        }
+        .cleartextSignInQuestion(isPresented: $askingCleartext) {
+            cleartextSignIn?()
+            cleartextSignIn = nil
+        }
+    }
+
+    private func testConnection() {
+        save()
+        if sayNotStored() { return }
+        isTesting = true
+        Task {
+            // A press gets the answer of now, even during the
+            // rest after a refused connection.
+            var err = await LookupOccasion.deliberate { await JellyfinProvider.shared.testConnection() }
+            // Only a WORKING address is remembered.
+            if err == nil { KnownServers.remember(serverURL, service: .jellyfin) }
+            if let failure = err { err = await AccessGuard.sentence(after: failure, address: serverURL) }
+            setStatus(err ?? String(localized: "Connected."), isError: err != nil)
+            // The sign-in of the test stores its token.
+            if err == nil { sayNotStored() }
+            isTesting = false
+        }
+    }
+
+    private func syncNow() {
+        save()
+        if sayNotStored() { return }
+        isTesting = true
+        Task {
+            let err = await JellyfinProvider.shared.syncLibraryNow()
+            setStatus(err ?? String(localized: "Music library synced."), isError: err != nil)
+            isTesting = false
         }
     }
 

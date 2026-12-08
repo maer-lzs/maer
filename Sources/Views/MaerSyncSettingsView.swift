@@ -13,6 +13,11 @@ import UIKit
 /// runs (`AccessFollowers`). A write the service refused is shown here with the
 /// service's own sentence: it is the one failure that must not stay
 /// silent, and the queue waits behind it.
+///
+/// No line about plain http here and no question before the sign-in, as
+/// every other source has (`CleartextHint`). Over http too,
+/// the session seals the sign-in and every document,
+/// so „your password can be read on the way“ would be false here.
 struct MaerSyncSettingsView: View {
     @State private var serverURL = AppStorageKeys.maerSyncURLValue
     @State private var owner = AppStorageKeys.maerSyncOwnerValue

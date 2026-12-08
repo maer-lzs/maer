@@ -58,6 +58,10 @@ struct ABSSourceView: View {
                 }
             } header: {
                 Text("Server")
+            } footer: {
+                if authViewModel.isLoggedIn, !authViewModel.accessUnknown {
+                    CleartextHint(address: authViewModel.serverAddress)
+                }
             }
 
             if authViewModel.isLoggedIn {

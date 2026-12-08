@@ -30,6 +30,16 @@ struct GPodderSettingsView: View {
     @State private var rest = GPodderSync.rest(on: MaerDatabase.restingShelf, quietly: true)
     @State private var confirmsContinue = false
     @State private var confirmsDisconnect = false
+    /// The question before a sign-in at a public http address, and the
+    /// action it holds until „Sign In Anyway“.
+    @State private var askingCleartext = false
+    @State private var cleartextSignIn: (() -> Void)?
+
+    private func signInAsking(_ action: @escaping () -> Void) {
+        guard CleartextAddress.asksBeforeSignIn(serverURL) else { return action() }
+        cleartextSignIn = action
+        askingCleartext = true
+    }
 
     /// Where the page offers to disconnect, read from what is stored, not
     /// from the typed fields; read again with every state the page changes.
@@ -59,7 +69,10 @@ struct GPodderSettingsView: View {
             } header: {
                 Text("gpodder Server")
             } footer: {
-                Text("Works with oPodSync, Nextcloud GPodder and gpodder.net. Example: https://sync.example.com")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Works with oPodSync, Nextcloud GPodder and gpodder.net. Example: https://sync.example.com")
+                    CleartextHint(address: serverURL)
+                }
             }
 
             CustomHeadersSection(address: serverURL, idPrefix: "gpodder")
@@ -84,40 +97,14 @@ struct GPodderSettingsView: View {
 
             Section {
                 Button {
-                    save()
-                    if sayNotStored() { return }
-                    isTesting = true
-                    Task {
-                        // A press gets the answer of now, even during the
-                        // rest after a refused connection.
-                        var err = await LookupOccasion.deliberate { await GPodderSync.shared.testConnection() }
-                        // Only a WORKING address is remembered: the stored
-                        // one the test asked, not what the field holds now.
-                        if err == nil { KnownServers.remember(AppStorageKeys.gpodderServerURLValue, service: .gpodder) }
-                        if let failure = err { err = await AccessGuard.sentence(after: failure, address: serverURL) }
-                        setStatus(err ?? String(localized: "Connected."), isError: err != nil)
-                        isTesting = false
-                    }
+                    signInAsking { testConnection() }
                 } label: {
                     Label("Test connection", systemImage: "bolt.horizontal")
                 }
                 .disabled(isTesting || serverURL.isEmpty)
 
                 Button {
-                    save()
-                    if sayNotStored() { return }
-                    // While gpodder rests, the button says so instead of a
-                    // round that ran nothing and would read "in sync".
-                    rest = GPodderSync.rest(on: MaerDatabase.restingShelf, quietly: true)
-                    if let sentence = rest.sentence {
-                        setStatus(sentence, isError: false)
-                        return
-                    }
-                    isSyncing = true
-                    Task {
-                        await runRound()
-                        isSyncing = false
-                    }
+                    signInAsking { syncNow() }
                 } label: {
                     Label("Sync Now", systemImage: "arrow.clockwise")
                 }
@@ -192,6 +179,44 @@ struct GPodderSettingsView: View {
             if username.isEmpty { username = AppStorageKeys.gpodderUsernameValue }
             if password.isEmpty { password = Self.storedPassword() }
             sayNotStored()
+        }
+        .cleartextSignInQuestion(isPresented: $askingCleartext) {
+            cleartextSignIn?()
+            cleartextSignIn = nil
+        }
+    }
+
+    private func testConnection() {
+        save()
+        if sayNotStored() { return }
+        isTesting = true
+        Task {
+            // A press gets the answer of now, even during the
+            // rest after a refused connection.
+            var err = await LookupOccasion.deliberate { await GPodderSync.shared.testConnection() }
+            // Only a WORKING address is remembered: the stored
+            // one the test asked, not what the field holds now.
+            if err == nil { KnownServers.remember(AppStorageKeys.gpodderServerURLValue, service: .gpodder) }
+            if let failure = err { err = await AccessGuard.sentence(after: failure, address: serverURL) }
+            setStatus(err ?? String(localized: "Connected."), isError: err != nil)
+            isTesting = false
+        }
+    }
+
+    private func syncNow() {
+        save()
+        if sayNotStored() { return }
+        // While gpodder rests, the button says so instead of a
+        // round that ran nothing and would read "in sync".
+        rest = GPodderSync.rest(on: MaerDatabase.restingShelf, quietly: true)
+        if let sentence = rest.sentence {
+            setStatus(sentence, isError: false)
+            return
+        }
+        isSyncing = true
+        Task {
+            await runRound()
+            isSyncing = false
         }
     }
 

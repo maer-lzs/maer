@@ -65,6 +65,7 @@ struct FloatToWholeFenceTests {
         "CatalogSongID.swift": (1, text),
         "CatalogStockFetch.swift": (3, "\(text) and \(constant)"),
         "CatalogStockService.swift": (2, guarded),
+        "CleartextAddress.swift": (1, text),
         "CloudKitChoiceCarrier.swift": (2, clock),
         "CloudKitPlaylistCarrier.swift": (2, clock),
         "CloudKitStandCarrier.swift": (2, clock),

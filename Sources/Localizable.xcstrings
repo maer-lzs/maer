@@ -32219,6 +32219,17 @@
         }
       }
     },
+    "Sign In Anyway" : {
+      "comment" : "Button of the question before signing in over plain http: signs in although the password is sent unencrypted.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trotzdem anmelden"
+          }
+        }
+      }
+    },
     "Sign in below with your Pocket Casts email and password." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -32328,6 +32339,17 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Accedi con SSO"
+          }
+        }
+      }
+    },
+    "Sign in without encryption?" : {
+      "comment" : "Title of the question before signing in to a source at a public address over plain http.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne Verschlüsselung anmelden?"
           }
         }
       }
@@ -39564,6 +39586,17 @@
         }
       }
     },
+    "This connection is not encrypted. Your password and what you play can be read on the way." : {
+      "comment" : "Line under a source's server address when it is a public address over plain http.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Verbindung ist nicht verschlüsselt. Dein Passwort und was du hörst, können unterwegs mitgelesen werden."
+          }
+        }
+      }
+    },
     "This could not be loaded." : {
       "localizations" : {
         "de" : {
@@ -40148,6 +40181,17 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Questo server non ha una libreria di podcast."
+          }
+        }
+      }
+    },
+    "This server is reached over http, so your password is sent unencrypted." : {
+      "comment" : "Message of the question before signing in to a source at a public address over plain http. Title: Sign in without encryption?",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Server wird über http erreicht, dein Passwort wird also unverschlüsselt gesendet."
           }
         }
       }
