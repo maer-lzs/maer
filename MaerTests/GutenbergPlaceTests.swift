@@ -22,12 +22,18 @@ struct GutenbergPlaceTests {
     /// three to eleven; held, it ends only when the witness opens it.
     static let behindFrom = 3
 
-    static func playerWithEstimates(failFrom: Int? = nil, kbps: [Int: Double] = [:], holdBehind: Bool = false)
+    /// The reads of the last helper call, for a watchdog that has to open
+    /// a gate the helper is still waiting behind.
+    static var pendingReads: GutenbergFirstSoundTests.Reads?
+
+    static func playerWithEstimates(failFrom: Int? = nil, kbps: [Int: Double] = [:], holdBehind: Bool = false,
+                                    number drawn: Int? = nil)
         async throws -> (PlayerViewModel, String, GutenbergFirstSoundTests.Reads, EstimatedPlace) {
-        let number = 950_000 + Int.random(in: 1...9_999)
+        let number = drawn ?? 950_000 + Int.random(in: 1...9_999)
         let id = FreeCatalog.gutenbergPrefix + String(number)
         let (works, reads, _) = GutenbergFirstSoundTests.works(number, sizes: sizes, kbps: kbps, failFrom: failFrom,
                                                                holdFrom: holdBehind ? behindFrom : nil)
+        pendingReads = reads
         let detail = try await FreeCatalogProvider.shared.gutenbergDetail(itemId: id, works: works)
         let places = EstimatedPlace(database: nil)
         let player = PlayerViewModel(provider: FreeCatalogProvider.shared, localTracks: { _ in [:] }, isOnline: { true },
@@ -54,6 +60,27 @@ struct GutenbergPlaceTests {
                 "the read behind ended while its gate was closed")
         reads.open()
         #expect(await Self.awaitAllowed(id), "the opened gate gave no real durations")
+    }
+
+    @Test("a stand an earlier run left under the drawn number does not hold the gated load behind its own gate")
+    func aLeftStandDoesNotHoldTheGate() async throws {
+        let number = 950_000 + Int.random(in: 1...9_999)
+        let id = FreeCatalog.gutenbergPrefix + String(number)
+        // The shape of the hang of 08.12.: a stand under the number makes the
+        // detail a start inside the book, which reads every duration itself.
+        ListeningStore.record(id, position: 100, duration: 5_560, atMs: Date().timeIntervalSince1970 * 1000)
+        defer { ListeningStore.clearBackup(id) }
+        let started = Date()
+        var returned = false
+        let watchdog = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(5))
+            if !returned { Self.pendingReads?.open() }
+        }
+        let (player, _, reads, _) = try await Self.playerWithEstimates(holdBehind: true, number: number)
+        returned = true
+        watchdog.cancel()
+        defer { reads.open(); player.stop() }
+        #expect(Date().timeIntervalSince(started) < 4, "the gated load waited behind its own gate")
     }
 
     @Test("the app is right: with the real durations read before the halt, the halt writes a stand and keeps no place")
