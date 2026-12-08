@@ -90,6 +90,10 @@ nonisolated enum FeedAuthBlock {
                         "p": value.credentials.password.reveal(),
                         "t": value.at]
         }
+        for (key, value) in headers {
+            // The door of a server's headers into the block, sealed before it travels.
+            out[key] = ["h": value.headers.map { ["name": $0.name, "value": $0.value] }, "t": value.at]
+        }
         let document: [String: Any] = ["v": format, "e": out]
         return try? JSONBody.data(document, options: [.sortedKeys])
     }

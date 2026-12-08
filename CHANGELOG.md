@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Your server headers reach your other devices through Mär Sync.**
+Headers you entered for a server now travel sealed with the sign-ins of
+your private feeds, so Mär on Android and the desktop gets them too, not
+only your Apple devices through iCloud. Removing them travels the same
+way. They go only with the Mär Sync account they were set under.
+
 **Small things that held on too long.** With RSS switched off, its shows
 no longer appear on Start, in the car or in the search of your device;
 your subscriptions stay. The widget no longer shows a title as playing

@@ -82,7 +82,9 @@ final class FeedAuthSync: ObservableObject {
             rest: { PodcastFeedAuth.rest($1, for: $0) },
             rested: { PodcastFeedAuth.rested($1, of: $0) },
             replace: { PodcastFeedAuth.replaceForNewOwner(with: $0, leaving: $1) },
-            clearRest: { PodcastFeedAuth.clearRest(of: $0, feedKeys: $1) })
+            clearRest: { PodcastFeedAuth.clearRest(of: $0, feedKeys: $1) },
+            headers: { ServerHeaders.travelling(owner: $0) },
+            arriveHeaders: { ServerHeaders.arrive($0) })
     }
     private let keys: Keys
     /// The envelope of the last block this runner put up, so the code is
@@ -230,20 +232,24 @@ final class FeedAuthSync: ObservableObject {
     /// device, off the main thread.
     @concurrent nonisolated static func openedBodies(_ bodies: [String: Data], except own: String, code: String?,
                                                      feed: Data?) async
-        -> (openings: [FeedAuthBlock.Opening], theirs: [[String: FeedAuthBlock.Entry]]) {
+        -> (openings: [FeedAuthBlock.Opening], theirs: [[String: FeedAuthBlock.Entry]],
+            headers: [[String: ServerHeaderTravel.Entry]]) {
         OffMainProbe.note("openedBodies")
         var openings: [FeedAuthBlock.Opening] = []
         var theirs: [[String: FeedAuthBlock.Entry]] = []
+        var headers: [[String: ServerHeaderTravel.Entry]] = []
         for (device, body) in bodies where device != own {
             let opening = FeedAuthCrypto.open(body, code: code, feed: feed)
             guard FeedAuthRound.counts(envelope: FeedAuthCrypto.version(of: body), opening: opening,
                                        hasFeed: feed != nil) else { continue }
             openings.append(opening)
-            guard case .plaintext(let plain) = opening,
-                  case .entries(let entries) = FeedAuthBlock.decode(plain) else { continue }
+            guard case .plaintext(let plain) = opening else { continue }
+            // A server's own headers stand in the same block (`ServerHeaderTravel`).
+            if case .entries(let travelling) = ServerHeaderTravel.decode(plain) { headers.append(travelling) }
+            guard case .entries(let entries) = FeedAuthBlock.decode(plain) else { continue }
             theirs.append(entries)
         }
-        return (openings, theirs)
+        return (openings, theirs, headers)
     }
 
     private func reconcile(by caller: String) {
@@ -322,7 +328,7 @@ final class FeedAuthSync: ObservableObject {
             Logger.library.notice("FEEDAUTH round held: no lasting device id by=\(caller, privacy: .public)")
             return
         }
-        let (openings, theirs) = await Self.openedBodies(bodies, except: own, code: code, feed: feed)
+        let (openings, theirs, theirHeaders) = await Self.openedBodies(bodies, except: own, code: code, feed: feed)
         guard number == roundNumber else { return }
         // The switch is asked again where the round ends: it ends off the
         // main thread, and a round begun while the switch was on would
@@ -350,6 +356,22 @@ final class FeedAuthSync: ObservableObject {
             Logger.library.notice("FEEDAUTH holding back, \(reason, privacy: .public) by=\(caller, privacy: .public)")
             return
         }
+        // A server's own headers travel only under the account they were set
+        // or arrived under; without an account none travel.
+        var headers: [String: ServerHeaderTravel.Entry] = [:]
+        if let owner = identity() {
+            ServerHeaders.follow(account: owner)
+            // A keychain that cannot be read is not one without headers:
+            // this round puts nothing up, and a missing entry is never a
+            // tombstone, so nothing is lost.
+            guard let mine = keys.headers(owner) else {
+                Logger.library.notice("FEEDAUTH headers unreadable, nothing put up by=\(caller, privacy: .public)")
+                return
+            }
+            headers = ServerHeaderTravel.merged(own: mine, theirs: theirHeaders)
+            let newer = headers.filter { mine[$0.key] != $0.value }
+            if !newer.isEmpty { keys.arriveHeaders(newer) }
+        }
         let envelope = FeedAuthRound.writes(hasFeed: feed != nil)
         // What stands for this device already, opened with the same keys.
         // A round whose block would say the same writes nothing: a fresh
@@ -357,12 +379,15 @@ final class FeedAuthSync: ObservableObject {
         // answered every new version with one of its own (build 42).
         let ownBody = session.feedAuthBodies[own]
         var standing: [String: FeedAuthBlock.Entry]?
+        var standingHeaders: [String: ServerHeaderTravel.Entry] = [:]
         if let ownBody, case .plaintext(let plain) = FeedAuthCrypto.open(ownBody, code: code, feed: feed),
            case .entries(let entries) = FeedAuthBlock.decode(plain) {
             standing = entries
+            if case .entries(let travelling) = ServerHeaderTravel.decode(plain) { standingHeaders = travelling }
         }
         guard FeedAuthRound.mustPutUp(putUp, envelope: envelope, standing: standing,
-                                      standingEnvelope: ownBody.flatMap(FeedAuthCrypto.version(of:))) else {
+                                      standingEnvelope: ownBody.flatMap(FeedAuthCrypto.version(of:)))
+                || standingHeaders != headers else {
             // The block of this envelope stands, so the code may go as if
             // this round had written it.
             lastPutUp = envelope
@@ -371,7 +396,7 @@ final class FeedAuthSync: ObservableObject {
             Logger.library.notice("FEEDAUTH unchanged, nothing put up envelope=\(envelope) by=\(caller, privacy: .public)")
             return
         }
-        let plain = FeedAuthBlock.encode(putUp)
+        let plain = FeedAuthBlock.encode(putUp, headers: headers)
         let sealed: Data?
         if let feed {
             sealed = plain.flatMap { FeedAuthCrypto.seal($0, feed: feed) }
@@ -384,7 +409,7 @@ final class FeedAuthSync: ObservableObject {
         }
         // Counting entries, never naming one: the log says how much travels
         // and nothing about whose feed it is.
-        Logger.library.log("FEEDAUTH put up entries=\(putUp.count) envelope=\(envelope) by=\(caller, privacy: .public)")
+        Logger.library.log("FEEDAUTH put up entries=\(putUp.count) headers=\(headers.count) envelope=\(envelope) by=\(caller, privacy: .public)")
         session.writeFeedAuth(sealed, deviceId: own, by: caller)
         lastPutUp = envelope
     }
@@ -405,6 +430,8 @@ extension FeedAuthSync: AccessFollower {
     /// The stock follows a change of account at the moment of the change,
     /// with the sync switch off as well (`AccessFollower.followOwner`).
     func followOwner(previous: String?) {
+        // A server's headers set from now on belong to the account now.
+        ServerHeaders.follow(account: identity())
         _ = followsTheAccount(previous: previous)
     }
 

@@ -105,6 +105,8 @@ struct FeedAuthSyncHeadersTests {
         await Self.round([a])
         let before = FeedKeySealingTests.feedWrites(transport, "dev-a")
         a.store.run { _ = ServerHeaders.set([Self.gate], for: Self.base) }
+        // Two rounds: the block's write leaves in a task of its own.
+        await Self.round([a])
         await Self.round([a])
         #expect(FeedKeySealingTests.feedWrites(transport, "dev-a") > before)
     }

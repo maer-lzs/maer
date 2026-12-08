@@ -400,7 +400,9 @@ struct UserChoiceCloudSyncTests {
             a.sync.noteKnownServers(removed: "audiobookshelf|\(base.absoluteString)")
             b.sync.reconcile()
             #expect(KnownServers.suggestions(for: .audiobookshelf, defaults: b.defaults).isEmpty)
-            #expect(keys.state.withLock { $0.items }.isEmpty, "the headers stayed after the server was removed")
+            // The items of headers; the moment of the removal stays beside them as its tombstone.
+            #expect(keys.state.withLock { $0.items.keys.filter { $0.hasPrefix(ServerHeaders.accountPrefix) } }.isEmpty,
+                    "the headers stayed after the server was removed")
             #expect(keys.state.withLock { $0.bases }.isEmpty, "the register still names the server")
             #expect(ServerHeaders.entries()?.isEmpty == true, "the header table brings the server back")
         }

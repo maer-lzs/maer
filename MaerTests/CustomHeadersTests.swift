@@ -112,7 +112,9 @@ struct CustomHeadersTests {
             ServerHeaders.set([second], for: spelled)
             #expect(ServerHeaders.stored(for: upper) == [second])
         }
-        #expect(keys.state.withLock { $0.items.count } == 1, "two spellings made two entries")
+        // The items of headers; the moment item beside them is no header.
+        #expect(keys.state.withLock { $0.items.keys.filter { $0.hasPrefix(ServerHeaders.accountPrefix) }.count } == 1,
+                "two spellings made two entries")
         #expect(keys.state.withLock { $0.bases } == ["https://\(host)"])
     }
 

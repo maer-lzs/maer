@@ -307,12 +307,15 @@ struct ServerHeadersWayTests {
         ServerHeaders.$witness.withValue(keys.keys()) {
             _ = ServerHeaders.set([.init(name: Self.name, value: Self.value)], for: base)
         }
-        #expect(keys.state.withLock { $0.items.count } == 1)
+        // The items of headers; the moment item beside them is no header,
+        // and after a removal it stays as its tombstone.
+        func headerItems() -> [String] { keys.state.withLock { $0.items.keys.filter { $0.hasPrefix(ServerHeaders.accountPrefix) } } }
+        #expect(headerItems().count == 1)
         ServerHeaders.$witness.withValue(keys.keys()) {
             ServerHeaders.forget(KnownServer(url: base.absoluteString, service: .audiobookshelf, lastSuccessAt: 0),
                                  defaults: defaults)
         }
-        #expect(keys.state.withLock { $0.items }.isEmpty, "the headers stayed after the server was removed")
+        #expect(headerItems().isEmpty, "the headers stayed after the server was removed")
         #expect(keys.state.withLock { $0.bases }.isEmpty)
         // An item still under an old spelling of the server goes with it.
         let old = ServerHeaders.accountPrefix + base.absoluteString.uppercased().replacingOccurrences(of: "/ABS", with: "/abs/")
@@ -323,7 +326,7 @@ struct ServerHeadersWayTests {
             ServerHeaders.forget(KnownServer(url: base.absoluteString, service: .audiobookshelf, lastSuccessAt: 0),
                                  defaults: defaults)
         }
-        #expect(keys.state.withLock { $0.items }.isEmpty, "an item under an old spelling stayed after the server was removed")
+        #expect(headerItems().isEmpty, "an item under an old spelling stayed after the server was removed")
     }
 
     @Test("a resumed download from a server with headers starts anew, with today's headers")

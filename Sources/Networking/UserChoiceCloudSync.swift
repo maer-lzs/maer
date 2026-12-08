@@ -921,7 +921,9 @@ final class UserChoiceCloudSync {
                 // The one forget of a removal by hand: the server's headers
                 // leave the keychain with it, so none stays behind and the
                 // header table does not bring the server back.
-                ServerHeaders.forget(KnownServer(url: url, service: service, lastSuccessAt: 0), defaults: defaults)
+                // The tombstone takes the moment of the statement, as any
+                // arrival does: headers set again after it stay.
+                ServerHeaders.forget(KnownServer(url: url, service: service, lastSuccessAt: 0), defaults: defaults, at: entry.t)
             }
             return true
         }

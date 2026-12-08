@@ -64,8 +64,37 @@ nonisolated enum ServerHeaders {
             return KeychainStore.save(value, forKey: account, synchronizable: true)
         },
         bases: { AppStorageKeys.stringArray(AppStorageKeys.serverHeaderBases) ?? [] },
-        setBases: { AppStorageKeys.set($0.isEmpty ? nil : $0, for: AppStorageKeys.serverHeaderBases) }
+        setBases: { AppStorageKeys.set($0.isEmpty ? nil : $0, for: AppStorageKeys.serverHeaderBases) },
+        moments: {
+            guard let data = AppStorageKeys.data(AppStorageKeys.serverHeaderMoments) else { return [:] }
+            do {
+                return try JSONDecoder().decode([String: ServerHeaderTravel.Noted].self, from: data)
+            } catch {
+                Logger.library.error("SERVERHEADERS directory does not decode, read as none: \(FailureReason.of(error), privacy: .public)")
+                return [:]
+            }
+        },
+        setMoments: { moments in
+            do {
+                AppStorageKeys.set(moments.isEmpty ? nil : try JSONEncoder().encode(moments), for: AppStorageKeys.serverHeaderMoments)
+            } catch {
+                Logger.library.error("SERVERHEADERS directory not written: \(FailureReason.of(error), privacy: .public)")
+            }
+        },
+        momentItems: { KeychainStore.values(withPrefix: ServerHeaderTravel.momentPrefix) },
+        owner: { account.withLock { $0 } }
     )
+
+    /// The Mär Sync account signed in now, as the round of the feed
+    /// credentials last saw it (`FeedAuthSync`): the store is asked off the
+    /// main actor, where the session's account is not. A header set before
+    /// the first round notes no account, and the first account takes it.
+    private static let account = Mutex<String?>(nil)
+
+    /// The account the next change of headers belongs to.
+    static func follow(account scope: String?) {
+        account.withLock { $0 = scope }
+    }
 
     private static var keys: Keys {
         #if DEBUG
@@ -370,11 +399,13 @@ nonisolated enum ServerHeaders {
                 return false
             }
         }
+        let keys = Self.keys
         let taken = keychainTurn.withLock { _ in
             guard keys.write(account, value) else { return false }
             var bases = keys.bases().filter { $0 != address }
             if !headers.isEmpty { bases.append(address) }
             keys.setBases(bases)
+            note(address, headers: headers, at: keys.now(), keys: keys)
             return true
         }
         guard taken else {
@@ -432,13 +463,100 @@ nonisolated enum ServerHeaders {
     /// (`ServerHeaderTravel.travelling`); nil while the keychain cannot be
     /// read, never empty for that.
     static func travelling(owner: String) -> [String: ServerHeaderTravel.Entry]? {
-        [:]
+        let keys = Self.keys
+        return keychainTurn.withLock { _ in
+            guard let state = travelState(keys) else { return nil }
+            // The first account takes the headers noted under none.
+            let taken = ServerHeaderTravel.taken(table: state.table, directory: state.directory, owner: owner)
+            if taken != state.directory { keys.setMoments(taken) }
+            return ServerHeaderTravel.travelling(table: state.table, directory: taken, items: state.items, owner: owner)
+        }
     }
 
     /// Lays down the entries of other devices that are newer than this
     /// device's, each with its own moment, under the account signed in now;
     /// a tombstone removes. Nothing while the keychain cannot be read.
     static func arrive(_ entries: [String: ServerHeaderTravel.Entry]) {
+        let keys = Self.keys
+        let changed = keychainTurn.withLock { _ -> Bool in
+            guard let state = travelState(keys) else {
+                Logger.library.notice("SERVERHEADERS arrivals held: the keychain cannot be read")
+                return false
+            }
+            var laid = 0
+            for (key, entry) in entries where key.hasPrefix(ServerHeaderTravel.prefix) {
+                let server = String(key.dropFirst(ServerHeaderTravel.prefix.count))
+                let current = state.table[server] ?? []
+                // Here nothing at all: any arrival is newer.
+                let held = state.directory[server] != nil || state.table[server] != nil
+                    ? ServerHeaderTravel.moment(own: state.directory[server]?.t ?? 0, item: state.items[server], current: current)
+                    : -1
+                guard entry.at > held, URL(string: server) != nil else { continue }
+                let value: String?
+                if entry.headers.isEmpty {
+                    value = nil
+                } else {
+                    do {
+                        value = String(decoding: try JSONEncoder().encode(entry.headers), as: UTF8.self)
+                    } catch {
+                        Logger.library.error("SERVERHEADERS an arrival does not encode: \(FailureReason.of(error), privacy: .public)")
+                        continue
+                    }
+                }
+                guard keys.write(accountPrefix + server, value) else {
+                    Logger.library.error("SERVERHEADERS an arrival not taken by the keychain")
+                    continue
+                }
+                var bases = keys.bases().filter { $0 != server }
+                if !entry.headers.isEmpty { bases.append(server) }
+                keys.setBases(bases)
+                note(server, headers: entry.headers, at: entry.at, keys: keys)
+                laid += 1
+            }
+            if laid > 0 { Logger.library.notice("SERVERHEADERS arrived count=\(laid)") }
+            return laid > 0
+        }
+        if changed { cache.withLock { $0 = nil } }
+    }
+
+    /// What travelling and arriving read: the table by server key, the
+    /// directory and the moment items; nil while the keychain cannot be read.
+    private static func travelState(_ keys: Keys)
+        -> (table: [String: [ServerHeaderRule.Header]], directory: [String: ServerHeaderTravel.Noted],
+            items: [String: ServerHeaderTravel.MomentItem])? {
+        guard let items = keys.list(), let rows = table(from: lifted(items, register: Set(keys.bases())).items) else { return nil }
+        var byServer: [String: [ServerHeaderRule.Header]] = [:]
+        for row in rows { byServer[address(row.base)] = row.headers }
+        var moments: [String: ServerHeaderTravel.MomentItem] = [:]
+        for (account, raw) in keys.momentItems() ?? [:] where account.hasPrefix(ServerHeaderTravel.momentPrefix) {
+            do {
+                moments[String(account.dropFirst(ServerHeaderTravel.momentPrefix.count))] =
+                    try JSONDecoder().decode(ServerHeaderTravel.MomentItem.self, from: Data(raw.utf8))
+            } catch {
+                // A moment item of another form counts for nothing; the
+                // device's own moment stays.
+                Logger.library.notice("SERVERHEADERS a moment item does not decode, the own moment counts: \(FailureReason.of(error), privacy: .public)")
+            }
+        }
+        return (byServer, keys.moments(), moments)
+    }
+
+    /// Notes a change of a server's headers: its moment and the account now
+    /// in the directory, and the moment with the hash of the headers in the
+    /// iCloud keychain for the person's other Apple devices. Inside the turn.
+    private static func note(_ server: String, headers: [ServerHeaderRule.Header], at: Double, keys: Keys) {
+        var moments = keys.moments()
+        moments[server] = ServerHeaderTravel.Noted(t: at, o: keys.owner())
+        keys.setMoments(moments)
+        let item = ServerHeaderTravel.MomentItem(t: at, d: ServerHeaderTravel.digest(headers))
+        do {
+            let value = String(decoding: try JSONEncoder().encode(item), as: UTF8.self)
+            if !keys.write(ServerHeaderTravel.momentPrefix + server, value) {
+                Logger.library.error("SERVERHEADERS moment item not taken by the keychain")
+            }
+        } catch {
+            Logger.library.error("SERVERHEADERS moment item does not encode: \(FailureReason.of(error), privacy: .public)")
+        }
     }
 
     /// Removes a server from the register by hand, and its headers on every
@@ -460,6 +578,11 @@ nonisolated enum ServerHeaders {
                 Logger.library.error("SERVERHEADERS forget: an item of the server was not removed")
             }
             keys.setBases(keys.bases().filter { !KnownServers.sameServer($0, entry.url) })
+            // The removal travels as a tombstone under the server's one key,
+            // with the moment of a removal that arrived, else now.
+            if let base = URL(string: entry.url) {
+                note(address(base), headers: [], at: at ?? keys.now(), keys: keys)
+            }
         }
         cache.withLock { $0 = nil }
     }
