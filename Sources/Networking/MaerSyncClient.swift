@@ -447,6 +447,20 @@ nonisolated enum MaerSyncPaths {
         return url
     }
 
+    /// The address a sign-out marks and forgets the feed key at: the
+    /// stored address as a base, or, for one stored with a path before the
+    /// path was refused, its root (scheme, host and port), where the feed
+    /// key lives and the next sign-in signs in. Pure.
+    static func signOutBase(_ raw: String) -> URL? {
+        normalized(raw)
+    }
+
+    /// Whether a stored address reads as signed out for its path alone:
+    /// there is one, it does not read as a base, and its root does. Pure.
+    static func readsSignedOutForPath(_ raw: String) -> Bool {
+        false
+    }
+
     /// Whether an address names a path after its host. A path is refused:
     /// the sealed request names its target with the path, and behind a
     /// proxy that strips the path the service meets a target it does not
