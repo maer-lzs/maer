@@ -22,12 +22,14 @@ struct GutenbergPlaceTests {
     /// three to eleven; held, it ends only when the witness opens it.
     static let behindFrom = 3
 
-    /// The reads of the last helper call, for a watchdog that has to open
-    /// a gate the helper is still waiting behind.
-    static var pendingReads: GutenbergFirstSoundTests.Reads?
+    /// The reads of one witness, handed out before the helper waits, so a
+    /// watchdog opens its own gate and never one of a case running beside it.
+    final class HeldReads {
+        var reads: GutenbergFirstSoundTests.Reads?
+    }
 
     static func playerWithEstimates(failFrom: Int? = nil, kbps: [Int: Double] = [:], holdBehind: Bool = false,
-                                    number drawn: Int? = nil)
+                                    number drawn: Int? = nil, held: HeldReads? = nil)
         async throws -> (PlayerViewModel, String, GutenbergFirstSoundTests.Reads, EstimatedPlace) {
         let number = drawn ?? 950_000 + Int.random(in: 1...9_999)
         let id = FreeCatalog.gutenbergPrefix + String(number)
@@ -36,7 +38,7 @@ struct GutenbergPlaceTests {
         ListeningStore.clearBackup(id)
         let (works, reads, _) = GutenbergFirstSoundTests.works(number, sizes: sizes, kbps: kbps, failFrom: failFrom,
                                                                holdFrom: holdBehind ? behindFrom : nil)
-        pendingReads = reads
+        held?.reads = reads
         let detail = try await FreeCatalogProvider.shared.gutenbergDetail(itemId: id, works: works)
         let places = EstimatedPlace(database: nil)
         let player = PlayerViewModel(provider: FreeCatalogProvider.shared, localTracks: { _ in [:] }, isOnline: { true },
@@ -75,11 +77,12 @@ struct GutenbergPlaceTests {
         defer { ListeningStore.clearBackup(id) }
         let started = Date()
         var returned = false
+        let held = HeldReads()
         let watchdog = Task { @MainActor in
             try? await Task.sleep(for: .seconds(5))
-            if !returned { Self.pendingReads?.open() }
+            if !returned { held.reads?.open() }
         }
-        let (player, _, reads, _) = try await Self.playerWithEstimates(holdBehind: true, number: number)
+        let (player, _, reads, _) = try await Self.playerWithEstimates(holdBehind: true, number: number, held: held)
         returned = true
         watchdog.cancel()
         defer { reads.open(); player.stop() }
