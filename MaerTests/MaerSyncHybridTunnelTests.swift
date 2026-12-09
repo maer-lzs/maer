@@ -127,6 +127,7 @@ struct MaerSyncHybridTunnelTests {
         #expect(await service.sealedRequests == 1)
     }
 
+    @available(iOS 26.0, macOS 26.0, *)
     @Test("a service without the addition: 404 at /v2, the same handshake goes to /v1, and the next one asks /v1 at once")
     func aServiceWithoutTheAdditionFallsBackOnce() async throws {
         let base = host()
@@ -143,6 +144,7 @@ struct MaerSyncHybridTunnelTests {
         #expect(all.filter { $0.hasSuffix("/v2/session") }.count == 1, "the hybrid path was asked again: \(all)")
     }
 
+    @available(iOS 26.0, macOS 26.0, *)
     @Test("another refusal at /v2 does not fall back: it throws, and /v1 is not asked")
     func anotherRefusalAtV2DoesNotFallBack() async throws {
         let base = host()
