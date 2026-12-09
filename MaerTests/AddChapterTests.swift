@@ -137,5 +137,50 @@ struct AddChapterTests {
         let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"), encoding: .utf8)
         #expect(catalog.contains("\"Add Chapter\" : {") && catalog.contains("\"Kapitel hinzufügen\""))
     }
+
+    /// The sentences only the removed chain said.
+    static let chainSentences = ["This book already waits in Up Next.", "No chapter follows from here.",
+                                 "This book cannot go into Up Next."]
+
+    /// What is left of the chain that put a whole book into Up Next: its
+    /// call, its sentence and the chapter type of its outcome. The radio
+    /// logo service has a `ChainOutcome` of its own; only the chapter type
+    /// counts, qualified or declared in `ChapterEntryRules.swift`.
+    static func chainLeftovers(in files: [(name: String, text: String)]) -> [String] {
+        var found: [String] = []
+        for file in files {
+            for mark in ["enqueueChain(", "chainRefusal(", "ChapterEntryRules.ChainOutcome"] where file.text.contains(mark) {
+                found.append("\(file.name): \(mark)")
+            }
+            if file.name == "ChapterEntryRules.swift", file.text.contains("enum ChainOutcome") {
+                found.append("\(file.name): enum ChainOutcome")
+            }
+        }
+        return found
+    }
+
+    @Test("the probes: the chapter chain is caught, the radio logo's outcome is not")
+    func theChainProbesTear() {
+        let chapter: [(name: String, text: String)] = [
+            ("ChapterEntryRules.swift", "nonisolated enum ChapterEntryRules {\n    enum ChainOutcome: Equatable {}\n}"),
+            ("PlayQueue.swift", "func enqueueChain(bookId: String) -> ChapterEntryRules.ChainOutcome { .queued }"),
+        ]
+        #expect(Self.chainLeftovers(in: chapter) == [
+            "ChapterEntryRules.swift: enum ChainOutcome",
+            "PlayQueue.swift: enqueueChain(", "PlayQueue.swift: ChapterEntryRules.ChainOutcome",
+        ])
+        let logo: [(name: String, text: String)] = [
+            ("RadioLogoService.swift", "nonisolated enum ChainOutcome: Sendable {}\nfunc booking(_ outcome: ChainOutcome) {}"),
+        ]
+        #expect(Self.chainLeftovers(in: logo).isEmpty)
+    }
+
+    @Test("the chain to a book's end is gone: no call, no outcome, no sentence", .needsTheSources)
+    func theChainIsGone() throws {
+        let files = ProjectFileIntegrityTests.sourceFiles().map { (name: $0.lastPathComponent, text: (try? SourceTree.text($0)) ?? "") }
+        #expect(Self.chainLeftovers(in: files) == [])
+        let catalog = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
+        #expect(Self.chainSentences.filter { catalog.contains("\"\($0)\"") } == [])
+    }
 }
 #endif

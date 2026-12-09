@@ -110,10 +110,11 @@ struct ChapterEntryChainRuleTests {
 
 @MainActor
 struct ChapterEntryChainQueueTests {
-    @Test("a book and two episodes take turns: chapter one, episode A, episode B, chapter two")
+    @Test("a stored chain and two episodes take turns: chapter one, episode A, episode B, chapter two")
     func theBookAndTheEpisodesTakeTurns() {
         let queue = PlayQueue(isPlayable: { _ in true })
-        #expect(queue.enqueueChain(bookId: "li_book-1", chapters: ChapterEntryChainRuleTests.chapters, bookPosition: 0) == .queued)
+        // A chain saved by an older version: its first entry, as it was kept.
+        queue.playLast(ChapterEntryChainRuleTests.chain(0))
         queue.playLast("rss:feed:a")
         queue.playLast("rss:feed:b")
         let first = ChapterEntryChainRuleTests.chain(0)
