@@ -100,8 +100,14 @@ nonisolated enum PodcastCategoryMapping {
         itunesGenreByApple.first { $0.value == id }?.key
     }
 
+    /// The topic a chart genre id stands for, in the device's language: the
+    /// chart's key is Apple's topic in lower case, and its name comes from
+    /// the one topic rule (`SmartFolderSuggestion.name(for:)`). nil for an
+    /// id outside the charts.
     static func topicName(forGenreId id: Int) -> String? {
-        appleCategory(forGenreId: id)
+        guard let key = appleCategory(forGenreId: id),
+              let topic = SmartFolderSuggestion.appleTopics.first(where: { $0.lowercased() == key }) else { return nil }
+        return SmartFolderSuggestion.name(for: topic)
     }
 
     private static func normalize(_ raw: String) -> String {

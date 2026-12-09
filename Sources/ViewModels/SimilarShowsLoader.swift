@@ -51,7 +51,7 @@ enum SimilarShowsLoader {
                 }
             case .charts(let genreId, let language):
                 genre = PodcastGenres.curated.first { $0.itunesGenreId == genreId }?.title
-                    ?? PodcastCategoryMapping.appleCategory(forGenreId: genreId)
+                    ?? PodcastCategoryMapping.topicName(forGenreId: genreId)
                 do {
                     directory = try await ITunesDirectory().topPodcasts(language: language, genreId: genreId, limit: 12)
                         .map { SimilarShows.Pick(feedURL: $0.feedURL, title: $0.title, artworkURL: $0.artworkURL, fromPodroll: false) }
@@ -60,7 +60,9 @@ enum SimilarShowsLoader {
                     return nil
                 }
             case .trending(let category, let language):
-                genre = category
+                // The feed names Apple's topics in English; one of them is
+                // named in the device's language, any other stays as written.
+                genre = SmartFolderSuggestion.name(for: category)
                 guard let index = PodcastDirectorySelection.directory() as? PodcastIndexDirectory else { continue }
                 do {
                     directory = try await index.trending(max: 12, lang: language, categories: [category])

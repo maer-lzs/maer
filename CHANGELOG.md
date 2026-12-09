@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**"More from …" under a show names its genre in your language.** For
+genres like Arts, Music or TV & Film the heading showed the directory's
+lower-case English key. A category the feed names that is none of
+Apple's topics stays as the feed wrote it.
+
 **Plain http says so earlier and more clearly.** When you enter a public
 server address without encryption for a source and leave the field,
 Mär asks right there whether to sign in anyway, not only when you sign
