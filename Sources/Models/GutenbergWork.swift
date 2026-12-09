@@ -139,7 +139,8 @@ nonisolated enum GutenbergRDF {
     /// (3002 names `sochi-high.mp3` and `sochi-med.mp3`), never three parts;
     /// the highest stays. Music examples inside a text (`-h/audio/`) are no
     /// reading. The order follows the file names with numbers read as
-    /// numbers (`5884-02` before `5884-10`).
+    /// numbers (`5884-02` before `5884-10`); the same name in two folders
+    /// is ordered by the whole address, never by the dictionary's order.
     static func readingFiles(_ audio: [String]) -> [String] {
         var best: [String: (url: String, rank: Int)] = [:]
         for url in audio where FreeCatalog.isGutenbergAudiobook(url) {
@@ -148,7 +149,11 @@ nonisolated enum GutenbergRDF {
             best[key] = (url, rank)
         }
         return best.values.map(\.url).sorted {
-            fileName($0).compare(fileName($1), options: [.numeric, .caseInsensitive]) == .orderedAscending
+            switch fileName($0).compare(fileName($1), options: [.numeric, .caseInsensitive]) {
+            case .orderedAscending: return true
+            case .orderedDescending: return false
+            case .orderedSame: return $0.compare($1, options: [.numeric]) == .orderedAscending
+            }
         }
     }
 
