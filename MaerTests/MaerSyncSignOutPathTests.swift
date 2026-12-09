@@ -51,10 +51,13 @@ struct MaerSyncSignOutPathTests {
     }
 
     /// Stored with a path, a token and the host's feed key in the keychain.
-    private func storedWithPath() throws -> Stand {
+    private func storedWithPath() throws -> Stand { try stored(at: stored) }
+
+    /// Stored at `address`, a token and the host's feed key in the keychain.
+    private func stored(at address: String) throws -> Stand {
         let stand = Stand()
         try #require(MaerSyncAccess.stored() == nil, "the test host carries a service access")
-        AppStorageKeys.maerSyncURLValue = stored
+        AppStorageKeys.maerSyncURLValue = address
         AppStorageKeys.setMaerSyncToken("token-of-a")
         FeedKeyStore.keep(Data(repeating: 7, count: 32), for: root)
         try #require(FeedKeyStore.held(for: root) != nil, "the precondition: the feed key stands")
@@ -86,7 +89,45 @@ struct MaerSyncSignOutPathTests {
         let text = try FetchAnswerTests.squeezedSource("Sources/Networking/MaerSyncClient.swift")
         #expect(text.contains("if MaerSyncPaths.readsSignedOutForPath(url) { MaerSyncPathSilence.sayOnce(url) }"),
                 "an address with a path goes silently")
-        #expect(text.contains("MAERSYNC stored address with a path reads as signed out host="))
+        #expect(text.contains("MAERSYNC stored address with a path, query or fragment reads as signed out host="))
+    }
+
+    /// The five forms measured: a query or a fragment after the host, no path.
+    static let queryForms = ["https://sync.example.test/?x=1", "https://sync.example.test?x=1",
+                             "https://sync.example.test/#a", "https://sync.example.test#a",
+                             "https://sync.example.test/?x=1#a"]
+
+    @Test("a query or a fragment without a path is refused like a path, reads as signed out, signs out at the root and says the sentence without a path")
+    func queryAndFragmentAreRefused() {
+        let sentence = String(localized: "Enter the address of the service without a path, such as https://sync.example.com.")
+        for raw in Self.queryForms {
+            #expect(MaerSyncPaths.normalized(raw) == nil, "\(raw) was taken as a base")
+            #expect(MaerSyncPaths.signOutBase(raw) == root, "\(raw) signs out at \(String(describing: MaerSyncPaths.signOutBase(raw)))")
+            #expect(MaerSyncPaths.readsSignedOutForPath(raw), "\(raw) does not read as signed out")
+            #expect(MaerSyncPaths.badAddressSentence(for: raw) == sentence, "\(raw) says another sentence")
+        }
+        #expect(MaerSyncPaths.signOutBase("https://sync.example.test:8443/?x=1") == URL(string: "https://sync.example.test:8443"))
+    }
+
+    @Test("what stays: the plain base, with a slash, a home address with a port and an IPv6 host are taken; a path and a user stay refused")
+    func whatStays() {
+        #expect(MaerSyncPaths.normalized("https://sync.example.test") == URL(string: "https://sync.example.test"))
+        #expect(MaerSyncPaths.normalized("https://sync.example.test/") == URL(string: "https://sync.example.test"))
+        #expect(MaerSyncPaths.normalized("http://192.168.1.2:8080") == URL(string: "http://192.168.1.2:8080"))
+        #expect(MaerSyncPaths.normalized("https://[::1]:8443") == URL(string: "https://[::1]:8443"))
+        #expect(MaerSyncPaths.normalized("https://sync.example.test/maer") == nil)
+        #expect(MaerSyncPaths.normalized("https://a:b@sync.example.test") == nil)
+    }
+
+    @Test("an old stored address with a query reads as signed out without a throw, and signing out at it forgets the host's feed key and marks the root")
+    func aStoredQueryThrowsNothing() throws {
+        let stand = try stored(at: "https://sync.example.test/?x=1")
+        defer { stand.restore(root) }
+        #expect(MaerSyncAccess.read() == .absent, "the stored query reads as an access")
+        let back = MaerSyncSignIn.signOut()
+        #expect(FeedKeyStore.held(for: root) == nil, "the feed key stayed")
+        #expect(back.feedKey == .gone)
+        #expect(MaerSyncSignedOutMark.isSet(root), "no mark at the root")
     }
 }
 #endif

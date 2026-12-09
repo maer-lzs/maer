@@ -567,6 +567,20 @@ struct MaerSyncIdentityTests {
         // Calibration: an answer without the question, and one with it.
         #expect(Self.answersWithoutCheck(in: "let a = try await transport.fetch(kind: k)\nstands = a") == 1)
         #expect(Self.answersWithoutCheck(in: "let a = try await transport.fetch(kind: k)\nguard stillAsked(g, \"x\", by: c) else { return }") == 0)
+        // An answer taken in a do block: the question in its catch does not
+        // stand for the one after the block, on the way the answer arrived.
+        let caught = """
+            do {
+                fetched = try await transport.fetch(kind: k)
+            } catch {
+                guard stillAsked(g, "x", by: c) else { return }
+                return
+            }
+            """
+        #expect(Self.answersWithoutCheck(in: caught + "\nanswered(on: \"x\")") == 1,
+                "the question in the catch counts for the way after the block")
+        #expect(Self.answersWithoutCheck(in: caught + "\n\nguard stillAsked(g, \"x\", by: c) else { return }\nanswered(on: \"x\")") == 0,
+                "an answer asked after its block counts as unasked")
     }
 
     /// Every `await transport.` whose next six lines, up to the next such
