@@ -77,8 +77,9 @@ struct CleartextConsentTests {
         }
     }
 
-    // Every door asks: `CleartextDoorTests.everySendingFunctionAsks`, read by
-    // the form of the code; a list of lines missed the sign-in.
+    // Every door asks: `CleartextDoorTests.everySendingFunctionAsks` reads it
+    // by the form of the code, so a new sending function is found without a
+    // list to keep.
 
     @Test("signing out forgets the consent, and only the question gives it", .needsTheSources)
     func signingOutForgets() throws {

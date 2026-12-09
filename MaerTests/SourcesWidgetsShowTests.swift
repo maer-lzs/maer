@@ -95,9 +95,8 @@ struct SourcesWidgetsShowTests {
     }
 
     /// An end without the notice (the system ends the app, a crash, an app
-    /// already suspended swiped away) leaves the snapshot playing, measured
-    /// in the simulator with `simctl terminate`, in front and behind, and the
-    /// next start left it so. A process that starts has no player running.
+    /// already suspended swiped away) leaves the snapshot playing. A process
+    /// that starts has no player running, so its start pauses the snapshot.
     @Test("the start of the app pauses a snapshot left playing", .needsTheSources)
     func theStartWritesThePause() throws {
         let app = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/MaerApp.swift"), encoding: .utf8)

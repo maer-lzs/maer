@@ -313,8 +313,8 @@ struct SubsonicClient {
         let salt = mode == .token ? Self.randomSalt() : ""
         // The one door of the Subsonic secrets: the token of the password,
         // or the key of the request, from the person's own field where it is
-        // filled (before the field, the key was the password). No stored
-        // secret asks as an empty one always did.
+        // filled, else from the password field, where an earlier version
+        // stored the key. No stored secret asks as an empty one.
         let secret = mode == .apiKey && keyFilled ? apiKey : password
         let plain = secret?.reveal() ?? ""
         let token = mode == .token ? Self.md5Hex(plain + salt) : ""
