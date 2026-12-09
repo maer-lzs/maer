@@ -116,7 +116,7 @@ struct CarrierRecordRowsTests {
 
     /// Unread rows, a write after they became readable, and the count of
     /// what ran once they were read.
-    private func readLate(_ wait: (CarrierRecordRows, Ran) -> Void) async throws -> Int {
+    private func readLate(empty: Bool = false, _ wait: (CarrierRecordRows, Ran) -> Void) async throws -> Int {
         let ran = Ran()
         let (defaults, suite, path) = try place()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -127,10 +127,13 @@ struct CarrierRecordRowsTests {
         wait(rows, ran)
         let connection = try database.connection()
         try await connection.execute("DROP TABLE carrier_record")
-        // Rows that were there all along: only rows read late are adopted.
+        // Rows that were there all along, or none: an empty table read late
+        // is read too.
         let store = try await KeyedRowStore<[String]>(connection: connection, table: .carrierRecord)
-        let old = choiceRow("choice.old", "x", t: 100)
-        _ = try await store.apply(previous: [:], current: [CarrierRecordRows.key(CloudKitChoiceCarrier.mirrorKey, "choice.old"): old["choice.old"]!])
+        if !empty {
+            let old = choiceRow("choice.old", "x", t: 100)
+            _ = try await store.apply(previous: [:], current: [CarrierRecordRows.key(CloudKitChoiceCarrier.mirrorKey, "choice.old"): old["choice.old"]!])
+        }
         rows.setEntry(CloudKitChoiceCarrier.mirrorKey, "k", ["1", "0", "eA=="])
         await rows.awaitPendingWrites()
         #expect(!rows.unread, "the precondition: the rows are read")
@@ -154,6 +157,14 @@ struct CarrierRecordRowsTests {
             rows.whenRead(key: "b") { ran.count += 1 }
         }
         #expect(ran == 2)
+    }
+
+    @Test("rows read late that turn out empty still run the waiting take, once")
+    func anEmptyLateReadStillRunsTheWait() async throws {
+        let ran = try await readLate(empty: true) { rows, ran in
+            rows.whenRead(key: "rekey") { ran.count += 1 }
+        }
+        #expect(ran == 1, "the wait ran \(ran) times")
     }
 }
 #endif
