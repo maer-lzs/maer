@@ -6,13 +6,33 @@
 import Foundation
 
 /// Loads for a row of keys, side by side, answered in the order of the
-/// keys. CarPlay waited for the covers of a grid, a list's mosaic and the
-/// shows one after another before it laid the template.
+/// keys, so a CarPlay page waits for its pictures together and not one
+/// after another before it lays its template.
 nonisolated enum InOrderLoads {
-    /// The same, with at most `limit` loads at once.
+    /// The same, with at most `limit` loads at once. The CarPlay pages load
+    /// their pictures from memory and disk only (`Artwork.thumbnail`); a
+    /// caller that asks the network through this gets up to `limit` requests
+    /// at once and must check that against the host rule (`HostCourtesy`).
     static func all<Key: Sendable, Value: Sendable>(_ keys: [Key], atMost limit: Int,
                                                     _ load: @escaping @Sendable (Key) async -> Value) async -> [Value] {
-        await all(keys, load)
+        await withTaskGroup(of: (Int, Value).self) { group in
+            var answers = [Value?](repeating: nil, count: keys.count)
+            var next = 0
+            while next < keys.count, next < max(limit, 1) {
+                let (index, key) = (next, keys[next])
+                group.addTask { (index, await load(key)) }
+                next += 1
+            }
+            for await (index, value) in group {
+                answers[index] = value
+                if next < keys.count {
+                    let (index, key) = (next, keys[next])
+                    group.addTask { (index, await load(key)) }
+                    next += 1
+                }
+            }
+            return answers.compactMap { $0 }
+        }
     }
 
     static func all<Key: Sendable, Value: Sendable>(_ keys: [Key],

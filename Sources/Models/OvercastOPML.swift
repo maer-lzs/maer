@@ -72,7 +72,9 @@ nonisolated enum OvercastOPML {
             // folder in a plain OPML, or an episode in the extended one.
             feedStack.append(feedStack.last ?? "")
             guard attrs["type"] == "podcast-episode", let feed = feedStack.last, !feed.isEmpty else { return }
-            let progress = attrs["progress"].flatMap(Double.init) ?? 0
+            // Only a finite number from 0 up is a progress: `Double` reads
+            // "inf" and "1e400" as infinite and "nan" as no number at all.
+            let progress = attrs["progress"].flatMap(Double.init).flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? 0
             // `guid` is this app's own attribute on its export; Overcast
             // writes none, and the ladder then starts at the enclosure.
             states.append(ForeignListeningState(

@@ -160,11 +160,14 @@ nonisolated enum ForeignStateMerge {
     /// rounds up made a device's own export look newer than its store.
     static func verdict(local: [Double]?, foreign: ForeignListeningState,
                         duration: Double) -> Verdict {
+        // A position that is no finite number is no position, from any
+        // source: it would read as played and never travel as JSON.
+        let position = foreign.position.isFinite ? foreign.position : 0
         let time: Double
         if foreign.finished {
-            time = duration > 0 ? max(duration, foreign.position) : ProgressMark.playedSentinel
+            time = duration > 0 ? max(duration, position) : ProgressMark.playedSentinel
         } else {
-            time = foreign.position
+            time = position
         }
         guard time > 1 else { return .keep(.nothingToAdopt) }
         let localPosition = local?.first ?? 0

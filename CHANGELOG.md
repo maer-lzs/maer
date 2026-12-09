@@ -23,6 +23,13 @@ same sentence, so nothing after the host rides along on every request.
 An address stored that way reads as signed out, and signing out works
 there as before.
 
+**CarPlay lays long pages sooner.** The pictures of a page load side by
+side, at most eight at once, instead of one after another.
+
+**An Overcast import keeps half-heard episodes half heard.** A progress
+in the file that is no real number now reads as not started, instead of
+marking the episode as played.
+
 **A long show starts with its first episodes.** The page of a show with
 many episodes shows the first ten in its order (twenty on a wide screen) and below
 them "Show All" with the count, so the similar shows under the list are

@@ -495,8 +495,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// Device lists as a row of covers: a cover plays its list, the row's
     /// name opens the lists, each with its entries.
     private func listCovers(_ lists: [MaerPlaylists.Playlist]) async -> CPListImageRowItem {
-        var tiles: [Tile] = []
-        for list in lists.prefix(Int(CPMaximumNumberOfGridImages)) { tiles.append(await listTile(list)) }
+        let shown = Array(lists.prefix(Int(CPMaximumNumberOfGridImages)))
+        let tiles = await InOrderLoads.all(Array(shown.indices), atMost: 8) { @MainActor [weak self] index in
+            await self?.listTile(shown[index])
+        }.compactMap { $0 }
         let name = Self.listsName(lists)
         return coverRow(name, tiles) { [weak self] in self?.pushLists(name, lists) }
     }
@@ -626,32 +628,54 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let recent = LateMusicValues.merged(shelf: await recentAlbums().value ?? [],
                                             started: LateMusicValues.shared.recentAlbums)
         let stations = RadioStore.recents()
-        var tiles: [Tile] = []
+        // First what each entry is, in order; then the pictures of all of
+        // them side by side, so the row does not wait for one after another.
+        var slots: [ListenAgainSlot] = []
         for entry in SharedRows.listenAgain(albums: recent, continued: continued,
                                             limit: Int(CPMaximumNumberOfGridImages)).entries {
             switch entry {
             case .album(let id):
-                guard let album = recent.first(where: { $0.id == id }) else { continue }
-                tiles.append(Tile(image: await cover(forItemId: id) ?? Self.noCover, title: album.title,
-                                  subtitle: album.media?.metadata?.authorName) { [weak self] in
-                    await self?.pushTitles(of: album)
-                })
+                if let album = recent.first(where: { $0.id == id }) { slots.append(.album(album)) }
             case .catalogTrack(let id):
-                guard let title = await catalogTitle(id) else { continue }
-                tiles.append(contentsOf: await self.tiles([title]))
+                if let title = await catalogTitle(id) { slots.append(.ready(await self.tiles([title]))) }
             case .ownList(let id):
-                guard let list = playlistStore.playlist(id: id) else { continue }
-                tiles.append(await listTile(list))
+                if let list = playlistStore.playlist(id: id) { slots.append(.list(list)) }
             case .station(let id):
-                guard let station = stations.first(where: { $0.id == id }) else { continue }
-                tiles.append(Tile(image: await stationImage(station),
-                                  title: RadioMapping.displayName(station.name), subtitle: nil) { [weak self] in
-                    RadioPlay.play(station, playerCoordinator: session.playerCoordinator)
-                    self?.showNowPlaying()
-                })
+                if let station = stations.first(where: { $0.id == id }) { slots.append(.station(station)) }
             }
         }
-        return tiles
+        let built = await InOrderLoads.all(Array(slots.indices), atMost: 8) { @MainActor [weak self] index in
+            await self?.tiles(for: slots[index], session: session) ?? []
+        }
+        return built.flatMap { $0 }
+    }
+
+    /// One entry of the listen-again row before its picture is loaded.
+    private enum ListenAgainSlot {
+        case album(LibraryItem)
+        case list(MaerPlaylists.Playlist)
+        case station(RadioStation)
+        case ready([Tile])
+    }
+
+    private func tiles(for slot: ListenAgainSlot, session: AppSession) async -> [Tile] {
+        switch slot {
+        case .album(let album):
+            return [Tile(image: await cover(forItemId: album.id) ?? Self.noCover, title: album.title,
+                         subtitle: album.media?.metadata?.authorName) { [weak self] in
+                await self?.pushTitles(of: album)
+            }]
+        case .list(let list):
+            return [await listTile(list)]
+        case .station(let station):
+            return [Tile(image: await stationImage(station),
+                         title: RadioMapping.displayName(station.name), subtitle: nil) { [weak self] in
+                RadioPlay.play(station, playerCoordinator: session.playerCoordinator)
+                self?.showNowPlaying()
+            }]
+        case .ready(let tiles):
+            return tiles
+        }
     }
 
     // MARK: - Audiobooks
@@ -808,13 +832,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// card's body does in the app.
     private func playlistTiles(_ sources: [PlaylistCardSource]) async -> [Tile] {
         let session = self.session
+        let shown = PageRows(Array(sources.prefix(Int(CPMaximumNumberOfGridImages))))
+        let pictures = await InOrderLoads.all(Array(shown.rows.indices), atMost: 8) { @MainActor [weak self] index in
+            await self?.cardPicture(shown.rows[index]) ?? Self.listSymbol
+        }
         var tiles: [Tile] = []
-        for source in sources.prefix(Int(CPMaximumNumberOfGridImages)) {
-            // The covers the card shows: stated by the list, else fetched
-            // with its artists.
-            let stated = source.covers?() ?? []
-            let addresses = stated.isEmpty ? await source.mosaic().covers : stated
-            let picture = await mosaic(addresses) ?? Self.listSymbol
+        for (source, picture) in zip(shown.rows, pictures) {
             switch source.detailRoute {
             case .album(let item):
                 tiles.append(Tile(image: picture, title: source.title,
@@ -834,6 +857,21 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     private static let listSymbol = square(symbol: "music.note.list")
+
+    /// The picture a card shows: its covers stated by the list, else
+    /// fetched with its artists, as a mosaic.
+    private func cardPicture(_ source: PlaylistCardSource) async -> UIImage {
+        let stated = source.covers?() ?? []
+        let addresses = stated.isEmpty ? await source.mosaic().covers : stated
+        return await mosaic(addresses) ?? Self.listSymbol
+    }
+
+    /// The rows of a page, held on the main actor, so the loads of their
+    /// pictures can read them side by side.
+    private final class PageRows<Row> {
+        let rows: [Row]
+        init(_ rows: [Row]) { self.rows = rows }
+    }
 
     private func pushPlaylists() async {
         let answer = await serverPlaylists()
@@ -871,8 +909,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             try await provider.albumPage(sort: .nameAZ, offset: 0, size: Int(CPListTemplate.maximumItemCount))
         }
         var rows: [CPListItem] = []
-        for album in answer.value ?? [] {
-            let row = await playableItem(album)
+        let albums = answer.value ?? []
+        let covers = await InOrderLoads.all(albums.map(\.id), atMost: 8) { @MainActor [weak self] id in
+            await self?.cover(forItemId: id)
+        }
+        for (album, cover) in zip(albums, covers) {
+            let row = playableItem(album, cover: cover)
             row.accessoryType = .disclosureIndicator
             row.handler = { [weak self] _, completion in
                 Task { @MainActor [weak self] in
@@ -958,8 +1000,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let session = self.session
         var rows: [CPListItem] = []
         // The caller fits the stations to the list's limits.
-        for station in stations {
-            let image = await stationImage(station)
+        let images = await InOrderLoads.all(stations, atMost: 8) { @MainActor [weak self] station in
+            await self?.stationImage(station)
+        }
+        for (station, loaded) in zip(stations, images) {
+            let image = loaded ?? RadioArtwork.placeholderImage(stationID: station.id, name: RadioMapping.displayName(station.name),
+                                                               side: Self.coverSide)
             let row = CPListItem(text: RadioMapping.displayName(station.name), detailText: nil, image: Self.rowImage(image))
             row.handler = { [weak self] _, completion in
                 Task { @MainActor [weak self] in
@@ -983,7 +1029,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     private func section(_ title: String, _ items: ArraySlice<LibraryItem>) async -> CPListSection {
         var rows: [CPListItem] = []
-        for item in items { rows.append(await playableItem(item)) }
+        let covers = await InOrderLoads.all(items.map(\.id), atMost: 8) { @MainActor [weak self] id in
+            await self?.cover(forItemId: id)
+        }
+        for (item, cover) in zip(items, covers) { rows.append(playableItem(item, cover: cover)) }
         return CPListSection(items: rows, header: title, sectionIndexTitle: nil)
     }
 
@@ -1029,7 +1078,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func pushList(_ title: String, _ items: [LibraryItem], failed: Bool = false,
                           empty page: CarPlayLayout.Page) async {
         var rows: [CPListItem] = []
-        for item in items.prefix(Int(CPListTemplate.maximumItemCount)) { rows.append(await playableItem(item)) }
+        let shown = Array(items.prefix(Int(CPListTemplate.maximumItemCount)))
+        let covers = await InOrderLoads.all(shown.map(\.id), atMost: 8) { @MainActor [weak self] id in
+            await self?.cover(forItemId: id)
+        }
+        for (item, cover) in zip(shown, covers) { rows.append(playableItem(item, cover: cover)) }
         pushRows(title, rows, failed: failed, empty: page)
     }
 
@@ -1080,10 +1133,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     /// Playable row: tap starts the title via the coordinator.
-    private func playableItem(_ item: LibraryItem) async -> CPListItem {
+    private func playableItem(_ item: LibraryItem, cover: UIImage?) -> CPListItem {
         // A title without a cover keeps the place of one, so every title of
         // a list starts at the same edge.
-        let image = await cover(forItemId: item.id) ?? Self.noCover
+        let image = cover ?? Self.noCover
         // The side line carries the server's name with two music servers:
         // "Artist · Navidrome". Episodes carry none.
         let detail = [item.media?.metadata?.authorName, session.musicSourceLabel(forItemId: item.id)]
