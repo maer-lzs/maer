@@ -10,9 +10,10 @@ import Foundation
 /// address of a request, never the address itself, the flags of its
 /// metrics, the reason of a failure and the state of the path monitor.
 nonisolated enum PathReading {
-    /// The kind of a local address: loopback, private, shared, link-local or
-    /// public IPv4; loopback, link-local, ULA or public IPv6; "none" without
-    /// an address and "unknown" for text that reads as no address. Pure.
+    /// The kind of a local address: loopback, private, shared or link-local
+    /// IPv4; loopback, link-local or ULA IPv6; every other address, public,
+    /// multicast or reserved, as other IPv4 or other IPv6; "none" without an
+    /// address and "unknown" for text that reads as no address. Pure.
     static func addressClass(_ address: String?) -> String {
         guard let address else { return "none" }
         let bare = address.split(separator: "%").first.map(String.init) ?? address
@@ -80,7 +81,7 @@ nonisolated enum PathReading {
         case (10, _), (172, 16...31), (192, 168): "private IPv4"
         case (100, 64...127): "shared IPv4"
         case (169, 254): "IPv4 link-local"
-        default: "public IPv4"
+        default: "other IPv4"
         }
     }
 
@@ -88,6 +89,6 @@ nonisolated enum PathReading {
         if b == [UInt8](repeating: 0, count: 15) + [1] { return "loopback" }
         if b[0] == 0xFE && (b[1] & 0xC0) == 0x80 { return "IPv6 link-local" }
         if (b[0] & 0xFE) == 0xFC { return "IPv6 ULA" }
-        return "public IPv6"
+        return "other IPv6"
     }
 }
