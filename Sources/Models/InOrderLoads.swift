@@ -9,10 +9,15 @@ import Foundation
 /// keys, so a CarPlay page waits for its pictures together and not one
 /// after another before it lays its template.
 nonisolated enum InOrderLoads {
-    /// The same, with at most `limit` loads at once. The CarPlay pages load
-    /// their pictures from memory and disk only (`Artwork.thumbnail`); a
-    /// caller that asks the network through this gets up to `limit` requests
-    /// at once and must check that against the host rule (`HostCourtesy`).
+    /// The same, with at most `limit` loads at once. The covers of the
+    /// CarPlay pages come from memory and disk (`Artwork.thumbnail`); one
+    /// load asks the network: the playlist cards of CarPlay (`playlistTiles`,
+    /// `PlaylistCardSource.mosaic`), up to 8 at once. A server playlist asks
+    /// the person's own music server, where the host rule (`HostCourtesy`)
+    /// sets no cap, so 8 is the cap there; a device list asks the source of
+    /// an entry whose cover is not named yet, and a foreign host among them
+    /// is capped by the host rule at the door. Another caller that asks the
+    /// network through this checks `limit` the same way.
     static func all<Key: Sendable, Value: Sendable>(_ keys: [Key], atMost limit: Int,
                                                     _ load: @escaping @Sendable (Key) async -> Value) async -> [Value] {
         await withTaskGroup(of: (Int, Value).self) { group in
