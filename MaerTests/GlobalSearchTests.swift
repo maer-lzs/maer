@@ -191,6 +191,29 @@ struct SearchRankingTests {
         }
         #expect(slow == nil)
     }
+
+    private struct Refused: Error {}
+
+    @Test("a source that throws says it failed, not that it ran out of time")
+    func aThrowingSourceSaysItFailed() async {
+        let outcome: SearchOutcome<Int> = await searchOutcome(within: .milliseconds(500)) { throw Refused() }
+        if case .failed = outcome {} else { Issue.record("\(outcome)") }
+    }
+
+    @Test("a quick source gives its hits")
+    func aQuickSourceGivesItsHits() async {
+        let outcome = await searchOutcome(within: .milliseconds(500)) { 42 }
+        if case .hits(let value) = outcome { #expect(value == 42) } else { Issue.record("\(outcome)") }
+    }
+
+    @Test("a slow source says it ran out of time")
+    func aSlowSourceSaysItTimedOut() async {
+        let outcome: SearchOutcome<Int> = await searchOutcome(within: .milliseconds(50)) {
+            try await Task.sleep(for: .seconds(2))
+            return 1
+        }
+        if case .timedOut = outcome {} else { Issue.record("\(outcome)") }
+    }
 }
 
 /// Aggregator behaviour with mock providers (injected; debounce shrunk).

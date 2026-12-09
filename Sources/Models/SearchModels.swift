@@ -365,6 +365,21 @@ nonisolated func withSearchTimeout<T: Sendable>(
     }
 }
 
+/// What one search source gave within its time: its hits, the reason it
+/// failed, or no answer in time.
+nonisolated enum SearchOutcome<T: Sendable>: Sendable {
+    case hits(T)
+    case failed(String)
+    case timedOut
+}
+
+nonisolated func searchOutcome<T: Sendable>(
+    within timeout: Duration,
+    operation: @escaping @Sendable () async throws -> T
+) async -> SearchOutcome<T> {
+    .timedOut
+}
+
 /// The STANDING scope bar above the results (single select, gliding
 /// pill. The MediaTabBar pattern), not multi-toggle chips:
 /// "Library" = own content of every type (catalog behind the explicit row),

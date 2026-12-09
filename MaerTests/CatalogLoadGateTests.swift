@@ -83,4 +83,27 @@ struct CatalogLoadGateTests {
         #expect(explicitPass)
         #expect(!afterwards)
     }
+
+    @Test("an explicit reopen gives the incomplete retries back")
+    func anExplicitReopenGivesTheRetriesBack() {
+        var gate = CatalogLoadGate()
+        _ = gate.startIfNeeded(connected: true)
+        gate.finish()
+        for _ in 0..<CatalogLoadGate.incompleteRetryLimit {
+            gate.reopenForIncompletePass()
+            _ = gate.startIfNeeded(connected: true)
+            gate.finish()
+        }
+        // The limit holds: a fourth incomplete pass does not open by itself.
+        gate.reopenForIncompletePass()
+        let beyondTheLimit = gate.startIfNeeded(connected: true)
+        #expect(!beyondTheLimit)
+        // Pull to refresh, the retry line or the network coming back.
+        gate.reopen()
+        _ = gate.startIfNeeded(connected: true)
+        gate.finish()
+        gate.reopenForIncompletePass()
+        let healedAgain = gate.startIfNeeded(connected: true)
+        #expect(healedAgain)
+    }
 }

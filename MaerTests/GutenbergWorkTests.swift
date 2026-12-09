@@ -98,6 +98,14 @@ struct GutenbergRDFTests {
             #expect(GutenbergRDF.readingFiles(given) == expected, "\(given)")
         }
     }
+
+    @Test("the same file name in two folders keeps one order")
+    func theSameNameInTwoFoldersKeepsOneOrder() {
+        let a = "https://www.gutenberg.org/files/7/7-a/mp3/part-01.mp3"
+        let b = "https://www.gutenberg.org/files/7/7-b/mp3/part-01.mp3"
+        #expect(GutenbergRDF.readingFiles([a, b]) == [a, b])
+        #expect(GutenbergRDF.readingFiles([b, a]) == [a, b])
+    }
 }
 
 struct GutenbergWorkTracksTests {

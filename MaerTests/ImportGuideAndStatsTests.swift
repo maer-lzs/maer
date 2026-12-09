@@ -136,5 +136,29 @@ struct ImportGuideAndStatsTests {
             .appendingPathComponent("Sources/ViewModels/PodcastShowSources.swift"), encoding: .utf8))
         #expect(sources.contains("static func statsTitle(forShowId"))
     }
+
+    @Test("a position that is no finite number counts nothing for its show")
+    func aPositionThatIsNoNumberCountsNothing() {
+        let positions: [String: [Double]] = [
+            "rss:show:1": [100, 1], "rss:show:2": [.nan, 1], "rss:show:3": [.infinity, 1],
+        ]
+        let shows = ListeningByClass.shows(positions: positions, showId: { _ in "show" })
+        #expect(shows["show"] == 100)
+    }
+
+    @Test("a clock set back saves at once; thirty seconds still count")
+    func aClockSetBackSavesAtOnce() {
+        #expect(ListeningStatsStore.saveDue(now: 100, last: 200))
+        #expect(!ListeningStatsStore.saveDue(now: 229, last: 200))
+        #expect(ListeningStatsStore.saveDue(now: 230, last: 200))
+    }
+
+    @Test("adding seconds asks the rule before it saves", .needsTheSources)
+    func addSecondsAsksTheRule() throws {
+        let code = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Models/ListeningStats.swift"))
+        let body = try #require(ABSPodcastRefreshTests.body(of: "func addSeconds(", in: code))
+        #expect(body.contains("Self.saveDue(now:"))
+        #expect(!body.contains("now - lastSaveAt"))
+    }
 }
 #endif

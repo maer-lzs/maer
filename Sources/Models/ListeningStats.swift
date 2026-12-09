@@ -766,6 +766,10 @@ final class ListeningStatsStore: ObservableObject {
         }
     }
 
+    nonisolated static func saveDue(now: TimeInterval, last: TimeInterval) -> Bool {
+        now - last >= 30
+    }
+
     /// This device's seconds per title in the form the server answers to
     /// (`NavidromeRekey.summed`); returns how many keys changed and how many
     /// there are. The days stay as they are, they name no title. A table

@@ -92,6 +92,20 @@ struct ArtistPortraitLookupTests {
         let thumb = try #require(ArtistPortraitLookup.commonsThumbURL(fileName: "Kraftwerk.jpg"))
         #expect(thumb.absoluteString.contains("Special:FilePath/Kraftwerk.jpg"))
     }
+
+    @Test("a question mark stays part of the file name")
+    func aQuestionMarkStaysInTheName() throws {
+        let thumb = try #require(ArtistPortraitLookup.commonsThumbURL(fileName: "Was ist?.svg"))
+        #expect(thumb.absoluteString == "https://commons.wikimedia.org/wiki/Special:FilePath/Was%20ist%3F.svg?width=400")
+    }
+
+    @Test("spaces and umlauts read as before")
+    func spacesAndUmlautsStay() {
+        #expect(ArtistPortraitLookup.commonsThumbURL(fileName: "A B.svg")?.absoluteString
+                == "https://commons.wikimedia.org/wiki/Special:FilePath/A%20B.svg?width=400")
+        #expect(ArtistPortraitLookup.commonsThumbURL(fileName: "Ünïcode Logo.png")?.absoluteString
+                == "https://commons.wikimedia.org/wiki/Special:FilePath/%C3%9Cn%C3%AFcode%20Logo.png?width=400")
+    }
 }
 
 /// Play-count bars beside each track (pure).
