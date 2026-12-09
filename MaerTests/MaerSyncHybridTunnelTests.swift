@@ -166,6 +166,16 @@ struct MaerSyncHybridTunnelTests {
         #expect(asked.map { String($0.suffix(11)) } == ["/v1/session"], "the handshake: \(asked)")
     }
 
+    @Test("below iOS 26 a tunnel told it can encapsulate still asks only /v1", .enabled(if: !MaerSyncHandshakeForm.deviceCanKEM))
+    func belowIOS26TheTunnelAsksV1() async throws {
+        let base = host()
+        defer { KeychainStore.delete(forKey: ServiceKeyPin.account(for: base)!) }
+        let service = HybridService(hybridPath: .carried)
+        _ = try await exchangeOnce(service, at: base, canKEM: true)
+        let asked = await service.plainPaths.filter { $0.hasSuffix("/session") }
+        #expect(asked.map { String($0.suffix(11)) } == ["/v1/session"], "the handshake: \(asked)")
+    }
+
     @Test("the fallback is said once per service and start, the service named by its host", .needsTheSources)
     func theFallbackIsLoggedOnce() throws {
         let tunnel = try FetchAnswerTests.squeezedSource("Sources/Networking/MaerSyncTunnel.swift")

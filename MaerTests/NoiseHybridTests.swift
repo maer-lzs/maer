@@ -194,5 +194,63 @@ struct NewerSystemClassFenceTests {
             .map { $0.trimmingCharacters(in: .whitespaces) })
         #expect(targets == ["IPHONEOS_DEPLOYMENT_TARGET = \(Self.floor).0;"])
     }
+
+    /// The trait of a case that runs only where the device has no ML-KEM.
+    static let belowTheKEMSystem = ".enabled(if: !MaerSyncHandshakeForm.deviceCanKEM)"
+
+    /// The `@Test` lines of `text` whose case tells the tunnel it can
+    /// encapsulate without saying for which system: neither an iOS 26
+    /// availability above it nor the trait `belowTheKEMSystem` on it. Such a
+    /// case expects the hybrid path, and below iOS 26 the tunnel never takes it.
+    /// Asking the pure rule `MaerSyncHandshakeForm.choose` holds on every
+    /// system and is no claim.
+    static func testsClaimingKEMWithoutTheirSystem(in text: String) -> [Int] {
+        let claim = "canKEM: " + "true"
+        let lines = text.components(separatedBy: "\n")
+        var found: [Int] = []
+        for (index, line) in lines.enumerated() where line.contains("@Test(") {
+            var attributes = line
+            var above = index - 1
+            while above >= 0, lines[above].trimmingCharacters(in: .whitespaces).hasPrefix("@") {
+                attributes += "\n" + lines[above]
+                above -= 1
+            }
+            var end = index + 1
+            while end < lines.count, !lines[end].contains("@Test(") { end += 1 }
+            let claims = lines[(index + 1)..<end].filter { $0.contains(claim) && !$0.contains("HandshakeForm.choose(") }
+            guard !claims.isEmpty else { continue }
+            if attributes.contains("@available(iOS 26") || attributes.contains(belowTheKEMSystem) { continue }
+            found.append(index + 1)
+        }
+        return found
+    }
+
+    @Test("the probe: a case that claims the KEM without its system is caught")
+    func theKEMProbeTears() {
+        let claim = "canKEM: " + "true"
+        let bare = "    @Test(\"x\")\n    func x() {\n        go(\(claim))\n    }\n"
+        #expect(Self.testsClaimingKEMWithoutTheirSystem(in: bare) == [1])
+        let marked = "    @available(iOS 26.0, macOS 26.0, *)\n" + bare
+        #expect(Self.testsClaimingKEMWithoutTheirSystem(in: marked).isEmpty)
+        let below = "    @Test(\"x\", \(Self.belowTheKEMSystem))\n    func x() {\n        go(\(claim))\n    }\n"
+        #expect(Self.testsClaimingKEMWithoutTheirSystem(in: below).isEmpty)
+        let without = "    @Test(\"x\")\n    func x() {\n        go(canKEM: false)\n    }\n"
+        #expect(Self.testsClaimingKEMWithoutTheirSystem(in: without).isEmpty)
+        let theRule = "    @Test(\"x\")\n    func x() {\n        MaerSyncHandshakeForm.choose(\(claim), hybridAbsent: false)\n    }\n"
+        #expect(Self.testsClaimingKEMWithoutTheirSystem(in: theRule).isEmpty)
+    }
+
+    @Test("every case that tells the tunnel it can encapsulate names its system", .needsTheSources)
+    func everyKEMCaseNamesItsSystem() throws {
+        var found: [String] = []
+        let tests = SourceTree.files(under: SourceTree.root.appendingPathComponent("MaerTests"))
+            .filter { $0.pathExtension == "swift" }
+        for file in tests {
+            for line in Self.testsClaimingKEMWithoutTheirSystem(in: try SourceTree.text(file)) {
+                found.append("\(file.lastPathComponent):\(line)")
+            }
+        }
+        #expect(found == [])
+    }
 }
 #endif
