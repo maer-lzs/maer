@@ -138,4 +138,61 @@ struct NoiseHybridTests {
         #expect(sites("\"Noise_NKhfs_25519+MLKEM768_ChaChaPoly_SHA256\"").count == 1)
     }
 }
+
+/// A class is an Objective-C class on Apple systems, and listing every class
+/// (XCTest at its start, crash and analytics libraries) realizes it on every
+/// system. A class that holds a type of a newer system than the floor then
+/// has no metadata for it below that system and crashes there. Such a type
+/// lives in a struct; a struct is in no class list.
+struct NewerSystemClassFenceTests {
+    /// The lowest iOS the app runs on.
+    static let floor = 18
+
+    /// The lines of `text` that declare a class or an actor right under an
+    /// iOS availability above `floor`.
+    static func classesOfANewerSystem(in text: String, floor: Int) -> [Int] {
+        let lines = text.components(separatedBy: "\n")
+        var found: [Int] = []
+        for (index, line) in lines.enumerated() {
+            guard let range = line.range(of: "@available(iOS "),
+                  let major = Int(line[range.upperBound...].prefix { $0.isNumber }),
+                  major > floor else { continue }
+            var next = index + 1
+            while next < lines.count, lines[next].trimmingCharacters(in: .whitespaces).hasPrefix("@") { next += 1 }
+            guard next < lines.count else { continue }
+            let words = lines[next].split(separator: " ").map(String.init)
+            if words.contains("class") || words.contains("actor") { found.append(next + 1) }
+        }
+        return found
+    }
+
+    @Test("the probe: a class under a newer system is caught, a struct is not")
+    func theProbeTears() {
+        let planted = "@available(iOS 26.0, macOS 26.0, *)\nnonisolated final class Planted {\n}\n"
+        #expect(Self.classesOfANewerSystem(in: planted, floor: Self.floor) == [2])
+        let behindAnAttribute = "@available(iOS 26.0, *)\n@MainActor\nactor Planted {}\n"
+        #expect(Self.classesOfANewerSystem(in: behindAnAttribute, floor: Self.floor) == [3])
+        let aStruct = "@available(iOS 26.0, *)\nnonisolated struct Planted {}\n"
+        #expect(Self.classesOfANewerSystem(in: aStruct, floor: Self.floor).isEmpty)
+        let theFloor = "@available(iOS 18.0, *)\nfinal class Planted {}\n"
+        #expect(Self.classesOfANewerSystem(in: theFloor, floor: Self.floor).isEmpty)
+    }
+
+    @Test("no class and no actor of the app holds a type of a newer system", .needsTheSources)
+    func noClassCarriesATypeOfANewerSystem() throws {
+        var found: [String] = []
+        for file in ProjectFileIntegrityTests.sourceFiles() {
+            for line in Self.classesOfANewerSystem(in: try SourceTree.text(file), floor: Self.floor) {
+                found.append("\(file.lastPathComponent):\(line)")
+            }
+        }
+        #expect(found == [])
+        // The floor is the project's own: every iOS target of the project.
+        let project = try SourceTree.text(SourceTree.root.appendingPathComponent("Maer.xcodeproj/project.pbxproj"))
+        let targets = Set(project.components(separatedBy: "\n")
+            .filter { $0.contains("IPHONEOS_DEPLOYMENT_TARGET = ") }
+            .map { $0.trimmingCharacters(in: .whitespaces) })
+        #expect(targets == ["IPHONEOS_DEPLOYMENT_TARGET = \(Self.floor).0;"])
+    }
+}
 #endif
