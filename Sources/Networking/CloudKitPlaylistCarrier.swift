@@ -194,6 +194,8 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
             Logger.library.notice("PLAYLIST cloud unavailable reason=noAccount by=\(caller, privacy: .public); the key-value store carries on")
             return
         }
+        // A stop can land at every wait of the round: asked after each.
+        guard !stopped else { return }
         if !zoneReady {
             do {
                 try await database.ensureZone()
@@ -203,6 +205,7 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
                 return
             }
         }
+        guard !stopped else { return }
         if !subscribed {
             do {
                 try await database.ensureSubscription()
@@ -213,8 +216,11 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
                 Logger.library.notice("PLAYLIST cloud push subscribe failed reason=\(String(describing: error), privacy: .public); the poll carries on")
             }
         }
+        guard !stopped else { return }
         if !migrated { await migrate(by: caller) }
+        guard !stopped else { return }
         await flush(by: caller)
+        guard !stopped else { return }
         await fetch(by: caller)
     }
 
@@ -280,6 +286,9 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
         var tombstones = 0
         var deleted = 0
         var more = true
+        // A pull from the start names no deletions: it builds the image anew
+        // and replaces the one held at its end, as the stand carrier does.
+        var fromStart: [String: CloudPlaylistRecord]? = token == nil ? [:] : nil
         while more {
             let page: CloudZoneChanges<CloudPlaylistRecord>
             do {
@@ -287,6 +296,7 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
             } catch let failure as CloudStandFailure where failure == .tokenExpired {
                 token = nil
                 defaults.removeObject(forKey: Self.tokenKey)
+                fromStart = [:]
                 Logger.library.notice("PLAYLIST cloud token expired, fetching from the start by=\(caller, privacy: .public)")
                 continue
             } catch {
@@ -295,6 +305,7 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
             }
             for record in page.changed {
                 mirror[record.listId] = record
+                fromStart?[record.listId] = record
                 changed += 1
                 if record.tombstone { tombstones += 1 }
             }
@@ -305,6 +316,12 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
             }
             token = page.token
             more = page.moreComing
+        }
+        if var whole = fromStart {
+            // What this device still has to send keeps what the image held.
+            for key in queue.keys { whole[key] = mirror[key] }
+            deleted += mirror.keys.filter { whole[$0] == nil }.count
+            mirror = whole
         }
         if !migrated, queue.isEmpty {
             migrated = true

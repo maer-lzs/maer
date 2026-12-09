@@ -1298,9 +1298,9 @@ final class UserChoiceCloudSync {
     }
 
     /// Runs once the stamps that could not be read at the start are read
-    /// (the rekey pass asks again then).
+    /// (the rekey pass asks again then), once however often it is asked.
     func whenStampsRead(_ body: @escaping @MainActor () -> Void) {
-        stampRows.whenRead(body)
+        stampRows.whenRead(key: "rekey", body)
     }
 
     /// A round waits while the stamps are not read and runs once they are.
@@ -1308,7 +1308,7 @@ final class UserChoiceCloudSync {
         Logger.library.notice("\(String(describing: line), privacy: .public)")
         guard !roundWaitsForStamps else { return }
         roundWaitsForStamps = true
-        stampRows.whenRead { [weak self] in
+        stampRows.whenRead(key: "round") { [weak self] in
             guard let self else { return }
             self.roundWaitsForStamps = false
             retry(self)

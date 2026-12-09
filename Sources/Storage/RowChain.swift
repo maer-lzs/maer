@@ -66,6 +66,9 @@ final class RowChain<Snapshot> {
     /// rows into its memory by its rule. A chain without it holds every
     /// write over unread rows.
     var adopt: (@MainActor (Snapshot) -> Void)?
+    /// Hears that rows unread at the start were read, after the adoption,
+    /// also when they turned out empty: what waits for the read runs then.
+    var lateRead: (@MainActor () -> Void)?
     /// The last handed-over write.
     private var pendingWrite: Task<Void, Never>?
     /// Writes handed over and not yet begun. It drops as a write begins, so
@@ -202,6 +205,7 @@ final class RowChain<Snapshot> {
                     self.startReadFailed = false
                     self.startIncomplete = load.skipped > 0
                     if let rows = load.rows { adopt(rows) }
+                    self.lateRead?()
                     Logger.library.notice("\(self.label, privacy: .public) rows read on save: skipped=\(load.skipped)")
                 } catch {
                     Logger.library.notice("\(self.label, privacy: .public) save held: rows still not read reason=\(String(describing: error), privacy: .public)")

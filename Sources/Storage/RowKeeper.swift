@@ -92,6 +92,12 @@ final class RowKeeper<Value: Codable & Equatable & Sendable> {
         get { chain.adopt }
         set { chain.adopt = newValue }
     }
+    /// Hears that rows unread at the start were read, empty ones too
+    /// (`RowChain.lateRead`).
+    var lateRead: (@MainActor () -> Void)? {
+        get { chain.lateRead }
+        set { chain.lateRead = newValue }
+    }
     /// What must land with the write that runs, in its transaction, and
     /// what hears that it landed (`ShelfFollower.mark` while a replacement
     /// of the stock is open); asked when the write runs.
@@ -182,6 +188,7 @@ final class RowKeeper<Value: Codable & Equatable & Sendable> {
                 ?? KeyedRowStore<Value>.Load(rows: [:], skipped: 0)
             chain.started(rows: load.rows.isEmpty ? nil : load.rows, skipped: load.skipped)
             if !load.rows.isEmpty { adopt(load.rows) }
+            chain.lateRead?()
             Logger.library.notice("\(self.label, privacy: .public) rows read again: rows=\(load.rows.count) skipped=\(load.skipped)")
             return true
         } catch {

@@ -191,6 +191,8 @@ final class CloudKitStatsCarrier: StatsCarrier {
             onChange?()
             return
         }
+        // A stop can land at every wait of the round: asked after each.
+        guard !stopped else { return }
         if !zoneReady {
             do {
                 try await database.ensureZone()
@@ -200,6 +202,7 @@ final class CloudKitStatsCarrier: StatsCarrier {
                 return
             }
         }
+        guard !stopped else { return }
         if !subscribed {
             do {
                 try await database.ensureSubscription()
@@ -209,7 +212,9 @@ final class CloudKitStatsCarrier: StatsCarrier {
                 Logger.library.notice("STATS cloud push subscribe failed reason=\(String(describing: error), privacy: .public); the poll carries on")
             }
         }
+        guard !stopped else { return }
         await flush(by: caller)
+        guard !stopped else { return }
         await fetch(by: caller)
     }
 
@@ -253,6 +258,9 @@ final class CloudKitStatsCarrier: StatsCarrier {
         var changed = 0
         var deleted = 0
         var more = true
+        // A pull from the start names no deletions: it builds the image anew
+        // and replaces the one held at its end, as the stand carrier does.
+        var fromStart: [String: CloudStatsRecord]? = token == nil ? [:] : nil
         while more {
             let page: CloudZoneChanges<CloudStatsRecord>
             do {
@@ -260,6 +268,7 @@ final class CloudKitStatsCarrier: StatsCarrier {
             } catch let failure as CloudStandFailure where failure == .tokenExpired {
                 token = nil
                 defaults.removeObject(forKey: Self.tokenKey)
+                fromStart = [:]
                 Logger.library.notice("STATS cloud token expired, fetching from the start by=\(caller, privacy: .public)")
                 continue
             } catch {
@@ -271,6 +280,7 @@ final class CloudKitStatsCarrier: StatsCarrier {
                 // there is one, is newer than anything the cloud sends.
                 if let queued, queued.deviceId == record.deviceId { continue }
                 mirror[record.deviceId] = record
+                fromStart?[record.deviceId] = record
                 changed += 1
             }
             for name in page.deletedRecordNames where mirror[name] != nil {
@@ -279,6 +289,12 @@ final class CloudKitStatsCarrier: StatsCarrier {
             }
             token = page.token
             more = page.moreComing
+        }
+        if var whole = fromStart {
+            // The own record that waits keeps what the image held.
+            if let queued { whole[queued.deviceId] = mirror[queued.deviceId] }
+            deleted += mirror.keys.filter { whole[$0] == nil }.count
+            mirror = whole
         }
         persist()
         Logger.library.notice("STATS cloud fetch changed=\(changed) deleted=\(deleted) ms=\(Int(Date().timeIntervalSince(started) * 1000)) by=\(caller, privacy: .public)")

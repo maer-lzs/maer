@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**What you deleted on one device stays deleted after a long pause.** A
+playlist, a setting or a device's listening statistics removed on another
+device while this one had not synced through iCloud for a long time no
+longer comes back. Signing out or switching the iCloud account now also
+ends a sync round that was already under way.
+
 **"More from …" under a show names its genre in your language.** For
 genres like Arts, Music or TV & Film the heading showed the directory's
 lower-case English key. A category the feed names that is none of

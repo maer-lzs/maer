@@ -55,9 +55,14 @@ final class CarrierRows<Value: Codable & Equatable & Sendable> {
             guard let self else { return }
             self.flat = RowKeeper.union(read: read, run: self.flat)
             self.held = Self.owners(of: self.flat)
+        }
+        // After the adoption, and also when the rows read turned out empty:
+        // what waits for the read runs once.
+        keeper.lateRead = { [weak self] in
+            guard let self else { return }
             let waiting = self.onRead
             self.onRead = []
-            for body in waiting { body() }
+            for wait in waiting { wait.body() }
         }
     }
 
@@ -72,16 +77,15 @@ final class CarrierRows<Value: Codable & Equatable & Sendable> {
         return keeper.startReadFailed
     }
 
-    /// Runs once the rows that could not be read at the start are read.
-    func whenRead(_ body: @escaping @MainActor () -> Void) {
-        guard unread else { return }
-        onRead.append(body)
-    }
-    private var onRead: [@MainActor () -> Void] = []
-
+    /// Runs `body` once the rows that could not be read at the start are
+    /// read. One wait per `key`: a round that asks again while the rows are
+    /// still unread replaces its own wait instead of adding a second.
     func whenRead(key: String, _ body: @escaping @MainActor () -> Void) {
-        whenRead(body)
+        guard unread else { return }
+        onRead.removeAll { $0.key == key }
+        onRead.append((key, body))
     }
+    private var onRead: [(key: String, body: @MainActor () -> Void)] = []
 
     /// THE rule of a carrier over rows the start could not read. What it
     /// fetched against is unknown, not empty: `forget` drops its token or
@@ -91,7 +95,7 @@ final class CarrierRows<Value: Codable & Equatable & Sendable> {
     func forgetUntilRead(_ forget: () -> Void, then take: @escaping @MainActor () -> Void) {
         guard unread else { return }
         forget()
-        whenRead(take)
+        whenRead(key: "take", take)
     }
 
     /// Rows read late, under what the run learned since: the run wins per

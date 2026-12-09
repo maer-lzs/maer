@@ -150,6 +150,9 @@ final class CloudKitStandCarrier: StandCarrier {
             Logger.library.notice("STAND cloud unavailable reason=noAccount by=\(caller, privacy: .public); the key-value pot carries on")
             return
         }
+        // A stop can land at every wait of the round (an account switch, a
+        // sign-out): the round asks again after each.
+        guard !stopped else { return }
         if !zoneReady {
             do {
                 try await database.ensureZone()
@@ -159,6 +162,7 @@ final class CloudKitStandCarrier: StandCarrier {
                 return
             }
         }
+        guard !stopped else { return }
         // The silent push is an ACCELERATOR, asked for once. A failure
         // here costs speed, never correctness: the poll while playing is
         // the promise, and it runs whatever the push does.
@@ -172,8 +176,11 @@ final class CloudKitStandCarrier: StandCarrier {
                 Logger.library.notice("STAND cloud push subscribe failed reason=\(String(describing: error), privacy: .public); the poll carries on")
             }
         }
+        guard !stopped else { return }
         if !migrated { await migrate(by: caller) }
+        guard !stopped else { return }
         await flush(by: caller)
+        guard !stopped else { return }
         await fetch(by: caller)
     }
 

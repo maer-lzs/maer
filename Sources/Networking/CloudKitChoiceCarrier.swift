@@ -226,6 +226,8 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
             Logger.library.notice("CHOICE cloud unavailable reason=noAccount by=\(caller, privacy: .public); the key-value store carries on")
             return
         }
+        // A stop can land at every wait of the round: asked after each.
+        guard !stopped else { return }
         if !zoneReady {
             do {
                 try await database.ensureZone()
@@ -235,6 +237,7 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
                 return
             }
         }
+        guard !stopped else { return }
         if !subscribed {
             do {
                 try await database.ensureSubscription()
@@ -245,8 +248,11 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
                 Logger.library.notice("CHOICE cloud push subscribe failed reason=\(String(describing: error), privacy: .public); the poll carries on")
             }
         }
+        guard !stopped else { return }
         if !migrated { await migrate(by: caller) }
+        guard !stopped else { return }
         await send(by: caller)
+        guard !stopped else { return }
         await fetch(by: caller)
     }
 
@@ -323,6 +329,10 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
         var tombstones = 0
         var deleted = 0
         var more = true
+        // A pull from the start names no deletions: what was deleted is
+        // simply not among the records. So it builds the image anew and
+        // replaces the one held at its end, as the stand carrier does.
+        var fromStart: [String: CloudChoiceRecord]? = token == nil ? [:] : nil
         while more {
             let page: CloudZoneChanges<CloudChoiceRecord>
             do {
@@ -330,6 +340,7 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
             } catch let failure as CloudStandFailure where failure == .tokenExpired {
                 token = nil
                 defaults.removeObject(forKey: Self.tokenKey)
+                fromStart = [:]
                 Logger.library.notice("CHOICE cloud token expired, fetching from the start by=\(caller, privacy: .public)")
                 continue
             } catch {
@@ -338,6 +349,7 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
             }
             for record in page.changed {
                 mirror[record.key] = record
+                fromStart?[record.key] = record
                 removals.remove(record.key)
                 changed += 1
                 if record.tombstone { tombstones += 1 }
@@ -353,6 +365,12 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
             }
             token = page.token
             more = page.moreComing
+        }
+        if var whole = fromStart {
+            // What this device still has to send keeps what the image held.
+            for key in Set(queue.keys).union(removals) { whole[key] = mirror[key] }
+            deleted += mirror.keys.filter { whole[$0] == nil }.count
+            mirror = whole
         }
         if !migrated, queue.isEmpty, removals.isEmpty {
             migrated = true
