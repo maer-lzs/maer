@@ -95,5 +95,34 @@ struct SimilarShowsTests {
         let tile = try #require(view.range(of: "RecommendationTile("))
         #expect(view[tile.upperBound...].prefix(500).contains(".cardRowSlot("), "the tile has no width in the row and shrinks to its cover's least size")
     }
+
+    @Test("every chart genre names its topic in the device's language, never its lower-case key")
+    func everyChartKeyNamesItsTopic() {
+        for (key, id) in PodcastCategoryMapping.itunesGenreByApple.sorted(by: { $0.key < $1.key }) {
+            let topic = SmartFolderSuggestion.appleTopics.first { $0.lowercased() == key }
+            #expect(PodcastCategoryMapping.topicName(forGenreId: id) == topic.map(SmartFolderSuggestion.name(for:)),
+                    "\(key) \(id): \(PodcastCategoryMapping.topicName(forGenreId: id) ?? "nil")")
+        }
+    }
+
+    @Test("a genre id outside the charts names nothing")
+    func anUnknownGenreIdNamesNothing() {
+        #expect(PodcastCategoryMapping.topicName(forGenreId: 9999) == nil)
+    }
+
+    @Test("a feed category without a topic stays as the feed wrote it, an Apple topic is named")
+    func aForeignCategoryStaysAsGiven() {
+        #expect(SmartFolderSuggestion.name(for: "Krimi") == "Krimi")
+        #expect(SmartFolderSuggestion.name(for: "KRIMI aus Bayern") == "KRIMI aus Bayern")
+        #expect(SmartFolderSuggestion.name(for: "Technology") == String(localized: "Technology"))
+    }
+
+    @Test("Fence: the similar shows name their genre through the one topic rule", .needsTheSources)
+    func theLoaderAsksTheTopicRule() throws {
+        let loader = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/SimilarShowsLoader.swift"), encoding: .utf8))
+        #expect(loader.contains("PodcastCategoryMapping.topicName(forGenreId:"), "the chart branch does not name its topic")
+        #expect(loader.contains("SmartFolderSuggestion.name(for:"), "the trending branch does not name its topic")
+        #expect(!loader.contains("appleCategory(forGenreId:"), "the lower-case key still reaches the heading")
+    }
 }
 #endif

@@ -100,6 +100,10 @@ nonisolated enum PodcastCategoryMapping {
         itunesGenreByApple.first { $0.value == id }?.key
     }
 
+    static func topicName(forGenreId id: Int) -> String? {
+        appleCategory(forGenreId: id)
+    }
+
     private static func normalize(_ raw: String) -> String {
         raw.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: " and ", with: " & ", options: .caseInsensitive)
