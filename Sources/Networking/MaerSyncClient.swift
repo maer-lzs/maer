@@ -32,22 +32,22 @@ nonisolated struct MaerSyncAccess: Equatable, Sendable {
         // address stays on purpose, and with it a token would be a whole
         // sign-in again after a restart.
         if let base = MaerSyncPaths.normalized(url), MaerSyncSignedOutMark.isSet(base) { return .absent }
-        // An address stored with a path, before the path was refused, reads
-        // as signed out; the log says so once per start.
+        // An address stored with a path, a query or a fragment reads as
+        // signed out; the log says so once per start.
         if MaerSyncPaths.readsSignedOutForPath(url) { MaerSyncPathSilence.sayOnce(url) }
         return MaerSyncAccessRead.of(url: url, token: AppStorageKeys.maerSyncTokenRead)
     }
 }
 
 /// The one line per start that says why the sync service is gone for an
-/// address stored with a path.
+/// address stored with a path, a query or a fragment.
 nonisolated enum MaerSyncPathSilence {
     private static let said = Mutex(false)
 
     static func sayOnce(_ url: String) {
         guard said.withLock({ before in defer { before = true }; return !before }) else { return }
         let host = MaerSyncPaths.signOutBase(url)?.host ?? "-"
-        Logger.library.notice("MAERSYNC stored address with a path reads as signed out host=\(host, privacy: .public)")
+        Logger.library.notice("MAERSYNC stored address with a path, query or fragment reads as signed out host=\(host, privacy: .public)")
     }
 }
 
@@ -457,25 +457,26 @@ nonisolated enum MaerSyncPaths {
     /// or https with a host, or nil. A user or password in it is refused
     /// rather than stripped. The service takes a token, and an address
     /// that carries a secret is the one shape that must never be stored.
+    /// A path, a query or a fragment is refused too (`hasMoreThanItsRoot`).
     static func normalized(_ raw: String) -> URL? {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         while text.hasSuffix("/") { text.removeLast() }
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               let host = url.host, !host.isEmpty,
-              url.user == nil, url.password == nil, !hasPath(url) else { return nil }
+              url.user == nil, url.password == nil, !hasMoreThanItsRoot(url) else { return nil }
         return url
     }
 
     /// The address a sign-out marks and forgets the feed key at: the
-    /// stored address as a base, or, for one stored with a path before the
-    /// path was refused, its root (scheme, host and port), where the feed
-    /// key lives and the next sign-in signs in. Pure.
+    /// stored address as a base, or, for one stored with a path, a query
+    /// or a fragment before they were refused, its root (scheme, host and
+    /// port), where the feed key lives and the next sign-in signs in. Pure.
     static func signOutBase(_ raw: String) -> URL? {
         if let base = normalized(raw) { return base }
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         while text.hasSuffix("/") { text.removeLast() }
-        guard let url = URL(string: text), hasPath(url),
+        guard let url = URL(string: text), hasMoreThanItsRoot(url),
               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         // Scheme, host and port only: no path, query, fragment or credentials.
         parts.path = ""
@@ -486,8 +487,9 @@ nonisolated enum MaerSyncPaths {
         return parts.url.flatMap { normalized($0.absoluteString) }
     }
 
-    /// Whether a stored address reads as signed out for its path alone:
-    /// there is one, it does not read as a base, and its root does. Pure.
+    /// Whether a stored address reads as signed out for its path, query or
+    /// fragment alone: there is one, it does not read as a base, and its
+    /// root does. Pure.
     static func readsSignedOutForPath(_ raw: String) -> Bool {
         normalized(raw) == nil && signOutBase(raw) != nil
     }
@@ -501,12 +503,21 @@ nonisolated enum MaerSyncPaths {
         !url.path.isEmpty && url.path != "/"
     }
 
+    /// Whether an address carries anything after its host and port: a
+    /// path, a query or a fragment. A query would ride on every request to
+    /// the service and could carry a credential; it and a fragment would
+    /// also name the same service twice, so both are refused like a path.
+    private static func hasMoreThanItsRoot(_ url: URL) -> Bool {
+        hasPath(url) || url.query != nil || url.fragment != nil
+    }
+
     /// The sentence for an address `normalized` refused: its own for an
-    /// address that would read without its path, the general one else.
+    /// address that would read without its path, query or fragment, the
+    /// general one else.
     static func badAddressSentence(for raw: String) -> String {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         while text.hasSuffix("/") { text.removeLast() }
-        if let url = URL(string: text), hasPath(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+        if let url = URL(string: text), hasMoreThanItsRoot(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
             parts.path = ""
             parts.query = nil
             parts.fragment = nil

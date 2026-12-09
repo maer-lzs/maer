@@ -583,15 +583,54 @@ struct MaerSyncIdentityTests {
                 "an answer asked after its block counts as unasked")
     }
 
-    /// Every `await transport.` whose next six lines, up to the next such
-    /// call, do not ask `stillAsked(`.
+    /// Every `await transport.` that does not ask `stillAsked(` on the way
+    /// its answer arrives. Taken in a `do` block, that way is the rest of
+    /// the block after the call (up to six lines) and the first non-empty
+    /// line after its `catch` block, never the catch itself. Otherwise it is
+    /// the next six lines, up to the next such call.
     nonisolated static func answersWithoutCheck(in code: String) -> Int {
-        let lines = code.split(separator: "\n", omittingEmptySubsequences: false)
+        let lines = code.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let calls = lines.indices.filter { lines[$0].contains("await transport.") }
         return calls.enumerated().filter { index, call in
+            let asks: (Range<Int>) -> Bool = { range in lines[range].contains { $0.contains("stillAsked(") } }
+            if let way = Self.wayInDoBlock(lines, call: call) {
+                let inBlock = asks(call..<min(way.catchLine, call + 7))
+                let afterBlock = way.after.map { lines[$0].contains("stillAsked(") } ?? false
+                return !(inBlock || afterBlock)
+            }
             let end = min(index + 1 < calls.count ? calls[index + 1] : lines.count, call + 7)
-            return !lines[call..<end].contains { $0.contains("stillAsked(") }
+            return !asks(call..<end)
         }.count
+    }
+
+    /// For a call taken in a `do` block: the line of its `catch`, and the
+    /// first non-empty line after the catch block, if there is one; nil
+    /// for a call whose block closes without a catch.
+    nonisolated static func wayInDoBlock(_ lines: [String], call: Int) -> (catchLine: Int, after: Int?)? {
+        let net: (String) -> Int = { line in line.filter { $0 == "{" }.count - line.filter { $0 == "}" }.count }
+        var depth = 0
+        var index = call + 1
+        var catchLine: Int?
+        while index < lines.count, catchLine == nil, depth >= 0 {
+            let line = lines[index].trimmingCharacters(in: .whitespaces)
+            if depth == 0, line.hasPrefix("} catch") {
+                catchLine = index
+            } else {
+                depth += net(line)
+                index += 1
+            }
+        }
+        if let catchLine {
+            var catchDepth = 1
+            var next = catchLine + 1
+            while next < lines.count, catchDepth > 0 {
+                catchDepth += net(lines[next])
+                next += 1
+            }
+            while next < lines.count, lines[next].trimmingCharacters(in: .whitespaces).isEmpty { next += 1 }
+            return (catchLine, next < lines.count ? next : nil)
+        }
+        return nil
     }
 }
 #endif

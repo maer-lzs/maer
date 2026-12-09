@@ -17,6 +17,12 @@ field explains which servers offer a key.
 gpodder conflict removes subscriptions from this device, the question
 names how many and its red button says Remove.
 
+**A Mär Sync address is just the service.** An address with a query or
+a fragment after the host is refused like one with a path, with the
+same sentence, so nothing after the host rides along on every request.
+An address stored that way reads as signed out, and signing out works
+there as before.
+
 **A long show starts with its first episodes.** The page of a show with
 many episodes shows the first ten in its order (twenty on a wide screen) and below
 them "Show All" with the count, so the similar shows under the list are
