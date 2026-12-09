@@ -34,17 +34,33 @@ nonisolated enum NoiseNKHFS {
     }
 }
 
+/// Where a hybrid handshake stands. A class of its own, holding nothing of a
+/// newer system: listing every class realizes it on every system.
+nonisolated final class NoiseHybridProgress {
+    var symmetric = NoiseSymmetricState(protocolName: NoiseNKHFS.protocolName)
+    /// Two messages, one turn each: the device writes the first and reads
+    /// the second; anything else out of turn throws.
+    var messagesDone = 0
+}
+
 /// The device's half of the hybrid handshake. The device never encapsulates,
-/// so the service's half is not here.
+/// so the service's half is not here. A struct, because it holds an ML-KEM
+/// key: a class would be realized below iOS 26 too, where that key has no
+/// metadata.
 @available(iOS 26.0, macOS 26.0, *)
-nonisolated final class NoiseHybridInitiator {
-    private var symmetric = NoiseSymmetricState(protocolName: NoiseNKHFS.protocolName)
+nonisolated struct NoiseHybridInitiator {
+    private let progress = NoiseHybridProgress()
+    private var symmetric: NoiseSymmetricState {
+        get { progress.symmetric }
+        nonmutating set { progress.symmetric = newValue }
+    }
+    private var messagesDone: Int {
+        get { progress.messagesDone }
+        nonmutating set { progress.messagesDone = newValue }
+    }
     private let remoteStatic: Data
     private let ephemeral: Curve25519.KeyAgreement.PrivateKey
     private let kem: MLKEM768.PrivateKey
-    /// Two messages, one turn each: the device writes the first and reads
-    /// the second; anything else out of turn throws.
-    private var messagesDone = 0
 
     var handshakeHash: Data { symmetric.h }
     /// The KEM public key this handshake sends.
