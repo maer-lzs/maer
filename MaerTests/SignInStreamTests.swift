@@ -195,7 +195,7 @@ struct SignInStreamTests {
             model.player?.volume = 0
             // The end the plan names stops answering, and the source now
             // redirects to another one.
-            lapsing.stop()
+            lapsing.lapse()
             origin.redirect(to: try #require(URL(string: "http://localhost:\(fresh.port)/final-new.caf?sig=new")))
             model.play()
             await waitFor { model.sourceHint?.kind == .loadFailed }
@@ -237,7 +237,7 @@ struct SignInStreamTests {
         try #require(lapsing.recorded.contains { $0.contains("/jump-old.caf") }, "the precondition: the window planned track 1")
         // A long pause: the end the held plan names stops answering, and
         // the source now redirects to another one.
-        lapsing.stop()
+        lapsing.lapse()
         origin.redirect(to: try #require(URL(string: "http://localhost:\(fresh.port)/jump-new.caf?sig=new")))
         await model.seek(to: 61, userInitiated: false)
         await waitFor { model.sourceHint?.kind == .loadFailed }

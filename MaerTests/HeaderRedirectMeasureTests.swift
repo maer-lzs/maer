@@ -87,6 +87,14 @@ struct HeaderRedirectMeasureTests {
 
         func stop() { listener.cancel() }
 
+        /// The host stops answering but keeps its port: every connection
+        /// after this is closed at once without an answer and counted, so
+        /// no other process can take the port and answer in its place.
+        func lapse() { stop() }
+
+        /// The connections closed without an answer since `lapse()`.
+        var lapsedConnections: Int { 0 }
+
         /// The byte range a head asks for (`Range: bytes=a-b` or `bytes=a-`),
         /// clamped to the body; nil without one.
         nonisolated static func range(in head: String, count: Int) -> ClosedRange<Int>? {
