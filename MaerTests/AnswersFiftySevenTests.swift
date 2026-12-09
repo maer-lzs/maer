@@ -57,8 +57,9 @@ struct SubsonicKeyNoteTests {
     func theFormAsksTheRule() throws {
         let form = try FetchAnswerTests.squeezedSource("Sources/Views/SubsonicSourceView.swift")
         #expect(form.contains("SubsonicKeyNote.below("), "the form decides its line itself")
-        #expect(form.contains("Text(\"Optional. With a key from your server's settings, Mär signs in with it alone and never sends the password. Navidrome 0.65 and newer and Nextcloud Music offer it.\")"),
-                "the key field has no footer")
+        #expect(form.contains("Text(\"Optional. With a key from your server's settings, Mär signs in with it alone and never sends the password. Navidrome 0.65 and newer offers it.\")"),
+                "the key field has no footer, or it names a server that is not measured")
+        #expect(!form.contains("Nextcloud Music offer it"), "the footer names a server that is not measured")
     }
 
     @Test("the two new sentences stand in the catalog with their German", .needsTheSources)
