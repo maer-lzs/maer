@@ -22,12 +22,13 @@ nonisolated enum PodcastFeedAddress {
     /// The URL to request for a stored or directory-supplied feed address.
     /// Scheme-less input is assumed to be https (the same assumption the
     /// subscribe path always made); `http://` is raised to https unless the
-    /// host is one of the person's own servers (`ownHosts`).
+    /// host is one of the person's own servers (`ownHosts`). A host with a
+    /// port is read like the same host without one.
     static func requestURL(_ raw: String, ownHosts: Set<String> = KnownServers.ownHosts()) -> URL? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         if let scheme = URL(string: trimmed)?.scheme?.lowercased(),
-           scheme != "http", scheme != "https" {
+           scheme != "http", scheme != "https", !namesItsHost(trimmed, scheme: scheme) {
             // Something that is not web transport at all (file:, itpc:, …).
             // Handing it to URLSession is not this rule's business.
             return URL(string: trimmed)
@@ -37,6 +38,14 @@ nonisolated enum PodcastFeedAddress {
             return url
         }
         return URL(string: upgradedString(trimmed))
+    }
+
+    /// `nas.local:13378/feed` reads to `URL` as the scheme `nas.local`. What
+    /// stands before the colon is a host when the address has no `://` and,
+    /// written with `https://`, names that very host.
+    private static func namesItsHost(_ address: String, scheme: String) -> Bool {
+        !address.contains("://")
+            && URLComponents(string: "https://" + address)?.host?.lowercased() == scheme
     }
 
     /// The same rule for an address that is already a `URL`. The funnel every

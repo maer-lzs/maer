@@ -51,8 +51,9 @@ nonisolated struct LibriVoxFeed: Decodable, Sendable {
 /// Archive.org list-capable fields. The georgeblood classical
 /// docs deliver `creator` as an ARRAY (composer + orchestra + conductor),
 /// LibriVox docs as a plain string; title/subject can do the same. ONE
-/// shared tolerant decode (lenientID spirit): both shapes accepted, any
-/// OTHER type still throws (wire discipline unchanged).
+/// shared tolerant decode (lenientID spirit): one value or a list, each
+/// text, a whole number or a decimal, mixed too; a list is read as a whole
+/// or not at all. Any OTHER type (an object, a truth value) still throws.
 nonisolated struct ArchiveStringList: Codable, Sendable {
     let values: [String]
     /// Writes the LIST shape, which the decoder below accepts unchanged. The
@@ -73,11 +74,32 @@ nonisolated struct ArchiveStringList: Codable, Sendable {
             // suspicion is refuted (the decode-prefix log line decided it). ONE place,
             // number-tolerant, like the string/list split above.
             values = [String(number)]
-        } else if let numbers = try? container.decode([Int].self) {
-            values = numbers.map(String.init)
+        } else if let number = try? container.decode(Double.self) {
+            values = [Self.text(of: number)]
         } else {
-            values = try container.decode([String].self)
+            values = try container.decode([Scalar].self).map(\.text)
         }
+    }
+
+    /// One element of a list: text, a whole number or a decimal.
+    private struct Scalar: Decodable {
+        let text: String
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let string = try? container.decode(String.self) {
+                text = string
+            } else if let number = try? container.decode(Int.self) {
+                text = String(number)
+            } else {
+                text = ArchiveStringList.text(of: try container.decode(Double.self))
+            }
+        }
+    }
+
+    /// A decimal as archive.org means it: `1999.5`; one without a remainder
+    /// is the whole number.
+    private static func text(of number: Double) -> String {
+        Int(exactly: number).map(String.init) ?? String(number)
     }
     init(_ values: [String]) { self.values = values }
     /// Row display: the FIRST entry leads (archive.org puts the composer first).

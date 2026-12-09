@@ -72,23 +72,23 @@ nonisolated enum RadioLogoLookup {
     /// in the label or the entity DESCRIPTION. Not "broadcast". Reshet's
     /// description says "television broadcasting"; Polskie carries its radio
     /// word in the LABEL, 90s90s in the description ("radio station").
+    /// The same holds the other way: "Rock am Ring" ⊃ "Rock" is a festival,
+    /// so a LONGER label needs the radio word too. A label that is only a
+    /// radio word ("Radio") names no station and proves nothing.
     static func matchedEntity(fromSearchData data: Data, stationName: String)
         -> (id: String, label: String)? {
         guard let decoded = try? JSONDecoder().decode(SearchResponse.self, from: data) else { return nil }
         let wanted = fold(stationName)
         guard !wanted.isEmpty else { return nil }
+        let radioWords = ["radio", "rundfunk", "horfunk"]
         for hit in decoded.search ?? [] {
             guard let id = hit.id, let label = hit.label else { continue }
             let have = fold(label)
             guard !have.isEmpty else { continue }
             if have == wanted { return (id, label) }
-            if wanted.contains(have) {
-                let evidence = have + fold(hit.description ?? "")
-                guard ["radio", "rundfunk", "horfunk"].contains(where: evidence.contains)
-                else { continue }
-                return (id, label)
-            }
-            if have.contains(wanted) { return (id, label) }
+            guard !radioWords.contains(have), wanted.contains(have) || have.contains(wanted) else { continue }
+            let evidence = have + fold(hit.description ?? "")
+            if radioWords.contains(where: evidence.contains) { return (id, label) }
         }
         return nil
     }

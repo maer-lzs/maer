@@ -30,6 +30,18 @@ side, at most eight at once, instead of one after another.
 in the file that is no real number now reads as not started, instead of
 marking the episode as played.
 
+**A feed address with a port works without its scheme.** Typing
+`nas.local:13378/feed` subscribes like the same address without the port.
+A home server you use over http keeps http.
+
+**One odd entry no longer empties a free catalog row.** A list from
+archive.org that mixes text and numbers, or carries a decimal, reads as
+text instead of failing the whole answer.
+
+**A station gets a logo only when the match names a station.** A longer
+name like a festival that contains a short station name, or a bare
+"Radio", no longer lends its logo.
+
 **A long show starts with its first episodes.** The page of a show with
 many episodes shows the first ten in its order (twenty on a wide screen) and below
 them "Show All" with the count, so the similar shows under the list are
