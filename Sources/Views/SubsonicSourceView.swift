@@ -72,7 +72,7 @@ struct SubsonicSourceView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Works with Navidrome, Gonic and Airsonic. Example: https://music.example.com")
-                    Text("Optional. With a key from your server's settings, Mär signs in with it alone and never sends the password. Navidrome 0.65 and newer and Nextcloud Music offer it.")
+                    Text("Optional. With a key from your server's settings, Mär signs in with it alone and never sends the password. Navidrome 0.65 and newer offers it.")
                     CleartextHint(address: serverURL)
                 }
             }

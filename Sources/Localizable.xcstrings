@@ -25021,31 +25021,31 @@
         }
       }
     },
-    "Optional. With a key from your server's settings, Mär signs in with it alone and never sends the password. Navidrome 0.65 and newer and Nextcloud Music offer it." : {
-      "comment" : "Footer under the API key field of a Subsonic source: what the key does and which servers offer it.",
+    "Optional. With a key from your server's settings, Mär signs in with it alone and never sends the password. Navidrome 0.65 and newer offers it." : {
+      "comment" : "Footer under the API key field of a Subsonic source: what the key does and the server measured to offer it.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Optional. Mit einem Schlüssel aus den Einstellungen deines Servers meldet sich Mär nur damit an und sendet nie das Passwort. Navidrome ab 0.65 und Nextcloud Music bieten das an."
+            "value" : "Optional. Mit einem Schlüssel aus den Einstellungen deines Servers meldet sich Mär nur damit an und sendet nie das Passwort. Navidrome ab 0.65 bietet das an."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Opcional. Con una clave de los ajustes de tu servidor, Mär inicia sesión solo con ella y nunca envía la contraseña. La ofrecen Navidrome 0.65 o posterior y Nextcloud Music."
+            "value" : "Opcional. Con una clave de los ajustes de tu servidor, Mär inicia sesión solo con ella y nunca envía la contraseña. La ofrece Navidrome 0.65 o posterior."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Facultatif. Avec une clé issue des réglages de votre serveur, Mär se connecte uniquement avec elle et n’envoie jamais le mot de passe. Navidrome 0.65 et versions ultérieures et Nextcloud Music la proposent."
+            "value" : "Facultatif. Avec une clé issue des réglages de votre serveur, Mär se connecte uniquement avec elle et n’envoie jamais le mot de passe. Navidrome 0.65 et versions ultérieures la proposent."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Facoltativa. Con una chiave dalle impostazioni del tuo server, Mär accede solo con essa e non invia mai la password. La offrono Navidrome 0.65 e successivi e Nextcloud Music."
+            "value" : "Facoltativa. Con una chiave dalle impostazioni del tuo server, Mär accede solo con essa e non invia mai la password. La offre Navidrome 0.65 e successivi."
           }
         }
       }
