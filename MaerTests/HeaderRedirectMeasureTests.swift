@@ -41,6 +41,8 @@ struct HeaderRedirectMeasureTests {
     nonisolated final class RecordingHost: @unchecked Sendable {
         private let listener: NWListener
         private let heads = OSAllocatedUnfairLock(initialState: [String]())
+        private let lapsed = OSAllocatedUnfairLock(initialState: false)
+        private let lapsedCount = OSAllocatedUnfairLock(initialState: 0)
         private let location = OSAllocatedUnfairLock(initialState: "")
         private let status = OSAllocatedUnfairLock(initialState: "302 Found")
         /// The paths that redirect; every other path gets the body.
@@ -90,10 +92,10 @@ struct HeaderRedirectMeasureTests {
         /// The host stops answering but keeps its port: every connection
         /// after this is closed at once without an answer and counted, so
         /// no other process can take the port and answer in its place.
-        func lapse() { stop() }
+        func lapse() { lapsed.withLock { $0 = true } }
 
         /// The connections closed without an answer since `lapse()`.
-        var lapsedConnections: Int { 0 }
+        var lapsedConnections: Int { lapsedCount.withLock { $0 } }
 
         /// The byte range a head asks for (`Range: bytes=a-b` or `bytes=a-`),
         /// clamped to the body; nil without one.
@@ -107,6 +109,11 @@ struct HeaderRedirectMeasureTests {
         }
 
         private func serve(_ connection: NWConnection) {
+            if lapsed.withLock({ $0 }) {
+                lapsedCount.withLock { $0 += 1 }
+                connection.cancel()
+                return
+            }
             connection.start(queue: .global())
             connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [self] data, _, _, _ in
                 let head = String(decoding: data ?? Data(), as: UTF8.self)
