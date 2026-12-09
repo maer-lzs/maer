@@ -201,28 +201,6 @@ nonisolated enum ChapterEntryRules {
         stored.map { ProgressMark.reachedEnd(stored: $0, currentDuration: 0) } ?? false
     }
 
-    /// What became of a book asked into Up Next chapter by chapter.
-    enum ChainOutcome: Equatable, Sendable {
-        case queued
-        /// A chain of the book waits in Up Next already.
-        case waitsAlready
-        /// No chapter holds the book's position or begins after it.
-        case noChapterLeft
-        /// The book cannot go into Up Next chapter by chapter: it has fewer
-        /// than two chapters, or the queue cannot hold its entries.
-        case notHeld
-    }
-
-    /// The sentence a refused chain says, nil when it was queued.
-    static func chainRefusal(_ outcome: ChainOutcome) -> String? {
-        switch outcome {
-        case .queued: return nil
-        case .waitsAlready: return String(localized: "This book already waits in Up Next.")
-        case .noChapterLeft: return String(localized: "No chapter follows from here.")
-        case .notHeld: return String(localized: "This book cannot go into Up Next.")
-        }
-    }
-
     /// The row's title of an entry whose chapter is unknown.
     static var unknownChapterTitle: String { String(localized: "Unknown Chapter") }
 }

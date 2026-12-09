@@ -237,25 +237,6 @@ final class PlayQueue: ObservableObject {
         playLast(next)
     }
 
-    /// Puts a book into Up Next chapter by chapter, at the end, starting at
-    /// the chapter of its position (`ChapterEntryRules.chainStart`), and says
-    /// what became of it.
-    @discardableResult
-    func enqueueChain(bookId: String, chapters: [ABSChapter], bookPosition: Double) -> ChapterEntryRules.ChainOutcome {
-        guard chapters.count >= 2 else { return .notHeld }
-        if ids.contains(where: { ItemNamespace.chapterEntry($0).map { $0.bookId == bookId && $0.continues } == true }) {
-            return .waitsAlready
-        }
-        guard let start = ChapterEntryRules.chainStart(chapters: chapters, bookPosition: bookPosition) else {
-            return .noChapterLeft
-        }
-        let id = ItemNamespace.chapterEntryId(bookId: bookId, startMs: ChapterEntryRules.ms(start.start), continues: true)
-        guard isQueueable(id), Self.canHold(id) else { return .notHeld }
-        ids.append(id)
-        save()
-        return .queued
-    }
-
     func move(from source: IndexSet, to destination: Int) {
         ids.move(fromOffsets: source, toOffset: destination)
         save()

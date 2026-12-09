@@ -283,22 +283,9 @@ struct ChapterEntryChainAtTheEndTests {
     }
 }
 
-/// A chain that does not go in says why.
+/// A chapter that cannot be added says why.
 @MainActor
 struct ChapterEntryChainRefusalTests {
-    @Test("a second chain of the book and a stand after the last chapter are told apart, and each has its sentence")
-    func eachRefusalSaysItsSentence() {
-        let queue = PlayQueue(isPlayable: { _ in true })
-        let chapters = ChapterEntryChainRuleTests.chapters
-        #expect(queue.enqueueChain(bookId: "li_book-1", chapters: chapters, bookPosition: 0) == .queued)
-        #expect(queue.enqueueChain(bookId: "li_book-1", chapters: chapters, bookPosition: 0) == .waitsAlready)
-        #expect(queue.enqueueChain(bookId: "li_book-2", chapters: chapters, bookPosition: 3000) == .noChapterLeft)
-        #expect(ChapterEntryRules.chainRefusal(.queued) == nil)
-        let sentences = [ChapterEntryRules.ChainOutcome.waitsAlready, .noChapterLeft].compactMap(ChapterEntryRules.chainRefusal)
-        #expect(sentences.count == 2, "a refusal says nothing")
-        #expect(Set(sentences).count == 2, "two refusals say the same sentence")
-    }
-
     @Test("a chapter that cannot be added says why through the notice the other refusals use", .needsTheSources)
     func theRefusalIsSaid() throws {
         let coordinator = SyncContractFenceTests.stripped(

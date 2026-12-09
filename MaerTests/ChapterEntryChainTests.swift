@@ -124,19 +124,6 @@ struct ChapterEntryChainQueueTests {
                 "the next chapter did not join the end: \(queue.ids)")
     }
 
-    @Test("the chain goes in once per book, at the end, at the chapter of the position, and not with fewer than two chapters")
-    func theChainGoesInOnce() {
-        let queue = PlayQueue(isPlayable: { _ in true })
-        queue.playLast("rss:feed:a")
-        #expect(queue.enqueueChain(bookId: "li_book-1", chapters: ChapterEntryChainRuleTests.chapters, bookPosition: 700) == .queued)
-        #expect(queue.ids == ["rss:feed:a", ChapterEntryChainRuleTests.chain(600_000)])
-        #expect(queue.enqueueChain(bookId: "li_book-1", chapters: ChapterEntryChainRuleTests.chapters, bookPosition: 0) != .queued,
-                "a second chain of the same book went in")
-        #expect(queue.enqueueChain(bookId: "li_book-2", chapters: [ChapterEntryChainRuleTests.chapters[0]],
-                                   bookPosition: 0) != .queued)
-        #expect(queue.ids.count == 2)
-    }
-
     @Test("a single chapter and the last chapter of a chain leave at their end and put nothing behind")
     func noFollowerWhereNoneBelongs() {
         let queue = PlayQueue(isPlayable: { _ in true })

@@ -21455,34 +21455,6 @@
         }
       }
     },
-    "No chapter follows from here." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ab hier folgt kein Kapitel mehr."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "A partir de aquí no hay más capítulos."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun chapitre ne suit à partir d’ici."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Da qui non segue nessun capitolo."
-          }
-        }
-      }
-    },
     "No differences. This device and the server already match." : {
       "localizations" : {
         "de" : {
@@ -39537,62 +39509,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Questo indirizzo usa http non cifrato. Il tuo accesso e tutto ciò che l'app scambia con il servizio viaggiano sigillati nella sessione. In chiaro passano solo il primo recupero della chiave del servizio e la verifica di raggiungibilità; da quel momento l'app conserva quella chiave."
-          }
-        }
-      }
-    },
-    "This book already waits in Up Next." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das Buch wartet schon in Als Nächstes."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Este libro ya espera en A continuación."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce livre attend déjà dans À suivre."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Questo libro è già in attesa in Prossimi."
-          }
-        }
-      }
-    },
-    "This book cannot go into Up Next." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das Buch kann nicht in Als Nächstes."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Este libro no puede ir a A continuación."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce livre ne peut pas aller dans À suivre."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Questo libro non può andare in Prossimi."
           }
         }
       }
