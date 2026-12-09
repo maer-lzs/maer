@@ -62,13 +62,14 @@ struct ProbeView: View {
     private func run(_ key: String) {
         running = key
         Task {
+            let network = await Probes.network()
             let line: String
             switch key {
             case "alone", "phone": line = await Probes.reachServer(server)
             case "radio": line = await Probes.play(stream, what: "radio")
             default: line = await Probes.playFeed(feed)
             }
-            results[key] = line
+            results[key] = network + " · " + line
             running = nil
         }
     }

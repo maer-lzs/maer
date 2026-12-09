@@ -6,7 +6,9 @@
 import AVFoundation
 import CryptoKit
 import Foundation
+import Network
 import OSLog
+import Synchronization
 
 /// The four checks of the measuring app: whether the watch reaches a server
 /// on its own and with the phone, and whether it plays a radio stream and a
@@ -24,8 +26,56 @@ enum Probes {
         return SHA256.hash(data: Data(host.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Asks `<address>/ping` and says how long it took and over what path.
+    /// The state of the path monitor right now. watchOS keeps it unsatisfied
+    /// for an app outside an active audio stream, so the line is a reading
+    /// only while one plays; without, it shows that rule at work.
+    static func network() async -> String {
+        let monitor = NWPathMonitor()
+        let path: NWPath = await withCheckedContinuation { continuation in
+            let once = OnceResume(continuation)
+            monitor.pathUpdateHandler = { once.resume($0) }
+            monitor.start(queue: DispatchQueue(label: "fm.maer.probe.monitor"))
+        }
+        monitor.cancel()
+        let kinds: [(NWInterface.InterfaceType, String)] = [(.wifi, "wifi"), (.cellular, "cellular"),
+                                                             (.wiredEthernet, "wired"), (.loopback, "loopback"),
+                                                             (.other, "other")]
+        let names = kinds.filter { path.usesInterfaceType($0.0) }.map(\.1)
+        return "monitor " + PathReading.monitorLine(satisfied: path.status == .satisfied, interfaces: names)
+    }
+
+    /// The server check: once without an audio session, then while a
+    /// long-form stream plays, with the monitor line of that moment.
     static func reachServer(_ address: String) async -> String {
+        let without = await reachServer(address, withAudio: false)
+        let with = await reachServer(address, withAudio: true)
+        return "without audio: \(without) | with audio: \(with)"
+    }
+
+    /// Asks `<address>/ping`, with or without a long-form stream playing,
+    /// and says how long it took and over what path.
+    static func reachServer(_ address: String, withAudio: Bool) async -> String {
+        guard withAudio else { return await ping(address) }
+        guard let stream = URL(string: defaultStream) else { return "stream does not read" }
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
+            try await AVAudioSession.sharedInstance().activate()
+        } catch {
+            return "audio session refused: \((error as NSError).code)"
+        }
+        let player = AVPlayer(url: stream)
+        player.play()
+        defer { player.pause() }
+        let started = Date()
+        while player.timeControlStatus != .playing && Date().timeIntervalSince(started) < 15 {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+        let playing = player.timeControlStatus == .playing ? "playing" : "not playing"
+        return "\(playing), \(await network()), \(await ping(address))"
+    }
+
+    /// Asks `<address>/ping` and says how long it took and over what path.
+    static func ping(_ address: String) async -> String {
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
         let withScheme = trimmed.contains("://") ? trimmed : "https://" + trimmed
         guard let base = URL(string: withScheme), base.host != nil else { return "address does not read" }
@@ -42,7 +92,7 @@ enum Probes {
             log.notice("PROBE server host=\(hashed(url), privacy: .public) \(line, privacy: .public)")
             return line
         } catch {
-            let line = "not reached: \((error as NSError).domain) \((error as NSError).code)"
+            let line = "not reached: \(PathReading.failure(error)), path \(collector.path)"
             log.notice("PROBE server host=\(hashed(url), privacy: .public) \(line, privacy: .public)")
             return line
         }
@@ -83,7 +133,7 @@ enum Probes {
             guard let enclosure = FirstEnclosure.of(data) else { return "feed read, no episode found" }
             return await play(enclosure, what: "episode")
         } catch {
-            return "feed not reached: \((error as NSError).domain) \((error as NSError).code)"
+            return "feed not reached: \(PathReading.failure(error))"
         }
     }
 }
@@ -98,11 +148,25 @@ final class PathCollector: NSObject, URLSessionTaskDelegate, @unchecked Sendable
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
         guard let last = metrics.transactionMetrics.last else { return }
-        var parts: [String] = []
-        if last.isCellular { parts.append("cellular") }
-        if last.isExpensive { parts.append("expensive") }
-        if last.isConstrained { parts.append("constrained") }
-        path = parts.isEmpty ? "wifi or phone" : parts.joined(separator: ", ")
+        path = PathReading.line(addressClass: PathReading.addressClass(last.localAddress), proxy: last.isProxyConnection,
+                                cellular: last.isCellular, constrained: last.isConstrained,
+                                expensive: last.isExpensive, protocolName: last.networkProtocolName)
+    }
+}
+
+/// Resumes a continuation once: the monitor calls its handler on every
+/// change, the probe wants the first state.
+nonisolated final class OnceResume: Sendable {
+    private let pending: Mutex<CheckedContinuation<NWPath, Never>?>
+
+    init(_ continuation: CheckedContinuation<NWPath, Never>) { pending = Mutex(continuation) }
+
+    func resume(_ path: NWPath) {
+        let continuation = pending.withLock { pending in
+            defer { pending = nil }
+            return pending
+        }
+        continuation?.resume(returning: path)
     }
 }
 

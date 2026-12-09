@@ -33,6 +33,7 @@ struct PathReadingTests {
     func loopbackAndUnknown() {
         #expect(PathReading.addressClass("127.0.0.1") == "loopback")
         #expect(PathReading.addressClass("::1") == "loopback")
+        #expect(PathReading.addressClass("169.254.3.4") == "IPv4 link-local", "a self-assigned address reads as public")
         #expect(PathReading.addressClass("not an address") == "unknown")
         #expect(PathReading.addressClass("") == "unknown")
     }
