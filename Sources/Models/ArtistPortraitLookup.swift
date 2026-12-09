@@ -106,10 +106,13 @@ nonisolated enum ArtistPortraitLookup {
         return value
     }
 
-    /// Commons serves a sized thumbnail via Special:FilePath.
+    /// Commons serves a sized thumbnail via Special:FilePath. The file name
+    /// is one encoded path segment: a `?` in it is part of the name, not the
+    /// start of a query.
     static func commonsThumbURL(fileName: String, width: Int = 400) -> URL? {
+        let segment = FreeCatalog.encodedPathSegment(fileName)
         guard !fileName.isEmpty,
-              var comps = URLComponents(string: "https://commons.wikimedia.org/wiki/Special:FilePath/\(fileName)") else { return nil }
+              var comps = URLComponents(string: "https://commons.wikimedia.org/wiki/Special:FilePath/\(segment)") else { return nil }
         comps.setQuery([URLQueryItem(name: "width", value: String(width))])
         return comps.url
     }

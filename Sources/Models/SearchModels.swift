@@ -348,36 +348,41 @@ nonisolated enum PodcastLocalSearch {
 }
 
 /// Per-provider timeout. One slow server must not block the others.
-/// Returns nil when `operation` does not finish within `timeout`.
+/// Returns nil when `operation` fails or does not finish within `timeout`.
 nonisolated func withSearchTimeout<T: Sendable>(
     _ timeout: Duration,
     operation: @escaping @Sendable () async throws -> T
 ) async -> T? {
-    await withTaskGroup(of: T?.self) { group in
-        group.addTask { try? await operation() }
-        group.addTask {
-            try? await Task.sleep(for: timeout)
-            return nil
-        }
-        let first = await group.next() ?? nil
-        group.cancelAll()
-        return first
-    }
+    if case .hits(let value) = await searchOutcome(within: timeout, operation: operation) { return value }
+    return nil
 }
 
-/// What one search source gave within its time: its hits, the reason it
-/// failed, or no answer in time.
+/// What one search source gave within its time: its hits, the error it
+/// failed with, or no answer in time.
 nonisolated enum SearchOutcome<T: Sendable>: Sendable {
     case hits(T)
-    case failed(String)
+    case failed(any Error)
     case timedOut
 }
 
+/// The one race of a search source against its time. A failure keeps its
+/// error, so the caller can say why instead of "timed out".
 nonisolated func searchOutcome<T: Sendable>(
     within timeout: Duration,
     operation: @escaping @Sendable () async throws -> T
 ) async -> SearchOutcome<T> {
-    .timedOut
+    await withTaskGroup(of: SearchOutcome<T>.self) { group in
+        group.addTask {
+            do { return .hits(try await operation()) } catch { return .failed(error) }
+        }
+        group.addTask {
+            try? await Task.sleep(for: timeout)
+            return .timedOut
+        }
+        let first = await group.next() ?? .timedOut
+        group.cancelAll()
+        return first
+    }
 }
 
 /// The STANDING scope bar above the results (single select, gliding

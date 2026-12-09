@@ -39,6 +39,9 @@ nonisolated enum ListeningByClass {
         for (episodeId, stored) in positions {
             guard ItemNamespace.isPodcastEpisode(episodeId), stored.count >= 2 else { continue }
             guard !imported.contains(episodeId), let show = showId(episodeId) else { continue }
+            // Only a finite position from 0 up counts: NaN and infinity
+            // would turn the whole show's sum into one.
+            guard stored[0].isFinite else { continue }
             out[show, default: 0] += max(stored[0], 0)
         }
         return out

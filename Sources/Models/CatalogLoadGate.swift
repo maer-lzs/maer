@@ -48,8 +48,12 @@ nonisolated struct CatalogLoadGate: Equatable, Sendable {
     mutating func finish() { loading = false }
 
     /// Open a new attempt. The language changed, the user asked again, or the
-    /// network came back.
-    mutating func reopen() { attempted = false }
+    /// network came back. An explicit new start gives the incomplete retries
+    /// back; only an explicit path calls this, so no pass reopens itself.
+    mutating func reopen() {
+        attempted = false
+        incompleteRetries = 0
+    }
 
     /// An INCOMPLETE pass (a cancelled step left a row unanswered) is not
     /// an attempt that may close the session. Without this the gate held the

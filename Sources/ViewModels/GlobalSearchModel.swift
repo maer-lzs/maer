@@ -251,39 +251,43 @@ final class GlobalSearchModel: ObservableObject {
         var sources = 0
         var failures = 0
 
-        await withTaskGroup(of: (source: String, results: [SearchResult]?).self) { group in
+        await withTaskGroup(of: (source: String, outcome: SearchOutcome<[SearchResult]>).self) { group in
             for provider in providers() {
                 sources += 1
                 let name = String(describing: type(of: provider))
                 group.addTask {
-                    let hits = await withSearchTimeout(Self.providerTimeout) {
+                    let outcome = await searchOutcome(within: Self.providerTimeout) {
                         try await provider.search(query: query)
                     }
-                    return (name, hits)
+                    return (name, outcome)
                 }
             }
             sources += 1
             let catalog = self.catalog
             group.addTask {
-                let hits = await withSearchTimeout(Self.providerTimeout) {
+                let outcome = await searchOutcome(within: Self.providerTimeout) {
                     try await catalog(query, activeTab)
                 }
-                return ("catalog", hits)
+                return ("catalog", outcome)
             }
 
             // Partial results appear as each source lands.
-            for await (source, results) in group {
+            for await (source, outcome) in group {
                 if Task.isCancelled { return }
-                if let results {
+                switch outcome {
+                case .hits(let results):
                     collected += results
                     sections = SearchRanking.sections(results: collected, query: query,
                                                       activeTab: activeTab,
                                                       startedIds: Self.startedIds(among: collected))
                         .map { Section(kind: $0.kind, results: $0.results) }
-                } else {
+                // A failed or timed-out source is never silent, and says which.
+                case .failed(let error):
                     failures += 1
-                    // A failed/timed-out source is never silent.
-                    Logger.library.error("search source \(source, privacy: .public) failed or timed out for query length \(query.count)")
+                    Logger.library.error("search source \(source, privacy: .public) failed: \(FailureReason.of(error), privacy: .public) for query length \(query.count)")
+                case .timedOut:
+                    failures += 1
+                    Logger.library.error("search source \(source, privacy: .public) timed out for query length \(query.count)")
                 }
             }
         }

@@ -42,6 +42,18 @@ text instead of failing the whole answer.
 name like a festival that contains a short station name, or a bare
 "Radio", no longer lends its logo.
 
+**Pulling to refresh the free catalogs heals them again.** After a few
+interrupted loads the catalog rows stopped trying by themselves for the
+rest of the session; an explicit refresh now starts that count anew.
+
+**Artist portraits whose file name holds a question mark load.** The
+question mark stays part of the name instead of cutting it off.
+
+**Small fixes.** Listening statistics save on time after the clock was set
+back. A broken stored position no longer skews the show recommendations.
+A search source that fails is logged with its reason, apart from one that
+ran out of time.
+
 **A long show starts with its first episodes.** The page of a show with
 many episodes shows the first ten in its order (twenty on a wide screen) and below
 them "Show All" with the count, so the similar shows under the list are

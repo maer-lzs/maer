@@ -760,14 +760,16 @@ final class ListeningStatsStore: ObservableObject {
         }
         recompose()
         let now = Date().timeIntervalSince1970
-        if now - lastSaveAt >= 30 {
+        if Self.saveDue(now: now, last: lastSaveAt) {
             lastSaveAt = now
             save()
         }
     }
 
+    /// Thirty seconds since the last save, or a clock set back behind it:
+    /// waiting for the clock to catch up would leave the count unsaved.
     nonisolated static func saveDue(now: TimeInterval, last: TimeInterval) -> Bool {
-        now - last >= 30
+        now < last || now - last >= 30
     }
 
     /// This device's seconds per title in the form the server answers to
