@@ -654,6 +654,18 @@ struct RadioStateQueryTests {
             fromSearchData: hit("Q1543058", "Sveriges Radio",
                                 "national publicly funded radio broadcaster"),
             stationName: "Sveriges Radio P4")?.id == "Q1543058")
+        // A longer label needs the same radio word: a festival that carries
+        // a short station name is no station.
+        #expect(RadioLogoLookup.matchedEntity(
+            fromSearchData: hit("Q999", "Rock am Ring", "music festival in Germany"),
+            stationName: "Rock") == nil)
+        #expect(RadioLogoLookup.matchedEntity(
+            fromSearchData: hit("Q998", "Rock FM", "radio station in Spain"),
+            stationName: "Rock")?.id == "Q998")
+        // A label that is only a radio word proves nothing about this station.
+        #expect(RadioLogoLookup.matchedEntity(
+            fromSearchData: hit("Q14350", "Radio", "transmission of signals by radio waves"),
+            stationName: "Radio Bob") == nil)
         // The file witness: the P154 file must carry the matched label.
         #expect(!RadioLogoLookup.fileCarriesLabel("Reset Media.svg", label: "Reshet"))
         #expect(RadioLogoLookup.fileCarriesLabel("Polskie Radio logotyp 2017.svg",

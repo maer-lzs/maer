@@ -1512,5 +1512,40 @@ struct CatalogGenreAxisTests {
         #expect(tracks.first?.metadata?.title == "April Showers", "track 1 comes first")
         #expect(tracks.last?.metadata?.title == "Downtown Irony")
     }
+
+    private func list(_ json: String) -> [String]? {
+        try? JSONDecoder().decode(ArchiveStringList.self, from: Data(json.utf8)).values
+    }
+
+    @Test("a list of text and numbers reads as text")
+    func aMixedListReadsAsText() {
+        #expect(list(#"["Bach", 1720]"#) == ["Bach", "1720"])
+        #expect(list(#"[1.5, "x"]"#) == ["1.5", "x"])
+    }
+
+    @Test("a decimal number reads as text, a whole one without its point")
+    func aWholeDecimalReadsAsWholeNumber() {
+        #expect(list("1999.0") == ["1999"])
+        #expect(list("1999.5") == ["1999.5"])
+    }
+
+    @Test("one odd entry does not empty the whole answer")
+    func oneOddDocDoesNotEmptyTheAnswer() throws {
+        let data = Data("""
+        {"response":{"numFound":3,"docs":[
+          {"identifier":"a","title":"A"},
+          {"identifier":"b","title":"B","creator":["Bach", 1720]},
+          {"identifier":"c","title":"C"}]}}
+        """.utf8)
+        let docs = try? ArchiveDecoder.decodePopular(data)
+        #expect(docs?.map(\.identifier) == ["a", "b", "c"])
+    }
+
+    @Test("an object or a truth value still throws")
+    func otherShapesStillThrow() {
+        #expect(list(#"{"a": 1}"#) == nil)
+        #expect(list("true") == nil)
+        #expect(list(#"["a", {"b": 1}]"#) == nil)
+    }
 }
 #endif

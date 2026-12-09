@@ -243,5 +243,32 @@ struct FeedAdoptionPendingTests {
         let withdrawal = try #require(body.range(of: "Self.stateSubscription(entry.feedURL, subscribed: false)"))
         #expect(rule.lowerBound < withdrawal.lowerBound)
     }
+
+    @Test("a stored value that is no table is not written over by a mark")
+    func anUnreadableValueIsNotOverwritten() {
+        let (d, name) = suite()
+        defer { UserDefaults().removePersistentDomain(forName: name) }
+        d.set("not a table", forKey: AppStorageKeys.podcastFeedsNeedingSignIn)
+        FeedAdoptionPending.mark(feedKey: "k", feedURL: "https://example.org/f.xml", reason: .signIn, defaults: d)
+        #expect(d.string(forKey: AppStorageKeys.podcastFeedsNeedingSignIn) == "not a table")
+        #expect(FeedAdoptionPending.pending(defaults: d).isEmpty)
+    }
+
+    @Test("a stored value that is no table is not removed by a clear")
+    func clearLeavesAnUnreadableValue() {
+        let (d, name) = suite()
+        defer { UserDefaults().removePersistentDomain(forName: name) }
+        d.set(["k", "j"], forKey: AppStorageKeys.podcastFeedsNeedingSignIn)
+        FeedAdoptionPending.clear(feedKey: "k", defaults: d)
+        #expect(d.stringArray(forKey: AppStorageKeys.podcastFeedsNeedingSignIn) == ["k", "j"])
+    }
+
+    @Test("nothing stored still marks")
+    func nothingStoredStillMarks() {
+        let (d, name) = suite()
+        defer { UserDefaults().removePersistentDomain(forName: name) }
+        FeedAdoptionPending.mark(feedKey: "k", feedURL: "https://example.org/f.xml", reason: .signIn, defaults: d)
+        #expect(FeedAdoptionPending.pending(defaults: d).keys.sorted() == ["k"])
+    }
 }
 #endif

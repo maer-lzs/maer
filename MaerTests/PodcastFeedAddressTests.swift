@@ -134,6 +134,33 @@ struct PodcastFeedAddressTests {
         #expect(PodcastFeedAddress.upgraded(URL(string: "itpc://example.org/f")!).scheme == "itpc")
     }
 
+    @Test("a host with a port is read like the same host without one")
+    func aPortChangesNothingButThePort() {
+        // A home server often answers on a port, over http; a public feed
+        // can sit on one too. The port never decides the scheme.
+        for host in ["nas.local", "192.168.1.20", "feeds.example.org"] {
+            for own in [Set<String>(), [host]] {
+                for raw in ["\(host)/feed", "http://\(host)/feed", "https://\(host)/feed"] {
+                    let plain = PodcastFeedAddress.requestURL(raw, ownHosts: own)?.absoluteString
+                    let ported = PodcastFeedAddress.requestURL(
+                        raw.replacingOccurrences(of: host, with: "\(host):13378"), ownHosts: own)?.absoluteString
+                    #expect(ported == plain?.replacingOccurrences(of: host, with: "\(host):13378"),
+                            "\(raw), own: \(own.isEmpty ? "no" : "yes")")
+                }
+            }
+        }
+    }
+
+    @Test("a real scheme stays what it is")
+    func realSchemesStay() {
+        #expect(PodcastFeedAddress.requestURL("itpc://x.org/f", ownHosts: [])?.absoluteString == "itpc://x.org/f")
+        #expect(PodcastFeedAddress.requestURL("file:///tmp/f.xml", ownHosts: [])?.absoluteString == "file:///tmp/f.xml")
+        #expect(PodcastFeedAddress.requestURL("feed:https://x.org/f", ownHosts: [])?.absoluteString
+                == "feed:https://x.org/f")
+        #expect(PodcastFeedAddress.requestURL("http://x.org/f", ownHosts: [])?.absoluteString == "https://x.org/f")
+        #expect(PodcastFeedAddress.requestURL("x.org/f", ownHosts: [])?.absoluteString == "https://x.org/f")
+    }
+
     @Test("the upgrade cannot create a subscription twin")
     func identityIsSchemeFree() {
         // The subscription identity strips the scheme, so raising the REQUEST
