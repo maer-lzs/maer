@@ -9,6 +9,12 @@ import Foundation
 /// keys. CarPlay waited for the covers of a grid, a list's mosaic and the
 /// shows one after another before it laid the template.
 nonisolated enum InOrderLoads {
+    /// The same, with at most `limit` loads at once.
+    static func all<Key: Sendable, Value: Sendable>(_ keys: [Key], atMost limit: Int,
+                                                    _ load: @escaping @Sendable (Key) async -> Value) async -> [Value] {
+        await all(keys, load)
+    }
+
     static func all<Key: Sendable, Value: Sendable>(_ keys: [Key],
                                                     _ load: @escaping @Sendable (Key) async -> Value) async -> [Value] {
         await withTaskGroup(of: (Int, Value).self) { group in

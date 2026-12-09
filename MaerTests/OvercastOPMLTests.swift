@@ -13,6 +13,45 @@ import Foundation
 /// acceptance, not the precondition. The same files go to the source
 /// watch, so the expectations here are the ones it checks.
 struct OvercastOPMLTests {
+    /// An Overcast export with one episode whose progress is `raw`.
+    static func oneEpisode(progress raw: String?, played: Bool = false) -> Data {
+        let progress = raw.map { " progress=\"\($0)\"" } ?? ""
+        let flag = played ? " played=\"1\"" : ""
+        return Data("""
+        <?xml version="1.0"?><opml version="1.0"><body>
+        <outline text="Show" type="rss" xmlUrl="https://example.test/feed.xml">
+        <outline type="podcast-episode" title="E" enclosureUrl="https://example.test/e.mp3"\(progress)\(flag) userUpdatedDate="2026-12-01T10:00:00-0500"/>
+        </outline></body></opml>
+        """.utf8)
+    }
+
+    @Test("a progress that is no finite number reads as 0: inf, infinity, 1e400, nan, -inf")
+    func aProgressThatIsNoNumberReadsAsZero() throws {
+        for raw in ["inf", "infinity", "1e400", "nan", "-inf"] {
+            let state = try #require(OvercastOPML.parse(Self.oneEpisode(progress: raw))?.states.first)
+            #expect(state.position == 0, "\(raw) reads as \(state.position)")
+        }
+    }
+
+    @Test("an episode with progress inf does not come in as played")
+    func anInfiniteProgressIsNotPlayed() throws {
+        let state = try #require(OvercastOPML.parse(Self.oneEpisode(progress: "inf"))?.states.first)
+        if case .adopt(let entry, _) = ForeignStateMerge.verdict(local: nil, foreign: state, duration: 1_800) {
+            #expect(!ProgressMark.isPlayed(stored: entry, currentDuration: 1_800, tail: 30),
+                    "the episode came in as played: \(entry)")
+        }
+    }
+
+    @Test("what stays: 120 is 120 and in progress, no progress is 0, played stays played")
+    func whatStays() throws {
+        let plain = try #require(OvercastOPML.parse(Self.oneEpisode(progress: "120"))?.states.first)
+        #expect(plain.position == 120)
+        let missing = try #require(OvercastOPML.parse(Self.oneEpisode(progress: nil))?.states.first)
+        #expect(missing.position == 0)
+        let played = try #require(OvercastOPML.parse(Self.oneEpisode(progress: "300", played: true))?.states.first)
+        #expect(played.finished)
+    }
+
     @Test("extended OPML: feeds in file order, positions per episode with show")
     func extendedYieldsFeedsAndStates() throws {
         let extended = try CorpusFixture.data("overcast-extended", ext: "opml", subdirectory: "ForeignImport")

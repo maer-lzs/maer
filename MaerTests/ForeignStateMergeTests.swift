@@ -19,6 +19,18 @@ struct ForeignStateMergeTests {
                               stampedAt: stamp)
     }
 
+    @Test("a foreign position that is no finite number is taken from no source: inf and nan")
+    func noInfinitePositionIsTaken() {
+        for position in [Double.infinity, .nan] {
+            let verdict = ForeignStateMerge.verdict(local: nil, foreign: foreign(position, at: 2_000), duration: 3_600)
+            if case .adopt(let entry, _) = verdict {
+                Issue.record("\(position) was taken as \(entry)")
+            }
+            #expect(ForeignStateMerge.adopt(local: nil, foreign: foreign(position, at: 2_000), duration: 3_600) == nil,
+                    "\(position) was taken")
+        }
+    }
+
     @Test("(a) both with a moment: the newer wins, even with a smaller position")
     func newerWinsEvenWhenBehind() {
         let local: [Double] = [900, 1_000]           // Mär: further, but older
