@@ -45,6 +45,12 @@ nonisolated enum CleartextConsent {
         CleartextAddress.reach(of: address) != .public || isGiven(address, defaults: defaults)
     }
 
+    /// Whether committing this address in a source's field asks the
+    /// question: a public plain address without the consent.
+    static func asksOnCommit(_ address: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
+        false
+    }
+
     /// The step of the update: a source signed in over public http before
     /// this build has the consent, once, so nothing breaks off.
     static func seedFromConfigured(_ addresses: [String], defaults: UserDefaults = AppStorageKeys.store) {

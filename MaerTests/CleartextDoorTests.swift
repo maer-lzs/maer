@@ -166,8 +166,9 @@ struct CleartextDoorTests {
     func theRefusalIsItsOwnCase() throws {
         let sentence = try FetchAnswerTests.squeezedSource("Sources/Models/ErrorSentence.swift")
         #expect(sentence.contains("as? CleartextRefusal"), "the refusal falls into the fallback unseen")
-        #expect(ErrorSentence.of(CleartextRefusal(host: "x.example.com")) == String(localized: "Something went wrong. Please try again."),
-                "the sentence stays the fallback until the owner's answer")
+        #expect(ErrorSentence.of(CleartextRefusal(host: "x.example.com"))
+                == String(localized: "This server is reached without encryption. Please confirm it briefly in the settings."),
+                "the refusal says the fallback")
     }
 }
 #endif
