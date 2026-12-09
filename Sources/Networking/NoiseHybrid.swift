@@ -24,13 +24,13 @@ nonisolated enum NoiseNKHFS {
     /// The device's message: its ephemeral key, the sealed KEM public key,
     /// the sealed payload.
     static func firstMessageLength(payload: Int) -> Int {
-        NoiseNK.keyLength + payload + NoiseNK.tagLength
+        NoiseNK.keyLength + kemPublicLength + NoiseNK.tagLength + payload + NoiseNK.tagLength
     }
 
     /// The service's reply: its ephemeral key, the sealed KEM ciphertext,
     /// the sealed payload.
     static func replyLength(payload: Int) -> Int {
-        NoiseNK.keyLength + payload + NoiseNK.tagLength
+        NoiseNK.keyLength + kemCiphertextLength + NoiseNK.tagLength + payload + NoiseNK.tagLength
     }
 }
 
@@ -38,25 +38,72 @@ nonisolated enum NoiseNKHFS {
 /// so the service's half is not here.
 @available(iOS 26.0, macOS 26.0, *)
 nonisolated final class NoiseHybridInitiator {
-    private let classic: NoiseHandshake
+    private var symmetric = NoiseSymmetricState(protocolName: NoiseNKHFS.protocolName)
+    private let remoteStatic: Data
+    private let ephemeral: Curve25519.KeyAgreement.PrivateKey
+    private let kem: MLKEM768.PrivateKey
+    /// Two messages, one turn each: the device writes the first and reads
+    /// the second; anything else out of turn throws.
+    private var messagesDone = 0
 
-    var handshakeHash: Data { classic.handshakeHash }
+    var handshakeHash: Data { symmetric.h }
     /// The KEM public key this handshake sends.
-    var kemPublicKey: Data { Data() }
+    var kemPublicKey: Data { kem.publicKey.rawRepresentation }
 
     /// `ephemeralPrivate` and `kemSeed` (the 64 bytes `d || z` of FIPS 203)
     /// are injectable ONLY so the vectors can be replayed.
     init(remoteStatic: Data,
          ephemeralPrivate: Curve25519.KeyAgreement.PrivateKey? = nil,
          kemSeed: Data? = nil) throws {
-        classic = NoiseHandshake(initiator: true, remoteStatic: remoteStatic, ephemeralPrivate: ephemeralPrivate)
+        self.remoteStatic = remoteStatic
+        ephemeral = ephemeralPrivate ?? Curve25519.KeyAgreement.PrivateKey()
+        kem = try kemSeed.map { try MLKEM768.PrivateKey(seedRepresentation: $0, publicKey: nil) } ?? MLKEM768.PrivateKey()
+        // Empty prologue, then the pre-message of NK: the service's static key.
+        symmetric.mixHash(Data())
+        symmetric.mixHash(remoteStatic)
     }
 
-    func writeMessage(_ payload: Data = Data()) throws -> Data { try classic.writeMessage(payload) }
+    /// `-> e, es, e1` and the payload.
+    func writeMessage(_ payload: Data = Data()) throws -> Data {
+        guard messagesDone == 0 else { throw NoiseFailure.outOfStep }
+        let ePublic = ephemeral.publicKey.rawRepresentation
+        symmetric.mixHash(ePublic)
+        symmetric.mixKey(try NoiseNK.agree(private: ephemeral, publicKey: remoteStatic))
+        let sealedKEM = try symmetric.encryptAndHash(kemPublicKey)
+        let message = ePublic + sealedKEM + (try symmetric.encryptAndHash(payload))
+        messagesDone = 1
+        return message
+    }
 
-    func readMessage(_ message: Data) throws -> Data { try classic.readMessage(message) }
+    /// `<- e, ee, ekem1` and the payload. Read on a copy: only a reply that
+    /// opened becomes the handshake's, so a forgery leaves it where it was.
+    func readMessage(_ message: Data) throws -> Data {
+        guard messagesDone == 1 else { throw NoiseFailure.outOfStep }
+        let sealedLength = NoiseNKHFS.kemCiphertextLength + NoiseNK.tagLength
+        guard message.count >= NoiseNK.keyLength + sealedLength + NoiseNK.tagLength else {
+            throw NoiseFailure.notAHandshakeMessage
+        }
+        let remoteEphemeral = Data(message.prefix(NoiseNK.keyLength))
+        let trial = symmetric.copy()
+        trial.mixHash(remoteEphemeral)
+        trial.mixKey(try NoiseNK.agree(private: ephemeral, publicKey: remoteEphemeral))
+        let sealedCiphertext = Data(message.dropFirst(NoiseNK.keyLength).prefix(sealedLength))
+        // The tag is checked before the decapsulation reads the ciphertext.
+        let ciphertext = try trial.decryptAndHash(sealedCiphertext)
+        let secret = try kem.decapsulate(ciphertext)
+        trial.mixKey(secret.withUnsafeBytes { Data($0) })
+        let payload = try trial.decryptAndHash(Data(message.dropFirst(NoiseNK.keyLength + sealedLength)))
+        symmetric = trial
+        messagesDone = 2
+        return payload
+    }
 
-    func split() throws -> (send: NoiseCipherState, receive: NoiseCipherState) { try classic.split() }
+    /// The two transport keys: the device sends with the first.
+    func split() throws -> (send: NoiseCipherState, receive: NoiseCipherState) {
+        guard messagesDone == 2 else { throw NoiseFailure.outOfStep }
+        let (first, second) = symmetric.split()
+        return (first, second)
+    }
 }
 
 /// Which handshake the device asks for.
@@ -67,7 +114,7 @@ nonisolated enum MaerSyncHandshakeForm: Equatable {
     /// Hybrid only with ML-KEM, and while the service did not answer the
     /// hybrid path with 404 in this start; otherwise `/v1`.
     static func choose(canKEM: Bool, hybridAbsent: Bool) -> MaerSyncHandshakeForm {
-        .classic
+        canKEM && !hybridAbsent ? .hybrid : .classic
     }
 
     /// Whether this system has ML-KEM-768: iOS 26 and newer.

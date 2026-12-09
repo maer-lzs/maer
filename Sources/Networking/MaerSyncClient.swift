@@ -442,7 +442,7 @@ nonisolated enum MaerSyncPaths {
 
     /// Where a hybrid handshake is traded for the same session
     /// (`NoiseNKHFS`, contract addition session-pq-1).
-    static func hybridSession(_ base: URL) -> URL { session(base) }
+    static func hybridSession(_ base: URL) -> URL { base.appendingPathComponent("v2/session") }
 
     /// The socket's address: the same host, over wss where the service is
     /// reached over https and over ws otherwise.
@@ -894,7 +894,10 @@ nonisolated enum MaerSyncAnswer {
         case absent
     }
 
+    /// Only 404 means the service does not carry the addition; every other
+    /// refusal is the handshake's and is said like one at `/v1`.
     static func hybridSession(_ reply: MaerSyncReply) throws -> HybridSession {
+        if reply.status == 404 { return .absent }
         let (body, name) = try session(reply)
         return .opened(reply: body, session: name)
     }

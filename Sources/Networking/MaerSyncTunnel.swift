@@ -6,6 +6,18 @@
 import Foundation
 import OSLog
 import Security
+import Synchronization
+
+/// The services that answered the hybrid path with 404 in this start: their
+/// next handshakes go to /v1 at once, and the fallback is said once each.
+nonisolated enum MaerSyncHybridAbsence {
+    private static let absent = Mutex<Set<String>>([])
+
+    static func knows(_ base: URL) -> Bool { absent.withLock { $0.contains(base.absoluteString) } }
+
+    /// Notes the service; true only the first time in this start.
+    static func note(_ base: URL) -> Bool { absent.withLock { $0.insert(base.absoluteString).inserted } }
+}
 
 /// What the tunnel needs of the network: a request in, bytes and a response
 /// out. Injectable so a witness can stand in for the service with a real
@@ -80,7 +92,8 @@ actor MaerSyncTunnel {
     /// line of its own: a stream of announcements interleaved with the
     /// replies of a request session would race its counter.
     static func handshake(at base: URL, wire: MaerSyncWire,
-                          pinAdding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) async throws -> MaerSyncLine {
+                          pinAdding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) },
+                          canKEM: Bool = MaerSyncHandshakeForm.deviceCanKEM) async throws -> MaerSyncLine {
         let (keyBytes, keyResponse) = try await wire(URLRequest(url: MaerSyncPaths.key(base)))
         guard let keyResponse else { throw MaerSyncFailure.unreadable }
         let offeredKey = try MaerSyncAnswer.serviceKey(MaerSyncReply(keyResponse, body: keyBytes))
@@ -109,6 +122,29 @@ actor MaerSyncTunnel {
             }
         case .proceed:
             break
+        }
+        // The hybrid handshake where this system has ML-KEM and the service
+        // did not answer its path with 404 in this start; the same handshake
+        // goes to /v1 after a 404, any other refusal throws as it is.
+        let form = MaerSyncHandshakeForm.choose(canKEM: canKEM, hybridAbsent: MaerSyncHybridAbsence.knows(base))
+        if form == .hybrid, #available(iOS 26.0, macOS 26.0, *) {
+            let hybrid = try NoiseHybridInitiator(remoteStatic: key)
+            var request = URLRequest(url: MaerSyncPaths.hybridSession(base))
+            request.httpMethod = "POST"
+            request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try hybrid.writeMessage()
+            let (data, response) = try await wire(request)
+            guard let response else { throw MaerSyncFailure.unreadable }
+            switch try MaerSyncAnswer.hybridSession(MaerSyncReply(response, body: data)) {
+            case .opened(let reply, let name):
+                _ = try hybrid.readMessage(reply)
+                let keys = try hybrid.split()
+                return MaerSyncLine(name: name, send: keys.send, receive: keys.receive)
+            case .absent:
+                if MaerSyncHybridAbsence.note(base) {
+                    Logger.library.notice("MAERSYNC the service at \(base.host ?? "-", privacy: .public) does not carry the hybrid session; this start uses /v1 with it")
+                }
+            }
         }
         let handshake = NoiseHandshake(initiator: true, remoteStatic: key)
         var request = URLRequest(url: MaerSyncPaths.session(base))
@@ -174,7 +210,7 @@ actor MaerSyncTunnel {
 
     private func current() async throws -> MaerSyncLine {
         if let line { return line }
-        let fresh = try await Self.handshake(at: base, wire: wire, pinAdding: pinAdding)
+        let fresh = try await Self.handshake(at: base, wire: wire, pinAdding: pinAdding, canKEM: canKEM)
         line = fresh
         return fresh
     }

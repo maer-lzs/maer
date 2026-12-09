@@ -206,7 +206,7 @@ struct CatalogIndexShelfTests {
         let text = try String(contentsOf: SourceTree.root.appendingPathComponent("docs/maer-sync-contract.md"), encoding: .utf8)
         #expect(text.contains("`beliebt_stufe`"))
         #expect(text.contains("## Always backwards compatible"))
-        #expect(try SyncContractFenceTests.contractDigest(in: SourceTree.root).hasPrefix("109620ba364d"))
+        #expect(try SyncContractFenceTests.contractDigest(in: SourceTree.root).hasPrefix("c191aa464391"))
     }
 }
 #endif

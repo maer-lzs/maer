@@ -64,6 +64,12 @@ Headers you entered for such a server travel there only once you agree,
 also with downloads and streams. On Android and the desktop this follows
 later.
 
+**Mär Sync is ready for quantum computers.** On iOS 26 and newer, the
+encrypted session with your Mär Sync service adds a post-quantum key
+exchange (ML-KEM-768) to the one it had, so a recording of today's
+traffic stays closed as long as either holds. A service without it is
+reached as before.
+
 **Fewer surprises when things change.** A new feed link for a show
 that turns out to be another show you already follow now merges the two:
 your listening positions move to it, and Mär says so. Resolving a
