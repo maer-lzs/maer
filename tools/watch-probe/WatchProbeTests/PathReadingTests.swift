@@ -20,20 +20,21 @@ struct PathReadingTests {
         #expect(PathReading.addressClass("100.64.0.7") == "shared IPv4")
     }
 
-    @Test("IPv6 link-local, ULA and public addresses, a public IPv4 and no address read as their kind")
+    @Test("IPv6 link-local and ULA read as their kind, any other address as other IPv4 or IPv6, and no address as none")
     func theOtherKinds() {
         #expect(PathReading.addressClass("fe80::1") == "IPv6 link-local")
         #expect(PathReading.addressClass("fd12::1") == "IPv6 ULA")
-        #expect(PathReading.addressClass("2a01::1") == "public IPv6")
-        #expect(PathReading.addressClass("8.8.8.8") == "public IPv4")
+        #expect(PathReading.addressClass("2a01::1") == "other IPv6")
+        #expect(PathReading.addressClass("8.8.8.8") == "other IPv4")
+        #expect(PathReading.addressClass("224.0.0.1") == "other IPv4", "a multicast address reads as public")
         #expect(PathReading.addressClass(nil) == "none")
     }
 
-    @Test("loopback reads as loopback, and what reads as no address is unknown, never public")
+    @Test("loopback reads as loopback, and what reads as no address is unknown, never other")
     func loopbackAndUnknown() {
         #expect(PathReading.addressClass("127.0.0.1") == "loopback")
         #expect(PathReading.addressClass("::1") == "loopback")
-        #expect(PathReading.addressClass("169.254.3.4") == "IPv4 link-local", "a self-assigned address reads as public")
+        #expect(PathReading.addressClass("169.254.3.4") == "IPv4 link-local", "a self-assigned address reads as other")
         #expect(PathReading.addressClass("not an address") == "unknown")
         #expect(PathReading.addressClass("") == "unknown")
     }
