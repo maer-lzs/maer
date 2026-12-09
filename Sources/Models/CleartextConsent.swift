@@ -48,7 +48,7 @@ nonisolated enum CleartextConsent {
     /// Whether committing this address in a source's field asks the
     /// question: a public plain address without the consent.
     static func asksOnCommit(_ address: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
-        false
+        !mayReach(address, defaults: defaults)
     }
 
     /// The step of the update: a source signed in over public http before

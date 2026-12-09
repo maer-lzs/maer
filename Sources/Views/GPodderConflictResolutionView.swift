@@ -105,10 +105,9 @@ struct GPodderConflictResolutionView: View {
         .navigationBarTitleDisplayMode(.inline)
         .bottomBarClearance()
         .task { await load() }
-        .confirmationDialog(Text("\(asking?.removed ?? 0) subscriptions on this device will be removed. Continue?"),
-                            isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
-                            titleVisibility: .visible) {
-            Button("Continue", role: .destructive) {
+        .alert(Text("\(asking?.removed ?? 0) subscriptions on this device will be removed."),
+               isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
+            Button("Remove", role: .destructive) {
                 guard let held = asking else { return }
                 asking = nil
                 Task { await commit(held.actions, snapshot: held.snapshot, sync: held.sync) }

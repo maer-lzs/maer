@@ -57,7 +57,8 @@ struct SubsonicSourceView: View {
             Section {
                 CredentialField.serverURL("Server URL", text: $serverURL,
                                           id: "subsonic-url",
-                                          service: .subsonic)
+                                          service: .subsonic,
+                                          asksBeforeCleartext: true)
                 CredentialField.username("Username", text: $username,
                                          id: "subsonic-username")
                 CredentialField.secret("Password", text: $password,
@@ -71,26 +72,19 @@ struct SubsonicSourceView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Works with Navidrome, Gonic and Airsonic. Example: https://music.example.com")
+                    Text("Optional. With a key from your server's settings, Mär signs in with it alone and never sends the password. Navidrome 0.65 and newer and Nextcloud Music offer it.")
                     CleartextHint(address: serverURL)
                 }
             }
 
             // The key is the person's own field: never switched on here,
-            // and never the password. The server's offer is said where the
-            // field is still empty.
-            if Self.keyOfferShown(address: serverURL, keyFilled: !apiKey.isEmpty) {
+            // and never the password. One line says what it does here.
+            if let note = Self.keyNote(address: serverURL, keyFilled: !apiKey.isEmpty) {
                 Section {
-                    Text(SubsonicClient.SubsonicError.keySignInOffered.errorDescription ?? "")
+                    Text(Self.sentence(of: note))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("subsonic-key-offered")
-                }
-            } else if Self.keyNeedsEncryptionShown(address: serverURL, keyFilled: !apiKey.isEmpty) {
-                Section {
-                    Text(SubsonicClient.SubsonicError.keySignInNeedsEncryption.errorDescription ?? "")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("subsonic-key-needs-https")
+                        .accessibilityIdentifier(Self.identifier(of: note))
                 }
             }
 
@@ -264,19 +258,45 @@ struct SubsonicSourceView: View {
         SubsonicClient.keyOffered(server: server) || SubsonicClient.negotiatedSignIn(server: server) == .apiKey
     }
 
+    /// The line under the key field for this address, by `SubsonicKeyNote`.
+    static func keyNote(address: String, keyFilled: Bool) -> SubsonicKeyNote? {
+        guard let server = signInServer(address) else { return nil }
+        return SubsonicKeyNote.below(keyFilled: keyFilled, keyMayTravel: keyMayTravel(address),
+                                     offered: SubsonicClient.keyOffered(server: server),
+                                     offerKnown: SubsonicClient.keyOfferKnown(server: server),
+                                     keyInPlay: keyInPlay(server),
+                                     signedInWithKey: SubsonicClient.negotiatedSignIn(server: server) == .apiKey)
+    }
+
+    static func sentence(of note: SubsonicKeyNote) -> String {
+        switch note {
+        case .offered: SubsonicClient.SubsonicError.keySignInOffered.errorDescription ?? ""
+        case .needsEncryption: SubsonicClient.SubsonicError.keySignInNeedsEncryption.errorDescription ?? ""
+        case .signedInWithKey: String(localized: "Signed in with the API key. The password is not sent.")
+        case .notOffered: String(localized: "This server does not offer sign-in with an API key. Mär signs in with the password.")
+        }
+    }
+
+    static func identifier(of note: SubsonicKeyNote) -> String {
+        switch note {
+        case .offered: "subsonic-key-offered"
+        case .needsEncryption: "subsonic-key-needs-https"
+        case .signedInWithKey: "subsonic-key-signed-in"
+        case .notOffered: "subsonic-key-not-offered"
+        }
+    }
+
     /// Whether the form says the server's offer of key sign-in: offered,
     /// the key may travel there, and the person's key field is still empty.
     static func keyOfferShown(address: String, keyFilled: Bool) -> Bool {
-        guard !keyFilled, let server = signInServer(address), keyMayTravel(address) else { return false }
-        return SubsonicClient.keyOffered(server: server)
+        keyNote(address: address, keyFilled: keyFilled) == .offered
     }
 
     /// Whether the form says that the key needs an encrypted address: a key
     /// is in play (the field filled, offered, or chosen before the field),
     /// but the address is plain. Over http the wire takes the token.
     static func keyNeedsEncryptionShown(address: String, keyFilled: Bool = false) -> Bool {
-        guard let server = signInServer(address), !keyMayTravel(address) else { return false }
-        return keyFilled || keyInPlay(server)
+        keyNote(address: address, keyFilled: keyFilled) == .needsEncryption
     }
 
     /// The key sign-in chosen at this address before the own key field,

@@ -113,8 +113,10 @@ struct SubsonicKeyChoiceTests {
         #expect(SubsonicSourceView.keyOfferShown(address: "https://\(host)/sub", keyFilled: false), "nach dem Angebot der Satz")
         #expect(!SubsonicSourceView.keyOfferShown(address: "https://\(host)/sub", keyFilled: true), "mit Feld kein Satz mehr")
         let form = try FetchAnswerTests.squeezedSource("Sources/Views/SubsonicSourceView.swift")
-        #expect(form.contains("if Self.keyOfferShown(address: serverURL, keyFilled: !apiKey.isEmpty) { Section { Text(SubsonicClient.SubsonicError.keySignInOffered.errorDescription"),
-                "der Satz steht im Formular unter seiner Bedingung")
+        #expect(form.contains("if let note = Self.keyNote(address: serverURL, keyFilled: !apiKey.isEmpty) { Section { Text(Self.sentence(of: note))"),
+                "the form says no line under its condition")
+        #expect(form.contains("case .offered: SubsonicClient.SubsonicError.keySignInOffered.errorDescription"),
+                "the offer does not say its sentence")
     }
 
     @Test("no automatic way from 41 to the key: only the person's own field brings it", .needsTheSources)

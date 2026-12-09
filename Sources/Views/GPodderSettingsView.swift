@@ -61,7 +61,8 @@ struct GPodderSettingsView: View {
             Section {
                 CredentialField.serverURL("Server URL", text: $serverURL,
                                           id: "gpodder-url",
-                                          service: .gpodder)
+                                          service: .gpodder,
+                                          asksBeforeCleartext: true)
                 CredentialField.username("Username", text: $username,
                                          id: "gpodder-username")
                 CredentialField.secret("Password", text: $password,

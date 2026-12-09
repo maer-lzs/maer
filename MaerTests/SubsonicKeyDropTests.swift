@@ -93,10 +93,10 @@ struct SubsonicKeyDropTests {
     @Test("the offer asks the transport, and the form forgets the choice before it writes the address", .needsTheSources)
     func theFormAsksTheTransport() throws {
         let form = try FetchAnswerTests.squeezedSource("Sources/Views/SubsonicSourceView.swift")
-        #expect(form.contains("guard !keyFilled, let server = signInServer(address), keyMayTravel(address) else { return false }"),
-                "das Angebot fragt den Transport")
-        #expect(form.contains("} else if Self.keyNeedsEncryptionShown(address: serverURL, keyFilled: !apiKey.isEmpty) {"),
-                "an seiner Stelle der https-Satz")
+        #expect(form.contains("SubsonicKeyNote.below(keyFilled: keyFilled, keyMayTravel: keyMayTravel(address),"),
+                "the line does not ask the transport")
+        #expect(form.contains("case .needsEncryption: SubsonicClient.SubsonicError.keySignInNeedsEncryption.errorDescription"),
+                "over http the https sentence does not stand")
         let drop = try #require(form.range(of: "SubsonicProvider.forgetKeyChoiceOnDrop(to: address)"), "das Formular vergisst die Wahl nicht")
         let write = try #require(form.range(of: "AppStorageKeys.subsonicServerURLValue = trimmedURL"))
         #expect(drop.lowerBound < write.lowerBound, "die Wahl geht vor dem Schreiben der Adresse")

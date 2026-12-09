@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+**Plain http says so earlier and more clearly.** When you enter a public
+server address without encryption for a source and leave the field,
+Mär asks right there whether to sign in anyway, not only when you sign
+in. A request held back for such an address now says why: the server is
+reached without encryption, please confirm it in the settings.
+
+**The API key of a music server says what it does.** Under the field
+stands one line: signed in with the key and the password is not sent,
+or this server offers no key sign-in and Mär uses the password. The
+field explains which servers offer a key.
+
+**Removing subscriptions asks in the middle of the screen.** Before a
+gpodder conflict removes subscriptions from this device, the question
+names how many and its red button says Remove.
+
 **A long show starts with its first episodes.** The page of a show with
 many episodes shows the first ten in its order (twenty on a wide screen) and below
 them "Show All" with the count, so the similar shows under the list are

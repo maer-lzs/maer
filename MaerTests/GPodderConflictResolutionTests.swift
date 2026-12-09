@@ -212,10 +212,10 @@ struct GPodderConflictResolutionTests {
         let resolved = try #require(body.range(of: "GPodderConflictResolution.resolve("))
         #expect(loaded.lowerBound < resolved.lowerBound, "Apply resolves on the state it had")
         #expect(body.contains("GPodderConflictResolution.removedHere("), "Apply does not count what leaves")
-        #expect(try AnswerSentences.german("%lld subscriptions on this device will be removed. Continue?", plural: "other")
-                == "%lld Abos auf diesem Gerät werden entfernt. Fortfahren?")
-        #expect(try AnswerSentences.german("%lld subscriptions on this device will be removed. Continue?", plural: "one")
-                == "%lld Abo auf diesem Gerät wird entfernt. Fortfahren?")
+        #expect(try AnswerSentences.german("%lld subscriptions on this device will be removed.", plural: "other")
+                == "%lld Abos auf diesem Gerät werden entfernt.")
+        #expect(try AnswerSentences.german("%lld subscriptions on this device will be removed.", plural: "one")
+                == "%lld Abo auf diesem Gerät wird entfernt.")
     }
 }
 #endif

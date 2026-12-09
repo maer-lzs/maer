@@ -79,8 +79,10 @@ struct CleartextAddressTests {
         let questions = texts.flatMap { file in
             Array(repeating: file.name, count: SyncContractFenceTests.stripped(file.text).components(separatedBy: ".cleartextSignInQuestion(").count - 1)
         }
-        // Audiobookshelf asks before both of its ways, the password and single sign-on.
-        #expect(questions.sorted() == (Self.signInForms + ["SetupView.swift"]).sorted(), "the questions: \(questions.sorted())")
+        // Audiobookshelf asks before both of its ways, the password and single
+        // sign-on; the one address field asks on commit for all five forms.
+        #expect(questions.sorted() == (Self.signInForms + ["SetupView.swift", "CredentialFields.swift"]).sorted(),
+                "the questions: \(questions.sorted())")
         let setup = try FetchAnswerTests.squeezedSource("Sources/Views/SetupView.swift")
         #expect(setup.contains("CleartextAddress.asksBeforeSignIn(viewModel.serverURLString)"),
                 "the sign-in of Audiobookshelf does not ask about its own address")

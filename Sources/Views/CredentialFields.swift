@@ -26,24 +26,55 @@ enum CredentialField {
     /// field. Deliberately below and as its own control: the QuickType bar
     /// belongs to the password managers, and the address is the part they do
     /// not carry.
+    ///
+    /// With `asksBeforeCleartext`, committing a public plain address (Return
+    /// or leaving the field) asks the question before a sign-in right
+    /// there; „Sign In Anyway“ gives the consent for that address only.
     static func serverURL(_ title: LocalizedStringKey, text: Binding<String>,
                           id: String? = nil,
-                          service: KnownServer.Service? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            TitledCredential(title: title) { large in
-                Group {
-                    if large { TextField(text: text, prompt: Text(verbatim: "")) { Text(title) } }
-                    else { TextField(title, text: text) }
+                          service: KnownServer.Service? = nil,
+                          asksBeforeCleartext: Bool = false) -> some View {
+        ServerURLField(title: title, text: text, id: id, service: service, asksBeforeCleartext: asksBeforeCleartext)
+    }
+
+    /// The address field with its own state for the question on commit.
+    struct ServerURLField: View {
+        let title: LocalizedStringKey
+        @Binding var text: String
+        let id: String?
+        let service: KnownServer.Service?
+        let asksBeforeCleartext: Bool
+        @State private var asking = false
+        @FocusState private var focused: Bool
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 4) {
+                TitledCredential(title: title) { large in
+                    Group {
+                        if large { TextField(text: $text, prompt: Text(verbatim: "")) { Text(title) } }
+                        else { TextField(title, text: $text) }
+                    }
+                    .textContentType(.URL)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($focused)
+                    .onSubmit { commit() }
+                    .accessibilityIdentifier(id ?? "credential-url")
                 }
-                .textContentType(.URL)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier(id ?? "credential-url")
+                if let service {
+                    KnownServerSuggestions(service: service, text: $text)
+                }
             }
-            if let service {
-                KnownServerSuggestions(service: service, text: text)
+            .onChange(of: focused) { _, now in
+                if !now { commit() }
             }
+            .cleartextSignInQuestion(isPresented: $asking, address: text) {}
+        }
+
+        private func commit() {
+            guard asksBeforeCleartext, CleartextConsent.asksOnCommit(text) else { return }
+            asking = true
         }
     }
 

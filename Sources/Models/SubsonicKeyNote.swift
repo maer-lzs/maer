@@ -30,6 +30,7 @@ nonisolated enum SubsonicKeyNote: Equatable {
                       keyInPlay: Bool, signedInWithKey: Bool) -> SubsonicKeyNote? {
         if !keyMayTravel { return keyFilled || keyInPlay ? .needsEncryption : nil }
         if !keyFilled { return offered ? .offered : nil }
-        return nil
+        if signedInWithKey { return .signedInWithKey }
+        return offerKnown && !offered ? .notOffered : nil
     }
 }

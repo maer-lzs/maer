@@ -40,7 +40,8 @@ struct JellyfinSourceView: View {
             Section {
                 CredentialField.serverURL("Server URL", text: $serverURL,
                                           id: "jellyfin-url",
-                                          service: .jellyfin)
+                                          service: .jellyfin,
+                                          asksBeforeCleartext: true)
                 CredentialField.username("Username", text: $username,
                                          id: "jellyfin-username")
                 CredentialField.secret("Password", text: $password,

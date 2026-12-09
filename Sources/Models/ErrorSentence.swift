@@ -89,11 +89,11 @@ nonisolated enum ErrorSentence {
 
     private static func sentence(of error: Error) -> String {
         // A request held back for want of the person's consent to a public
-        // plain address: its own case, said in the log. Its sentence is the
-        // fallback until its own wording is decided.
+        // plain address: its own case, said in the log, and its sentence
+        // sends the person to the address in the settings.
         if let refusal = error as? CleartextRefusal {
             Logger.library.notice("CLEARTEXT refused, no consent host=\(refusal.host, privacy: .public)")
-            return String(localized: "Something went wrong. Please try again.")
+            return String(localized: "This server is reached without encryption. Please confirm it briefly in the settings.")
         }
         if let own = (error as? LocalizedError)?.errorDescription, !own.isEmpty { return own }
         if error is CancellationError { return String(localized: "The action was cancelled.") }

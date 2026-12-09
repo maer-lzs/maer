@@ -435,7 +435,8 @@ struct PodcastSourceView: View {
             DisclosureGroup(isExpanded: $showPinchflat) {
                 CredentialField.serverURL("Server URL", text: $pinchflatURL,
                                           id: "pinchflat-url",
-                                          service: .pinchflat)
+                                          service: .pinchflat,
+                                          asksBeforeCleartext: true)
                 CleartextHint(address: pinchflatURL)
                 // Token FIELD + help line. No HTML scraping.
                 CredentialField.secret("Route token", text: $pinchflatToken,

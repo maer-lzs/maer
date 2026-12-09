@@ -122,7 +122,8 @@ struct ABSLoginForm: View {
                 CredentialField.serverURL("e.g. audio.example.com",
                                           text: $viewModel.serverURLString,
                                           id: "setup-url",
-                                          service: .audiobookshelf)
+                                          service: .audiobookshelf,
+                                          asksBeforeCleartext: true)
             } header: {
                 Text("Server")
             } footer: {

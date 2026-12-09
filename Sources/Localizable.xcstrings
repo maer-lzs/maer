@@ -2528,8 +2528,8 @@
         }
       }
     },
-    "%lld subscriptions on this device will be removed. Continue?" : {
-      "comment" : "Question before resolving a gpodder conflict removes podcast subscriptions from this device; the number is how many leave. Buttons: Continue, Cancel.",
+    "%lld subscriptions on this device will be removed." : {
+      "comment" : "Question before resolving a gpodder conflict removes podcast subscriptions from this device; the number is how many leave. Buttons: Remove, Cancel.",
       "localizations" : {
         "de" : {
           "variations" : {
@@ -2537,13 +2537,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld Abo auf diesem Gerät wird entfernt. Fortfahren?"
+                  "value" : "%lld Abo auf diesem Gerät wird entfernt."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld Abos auf diesem Gerät werden entfernt. Fortfahren?"
+                  "value" : "%lld Abos auf diesem Gerät werden entfernt."
                 }
               }
             }
@@ -2555,13 +2555,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld subscription on this device will be removed. Continue?"
+                  "value" : "%lld subscription on this device will be removed."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld subscriptions on this device will be removed. Continue?"
+                  "value" : "%lld subscriptions on this device will be removed."
                 }
               }
             }
@@ -2573,13 +2573,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "needs_review",
-                  "value" : "Se eliminará %lld suscripción de este dispositivo. ¿Continuar?"
+                  "value" : "Se eliminará %lld suscripción de este dispositivo."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "needs_review",
-                  "value" : "Se eliminarán %lld suscripciones de este dispositivo. ¿Continuar?"
+                  "value" : "Se eliminarán %lld suscripciones de este dispositivo."
                 }
               }
             }
@@ -2591,13 +2591,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld abonnement sur cet appareil sera supprimé. Continuer ?"
+                  "value" : "%lld abonnement sur cet appareil sera supprimé."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld abonnements sur cet appareil seront supprimés. Continuer ?"
+                  "value" : "%lld abonnements sur cet appareil seront supprimés."
                 }
               }
             }
@@ -2609,13 +2609,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "needs_review",
-                  "value" : "%lld iscrizione su questo dispositivo verrà rimossa. Continuare?"
+                  "value" : "%lld iscrizione su questo dispositivo verrà rimossa."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "needs_review",
-                  "value" : "%lld iscrizioni su questo dispositivo verranno rimosse. Continuare?"
+                  "value" : "%lld iscrizioni su questo dispositivo verranno rimosse."
                 }
               }
             }
@@ -25021,6 +25021,35 @@
         }
       }
     },
+    "Optional. With a key from your server's settings, Mär signs in with it alone and never sends the password. Navidrome 0.65 and newer and Nextcloud Music offer it." : {
+      "comment" : "Footer under the API key field of a Subsonic source: what the key does and which servers offer it.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optional. Mit einem Schlüssel aus den Einstellungen deines Servers meldet sich Mär nur damit an und sendet nie das Passwort. Navidrome ab 0.65 und Nextcloud Music bieten das an."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opcional. Con una clave de los ajustes de tu servidor, Mär inicia sesión solo con ella y nunca envía la contraseña. La ofrecen Navidrome 0.65 o posterior y Nextcloud Music."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Facultatif. Avec une clé issue des réglages de votre serveur, Mär se connecte uniquement avec elle et n’envoie jamais le mot de passe. Navidrome 0.65 et versions ultérieures et Nextcloud Music la proposent."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Facoltativa. Con una chiave dalle impostazioni del tuo server, Mär accede solo con essa e non invia mai la password. La offrono Navidrome 0.65 e successivi e Nextcloud Music."
+          }
+        }
+      }
+    },
     "Order" : {
       "comment" : "A label for the order of episodes.",
       "isCommentAutoGenerated" : true,
@@ -32555,6 +32584,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Hai effettuato l'accesso con Apple o Google? Imposta una password su pocketcasts.com in «Forgot password» con l'indirizzo e-mail dell'account, poi accedi qui. Con «Nascondi la mia email» di Apple, prima cambia l'indirizzo e-mail in Pocket Casts."
+          }
+        }
+      }
+    },
+    "Signed in with the API key. The password is not sent." : {
+      "comment" : "Line under the API key field of a Subsonic source when the client signs in with the key alone.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Angemeldet mit dem API-Schlüssel. Das Passwort wird nicht gesendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sesión iniciada con la clave API. La contraseña no se envía."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecté avec la clé API. Le mot de passe n’est pas envoyé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Accesso effettuato con la chiave API. La password non viene inviata."
           }
         }
       }
@@ -40212,6 +40270,35 @@
         }
       }
     },
+    "This server does not offer sign-in with an API key. Mär signs in with the password." : {
+      "comment" : "Line under a filled API key field of a Subsonic source when the server answered that it offers no key sign-in.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Server bietet die Anmeldung mit einem API-Schlüssel nicht an. Mär meldet sich mit dem Passwort an."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este servidor no ofrece el inicio de sesión con clave API. Mär inicia sesión con la contraseña."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur ne propose pas la connexion par clé API. Mär se connecte avec le mot de passe."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questo server non offre l’accesso con chiave API. Mär accede con la password."
+          }
+        }
+      }
+    },
     "This server has no podcast library." : {
       "localizations" : {
         "de" : {
@@ -40265,6 +40352,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Questo server è raggiunto tramite http, quindi la tua password viene inviata senza cifratura."
+          }
+        }
+      }
+    },
+    "This server is reached without encryption. Please confirm it briefly in the settings." : {
+      "comment" : "Sentence of a request held back because the person has not agreed to a public plain http address; the source's settings ask for the consent.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Server wird unverschlüsselt erreicht. Bestätige das bitte kurz in den Einstellungen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A este servidor se accede sin cifrado. Confírmalo un momento en los ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur est joint sans chiffrement. Veuillez le confirmer brièvement dans les réglages."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questo server viene raggiunto senza crittografia. Confermalo un momento nelle impostazioni."
           }
         }
       }
