@@ -573,8 +573,8 @@ struct MaerSyncIdentityTests {
             do {
                 fetched = try await transport.fetch(kind: k)
             } catch {
-                guard stillAsked(g, "x", by: c) else { return }
-                return
+                guard stillAsked(g, "x", by: c) else { return false }
+                return false
             }
             """
         #expect(Self.answersWithoutCheck(in: caught + "\nanswered(on: \"x\")") == 1,
