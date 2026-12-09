@@ -28,15 +28,26 @@ struct CloudKitStatsCarrierTests {
         var refuseEveryModify: CloudStandFailure?
         let hold = ModifyHold()
         var modifies: [[CloudStatsRecord]] = []
+        var zoneEnsured = 0
+        var onAccount: (@MainActor () -> Void)?
+        var expireTokenOnce = false
 
-        func accountAvailable() async -> Bool { available }
-        func ensureZone() async throws {}
+        func accountAvailable() async -> Bool {
+            if let onAccount { onAccount() }
+            return available
+        }
+        func ensureZone() async throws { zoneEnsured += 1 }
         func ensureSubscription() async throws {}
         func changes(since token: Data?) async throws -> CloudZoneChanges<CloudStatsRecord> {
+            if expireTokenOnce, token != nil {
+                expireTokenOnce = false
+                throw CloudStandFailure.tokenExpired
+            }
             let since = token.flatMap { Int(String(decoding: $0, as: UTF8.self)) } ?? -1
             var out = CloudZoneChanges<CloudStatsRecord>()
             out.changed = records.values.filter { $0.version > since }.map(\.record)
-            out.deletedRecordNames = deleted.filter { $0.value > since }.map(\.key)
+            // A pull from the start names no deletions, as the zone does.
+            out.deletedRecordNames = token == nil ? [] : deleted.filter { $0.value > since }.map(\.key)
             out.token = Data(String(version).utf8)
             return out
         }
@@ -184,6 +195,40 @@ struct CloudKitStatsCarrierTests {
         let standRecord = CKRecord(recordType: CloudStandCodec.recordType, recordID: CKRecord.ID(recordName: CloudStandCodec.recordName(for: stand)))
         CloudStandCodec.fill(standRecord, with: stand)
         #expect(CloudStandCodec.value(from: standRecord) == stand)
+    }
+
+    @Test("a stop during the account question ends the round: no zone, no write")
+    func aStopDuringTheAccountQuestionEndsTheRound() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let (carrier, _) = carrier(zone: zone, defaults: defaults)
+        zone.onAccount = { carrier.stop() }
+        await carrier.refresh(by: "tick")
+        #expect(zone.zoneEnsured == 0, "the stopped carrier made its zone")
+        #expect(zone.modifies.isEmpty, "the stopped carrier wrote")
+    }
+
+    @Test("a pull from the start after an expired token replaces the image: a record deleted meanwhile is gone")
+    func aPullFromTheStartReplacesTheImage() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let (carrier, _) = carrier(zone: zone, defaults: defaults)
+        let gonePot = ListeningStatsData(secondsPerDay: ["2026-09-09": 60], secondsPerItem: ["radio:b": 9])
+        let stayingPot = ListeningStatsData(secondsPerDay: ["2026-09-08": 30], secondsPerItem: ["radio:c": 3])
+        zone.foreignWrite(CloudStatsRecord(deviceId: "dev-gone", payload: try MaerSyncStatsWire.encode(gonePot), t: 1))
+        zone.foreignWrite(CloudStatsRecord(deviceId: "dev-stays", payload: try MaerSyncStatsWire.encode(stayingPot), t: 1))
+        await carrier.refresh(by: "start")
+        #expect(carrier.pots()["dev-gone"] == gonePot, "the precondition: the record is in the image")
+        // Another device's record goes while this one's token runs out.
+        zone.version += 1
+        zone.records["dev-gone"] = nil
+        zone.deleted["dev-gone"] = zone.version
+        zone.expireTokenOnce = true
+        await carrier.refresh(by: "tick")
+        #expect(carrier.pots()["dev-gone"] == nil, "a deleted record stayed in the image for good")
+        #expect(carrier.pots()["dev-stays"] == stayingPot)
     }
 }
 #endif

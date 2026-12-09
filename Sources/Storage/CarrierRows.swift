@@ -79,6 +79,10 @@ final class CarrierRows<Value: Codable & Equatable & Sendable> {
     }
     private var onRead: [@MainActor () -> Void] = []
 
+    func whenRead(key: String, _ body: @escaping @MainActor () -> Void) {
+        whenRead(body)
+    }
+
     /// THE rule of a carrier over rows the start could not read. What it
     /// fetched against is unknown, not empty: `forget` drops its token or
     /// version now, so the next round fetches from the start, and `take`

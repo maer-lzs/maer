@@ -29,15 +29,26 @@ struct CloudKitPlaylistCarrierTests {
         let hold = ModifyHold()
         var saves: [[CloudPlaylistRecord]] = []
         var modifies = 0
+        var zoneEnsured = 0
+        var onAccount: (@MainActor () -> Void)?
+        var expireTokenOnce = false
 
-        func accountAvailable() async -> Bool { available }
-        func ensureZone() async throws {}
+        func accountAvailable() async -> Bool {
+            if let onAccount { onAccount() }
+            return available
+        }
+        func ensureZone() async throws { zoneEnsured += 1 }
         func ensureSubscription() async throws {}
         func changes(since token: Data?) async throws -> CloudZoneChanges<CloudPlaylistRecord> {
+            if expireTokenOnce, token != nil {
+                expireTokenOnce = false
+                throw CloudStandFailure.tokenExpired
+            }
             let since = token.flatMap { Int(String(decoding: $0, as: UTF8.self)) } ?? -1
             var out = CloudZoneChanges<CloudPlaylistRecord>()
             out.changed = records.values.filter { $0.version > since }.map(\.record)
-            out.deletedRecordNames = deleted.filter { $0.value > since }.map(\.key)
+            // A pull from the start names no deletions, as the zone does.
+            out.deletedRecordNames = token == nil ? [] : deleted.filter { $0.value > since }.map(\.key)
             out.token = Data(String(version).utf8)
             return out
         }
@@ -239,6 +250,40 @@ struct CloudKitPlaylistCarrierTests {
         #expect(sameSnapshot(back, snap))
         // And the door rows round-trip too.
         #expect(CloudKitPlaylistCarrier.records(of: CloudKitPlaylistCarrier.rows(of: records)) == records)
+    }
+
+    @Test("a stop during the account question ends the round: no zone, no write")
+    func aStopDuringTheAccountQuestionEndsTheRound() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let (carrier, _) = carrier(zone, defaults)
+        zone.onAccount = { carrier.stop() }
+        await carrier.refresh(by: "tick")
+        #expect(zone.zoneEnsured == 0, "the stopped carrier made its zone")
+        #expect(zone.modifies == 0, "the stopped carrier wrote")
+    }
+
+    @Test("a pull from the start after an expired token replaces the image: a record deleted meanwhile is gone")
+    func aPullFromTheStartReplacesTheImage() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let (carrier, _) = carrier(zone, defaults)
+        zone.foreignWrite(CloudPlaylistRecord(listId: "gone", payload: MaerPlaylistEntryWire.encode(entry("Gone", 1_700_000_100, ["sub:song:1"])),
+                                              t: 1_700_000_100, tombstone: false))
+        zone.foreignWrite(CloudPlaylistRecord(listId: "stays", payload: MaerPlaylistEntryWire.encode(entry("Stays", 1_700_000_100, ["sub:song:2"])),
+                                              t: 1_700_000_100, tombstone: false))
+        await carrier.refresh(by: "start")
+        #expect(carrier.held().lists["gone"] != nil, "the precondition: the record is in the image")
+        // Another device deletes it while this one's token runs out.
+        zone.version += 1
+        zone.records["gone"] = nil
+        zone.deleted["gone"] = zone.version
+        zone.expireTokenOnce = true
+        await carrier.refresh(by: "tick")
+        #expect(carrier.held().lists["gone"] == nil, "a deleted record stayed in the image for good")
+        #expect(carrier.held().lists["stays"]?.itemIds == ["sub:song:2"])
     }
 }
 #endif

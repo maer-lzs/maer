@@ -34,16 +34,26 @@ struct CloudKitChoiceCarrierTests {
         var goneOnce = false
         /// The token the last question for changes carried.
         var askedSince: [Data?] = []
+        var onAccount: (@MainActor () -> Void)?
+        var expireTokenOnce = false
 
-        func accountAvailable() async -> Bool { available }
+        func accountAvailable() async -> Bool {
+            if let onAccount { onAccount() }
+            return available
+        }
         func ensureZone() async throws { zoneEnsured += 1 }
         func ensureSubscription() async throws {}
         func changes(since token: Data?) async throws -> CloudZoneChanges<CloudChoiceRecord> {
             askedSince.append(token)
+            if expireTokenOnce, token != nil {
+                expireTokenOnce = false
+                throw CloudStandFailure.tokenExpired
+            }
             let since = token.flatMap { Int(String(decoding: $0, as: UTF8.self)) } ?? -1
             var out = CloudZoneChanges<CloudChoiceRecord>()
             out.changed = records.values.filter { $0.version > since }.map(\.record)
-            out.deletedRecordNames = deleted.filter { $0.value > since }.map(\.key)
+            // A pull from the start names no deletions, as the zone does.
+            out.deletedRecordNames = token == nil ? [] : deleted.filter { $0.value > since }.map(\.key)
             out.token = Data(String(version).utf8)
             return out
         }
@@ -429,6 +439,39 @@ struct CloudKitChoiceCarrierTests {
         #expect(zone.saves.count > saved, "what waited was not sent")
         #expect(zone.askedSince.dropFirst(askedBefore).contains { $0 == nil },
                 "after the zone was gone nothing asked from the start")
+    }
+
+    @Test("a stop during the account question ends the round: no zone, no write")
+    func aStopDuringTheAccountQuestionEndsTheRound() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let carrier = carrier(zone, defaults)
+        zone.onAccount = { carrier.stop() }
+        await carrier.refresh(by: "tick")
+        #expect(zone.zoneEnsured == 0, "the stopped carrier made its zone")
+        #expect(zone.modifies == 0, "the stopped carrier wrote")
+    }
+
+    @Test("a pull from the start after an expired token replaces the image: a record deleted meanwhile is gone")
+    func aPullFromTheStartReplacesTheImage() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let carrier = carrier(zone, defaults)
+        zone.foreignWrite(CloudChoiceRecord(key: "sort.books", payload: CloudChoicePayload.encode(.string("title")), t: 1000, tombstone: false))
+        zone.foreignWrite(CloudChoiceRecord(key: "sort.podcasts", payload: CloudChoicePayload.encode(.string("newest")), t: 1000, tombstone: false))
+        await carrier.refresh(by: "start")
+        #expect(entries(carrier.loadBlob())["sort.books"]?.value == .string("title"), "the precondition: the record is in the image")
+        // Another device deletes it while this one's token runs out.
+        zone.version += 1
+        let gone = CloudStandNaming.recordName(for: "sort.books")
+        zone.records[gone] = nil
+        zone.deleted[gone] = zone.version
+        zone.expireTokenOnce = true
+        await carrier.refresh(by: "tick")
+        #expect(entries(carrier.loadBlob())["sort.books"] == nil, "a deleted record stayed in the image for good")
+        #expect(entries(carrier.loadBlob())["sort.podcasts"]?.value == .string("newest"))
     }
 }
 #endif

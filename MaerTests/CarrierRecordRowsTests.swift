@@ -113,5 +113,47 @@ struct CarrierRecordRowsTests {
         #expect(try storedRows(path)[CarrierRecordRows.key(CloudKitChoiceCarrier.mirrorKey, "choice.old")] != nil, "a read row left with the write")
         carrier.stop()
     }
+
+    /// Unread rows, a write after they became readable, and the count of
+    /// what ran once they were read.
+    private func readLate(_ wait: (CarrierRecordRows, Ran) -> Void) async throws -> Int {
+        let ran = Ran()
+        let (defaults, suite, path) = try place()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: CarrierRecordRows.movedKey)
+        let database = try await unreadable(path)
+        let rows = CarrierRecordRows(database: database, defaults: defaults)
+        #expect(rows.unread, "the precondition: the start read failed")
+        wait(rows, ran)
+        let connection = try database.connection()
+        try await connection.execute("DROP TABLE carrier_record")
+        // Rows that were there all along: only rows read late are adopted.
+        let store = try await KeyedRowStore<[String]>(connection: connection, table: .carrierRecord)
+        let old = choiceRow("choice.old", "x", t: 100)
+        _ = try await store.apply(previous: [:], current: [CarrierRecordRows.key(CloudKitChoiceCarrier.mirrorKey, "choice.old"): old["choice.old"]!])
+        rows.setEntry(CloudKitChoiceCarrier.mirrorKey, "k", ["1", "0", "eA=="])
+        await rows.awaitPendingWrites()
+        #expect(!rows.unread, "the precondition: the rows are read")
+        return ran.count
+    }
+
+    @MainActor private final class Ran { var count = 0 }
+
+    @Test("three rounds over unread rows leave one waiting take, and it runs once")
+    func oneWaitingTakePerKey() async throws {
+        let ran = try await readLate { rows, ran in
+            for _ in 0..<3 { rows.forgetUntilRead({}, then: { ran.count += 1 }) }
+        }
+        #expect(ran == 1, "the take ran \(ran) times")
+    }
+
+    @Test("two waits under two keys both run")
+    func twoKeysBothRun() async throws {
+        let ran = try await readLate { rows, ran in
+            rows.whenRead(key: "a") { ran.count += 1 }
+            rows.whenRead(key: "b") { ran.count += 1 }
+        }
+        #expect(ran == 2)
+    }
 }
 #endif

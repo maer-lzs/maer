@@ -31,8 +31,14 @@ struct CloudKitStandCarrierTests {
         var refuseEveryModify: CloudStandFailure?
         var expireTokenOnce = false
         var modifies: [(save: [CloudStandRecord], delete: [String])] = []
+        /// Runs while the account is asked: the one window in which a stop
+        /// lands between the round's entry and its zone.
+        var onAccount: (@MainActor () -> Void)?
 
-        func accountAvailable() async -> Bool { available }
+        func accountAvailable() async -> Bool {
+            if let onAccount { await onAccount() }
+            return available
+        }
         func ensureZone() async throws { zoneEnsured += 1 }
         var subscriptions = 0
         var subscriptionFails = false
@@ -426,6 +432,18 @@ struct CloudKitStandCarrierTests {
         db.expireTokenOnce = true
         await carrier.refresh(by: "tick")
         #expect(carrier.stands()["rss:e"] == [3, 4])
+    }
+
+    @Test("a stop during the account question ends the round: no zone, no write")
+    func aStopDuringTheAccountQuestionEndsTheRound() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let db = FakeDatabase()
+        let (carrier, _) = carrier(database: db, defaults: defaults)
+        db.onAccount = { carrier.stop() }
+        await carrier.refresh(by: "tick")
+        #expect(db.zoneEnsured == 0, "the stopped carrier made its zone")
+        #expect(db.modifies.isEmpty, "the stopped carrier wrote")
     }
 
     @Test("a pull from the start after an expired token replaces the image: a record deleted meanwhile is gone")
