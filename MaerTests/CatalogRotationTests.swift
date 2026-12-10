@@ -173,9 +173,8 @@ struct CatalogRotationTests {
 
     @Test("Fence: no window is cut from a fixed number, but by the page of the day", .needsTheSources)
     func noWindowIsCutFromAFixedNumber() throws {
-        // Stocks held on the device count themselves; Jamendo is another
-        // service with a chosen window, its own row to measure.
-        let allowed: Set<String> = ["ordered.count", "JamendoClient.rotationWindow"]
+        // Stocks held on the device count themselves.
+        let allowed: Set<String> = ["ordered.count"]
         var offenders: [String] = []
         for file in ProjectFileIntegrityTests.sourceFiles() {
             let code = FetchAnswerTests.squeezed(try SourceTree.text(file))
