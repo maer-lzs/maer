@@ -121,11 +121,15 @@ struct CatalogRotationTests {
         #expect(!CatalogRotation.retriesFirst(page: 5, received: nil), "a failed answer counted as an empty page")
     }
 
-    @Test("Fence: the three rotating rows ask the rule", .needsTheSources)
+    @Test("Fence: the three rotating rows rotate per query in the client, which asks the rule", .needsTheSources)
     func theRotatingRowsAskTheRule() throws {
+        // The page of the day belongs to each query (one per language), so
+        // the fallback to page 1 is asked where the queries are made.
+        let client = try FetchAnswerTests.squeezedSource("Sources/Networking/FreeCatalogClients.swift")
+        #expect(client.contains("CatalogRotation.retriesFirst("), "a rotating query stands empty behind the end of its stock")
         let loader = try FetchAnswerTests.squeezedSource("Sources/ViewModels/CatalogSourceLoader.swift")
-        let asks = loader.components(separatedBy: "CatalogRotation.retriesFirst(").count - 1
-        #expect(asks == 3, "rotating rows that stand empty behind the end of their stock: \(3 - asks)")
+        let rotating = loader.components(separatedBy: ".rotating(").count - 1
+        #expect(rotating == 3, "rotating rows that do not rotate per query: \(3 - rotating)")
     }
 
     @Test("the window of a query is cut from the number its last answer named, else from the fixed one")
