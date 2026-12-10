@@ -296,5 +296,29 @@ struct ChapterModelTests {
         #expect(ChapterModel.selectorLabel(isMusic: false, isFallback: false)
                 == String(localized: "Chapters"))
     }
+
+    @Test("the duration of a book is the first that is one: the server's when finite and above 0, else the tracks'")
+    func theDurationIsTheFirstThatIsOne() {
+        let tracks = [track(0, 1800), track(1, 1800)]
+        func duration(_ media: Double?) -> Double {
+            ChapterModel.duration(of: LibraryItemMedia(metadata: nil, duration: media, chapters: nil, tracks: tracks),
+                                  ordered: tracks)
+        }
+        #expect(duration(0) == 3600, "a duration of 0 from the server hid the tracks' length")
+        #expect(duration(.nan) == 3600, "a duration that is no number hid the tracks' length")
+        #expect(duration(5000) == 5000, "a real duration from the server still wins")
+        #expect(duration(nil) == 3600)
+        let none = [track(0, 0)]
+        #expect(ChapterModel.duration(of: LibraryItemMedia(metadata: nil, duration: 0, chapters: nil, tracks: none),
+                                      ordered: none) == 0)
+    }
+
+    @Test("a chapter past the end of the tracks leaves even when the server says the book lasts 0")
+    func aChapterPastTheTracksLeavesAtDurationZero() {
+        let item = detail(chapters: [ch(0, 0, 1800), ch(1, 1800, 3600), ch(2, 5000, 5100)],
+                          tracks: [track(0, 3600)], duration: 0)
+        let chapters = ChapterModel.resolved(detail: item).chapters
+        #expect(!chapters.contains { $0.start == 5000 }, "a chapter after the end of the book stayed in the list")
+    }
 }
 #endif
