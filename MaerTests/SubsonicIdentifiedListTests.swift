@@ -79,12 +79,16 @@ struct SubsonicIdentifiedListTests {
 
     @Test("Fence: every list of Subsonic entries leaves out what has no id", .needsTheSources)
     func everyListIsIdentified() throws {
+        // The entries that carry an id; genres, folders, bookmarks and
+        // lyrics lines carry none and stay plain lists.
+        let kinds = "(Song|Album|Artist|Playlist)"
         let lines = try code("Sources/Models/SubsonicModels.swift").split(separator: "\n").map(String.init)
         let bare = lines.filter { line in
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             guard !trimmed.hasPrefix("//") else { return false }
-            let field = trimmed.range(of: #"^(let|var) \w+: \[Subsonic\w+\]\?"#, options: .regularExpression) != nil
-            return field || trimmed.contains("decodeIfPresent([Subsonic")
+            let field = trimmed.range(of: #"^(let|var) \w+: \[Subsonic\#(kinds)\]\?"#, options: .regularExpression) != nil
+            let decoded = trimmed.range(of: #"decodeIfPresent\(\[Subsonic\#(kinds)\]"#, options: .regularExpression) != nil
+            return field || decoded
         }
         #expect(bare.isEmpty, "a list that fails whole for one entry without an id: \(bare.count) places")
     }
