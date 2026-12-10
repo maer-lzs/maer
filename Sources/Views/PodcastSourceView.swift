@@ -289,8 +289,9 @@ struct PodcastSourceView: View {
         let host = PodcastIdentity.feedHost(url)
         guard !host.isEmpty else { return nil }
         return subs.shows.first {
+            // Only a sign-in read now is offered for reuse.
             PodcastIdentity.feedHost($0.feedURL) == host
-                && PodcastFeedAuth.hasCredentials(feedKey: PodcastIdentity.feedKey($0.feedURL))
+                && PodcastFeedAuth.signInHeld(feedKey: PodcastIdentity.feedKey($0.feedURL)) == true
         }
     }
 
@@ -998,7 +999,8 @@ struct PremiumFeedEditor: View {
                 }
                 .accessibilityIdentifier("premium-feed-save")
                 .disabled(user.isEmpty && password.isEmpty)
-                if PodcastFeedAuth.hasCredentials(feedKey: feedKey) {
+                // A sign-in that cannot be read now can still be removed.
+                if PodcastFeedAuth.signInHeld(feedKey: feedKey) != false {
                     Button("Remove Login", role: .destructive) {
                         PodcastFeedAuth.set(feedKey: feedKey, user: "", password: "")
                         dismiss()

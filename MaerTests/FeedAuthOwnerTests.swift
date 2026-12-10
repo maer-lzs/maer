@@ -453,5 +453,15 @@ struct FeedAuthOwnerTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         #expect(throws: (any Error).self) { _ = try shelf.rest([String: Double].self, of: "choices", owner: "anna") }
     }
+
+    @Test("a rest that was read and does not decode holds its owner and its error names the file")
+    func anUndecodableRestHoldsAndNamesItsFile() throws {
+        let (shelf, file, folder) = try shelfWithRest(Data("not json".utf8))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var said: String?
+        do { _ = try shelf.rest([String: Double].self, of: "choices", owner: "anna") } catch { said = String(describing: error) }
+        #expect(said?.contains("choices/anna.json") == true, "the hold does not name its file: \(said ?? "no error")")
+        #expect(FileManager.default.fileExists(atPath: file.path), "the undecodable rest left its place")
+    }
 }
 #endif

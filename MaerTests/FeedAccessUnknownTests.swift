@@ -36,7 +36,7 @@ struct FeedAccessUnknownTests {
         let key = "feed-\(UUID().uuidString)"
         PodcastFeedAuth.$reading.withValue(Self.keychain(key, .unreadable)) {
             #expect(PodcastFeedAuth.access(feedKey: key) == .unknown)
-            #expect(!PodcastFeedAuth.hasCredentials(feedKey: key), "an unreadable sign-in is no sign-in to show")
+            #expect(PodcastFeedAuth.signInHeld(feedKey: key) == nil, "an unreadable sign-in is neither yes nor no")
         }
         PodcastFeedAuth.$reading.withValue(Self.keychain(key, .value("anna\ngeheim"))) {
             #expect(PodcastFeedAuth.credentials(feedKey: key)?.user == "anna")
@@ -339,7 +339,7 @@ struct FeedAccessUnknownTests {
                 // A `??` after the call, not one inside its argument.
                 if line.contains(#/streamAuthHeaders\(forItemId:[^)]*\)\s*\?\?/#) { folds.append("\(file): \(line)") }
                 if file != "PodcastFeedAuth.swift",
-                   line.contains("PodcastFeedAuth.credentials(") || line.contains("PodcastFeedAuth.hasCredentials(") {
+                   line.contains("PodcastFeedAuth.credentials(") || line.contains("PodcastFeedAuth.signInHeld(") {
                     readers[file, default: 0] += 1
                 }
                 if line.contains("authHeader(feedKey:") || line.contains("authHeader(forItemId:") {
@@ -367,6 +367,13 @@ struct FeedAccessUnknownTests {
             #expect(PremiumFeedsSection.classLabel(url) == String(localized: "Login"),
                     "a feed whose sign-in is not readable now lost its class")
         }
+        // The rule as a table: nil is "cannot be read now", never no.
+        let reason = { (signIn: Bool?) in
+            FeedAdoptionPending.Reason.from(meaning: refused, tokenAddress: true, signIn: signIn)
+        }
+        #expect(reason(nil) == .signIn, "unknown was read as no sign-in")
+        #expect(reason(true) == .signIn)
+        #expect(reason(false) == .accessRefused)
         // No sign-in stored: as before.
         PodcastFeedAuth.$reading.withValue(Self.keychain(key, .missing)) {
             #expect(FeedAdoptionPending.Reason.from(meaning: refused, tokenAddress: true,

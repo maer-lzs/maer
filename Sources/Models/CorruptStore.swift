@@ -69,16 +69,18 @@ nonisolated enum CorruptStore {
     }
 
     /// The same for a store that lives in `UserDefaults` (no file to move.
-    /// The raw data is kept under `asideKey(key)`, so it is still recoverable).
+    /// The raw value is kept under `asideKey(key)`, so it is still
+    /// recoverable). Only nothing under the key is fresh: a value that is no
+    /// data at all is as unreadable as data that does not decode.
     static func load<T: Decodable>(_ type: T.Type, defaultsKey key: String,
                                    defaults: UserDefaults = .standard,
                                    label: String,
                                    log: Logger = Logger.library) -> Outcome<T> {
-        guard let data = defaults.data(forKey: key) else { return .fresh }
-        if let decoded = try? JSONDecoder().decode(type, from: data) {
+        guard let stored = defaults.object(forKey: key) else { return .fresh }
+        if let data = stored as? Data, let decoded = try? JSONDecoder().decode(type, from: data) {
             return .loaded(decoded)
         }
-        defaults.set(data, forKey: asideKey(key))
+        defaults.set(stored, forKey: asideKey(key))
         log.error("\(label, privacy: .public) undecodable — preserved under \(asideKey(key), privacy: .public), NOT overwritten")
         return .corrupt
     }

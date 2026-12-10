@@ -56,8 +56,10 @@ nonisolated enum FeedAdoptionPending {
             return reason == .signIn && tokenAddress && !hasCredentials ? .accessRefused : reason
         }
 
+        /// `signIn` nil is a sign-in that cannot be read now: it may be
+        /// there, so the refusal is not called the token's.
         static func from(meaning: StatusMeaning, tokenAddress: Bool, signIn: Bool?) -> Reason {
-            from(meaning: meaning, tokenAddress: tokenAddress, hasCredentials: signIn == true)
+            from(meaning: meaning, tokenAddress: tokenAddress, hasCredentials: signIn != false)
         }
     }
 

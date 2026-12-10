@@ -951,7 +951,7 @@ final class PodcastSubscriptions: ObservableObject {
                 reason = FeedAdoptionPending.Reason.from(
                     meaning: StatusMeaning.from(status: code),
                     tokenAddress: PodcastFeedAddress.isTokenFeedURL(url.absoluteString),
-                    hasCredentials: PodcastFeedAuth.hasCredentials(feedKey: PodcastIdentity.feedKey(url.absoluteString)))
+                    signIn: PodcastFeedAuth.signInHeld(feedKey: PodcastIdentity.feedKey(url.absoluteString)))
                 status = code
             case .failed(let why):
                 reason = why

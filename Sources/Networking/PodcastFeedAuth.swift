@@ -350,12 +350,16 @@ nonisolated enum PodcastFeedAuth {
         KeychainStore.delete(forKey: key(feedKey))
     }
 
-    static func hasCredentials(feedKey: String) -> Bool {
-        credentials(feedKey: feedKey) != nil
-    }
-
+    /// Whether a sign-in is stored for the feed: yes, no, or nil while it
+    /// cannot be read now (before the first unlock). The three answers of
+    /// `access(feedKey:)` for a caller that needs no password; each caller
+    /// says what it does with nil, none takes it for no.
     static func signInHeld(feedKey: String) -> Bool? {
-        hasCredentials(feedKey: feedKey)
+        switch access(feedKey: feedKey) {
+        case .present: return true
+        case .absent: return false
+        case .unknown: return nil
+        }
     }
 
     /// The stream and download headers of an `rss:<feedKey>:<guid>` item

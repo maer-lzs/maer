@@ -34,6 +34,14 @@ final class BookmarkQueue {
             case .create(_, _, _, let server), .delete(_, _, let server): return server
             }
         }
+
+        /// The same operation, named for `server`.
+        func under(_ server: String?) -> Operation {
+            switch self {
+            case .create(let id, let time, let title, _): return .create(itemId: id, time: time, title: title, server: server)
+            case .delete(let id, let time, _): return .delete(itemId: id, time: time, server: server)
+            }
+        }
     }
 
     /// The server signed in now, by its identity.
@@ -71,6 +79,8 @@ final class BookmarkQueue {
     }
 
     func enqueue(_ op: Operation) {
+        // An operation goes only to the server it was made under.
+        let op = op.server == nil ? op.under(currentServer()) : op
         var ops = pendingOps()
         // A bookmark created offline and deleted again offline cancels out.
         // Drop both ops instead of sending them.
@@ -125,6 +135,12 @@ final class BookmarkQueue {
             } else {
                 still.append(raw)
             }
+        }
+        // An operation stored before operations named their server belongs
+        // to the server it is first read under.
+        if let server = currentServer(), ops.contains(where: { $0.server == nil }) {
+            ops = ops.map { $0.server == nil ? $0.under(server) : $0 }
+            changed = true
         }
         if changed || still.count != remnants.count { save(ops) }
         if still.count != remnants.count {
@@ -205,7 +221,10 @@ final class BookmarkQueue {
         let keptBefore = refusedOps()
         let stillQueued = ops.filter { keptBefore.contains($0) }
 
-        for op in Self.toSend(pending: ops, refused: keptBefore) {
+        // Only what was made under the server signed in now goes to it; the
+        // operations of another server wait for theirs.
+        let server = currentServer()
+        for op in Self.toSend(pending: ops, refused: keptBefore) where op.server == server {
             guard !failedItemIds.contains(op.itemId) else { continue }
             do {
                 switch op {
@@ -397,8 +416,8 @@ final class BookmarkQueue {
         for op in sent {
             if let index = out.firstIndex(of: op) {
                 out.remove(at: index)
-            } else if case .create(let itemId, let time, _, _) = op {
-                out.append(.delete(itemId: itemId, time: time))
+            } else if case .create(let itemId, let time, _, let server) = op {
+                out.append(.delete(itemId: itemId, time: time, server: server))
             }
         }
         return out

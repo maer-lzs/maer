@@ -1611,10 +1611,18 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// a stand the failing write queues are one value. The tick records only
     /// every five seconds, so the local stand would otherwise lag behind the
     /// queued one, and the flush of the next start would write the older.
+    /// A paused title keeps the stamp of its pause, and a newer stand in
+    /// the stock (another device's, taken since) stays: an old position
+    /// never takes a fresh stamp over it (`AccountSwitchHold`).
     func recordHaltStand() {
-        let stampMs = ownStampMs(item?.id)
+        let stampMs = AccountSwitchHold.haltStampMs(isPlaying: isPlaying, ownStandMs: ownStandMs,
+                                                    freshMs: ownStampMs(item?.id))
         // No stand from estimated durations (`StandWrite`).
         if let id = item?.id, StandWrite.allowed(itemId: id, provider: provider) {
+            guard AccountSwitchHold.haltWrites(storedMs: ListeningStore.positions()[id]?[1], haltMs: stampMs) else {
+                Logger.player.notice("STAND halt not written: a newer stand of item=\(id, privacy: .private(mask: .hash)) stays")
+                return
+            }
             ListeningStore.record(id, position: currentTime, duration: duration,
                                   atMs: stampMs, epoch: standEpoch)
         } else if let id = item?.id {

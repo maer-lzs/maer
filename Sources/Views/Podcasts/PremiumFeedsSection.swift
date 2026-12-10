@@ -194,7 +194,8 @@ struct PremiumFeedsSection: View {
 
     /// One class label for management rows (moved here from the source page).
     static func classLabel(_ feedURL: String) -> String {
-        if PodcastFeedAuth.hasCredentials(feedKey: PodcastIdentity.feedKey(feedURL)) {
+        // A sign-in that cannot be read now is still the feed's class.
+        if PodcastFeedAuth.signInHeld(feedKey: PodcastIdentity.feedKey(feedURL)) != false {
             return String(localized: "Login")
         }
         if PodcastFeedAddress.isTokenFeedURL(feedURL) {

@@ -182,9 +182,24 @@ nonisolated struct RestingShelf: Sendable {
         directory.appendingPathComponent(family, isDirectory: true).appendingPathComponent("\(name).json")
     }
 
+    /// A file of the shelf that was read and does not decode. It holds its
+    /// owner until it reads again, as an unreadable one does; the error names
+    /// the file, so every line that says why a hand-over is held names it,
+    /// at every start until it reads again.
+    struct Undecodable: Error, CustomStringConvertible {
+        /// `<family>/<name>.json`, the names the shelf itself gives.
+        let file: String
+        var description: String { "the rest file \(file) does not decode" }
+    }
+
     private func read<Value: Decodable>(_ type: Value.Type, at url: URL) throws -> Value? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return try JSONDecoder().decode(type, from: Data(contentsOf: url))
+        let data = try Data(contentsOf: url)
+        do {
+            return try JSONDecoder().decode(type, from: data)
+        } catch {
+            throw Undecodable(file: url.deletingLastPathComponent().lastPathComponent + "/" + url.lastPathComponent)
+        }
     }
 
     private func write<Value: Encodable>(_ value: Value, at url: URL) throws {

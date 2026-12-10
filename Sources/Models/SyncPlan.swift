@@ -168,11 +168,18 @@ nonisolated enum AccountSwitchHold {
         roundBeganPending && roundWrote
     }
 
+    /// The stamp of a halt's stand. A running title stamps fresh: what it
+    /// played is new. A paused one keeps the stamp of its pause; stamped
+    /// fresh, its old position would outrank a newer stand another device
+    /// wrote since, and the pot would carry it to every device.
     static func haltStampMs(isPlaying: Bool, ownStandMs: Double?, freshMs: Double) -> Double {
-        freshMs
+        isPlaying ? freshMs : (ownStandMs ?? freshMs)
     }
 
+    /// Whether a halt writes its stand: never over a stand in the stock
+    /// that is newer than the halt's stamp.
     static func haltWrites(storedMs: Double?, haltMs: Double) -> Bool {
-        true
+        guard let storedMs else { return true }
+        return storedMs <= haltMs
     }
 }

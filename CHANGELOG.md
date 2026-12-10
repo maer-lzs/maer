@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Where you listened on another device stays.** Switching accounts on a
+device where a paused title had not reached the server yet could carry
+that older position over the newer one from your other device. A
+bookmark made offline goes only to the server you made it on, and a
+private feed whose login cannot be read before the first unlock keeps
+its label.
+
 **What you deleted on one device stays deleted after a long pause.** A
 playlist, a setting or a device's listening statistics removed on another
 device while this one had not synced through iCloud for a long time no
