@@ -83,4 +83,64 @@ struct CarPlayCostTests {
         #expect(code.contains(".dropFirst()"), "a new subscription fires at once beside the signal's own update")
     }
 }
+
+/// A measurement, not a change: what a rebuild of every tab computes from
+/// the rows the car shares with the app, at a large library (500 shows with
+/// 40 episodes each, 2,000 books; 22,000 titles). The car itself is not here
+/// (Xcode 27 shows no CarPlay in the simulator); the templates, the covers
+/// and the system's own drawing are not measured. The numbers stand in the
+/// test log (`CARPLAYMESS`); the case holds only that the measure ran.
+@MainActor
+@Suite(.serialized)
+struct CarPlayRebuildMeasureTests {
+    static let shows = 500
+    static let episodesPerShow = 40
+    static let books = 2_000
+
+    /// The median and the longest of ten calls, in milliseconds.
+    static func timed(_ body: (Int) -> Void) -> (median: Double, max: Double) {
+        var durations: [Double] = []
+        for round in 0..<10 {
+            let started = Date()
+            body(round)
+            durations.append(Date().timeIntervalSince(started) * 1000)
+        }
+        let sorted = durations.sorted()
+        return (sorted[sorted.count / 2], sorted.last ?? 0)
+    }
+
+    static func showSet(_ salt: Int) -> [PodcastShow] {
+        (0..<shows).map { show in
+            let feed = "https://feeds.example.org/\(salt)/\(show).xml"
+            let key = PodcastIdentity.feedKey(feed)
+            return PodcastShow(id: "feed:\(key)", title: "Show \(show)", author: nil, artworkURL: nil,
+                               description: nil, feedURL: feed,
+                               episodes: (0..<episodesPerShow).map { episode in
+                                   PodcastEpisode(guid: "rss:\(key):\(episode)", title: "Episode \(episode)",
+                                                  audioURL: "https://feeds.example.org/\(salt)/\(show)/\(episode).mp3",
+                                                  pubDate: Double(1_700_000_000 - episode * 86_400), duration: 1_800)
+                               })
+        }
+    }
+
+    @Test("Measurement: the shared rows a rebuild of every tab computes, at 22,000 titles")
+    func theRowsOfARebuild() {
+        let shows = Self.showSet(0)
+        let fresh = (0..<10).map { Self.showSet($0 + 1) }
+        let episodes = shows.flatMap(\.episodes).map { LibraryItem(id: $0.guid, media: nil, addedAt: nil) }
+        let books = (0..<Self.books).map { LibraryEntry(item: LibraryItem(id: "li_book-\($0)", media: nil, addedAt: nil), progress: nil) }
+        let newestBuilt = Self.timed { round in _ = PodcastSections.newestPerShow(shows: fresh[round], limit: 500) }
+        _ = SharedRows.newEpisodeIds(shows: shows, limit: 500)
+        let newestKept = Self.timed { _ in _ = SharedRows.newEpisodeIds(shows: shows, limit: 500) }
+        let continued = Self.timed { _ in
+            _ = SharedRows.continueStreams(books: books, episodes: episodes, hidden: [:], browsed: [])
+        }
+        for (name, time) in [("newestPerShow_built", newestBuilt), ("newEpisodeIds_kept", newestKept),
+                             ("continueStreams", continued)] {
+            print(String(format: "CARPLAYMESS shows=%d episodes=%d books=%d step=%@ ms_median=%.1f ms_max=%.1f",
+                         Self.shows, episodes.count, Self.books, name, time.median, time.max))
+        }
+        #expect(episodes.count == Self.shows * Self.episodesPerShow)
+    }
+}
 #endif
