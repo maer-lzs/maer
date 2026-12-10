@@ -153,5 +153,21 @@ struct ArtworkMemoTests {
         }
         #expect(offenders.isEmpty, "\(offenders)")
     }
+
+    @Test("the lever of derived stores clears the directory, every namespace in it")
+    func theLeverClearsEveryPrefix() throws {
+        let suite = "artwork-memo-lever-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let prefixes = ["feed|", "radio|", "rotation|"]
+        for prefix in prefixes {
+            Artwork.Memo.remember(prefix + "x", value: "1", until: nil, defaults: defaults)
+        }
+        let cleared = DerivedStores.clear(defaults: defaults)
+        let left = prefixes.filter { !Artwork.Memo.entries(prefix: $0, defaults: defaults).isEmpty }
+        #expect(left.isEmpty, "the lever left looked-up entries: \(left)")
+        let label = DerivedStores.all.first { $0.key == Artwork.Memo.key }?.label
+        #expect(label.map(cleared.contains) == true, "the lever does not name the directory it clears")
+    }
 }
 #endif
