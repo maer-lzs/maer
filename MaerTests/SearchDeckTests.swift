@@ -101,5 +101,41 @@ struct SearchDeckTests {
         #expect(deck.seriesGroups.isEmpty)
         #expect(deck.counts == SearchDeckCounts())
     }
+
+    /// The sections of sorted titles as the deck cuts them: a new section
+    /// wherever the letter changes.
+    private func sections(_ titles: [String]) -> [(letter: String, titles: [String])] {
+        let sorted = titles.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        var out: [(letter: String, titles: [String])] = []
+        for (title, letter) in zip(sorted, LetterSections.letters(of: sorted)) {
+            if let last = out.indices.last, out[last].letter == letter { out[last].titles.append(title) }
+            else { out.append((letter, [title])) }
+        }
+        return out
+    }
+
+    @Test("the letter sections follow the sort: no letter twice, a letter without its own form under its base")
+    func letterSectionsFollowTheSort() {
+        // Measured on the Mac with the deck's own calls: A, L and O stood
+        // twice, and ß opened a section of its own.
+        let titles = ["Oa", "Øb", "Oc", "Aa", "Æb", "Ac", "La", "Łb", "Lc", "Ölb", "Oz", "Œuvre", "Ostern",
+                      "ßa", "Sa", "Ärger", "Apfel", "Zebra", "Élan", "Echo", "1984", "¡Hola", "\"Quote\"", "Ωmega", "Alpha"]
+        let cut = sections(titles)
+        let letters = cut.map(\.letter)
+        #expect(Set(letters).count == letters.count, "a letter stands twice: \(letters)")
+        #expect(cut.first { $0.letter == "A" }?.titles.contains("Æb") == true, "Æb stands outside A")
+        #expect(cut.first { $0.letter == "S" }?.titles.contains("ßa") == true, "ßa stands outside S")
+        // Þ sorts behind Z and would read T: with a real T title, T would
+        // stand twice.
+        let thorn = sections(["Tango", "Zebra", "Þing"]).map(\.letter)
+        #expect(Set(thorn).count == thorn.count, "a letter stands twice: \(thorn)")
+        #expect(sections(["1984", "¡Hola", "Alpha"]).first?.letter == "#")
+    }
+
+    @Test("Fence: the deck cuts its sections by the rule", .needsTheSources)
+    func theDeckAsksTheRule() throws {
+        let deck = try FetchAnswerTests.squeezedSource("Sources/ViewModels/SearchDeck.swift")
+        #expect(deck.contains("LetterSections.letters(of:"), "the deck cuts its letters itself")
+    }
 }
 #endif
