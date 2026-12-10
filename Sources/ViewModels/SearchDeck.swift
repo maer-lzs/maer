@@ -45,16 +45,13 @@ nonisolated struct SearchDeck {
         deck.authorGroups = LibraryViewModel.groups(.authors, of: entries)
         deck.genreGroups = LibraryViewModel.groups(.genres, of: entries)
         deck.seriesGroups = LibraryViewModel.groups(.series, of: entries)
-        // Alphabetical, diacritic-folded; no letter start lands in "#".
+        // In the system's sort; the letters follow it, none twice
+        // (`LetterSections`), no letter start lands in "#".
         let sorted = entries.sorted {
             $0.item.title.localizedCaseInsensitiveCompare($1.item.title) == .orderedAscending
         }
         var sections: [SearchDeckLetterSection] = []
-        for entry in sorted {
-            let first = entry.item.title.first.map {
-                String($0).folding(options: .diacriticInsensitive, locale: nil).uppercased()
-            } ?? "#"
-            let letter = first.rangeOfCharacter(from: .letters) != nil ? first : "#"
+        for (entry, letter) in zip(sorted, LetterSections.letters(of: sorted.map(\.item.title))) {
             if let last = sections.indices.last, sections[last].letter == letter {
                 // In place: a copy of the section per entry was quadratic.
                 sections[last].entries.append(entry)

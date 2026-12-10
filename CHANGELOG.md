@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Each letter once in the search index.** Titles beginning with Æ, Ø,
+Ł or Œ now stand under A, O and L, and titles beginning with ß under S;
+before, these letters split their base letter into two sections, and
+the index named A, L and O twice.
+
 **Reloading catalog data clears looked-up images too.** The feed images
 and station logos the app looked up, and the title counts of the
 popular catalog rows, are cleared with the rest and looked up again
