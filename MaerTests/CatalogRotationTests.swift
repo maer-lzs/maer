@@ -112,5 +112,20 @@ struct CatalogRotationTests {
         #expect(out["b"]?.items.map(\.id) == ["y", "x"])
         #expect(out["b"]?.total == nil)
     }
+
+    @Test("a page behind the first that came back empty asks the first once; a failure is no empty page")
+    func anEmptyPageAsksTheFirst() {
+        #expect(CatalogRotation.retriesFirst(page: 5, received: 0), "the row of the day stood empty behind the end of its stock")
+        #expect(!CatalogRotation.retriesFirst(page: 1, received: 0))
+        #expect(!CatalogRotation.retriesFirst(page: 5, received: 12))
+        #expect(!CatalogRotation.retriesFirst(page: 5, received: nil), "a failed answer counted as an empty page")
+    }
+
+    @Test("Fence: the three rotating rows ask the rule", .needsTheSources)
+    func theRotatingRowsAskTheRule() throws {
+        let loader = try FetchAnswerTests.squeezedSource("Sources/ViewModels/CatalogSourceLoader.swift")
+        let asks = loader.components(separatedBy: "CatalogRotation.retriesFirst(").count - 1
+        #expect(asks == 3, "rotating rows that stand empty behind the end of their stock: \(3 - asks)")
+    }
 }
 #endif

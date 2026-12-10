@@ -61,6 +61,10 @@ nonisolated enum CatalogRotation {
         return 1 + ((dayIndex(on: date) &+ salt) % pages)
     }
 
+    static func retriesFirst(page: Int, received: Int?) -> Bool {
+        false
+    }
+
     /// A stable seed derived from the shelf name and independent of the
     /// source text. `hashValue` would be salted per process, making the
     /// mixture different on every launch, the same consideration as for the
