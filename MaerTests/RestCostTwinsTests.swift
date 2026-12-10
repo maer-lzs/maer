@@ -98,7 +98,7 @@ struct RestCostTwinsTests {
 
     // MARK: 50: no repeat on a repeat
 
-    @Test("point 50: a 503 the door already asked three times is not asked again above it; a dropped connection still is")
+    @Test("point 50: a 503 the door already asked three times is not asked again above it; a timeout neither")
     func noRepeatOnARepeat() async {
         var calls = 0
         _ = try? await withRetry(attempts: 3, backoff: [0, 0]) { () async throws -> Int in
@@ -111,7 +111,7 @@ struct RestCostTwinsTests {
             calls += 1
             throw URLError(.timedOut)
         }
-        #expect(calls == 3, "a transport failure is no longer asked again")
+        #expect(calls == 1, "the timeout was asked again above the door: \(calls) times, the door already asked it three times")
     }
 
     // MARK: 51: a deliberate question is not automatic
