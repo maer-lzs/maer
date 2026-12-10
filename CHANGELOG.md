@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Signing out of iCloud stops a sync that is still loading.** When you
+sign out or switch the iCloud account while Mär is reading changes
+from iCloud, it now stops after the page it is waiting for and does
+not save how far it got; before, it read on to the end and saved it.
+
 **Shuffling a small Jamendo genre plays something.** The random start
 stays within the tracks the genre holds once Jamendo has named their
 number; before, a genre with fewer than 600 tracks often drew past its

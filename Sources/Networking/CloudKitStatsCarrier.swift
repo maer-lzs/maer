@@ -275,6 +275,9 @@ final class CloudKitStatsCarrier: StatsCarrier {
                 note(error, by: caller)
                 return
             }
+            // A carrier stopped while the page was asked takes no page,
+            // asks no further one and stores no token.
+            guard !stopped else { return }
             for record in page.changed {
                 // The own record comes back too; the queued one, when
                 // there is one, is newer than anything the cloud sends.

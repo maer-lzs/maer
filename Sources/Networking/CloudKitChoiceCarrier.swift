@@ -347,6 +347,9 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
                 note(error, by: caller)
                 return
             }
+            // A carrier stopped while the page was asked takes no page,
+            // asks no further one and stores no token.
+            guard !stopped else { return }
             for record in page.changed {
                 mirror[record.key] = record
                 fromStart?[record.key] = record

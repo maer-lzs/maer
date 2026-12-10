@@ -276,6 +276,9 @@ final class CloudKitStandCarrier: StandCarrier {
                 note(error, by: caller)
                 return
             }
+            // A carrier stopped while the page was asked takes no page,
+            // asks no further one and stores no token.
+            guard !stopped else { return }
             for record in page.changed {
                 mirror[record.itemId] = record.entry
                 fromStart?[record.itemId] = record.entry
