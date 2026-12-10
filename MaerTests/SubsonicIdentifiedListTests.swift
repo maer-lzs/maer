@@ -77,20 +77,27 @@ struct SubsonicIdentifiedListTests {
         }
     }
 
+    @Test("a list in a synthesized answer keeps what has an id, as a hand-written one does")
+    func aSynthesizedListKeepsWhatHasAnId() throws {
+        let starred = try body(#""starred2":{"song":[{"title":"no id"},{"id":"s2"}],"album":[{"id":"al1"}]}"#).starred2
+        #expect(starred?.song?.map(\.id) == ["s2"])
+    }
+
     @Test("Fence: every list of Subsonic entries leaves out what has no id", .needsTheSources)
     func everyListIsIdentified() throws {
         // The entries that carry an id; genres, folders, bookmarks and
-        // lyrics lines carry none and stay plain lists.
-        let kinds = "(Song|Album|Artist|Playlist)"
-        let lines = try code("Sources/Models/SubsonicModels.swift").split(separator: "\n").map(String.init)
-        let bare = lines.filter { line in
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.hasPrefix("//") else { return false }
-            let field = trimmed.range(of: #"^(let|var) \w+: \[Subsonic\#(kinds)\]\?"#, options: .regularExpression) != nil
-            let decoded = trimmed.range(of: #"decodeIfPresent\(\[Subsonic\#(kinds)\]"#, options: .regularExpression) != nil
-            return field || decoded
+        // lyrics lines carry none and stay plain lists. Each of the four is
+        // a `SubsonicIdentified`, which routes every decode of its lists,
+        // and no hand-written decode goes around that.
+        let models = try code("Sources/Models/SubsonicModels.swift")
+        let unmarked = ["Song", "Album", "Artist", "Playlist"].filter {
+            !models.contains("nonisolated struct Subsonic\($0): SubsonicIdentified")
         }
-        #expect(bare.isEmpty, "a list that fails whole for one entry without an id: \(bare.count) places")
+        #expect(unmarked.isEmpty, "entries whose lists fail whole for one without an id: \(unmarked)")
+        let around = models.split(separator: "\n").filter {
+            $0.range(of: #"decodeIfPresent\(\[Subsonic(Song|Album|Artist|Playlist)\]"#, options: .regularExpression) != nil
+        }
+        #expect(around.isEmpty, "a hand-written decode around the rule: \(around.count) places")
     }
 
     // MARK: A list that lost an entry is not the whole list
