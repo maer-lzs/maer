@@ -127,5 +127,28 @@ struct CatalogRotationTests {
         let asks = loader.components(separatedBy: "CatalogRotation.retriesFirst(").count - 1
         #expect(asks == 3, "rotating rows that stand empty behind the end of their stock: \(3 - asks)")
     }
+
+    @Test("the window of a query is cut from the number its last answer named, else from the fixed one")
+    func theTotalIsTheRememberedOne() {
+        #expect(CatalogRotation.total(remembered: 600, fixed: 21_711) == 600,
+                "a language with a small stock rotated over pages it does not have")
+        #expect(CatalogRotation.total(remembered: nil, fixed: 21_711) == 21_711)
+        #expect(CatalogRotation.total(remembered: 0, fixed: 21_711) == 21_711)
+    }
+
+    @Test("only an answer that succeeded and named its number is remembered")
+    func onlyAnAnswerWithANumberIsRemembered() {
+        #expect(CatalogRotation.remembers(succeeded: true, total: 600), "the number an answer named was thrown away")
+        #expect(!CatalogRotation.remembers(succeeded: true, total: nil))
+        #expect(!CatalogRotation.remembers(succeeded: false, total: 600))
+    }
+
+    @Test("Fence: the rotating rows rotate by their query, the fixed number only as the fallback", .needsTheSources)
+    func theRowsRotateByTheirQuery() throws {
+        let code = try FetchAnswerTests.squeezedSource("Sources/ViewModels/CatalogSourceLoader.swift")
+            + (try FetchAnswerTests.squeezedSource("Sources/Networking/FreeCatalogClients.swift"))
+        #expect(code.range(of: #"CatalogRotation\.page\(total: \d"#, options: .regularExpression) == nil,
+                "a rotating row cuts its window from a fixed number")
+    }
 }
 #endif

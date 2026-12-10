@@ -70,6 +70,14 @@ nonisolated enum CatalogRotation {
         page > 1 && received == 0
     }
 
+    static func total(remembered: Int?, fixed: Int) -> Int {
+        fixed
+    }
+
+    static func remembers(succeeded: Bool, total: Int?) -> Bool {
+        false
+    }
+
     /// A stable seed derived from the shelf name and independent of the
     /// source text. `hashValue` would be salted per process, making the
     /// mixture different on every launch, the same consideration as for the
