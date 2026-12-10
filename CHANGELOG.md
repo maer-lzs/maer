@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**The popular rows of the free catalogs no longer stand empty.** Each
+day they show another page of their most popular titles; when a
+catalog has shrunk and that page lies past its end, the row now shows
+the first page instead of nothing.
+
 **What you queued comes first in the car's Up Next.** When the car
 allows fewer rows than are waiting, the titles you queued yourself fill
 the list first and the rest of what you started follows; before, each

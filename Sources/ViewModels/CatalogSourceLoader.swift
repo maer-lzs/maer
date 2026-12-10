@@ -122,8 +122,11 @@ enum CatalogSourceLoader {
                     return .librivoxNew(books, reason)
                 }
                 group.addTask {
-                    let (docs, reason) = await attempt {
+                    var (docs, reason) = await attempt {
                         try await archive.popularLibriVoxByLanguage(12, codes, 12, lvPage) }
+                    if CatalogRotation.retriesFirst(page: lvPage, received: docs?.count) {
+                        (docs, reason) = await attempt { try await archive.popularLibriVoxByLanguage(12, codes, 12, 1) }
+                    }
                     return .librivoxPopular(docs, reason)
                 }
             }
@@ -149,8 +152,11 @@ enum CatalogSourceLoader {
             }
             if archiveOn {
                 group.addTask {
-                    let (docs, reason) = await attempt {
+                    var (docs, reason) = await attempt {
                         try await archive.audiobooksOutsideLibriVox(12, codes, iaPage, false).docs }
+                    if CatalogRotation.retriesFirst(page: iaPage, received: docs?.count) {
+                        (docs, reason) = await attempt { try await archive.audiobooksOutsideLibriVox(12, codes, 1, false).docs }
+                    }
                     return .archiveBooks(docs, reason)
                 }
                 // The row used to exist only when English was among the
@@ -163,8 +169,11 @@ enum CatalogSourceLoader {
                 // is shown anyway rather than hidden; ordering may prefer
                 // a language, existence may not depend on it.
                 group.addTask {
-                    let (docs, reason) = await attempt {
+                    var (docs, reason) = await attempt {
                         try await archive.popularOldTimeRadio(12, otrPage) }
+                    if CatalogRotation.retriesFirst(page: otrPage, received: docs?.count) {
+                        (docs, reason) = await attempt { try await archive.popularOldTimeRadio(12, 1) }
+                    }
                     return .oldTimeRadio(docs, reason)
                 }
             }

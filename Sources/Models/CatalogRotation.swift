@@ -61,8 +61,13 @@ nonisolated enum CatalogRotation {
         return 1 + ((dayIndex(on: date) &+ salt) % pages)
     }
 
+    /// Whether a rotating row asks page 1 once more: its page of the day lay
+    /// behind the first and came back empty from an answer that succeeded
+    /// (`received` nil is a failure, no empty page). The stock had shrunk
+    /// below the number its window was cut from, and the row would stand
+    /// empty while the stock still holds titles.
     static func retriesFirst(page: Int, received: Int?) -> Bool {
-        false
+        page > 1 && received == 0
     }
 
     /// A stable seed derived from the shelf name and independent of the
