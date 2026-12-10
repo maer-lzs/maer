@@ -12,7 +12,10 @@ day they show another page of their most popular titles; when a
 catalog has shrunk and that page lies past its end, the row now shows
 the first page instead of nothing. The daily page is now worked out for
 each language from the number of titles the catalog names for it, so a
-language with few titles changes from day to day as well.
+language with few titles changes from day to day as well. The same now
+holds for the classical, netlabel and record rows and for the previews
+of the subject shelves, where a small shelf used to look past its end
+almost every day.
 
 **What you queued comes first in the car's Up Next.** When the car
 allows fewer rows than are waiting, the titles you queued yourself fill
