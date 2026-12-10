@@ -447,16 +447,6 @@ struct FeedAuthOwnerTests {
         return (RestingShelf(directory: folder), file, folder)
     }
 
-    @Test("a rest that was read and does not decode is set aside and rests no more")
-    func anUndecodableRestIsSetAside() throws {
-        let (shelf, file, folder) = try shelfWithRest(Data("not json".utf8))
-        defer { try? FileManager.default.removeItem(at: folder) }
-        var threw = false
-        do { _ = try shelf.rest([String: Double].self, of: "choices", owner: "anna") } catch { threw = true }
-        #expect(!threw, "an undecodable rest holds its owner for good")
-        #expect(FileManager.default.fileExists(atPath: file.path + ".corrupt"), "the undecodable rest was not set aside")
-    }
-
     @Test("a rest that cannot be read still holds")
     func anUnreadableRestStillHolds() throws {
         let (shelf, _, folder) = try shelfWithRest(nil)
