@@ -74,7 +74,7 @@ enum CatalogShuffle {
             sayFailure(missing, coordinator: coordinator, title: String(localized: "Music (Jamendo)"))
             return
         }
-        let offset = Int.random(in: 0..<600)
+        let offset = Int.random(in: offsetRange(remembered: JamendoClient.rememberedFullCount(tags: tags, filter: .none)))
         do {
             let tracks = try await JamendoClient.popularTracks(limit: batch, tags: tags, offset: offset)
             let items = tracks.compactMap { FreeCatalogProvider.shared.remember(track: $0) }
@@ -89,8 +89,15 @@ enum CatalogShuffle {
         }
     }
 
+    /// Where a Jamendo draw may start: within the first 600 tracks (Jamendo
+    /// has no random order, the top of its popularity is the usable field),
+    /// and within the tracks the query holds when its last answer named
+    /// fewer (`JamendoClient.rememberedFullCount`). Without a named number
+    /// as before. Pure.
     nonisolated static func offsetRange(remembered: Int?) -> Range<Int> {
-        0..<600
+        let field = 600
+        guard let remembered, remembered > 0 else { return 0..<field }
+        return 0..<max(1, min(field, remembered))
     }
 
     /// The sentence a Jamendo draw says when the build and the listener

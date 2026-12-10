@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Shuffling a small Jamendo genre plays something.** The random start
+stays within the tracks the genre holds once Jamendo has named their
+number; before, a genre with fewer than 600 tracks often drew past its
+end and played nothing.
+
 **Music lists no longer stop early or repeat an album.** When the server
 sends an album or song without an id on a page, the album grid and the
 song list now load on to the end; before, they stopped at that page,
