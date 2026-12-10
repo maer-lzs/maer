@@ -67,5 +67,22 @@ struct PodcastFeedAuthApplyTests {
                             writing: { _, _, _ in true })
         #expect(stamps(defaults)["feed-b"] == 1_700_000_000_000)
     }
+
+    @Test("a login put back after a failed add keeps its own moment, so a newer one of another device still wins")
+    func aLoginPutBackKeepsItsMoment() {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(["feed-c": 1_600_000_000_000.0], forKey: PodcastFeedAuth.stampsKey)
+        PodcastFeedAuth.putBack(feedKey: "feed-c", user: "u", password: "good", momentMs: 1_600_000_000_000,
+                                defaults: defaults, writing: { _, _, _ in true })
+        #expect(stamps(defaults)["feed-c"] == 1_600_000_000_000, "the login put back is stamped as written now")
+    }
+
+    @Test("Fence: the add button puts a login back with the moment it had", .needsTheSources)
+    func theButtonPutsBackWithTheMoment() throws {
+        let page = try FetchAnswerTests.squeezedSource("Sources/Views/PodcastSourceView.swift")
+        #expect(page.contains("PodcastFeedAuth.moment(feedKey: feedKey)") && page.contains("PodcastFeedAuth.putBack("),
+                "a login put back is stamped as written now")
+    }
 }
 #endif

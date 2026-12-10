@@ -116,6 +116,12 @@ nonisolated enum PodcastFeedAuth {
         stamp(feedKey: feedKey, at: now, defaults: defaults)
     }
 
+    static func putBack(feedKey: String, user: String, password: String, momentMs: Double?,
+                        defaults: UserDefaults,
+                        writing: (String, String, String) -> Bool = write) {
+        set(feedKey: feedKey, user: user, password: password, defaults: defaults, writing: writing)
+    }
+
     // MARK: - The whole class, for the carrier
 
     /// Where the moments live. Not a secret, so not in the keychain: a
