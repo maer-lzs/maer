@@ -93,9 +93,13 @@ nonisolated enum ChapterModel {
         }.map(\.element)
     }
 
-    /// A detail's duration: the one it names, else the sum of its tracks.
+    /// A detail's duration: the first that is one, finite and above 0. The
+    /// one it names, else the sum of its tracks, else 0 (none known, and
+    /// `validated` then checks nothing). A named 0 or a value that is no
+    /// number hid the tracks' length, and a chapter past the end stayed.
     static func duration(of media: LibraryItemMedia, ordered tracks: [ABSAudioTrack]) -> Double {
-        media.duration ?? tracks.reduce(0) { $0 + ($1.duration ?? 0) }
+        let summed = tracks.reduce(0) { $0 + ($1.duration ?? 0) }
+        return [media.duration, summed].lazy.compactMap { $0 }.first { $0.isFinite && $0 > 0 } ?? 0
     }
 
     /// The chapters the player uses for a detail, read the same way wherever

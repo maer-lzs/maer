@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**No chapters past the end of a book.** When a server reports a book's
+length as zero, the length of its files counts instead, so a chapter
+that starts after the book ends no longer shows in the chapter list.
+
 **Jellyfin too: one broken item no longer hides the rest.** An item the
 server sends without an id is left out and the album, playlist, search
 or audiobook library shows the others; before, the whole list failed to
