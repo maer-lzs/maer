@@ -286,6 +286,12 @@ struct SubsonicSourceView: View {
         }
     }
 
+    enum SignInChoice: Hashable, Sendable { case password, key }
+
+    nonisolated static func initialChoice(storedKey: String) -> SignInChoice { .password }
+
+    nonisolated static func fallbackNoteShown(choice: SignInChoice, passwordEmpty: Bool) -> Bool { false }
+
     /// Whether the form says the server's offer of key sign-in: offered,
     /// the key may travel there, and the person's key field is still empty.
     static func keyOfferShown(address: String, keyFilled: Bool) -> Bool {

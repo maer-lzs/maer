@@ -176,5 +176,35 @@ struct SubsonicKeyChoiceTests {
         }
         #expect(offenders.isEmpty, "key fields typed as passwords: \(offenders)")
     }
+
+    @Test("the page opens on the key when one is stored, on the password otherwise")
+    func theFirstChoiceFollowsTheStoredKey() {
+        #expect(SubsonicSourceView.initialChoice(storedKey: "") == .password)
+        #expect(SubsonicSourceView.initialChoice(storedKey: "schluessel-7") == .key, "a stored key opened on the password")
+    }
+
+    @Test("the sentence about the missing fallback stands only under the key with no password typed")
+    func theFallbackSentenceShowsOnlyWithoutAPassword() {
+        #expect(SubsonicSourceView.fallbackNoteShown(choice: .key, passwordEmpty: true), "no word that the fallback needs the password")
+        #expect(!SubsonicSourceView.fallbackNoteShown(choice: .key, passwordEmpty: false))
+        #expect(!SubsonicSourceView.fallbackNoteShown(choice: .password, passwordEmpty: true))
+    }
+
+    @Test("the sentence about the missing fallback is in the catalog in every language", .needsTheSources)
+    func theFallbackSentenceIsInTheCatalog() throws {
+        let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
+        let strings = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["strings"] as? [String: Any]
+        let entry = strings?["If the server offers no key, Mär needs the password."] as? [String: Any]
+        let languages = Set(((entry?["localizations"] as? [String: Any]) ?? [:]).keys)
+        #expect(languages == ["de", "es", "fr", "it"], "the sentence stands in English for: \(languages)")
+    }
+
+    @Test("the form shows the choice and one secret field at a time, never both", .needsTheSources)
+    func theFormShowsOneSecretField() throws {
+        let form = try FetchAnswerTests.squeezedSource("Sources/Views/SubsonicSourceView.swift")
+        let branches = "if signInChoice == .password { CredentialField.secret(\"Password\", text: $password, id: \"subsonic-password\") } "
+            + "else { CredentialField.secret(\"API key\", text: $apiKey, id: \"subsonic-api-key\", kind: .key) }"
+        #expect(form.contains(branches), "the password and the key stand on the page at once, and iOS lays its panel over them")
+    }
 }
 #endif
