@@ -1275,6 +1275,9 @@ nonisolated enum JamendoClient {
         if offset > 0 {
             items.append(URLQueryItem(name: "offset", value: String(offset)))
         }
+        // The answer names every track the query holds, for the window of
+        // the row (`CatalogRotation.capped`).
+        items.append(URLQueryItem(name: "fullcount", value: "true"))
         comp.setQuery(items)
         guard let url = comp.url else { return [] }
         let (data, http) = try await RequestRetryPolicy.fetch(URLRequest(url: url))
@@ -1288,7 +1291,28 @@ nonisolated enum JamendoClient {
             throw JamendoFailure(status: status, code: nil, message: nil,
                                  retryAfter: http?.value(forHTTPHeaderField: "Retry-After"))
         }
-        return try decodeTracks(data)
+        let tracks = try decodeTracks(data)
+        // Only the number is kept, never a track: Jamendo's tracks are asked
+        // anew. An answer that names no number leaves the kept one, and a
+        // failed answer threw before this line.
+        if let full = JamendoDecoder.decodeFullCount(data) {
+            Artwork.Memo.remember(fullCountKey(tags: alleTags, filter: filter), value: String(full), until: nil)
+        }
+        return tracks
+    }
+
+    /// Where the number of a popularity query is kept: its tags and filter,
+    /// without the key, the page or its size.
+    nonisolated static func fullCountKey(tags: [String], filter: JamendoFilter) -> String {
+        "rotation|jamendo:" + tags.joined(separator: " ") + "|"
+            + filter.queryItems.map { "\($0.name)=\($0.value ?? "")" }.joined(separator: "&")
+    }
+
+    /// The number the last answer of the query named, nil when none did.
+    static func rememberedFullCount(tags: [String], filter: JamendoFilter) -> Int? {
+        guard case .found(let text) = Artwork.Memo.remembered(fullCountKey(tags: tags + filter.extraTags, filter: filter))
+        else { return nil }
+        return Double(text).flatMap(WholeNumber.of)
     }
 
     /// The address that asks for one track by its Jamendo id, in the form of

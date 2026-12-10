@@ -102,8 +102,12 @@ nonisolated enum CatalogRotation {
         page(total: total(remembered: remembered, fixed: ask.fixedTotal), rowSize: rows, on: ask.day, salt: ask.salt)
     }
 
+    /// A window chosen for its quality (Jamendo's top tenth is the usable
+    /// field), cut down to the number the query's last answer named when
+    /// that holds fewer, never grown past it.
     static func capped(remembered: Int?, chosen: Int) -> Int {
-        chosen
+        guard let remembered, remembered > 0 else { return chosen }
+        return min(remembered, chosen)
     }
 }
 

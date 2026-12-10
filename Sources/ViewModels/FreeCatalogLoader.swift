@@ -274,8 +274,13 @@ enum FreeCatalogLoader {
                     // head is IDENTICAL across weekly, monthly and download
                     // sorting (measured), and the top ~600 tracks are the
                     // usable field.
-                    let jamendoPage = CatalogRotation.page(
-                        total: JamendoClient.rotationWindow, rowSize: 12, on: Date())
+                    // A query that holds fewer tracks than the window cuts it
+                    // to what it holds, never wider (`CatalogRotation.capped`).
+                    let window = CatalogRotation.capped(
+                        remembered: JamendoClient.rememberedFullCount(tags: [], filter: .none),
+                        chosen: JamendoClient.rotationWindow)
+                    let jamendoPage = CatalogRotation.dayPage(ask: .init(fixedTotal: window, day: Date()),
+                                                              remembered: nil, rows: 12)
                     let tracks = try await clients.jamendo.popularTracks(12, [], (jamendoPage - 1) * 12, .none)
                     Logger.library.notice("FREECAT jamendo loaded=\(tracks.count)")
                     rows.freeMusic = CatalogCoverRule.browsable(tracks.compactMap { provider.remember(track: $0) }, register: provider)

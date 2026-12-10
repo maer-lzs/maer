@@ -134,6 +134,9 @@ nonisolated enum JamendoDecoder {
             let status: String?
             let code: Int?
             let error_message: String?
+            /// Every track the query holds, named only when asked with
+            /// `fullcount=true`.
+            let results_fullcount: Int?
         }
         let headers: Headers?
         let results: [JamendoTrack]?
@@ -165,7 +168,10 @@ nonisolated enum JamendoDecoder {
         return envelope.results ?? []
     }
 
+    /// Every track the query holds, as the answer names it; nil when it does
+    /// not (asked without `fullcount`, or an answer that reads otherwise),
+    /// and then all stays as before.
     static func decodeFullCount(_ data: Data) -> Int? {
-        nil
+        (try? JSONDecoder().decode(TracksResponse.self, from: data))?.headers?.results_fullcount
     }
 }
