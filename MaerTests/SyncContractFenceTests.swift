@@ -138,6 +138,14 @@ struct SyncContractFenceTests {
     nonisolated static let vectorsDigest =
         "f33e06a31acb005ff39acea462a19fe02f3354a6da113abfa6febadd13d6f196"
 
+    /// The same for the hybrid vectors (`noise-nkhfs.json`), made by two
+    /// foreign implementations as well. The agreed digest lies beside them
+    /// in `noise-nkhfs.json.sha256`, read as the contract's is.
+    nonisolated static func hybridVectorsDigest(in noise: URL) throws -> String {
+        let line = try String(contentsOf: noise.appendingPathComponent("noise-nkhfs.json.sha256"), encoding: .utf8)
+        return String(line.prefix { !$0.isWhitespace })
+    }
+
     nonisolated static func digest(ofFileAt url: URL) throws -> String {
         try Data(contentsOf: url).sha256Hexed
     }
@@ -157,6 +165,14 @@ struct SyncContractFenceTests {
         #expect(try Self.digest(ofFileAt: here.appendingPathComponent("Fixtures/Noise/noise-nk.json"))
                 == Self.vectorsDigest,
                 "die veroeffentlichten Vektoren haben sich geaendert. Sie sind wortgetreu von zwei fremden Umsetzungen kopiert, eine Aenderung ist also entweder eine neue Herkunft in BEIDEN Repos oder ein Fehler")
+    }
+
+    @Test("the hybrid vectors are the agreed bytes", .needsTheTests)
+    func theHybridVectorsAreTheAgreedBytes() throws {
+        let noise = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/Noise")
+        #expect(try Self.digest(ofFileAt: noise.appendingPathComponent("noise-nkhfs.json"))
+                == (try Self.hybridVectorsDigest(in: noise)),
+                "die Hybrid-Vektoren haben sich geaendert. Sie sind wortgetreu von zwei fremden Umsetzungen kopiert, eine Aenderung ist also entweder eine neue Herkunft in BEIDEN Repos oder ein Fehler")
     }
 
     /// A shape with a reason, and the reason is the front server.
