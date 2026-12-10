@@ -94,7 +94,8 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
     nonisolated static let migratedKey = "cloudPlaylistMigrated"
     nonisolated static let subscribedKey = "cloudPlaylistSubscribed"
 
-    private let database: any CloudPlaylistDatabase
+    /// The zone's part: account, zone, push, token, the pages, the stop.
+    private let round: CloudZoneRound<CloudPlaylistRecord>
     private let fallback: KeyValuePlaylistCarrier
     private let defaults: UserDefaults
     private let carrierRows: CarrierRecordRows
@@ -105,29 +106,23 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
     private var mirror: [String: CloudPlaylistRecord]
     /// Records written here, not yet accepted by the cloud, by list id.
     private var queue: [String: CloudPlaylistRecord]
-    private var token: Data?
     private var migrated: Bool
-    private(set) var fellBack = false
-    private var zoneReady = false
-    private var refreshing = false
-    private var subscribed: Bool
+    var fellBack: Bool { round.fellBack }
+    private var stopped: Bool { round.stopped }
 
     init(database: any CloudPlaylistDatabase, fallback: KeyValuePlaylistCarrier,
          defaults: UserDefaults = AppStorageKeys.store, rows: CarrierRecordRows? = nil) {
-        self.database = database
+        let round = CloudZoneRound(database: database, defaults: defaults, tokenKey: Self.tokenKey,
+                                   subscribedKey: Self.subscribedKey, family: "PLAYLIST", fallbackName: "store")
+        self.round = round
         self.fallback = fallback
         self.defaults = defaults
         let rows = rows ?? CarrierRecordRows.matching(defaults)
         carrierRows = rows
         mirror = Self.records(of: rows.rows(Self.mirrorKey))
         queue = Self.records(of: rows.rows(Self.queueKey))
-        token = defaults.data(forKey: Self.tokenKey)
         migrated = defaults.bool(forKey: Self.migratedKey)
-        subscribed = defaults.bool(forKey: Self.subscribedKey)
-        rows.forgetUntilRead({
-            token = nil
-            defaults.removeObject(forKey: Self.tokenKey)
-        }, then: { [weak self] in self?.takeTheReadRows() })
+        rows.forgetUntilRead({ round.forgetToken() }, then: { [weak self] in self?.takeTheReadRows() })
     }
 
     /// The rows read after a start that could not read them, under what
@@ -176,53 +171,26 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
     /// No round, no send, no delivery from now on, the blob fallback
     /// included; a send that was queued before finds the carrier stopped.
     func stop() {
-        stopped = true
+        round.stop()
         onChange = nil
         fallback.stop()
         CarrierRefreshers.unregister(self)
     }
-    private var stopped = false
 
+    /// One round of the zone (`CloudZoneRound.run`), then the fold of the
+    /// blob once, the queue and the changes since the token.
     func refresh(by caller: String = #function) async {
         let signpost = PerfSignpost.syncRound(.playlists, .cloudKit)
         defer { signpost.end() }
-        guard !stopped, !fellBack, !refreshing else { return }
-        refreshing = true
-        defer { refreshing = false }
-        guard await database.accountAvailable() else {
-            fellBack = true
-            Logger.library.notice("PLAYLIST cloud unavailable reason=noAccount by=\(caller, privacy: .public); the key-value store carries on")
-            return
-        }
-        // A stop can land at every wait of the round: asked after each.
-        guard !stopped else { return }
-        if !zoneReady {
-            do {
-                try await database.ensureZone()
-                zoneReady = true
-            } catch {
-                note(error, by: caller)
-                return
-            }
-        }
-        guard !stopped else { return }
-        if !subscribed {
-            do {
-                try await database.ensureSubscription()
-                subscribed = true
-                defaults.set(true, forKey: Self.subscribedKey)
-                Logger.library.notice("PLAYLIST cloud push subscribed by=\(caller, privacy: .public)")
-            } catch {
-                Logger.library.notice("PLAYLIST cloud push subscribe failed reason=\(String(describing: error), privacy: .public); the poll carries on")
-            }
-        }
-        guard !stopped else { return }
-        if !migrated { await migrate(by: caller) }
-        guard !stopped else { return }
-        await flush(by: caller)
-        guard !stopped else { return }
-        await fetch(by: caller)
+        await round.run(by: caller, waiting: waiting, steps: [
+            { [weak self] in if let self, !self.migrated { await self.migrate(by: caller) } },
+            { [weak self] in await self?.flush(by: caller) },
+            { [weak self] in await self?.fetch(by: caller) },
+        ])
     }
+
+    /// What still waits to be sent, for the log line of a failure.
+    private var waiting: String { "queued=\(queue.count)" }
 
     // MARK: - The rounds
 
@@ -252,7 +220,7 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
     private let sends = SendChain()
 
     private func flushNow(by caller: String) async -> Int {
-        guard !stopped, !fellBack, zoneReady else { return 0 }
+        guard !stopped, !fellBack, round.zoneReady else { return 0 }
         var written = 0
         // The stop is asked on every batch: a carrier stopped while its
         // `modify` hung sent the next batch after it came back.
@@ -260,9 +228,9 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
             let batchIds = Array(queue.keys.prefix(CloudZoneLimits.batch))
             let records = batchIds.compactMap { queue[$0] }
             do {
-                try await database.modify(save: records, delete: [])
+                try await round.database.modify(save: records, delete: [])
             } catch {
-                note(error, by: caller)
+                round.note(error, by: caller, waiting: waiting)
                 persist()
                 return written
             }
@@ -285,30 +253,13 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
         var changed = 0
         var tombstones = 0
         var deleted = 0
-        var more = true
         // A pull from the start names no deletions: it builds the image anew
-        // and replaces the one held at its end, as the stand carrier does.
-        var fromStart: [String: CloudPlaylistRecord]? = token == nil ? [:] : nil
-        while more {
-            let page: CloudZoneChanges<CloudPlaylistRecord>
-            do {
-                page = try await database.changes(since: token)
-            } catch let failure as CloudStandFailure where failure == .tokenExpired {
-                token = nil
-                defaults.removeObject(forKey: Self.tokenKey)
-                fromStart = [:]
-                Logger.library.notice("PLAYLIST cloud token expired, fetching from the start by=\(caller, privacy: .public)")
-                continue
-            } catch {
-                note(error, by: caller)
-                return
-            }
-            // A carrier stopped while the page was asked takes no page,
-            // asks no further one and stores no token.
-            guard !stopped else { return }
+        // and replaces the one held at its end (`CloudZoneImage`).
+        var whole: [String: CloudPlaylistRecord] = [:]
+        let end = await round.pull(by: caller, waiting: waiting, restart: { whole = [:] }) { page in
             for record in page.changed {
                 mirror[record.listId] = record
-                fromStart?[record.listId] = record
+                whole[record.listId] = record
                 changed += 1
                 if record.tombstone { tombstones += 1 }
             }
@@ -317,14 +268,13 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
                 mirror[name] = nil
                 deleted += 1
             }
-            token = page.token
-            more = page.moreComing
         }
-        if var whole = fromStart {
+        guard case .whole(let fromStart) = end else { return }
+        if fromStart {
             // What this device still has to send keeps what the image held.
-            for key in queue.keys { whole[key] = mirror[key] }
-            deleted += mirror.keys.filter { whole[$0] == nil }.count
-            mirror = whole
+            let image = CloudZoneImage.rebuilt(whole: whole, held: mirror, pending: Set(queue.keys))
+            deleted += mirror.keys.filter { image[$0] == nil }.count
+            mirror = image
         }
         if !migrated, queue.isEmpty {
             migrated = true
@@ -333,24 +283,6 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
         persist()
         Logger.library.notice("PLAYLIST cloud fetch changed=\(changed) tombstones=\(tombstones) deleted=\(deleted) ms=\(Int(Date().timeIntervalSince(started) * 1000)) by=\(caller, privacy: .public)")
         if changed > 0 || deleted > 0 { onChange?() }
-    }
-
-    private func note(_ error: Error, by caller: String) {
-        // The person deleted the app's iCloud data: the zone, its changes and
-        // its subscription went with it. The next pass makes the zone again,
-        // asks from the start and sends what waits.
-        if let failure = error as? CloudStandFailure, failure == .zoneGone {
-            CloudZoneForgetting.forget(zoneReady: &zoneReady, token: &token, subscribed: &subscribed,
-                                       defaults: defaults, tokenKey: Self.tokenKey, subscribedKey: Self.subscribedKey,
-                                       family: "PLAYLIST", by: caller)
-            return
-        }
-        if let failure = error as? CloudStandFailure, failure == .noAccount {
-            fellBack = true
-            Logger.library.notice("PLAYLIST cloud unavailable reason=noAccount by=\(caller, privacy: .public); the key-value store carries on")
-            return
-        }
-        Logger.library.error("PLAYLIST cloud failed reason=\(String(describing: error), privacy: .public) by=\(caller, privacy: .public); queued=\(self.queue.count)")
     }
 
     /// Only the records that differ from the mirror go to the queue.
@@ -416,7 +348,7 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
     private func persist() {
         carrierRows.set(Self.mirrorKey, Self.rows(of: mirror))
         carrierRows.set(Self.queueKey, Self.rows(of: queue))
-        if let token { defaults.set(token, forKey: Self.tokenKey) }
+        round.saveToken()
     }
 
     nonisolated static func rows(of records: [String: CloudPlaylistRecord]) -> [String: [String]] {
