@@ -105,8 +105,12 @@ struct CoverMemoryTests {
             for match in code.matches(of: call) {
                 calls += 1
                 let image = match.output[1].substring ?? "", data = match.output[2].substring ?? ""
+                // The pair comes from the reduction: with a fallback
+                // (`= reduced ?? (…)`) or without one (`guard let … = reduced`).
                 let pair = try Regex(#"let \(\#(image), \#(data)\) = (\w+) \?\? \("#)
-                let sizedFrom = code.firstMatch(of: pair).flatMap { $0.output[1].substring }.map(String.init) ?? ""
+                let guarded = try Regex(#"guard let \(\#(image), \#(data)\) = (\w+)\b"#)
+                let sizedFrom = (code.firstMatch(of: pair) ?? code.firstMatch(of: guarded))
+                    .flatMap { $0.output[1].substring }.map(String.init) ?? ""
                 let sized = try Regex(#"\b\#(sizedFrom.isEmpty ? "-" : sizedFrom) = try await (Self|ImageCache)\.displaySized\("#)
                 if sizedFrom.isEmpty || !code.contains(sized) {
                     offenders.append("\(url.lastPathComponent): set(\(image), data: \(data)")

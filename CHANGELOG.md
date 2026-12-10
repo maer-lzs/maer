@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Covers no longer make scrolling stutter while they load.** A cover
+fresh from the network is made into a picture in the background; before,
+the first one took about 15 ms of the screen, and a cover that could not
+be shrunk was decoded whole while it was drawn, up to a tenth of a
+second.
+
 **Your Audiobookshelf library stays chosen.** When the server lists its
 libraries without the one you chose, for example while it is being
 rebuilt, the settings show the library that is loaded but keep your

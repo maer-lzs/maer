@@ -42,10 +42,11 @@ struct ArtworkDoorFenceTests {
     /// The homes and their stock on the day of the fence.
     // BESTAND OHNE EINZELGRUENDE: the three entries have the same reason, they ARE the
     // homes of the door. One sentence per line would be the same sentence three times.
-    // ImageCache 17: its three fetches take the bytes from `Artwork.bytes`, the
-    // one way a cover arrives, which also draws the drawn covers.
+    // ImageCache 15: its three fetches take the bytes from `Artwork.bytes`, the
+    // one way a cover arrives, which also draws the drawn covers; it makes a
+    // picture from them only off the main thread.
     nonisolated static let stock: [String: Int] = [
-        "ImageCache.swift": 17,
+        "ImageCache.swift": 15,
         "ImageProbe.swift": 5,
         "Artwork.swift": 3,
     ]

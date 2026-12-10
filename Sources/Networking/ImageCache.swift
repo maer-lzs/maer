@@ -734,8 +734,10 @@ final class ImageCache {
         let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let w = props?[kCGImagePropertyPixelWidth] as? CGFloat ?? 0
         let h = props?[kCGImagePropertyPixelHeight] as? CGFloat ?? 0
+        // A picture kept whole is decoded here, off the main thread: handed
+        // on undecoded, the view would decode it at its first draw.
         if max(w, h) <= maxPixelSize {
-            guard let image = UIImage(data: data) else { return nil }
+            guard let image = UIImage(data: data)?.preparingForDisplay() else { return nil }
             return (image, data)
         }
         let options: [CFString: Any] = [
@@ -743,8 +745,9 @@ final class ImageCache {
             kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
             kCGImageSourceCreateThumbnailWithTransform: true
         ]
+        // A cover ImageIO cannot reduce is shown whole, never left empty.
         guard reduces, let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-            guard let image = UIImage(data: data) else { return nil }
+            guard let image = UIImage(data: data)?.preparingForDisplay() else { return nil }
             return (image, data)
         }
         let image = UIImage(cgImage: cg)
@@ -840,6 +843,13 @@ final class ImageCache {
         }.value
     }
 
+    /// The size fetched bytes have as shown, from their header, off the main
+    /// actor: the first reading of a picture loads the decoders, about 15 ms
+    /// on an iPhone simulator. Nil when the bytes are no picture.
+    @concurrent nonisolated static func sourcePixels(_ data: Data) async -> CGSize? {
+        ImageProbe.pixels(in: data, oriented: true).map { CGSize(width: $0.width, height: $0.height) }
+    }
+
     /// The thumbnail of fetched bytes, the decode of a loaded cover, off
     /// the main actor the cache lives on.
     @concurrent nonisolated static func thumbnailOffMain(_ data: Data, maxPixelSize: CGFloat) async -> UIImage? {
@@ -881,18 +891,20 @@ final class ImageCache {
         guard await TileDwell.stood(TileDwell.cover) else { return nil }
         let startedAt = invalidationCount(for: url)
         guard let (fetched, response) = try? await Artwork.bytes(from: url),
-              let data = Artwork.accepted(data: fetched, response: response, url: url),
-              let full = UIImage(data: data) else {
+              let data = Artwork.accepted(data: fetched, response: response, url: url) else {
             // A failed load still shows a kept picture of an invalidated address.
             return await storedImage(for: url, maxPixelSize: target, allowKept: true)
         }
-        // Held and stored at display size like every fetched cover; the
-        // quality gate still judges the size that arrived.
-        let source = CGSize(width: full.size.width * full.scale, height: full.size.height * full.scale)
+        // Held and stored at display size like every fetched cover, made
+        // off the main thread; the quality gate still judges the size that
+        // arrived, read from the header there too.
         // A tile that left before its turn stores nothing.
         let reduced: (UIImage, Data)?
         do { reduced = try await Self.displaySized(data, maxPixelSize: displayPixelSize) } catch { return nil }
-        let (shown, kept) = reduced ?? (full, data)
+        guard let (shown, kept) = reduced, let source = await Self.sourcePixels(data) else {
+            // Bytes no decoder reads answer nothing, as a failed load.
+            return await storedImage(for: url, maxPixelSize: target, allowKept: true)
+        }
         set(shown, data: kept, for: url, startedAt: startedAt)
         let display = await Self.thumbnailOffMain(data, maxPixelSize: target) ?? shown
         return (display, source)
@@ -1696,12 +1708,12 @@ final class ImageCache {
         defer { inFlight.remove(name) }
         let startedAt = invalidationCount(for: url)
         guard let (fetched, response) = try? await Artwork.bytes(from: url),
-              let data = Artwork.accepted(data: fetched, response: response, url: url),
-              let image = UIImage(data: data) else { return }
-        // Held at display size like every fetched cover, never the original.
+              let data = Artwork.accepted(data: fetched, response: response, url: url) else { return }
+        // Held at display size like every fetched cover, never the original,
+        // made off the main thread.
         let reduced: (UIImage, Data)?
         do { reduced = try await Self.displaySized(data, maxPixelSize: maxPixelSize) } catch { return }
-        let (shown, kept) = reduced ?? (image, data)
+        guard let (shown, kept) = reduced else { return }
         set(shown, data: kept, for: url, startedAt: startedAt)
     }
 

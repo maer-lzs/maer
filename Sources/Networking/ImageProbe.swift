@@ -14,11 +14,16 @@ import CryptoKit
 nonisolated enum ImageProbe {
     /// Pixel size from the header alone, without decoding the bitmap.
     /// nil for anything that is not an image (HTML, JSON, an empty body).
-    static func pixels(in data: Data) -> (width: Int, height: Int)? {
+    /// `oriented`: as shown, width and height turned for a picture its
+    /// header turns a quarter (orientations 5 to 8), as UIKit reads it.
+    static func pixels(in data: Data, oriented: Bool = false) -> (width: Int, height: Int)? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = props[kCGImagePropertyPixelWidth] as? Int,
               let height = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        if oriented, let turn = props[kCGImagePropertyOrientation] as? Int, (5...8).contains(turn) {
+            return (height, width)
+        }
         return (width, height)
     }
 
