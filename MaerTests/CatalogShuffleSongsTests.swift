@@ -108,5 +108,19 @@ struct CatalogShuffleSongsTests {
         #expect(songs.contains("await ArchiveMusicLoader.albumSongs(albumId: $0)"),
                 "the songs come the one way of a catalogue album's songs")
     }
+
+    @Test("a Jamendo draw stays within the tracks its query holds; without a named number as before")
+    func theJamendoDrawStaysInsideItsStock() {
+        #expect(CatalogShuffle.offsetRange(remembered: 100) == 0..<100, "a tag of 100 tracks drew behind its end")
+        #expect(CatalogShuffle.offsetRange(remembered: nil) == 0..<600)
+        #expect(CatalogShuffle.offsetRange(remembered: 0) == 0..<600)
+    }
+
+    @Test("Fence: the Jamendo draw asks the rule with the number its query named", .needsTheSources)
+    func theJamendoDrawAsksTheRule() throws {
+        let shuffle = try FetchAnswerTests.squeezedSource("Sources/Providers/CatalogShuffle.swift")
+        #expect(shuffle.contains("Int.random(in: offsetRange(remembered: JamendoClient.rememberedFullCount("),
+                "the draw takes its offset from a fixed range")
+    }
 }
 #endif

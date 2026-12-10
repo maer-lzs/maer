@@ -89,6 +89,10 @@ enum CatalogShuffle {
         }
     }
 
+    nonisolated static func offsetRange(remembered: Int?) -> Range<Int> {
+        0..<600
+    }
+
     /// The sentence a Jamendo draw says when the build and the listener
     /// carry no client_id; nil when one is there.
     nonisolated static func jamendoMissing(clientId: String?) -> String? {
