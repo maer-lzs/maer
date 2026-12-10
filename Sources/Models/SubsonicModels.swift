@@ -270,8 +270,8 @@ extension KeyedDecodingContainer {
 
     /// A list of entries that carry an id, with how many left it; absent or
     /// null as no list.
-    nonisolated func identified<Element: SubsonicIdentified>(_ type: Element.Type,
-                                                            forKey key: Key) throws -> Identified<Element> {
+    nonisolated func identified<Element: IdentifiedEntry>(_ type: Element.Type,
+                                                         forKey key: Key) throws -> Identified<Element> {
         try decodeIfPresent(Identified<Element>.self, forKey: key) ?? Identified(items: nil)
     }
 
@@ -285,15 +285,25 @@ extension KeyedDecodingContainer {
 
 /// A Subsonic entry that carries an id; its lists leave out the entries
 /// without one (`Identified`). Songs, albums, artists, playlists.
-nonisolated protocol SubsonicIdentified: Decodable {}
+nonisolated protocol SubsonicIdentified: IdentifiedEntry {}
 
-/// A list of Subsonic entries that carry an id. An entry without a
+/// An entry of a server's list that carries an id under `idKey` (`id` for
+/// Subsonic, `Id` for Jellyfin); its lists go through `Identified`.
+nonisolated protocol IdentifiedEntry: Decodable {
+    static var idKey: String { get }
+}
+
+nonisolated extension IdentifiedEntry {
+    static var idKey: String { "id" }
+}
+
+/// A list of entries of a server that carry an id. An entry without a
 /// readable id leaves the list, and the rest stands: one such entry used to
 /// fail the whole answer, an album with all its songs. An entry WITH an id
 /// that does not decode still fails, as before. `dropped` counts the
 /// entries that left: a list that lost one is not the whole list, and
 /// nothing that removes by it may take it so.
-nonisolated struct Identified<Element: Decodable>: Decodable {
+nonisolated struct Identified<Element: IdentifiedEntry>: Decodable {
     let items: [Element]?
     /// How many entries left the list for want of an id.
     let dropped: Int
@@ -321,10 +331,15 @@ nonisolated struct Identified<Element: Decodable>: Decodable {
     /// decodes, with every failure it has.
     private struct Candidate: Decodable {
         let entry: Element?
-        private enum Key: String, CodingKey { case id }
+        private struct Key: CodingKey {
+            let stringValue: String
+            var intValue: Int? { nil }
+            init(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue: Int) { nil }
+        }
         init(from decoder: Decoder) throws {
             let keyed = try decoder.container(keyedBy: Key.self)
-            guard (try? keyed.lenientIDIfPresent(forKey: .id)) ?? nil != nil else {
+            guard (try? keyed.lenientIDIfPresent(forKey: Key(stringValue: Element.idKey))) ?? nil != nil else {
                 entry = nil
                 return
             }

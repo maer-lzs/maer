@@ -993,6 +993,23 @@ fuer `TotalRecordCount`; die naechste Seite beginnt, wo die letzte des Servers
 endete.
 Vorher galt ein Abruf mit Grenze 500 Dateien als alle Buecher. Zeuge
 `JellyfinAudiobookTests.theAudiobooksArePaged` (1200 Dateien, drei Buecher).
+**Ein Eintrag ohne Kennung laesst seine Liste stehen:** `JFItem` ist ein
+`IdentifiedEntry` (Schluessel `Id`), `JFItemsResult` liest `items` ueber
+`identified(_:forKey:)`, die eine Regel der Subsonic-Listen; ein Eintrag ohne
+lesbare Kennung verlaesst die Liste und wird gezaehlt (`itemsDropped`), einer
+MIT Kennung, der sonst nicht dekodiert, wirft weiter. Vorher warf ein Eintrag
+ohne `Id` das Album, die Playlist, die Suche, die Hoerbuecher einer Bibliothek.
+Eine Liste, die Eintraege verlor, ist kein ganzer Bestand: das Blaettern endet
+an der Zahl, die kam (`allPagesCounted`, `allPages` reicht an es weiter), und
+meldet `lost`; die Bibliothek nennt dann eine Summe ueber ihren Buechern
+(`JellyfinBookFold.listingTotal`, `JellyfinProvider.fetchLibraryItemsPage`),
+das Laden ist nicht ganz (`LibraryCompleteness`): kein Cache, kein Spotlight-
+Abgleich, keine Besitzer-Notiz. Ein gefaltetes Buch, dessen Ordner eine Datei
+ohne Kennung lieferte, wird nicht gezeigt (`JellyfinBookFold.mayShow`, der Satz
+eines Buchs, das nicht laedt), sonst verschoeben sich Spuren, Kapitel und
+Dauer unter einer gemerkten Position. Das Entfernen aus einer Playlist ist
+nicht betroffen (nach `PlaylistItemId`, `stillAt` je Position). Zeugen
+`JellyfinIdentifiedListTests`.
 
 **Abnahme GETRAGEN** (`4470b34`): Verbinden · Browsen (2 Eintraege, RunTimeTicks 1818959999 = 182 s) · Abspielen (`/Audio/{id}/stream?static=true`, HTTP 200, 3.985.158 Bytes, MPEG-Rahmen) · Hoerstand 900000000 geschrieben und identisch zurueckgelesen.
 

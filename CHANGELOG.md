@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Jellyfin too: one broken item no longer hides the rest.** An item the
+server sends without an id is left out and the album, playlist, search
+or audiobook library shows the others; before, the whole list failed to
+load. A library missing such items is not taken as complete, and an
+audiobook missing one of its files is not opened at a shifted place.
+
 **One broken song no longer hides a whole album.** When a Subsonic or
 Navidrome server sends a song, album, artist or playlist without an id,
 that one entry is left out and the rest shows; before, the whole album,

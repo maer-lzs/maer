@@ -214,11 +214,18 @@ nonisolated enum JellyfinBookFold {
         failed == 0 ? planned : nil
     }
 
+    /// The total a library names for its books. A listing that lost files
+    /// for want of an id names one more than it has: the server holds more
+    /// than came, so the load is not whole (`LibraryCompleteness`), keeps
+    /// no cache and judges no book gone.
     static func listingTotal(books: Int, lostFiles: Int) -> Int {
-        books
+        lostFiles > 0 ? books + 1 : books
     }
 
+    /// Whether a folded book may be shown from a listing of its folder: not
+    /// when a file of it came without an id. Its tracks, chapters and total
+    /// would shift, and a kept position would point at another place.
     static func mayShow(lostFiles: Int) -> Bool {
-        true
+        lostFiles == 0
     }
 }

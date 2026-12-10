@@ -56,16 +56,30 @@ nonisolated struct JFQuickConnectState: Decodable {
 }
 
 nonisolated struct JFItemsResult: Decodable {
+    /// The items that carry an id; one without leaves the list
+    /// (`Identified`), it used to fail the whole answer.
     let items: [JFItem]?
+    /// How many items left `items` for want of an id: a page that lost one
+    /// is no last page, and a listing that lost one is not whole.
+    let itemsDropped: Int
     /// How many items the whole listing holds, beyond this page.
     var totalRecordCount: Int? = nil
     enum CodingKeys: String, CodingKey {
         case items = "Items"
         case totalRecordCount = "TotalRecordCount"
     }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let list = try c.identified(JFItem.self, forKey: .items)
+        items = list.items
+        itemsDropped = list.dropped
+        totalRecordCount = try c.decodeIfPresent(Int.self, forKey: .totalRecordCount)
+    }
 }
 
-nonisolated struct JFItem: Decodable {
+nonisolated struct JFItem: IdentifiedEntry {
+    static var idKey: String { "Id" }
     let id: String
     let name: String?
     let type: String?             // "MusicAlbum" | "Audio" | "MusicArtist" | "Playlist" | "AudioBook"

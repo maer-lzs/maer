@@ -47,6 +47,11 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     /// carries `UserData` per file anyway, so the shelf gets its progress from
     /// the call it already made instead of one request per book.
     private var bookProgressByItemId: [String: BookProgress] = [:]
+    /// The total each library named on its last load
+    /// (`JellyfinBookFold.listingTotal`), for the pages after the first.
+    private var listingTotalByLibraryId: [String: Int] = [:]
+    /// How many files the last listing of each library lost for want of an id.
+    private var lostFilesByLibraryId: [String: Int] = [:]
     /// One library-list request in flight at a time. The gate that decides
     /// whether this source serves audiobooks is synchronous and reads what
     /// this leaves behind.
@@ -404,10 +409,28 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         return libraries
     }
 
+    /// The library as one page. A listing that lost files names a total
+    /// above its books (`JellyfinBookFold.listingTotal`); the pages after the
+    /// first are empty, so such a load stops short of it and is not whole.
+    func fetchLibraryItemsPage(libraryId: String, limit: Int, page: Int) async throws
+        -> (items: [LibraryItem], total: Int) {
+        guard page == 0 else { return ([], listingTotalByLibraryId[libraryId] ?? 0) }
+        let all = try await fetchLibraryItems(libraryId: libraryId)
+        let total = JellyfinBookFold.listingTotal(books: all.count, lostFiles: lostFilesByLibraryId[libraryId] ?? 0)
+        listingTotalByLibraryId[libraryId] = total
+        return (all, total)
+    }
+
     func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] {
         guard let client else { return [] }
+        lostFilesByLibraryId[libraryId] = 0
         if let viewId = Self.booksViewId(fromLibraryId: libraryId) {
-            let files = try await client.audioBooks(parentId: viewId)
+            let listing = try await client.audioBooks(parentId: viewId)
+            let files = listing.items
+            lostFilesByLibraryId[libraryId] = listing.lost
+            if listing.lost > 0 {
+                Logger.music.notice("JELLYFIN library listing lost \(listing.lost) files without an id: not whole")
+            }
             // A listing without folders is one the fold cannot see; said
             // out loud, because it would otherwise do nothing in silence.
             if JellyfinBookFold.isBlind(files) {
@@ -484,7 +507,15 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         guard let folder = try await client.item(id: folderId), folder.type == "Folder" else {
             throw JellyfinClient.JellyfinError.decoding
         }
-        let elements = JellyfinBookFold.ordered(try await client.audioBooks(parentId: folderId)
+        let listing = try await client.audioBooks(parentId: folderId)
+        // A file of the folder came without an id: the book is not shown,
+        // with the sentence of a book that does not load, rather than with
+        // its parts shifted under a kept position.
+        guard JellyfinBookFold.mayShow(lostFiles: listing.lost) else {
+            Logger.music.notice("JELLYFIN book not shown: \(listing.lost) files of its folder came without an id")
+            throw JellyfinClient.JellyfinError.decoding
+        }
+        let elements = JellyfinBookFold.ordered(listing.items
             .filter { JellyfinBookFold.albumHash($0.album ?? "") == albumHash })
         guard !elements.isEmpty else { throw JellyfinClient.JellyfinError.decoding }
         let (tracks, chapters, total) = Self.tracksAndChapters(from: elements)

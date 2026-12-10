@@ -478,28 +478,29 @@ final class JellyfinClient {
     /// file in a `books` library; the provider folds the files of one book
     /// into one, so a listing cut after one page would cut books and make
     /// a leftover file a book of its own.
-    func audioBooks(parentId: String, limit: Int = 500) async throws -> [JFItem] {
+    func audioBooks(parentId: String, limit: Int = 500) async throws -> (items: [JFItem], lost: Int) {
         let (_, uid) = try await ensureAuth()
-        return try await Self.allPages(limit: limit) { start, limit in
+        let listing = try await Self.allPagesCounted(limit: limit) { start, limit in
             let result = try await self.get("Users/\(uid)/Items",
                                             Self.audioBookListQuery(parentId: parentId, startIndex: start, limit: limit),
                                             as: JFItemsResult.self)
-            return (result.items ?? [], result.totalRecordCount)
+            return (result.items ?? [], result.totalRecordCount, result.itemsDropped)
         }
+        return (listing.items, listing.lost)
     }
 
     /// The most pages a listing is asked for: a server that answered full
     /// pages past this has not ended its listing, and a cut one is no whole.
     nonisolated static let mostPages = 1_000
 
-    nonisolated static func allPagesCounted(limit: Int,
-                                            page: (_ start: Int, _ limit: Int) async throws -> (items: [JFItem], total: Int?, dropped: Int))
-        async throws -> (items: [JFItem], whole: Bool) {
-        let items = try await allPages(limit: limit) { start, limit in
+    /// Every item of a listing, without a count of the items lost.
+    nonisolated static func allPages(limit: Int,
+                                     page: (_ start: Int, _ limit: Int) async throws -> (items: [JFItem], total: Int?))
+        async throws -> [JFItem] {
+        try await allPagesCounted(limit: limit) { start, limit in
             let next = try await page(start, limit)
-            return (next.items, next.total)
-        }
-        return (items, true)
+            return (next.items, next.total, 0)
+        }.items
     }
 
     /// Every item of a listing: pages asked from where the last ended, until
@@ -507,26 +508,35 @@ final class JellyfinClient {
     /// page that fails throws, so a listing cut in the middle never stands
     /// as the whole stock. A full page that brings no item not held already
     /// throws too: the server ignores where the page starts, and asking on
-    /// would only bring the same page again.
-    nonisolated static func allPages(limit: Int,
-                                     page: (_ start: Int, _ limit: Int) async throws -> (items: [JFItem], total: Int?))
-        async throws -> [JFItem] {
+    /// would only bring the same page again. A page ends the listing at the
+    /// number of items that CAME, those that left for want of an id
+    /// (`dropped`) counted with them; a listing that lost items is not
+    /// whole (`lost`).
+    nonisolated static func allPagesCounted(limit: Int,
+                                            page: (_ start: Int, _ limit: Int) async throws -> (items: [JFItem], total: Int?, dropped: Int))
+        async throws -> (items: [JFItem], whole: Bool, lost: Int) {
         // Each item once, in the order it came; the next page starts where
         // the server's last one ended, doubles counted there.
         var all: [JFItem] = []
         var held: Set<String> = []
         var asked = 0
+        var lost = 0
+        func listing() -> (items: [JFItem], whole: Bool, lost: Int) { (all, lost == 0, lost) }
         for _ in 0..<mostPages {
             let next = try await page(asked, limit)
-            asked += next.items.count
+            let came = next.items.count + next.dropped
+            asked += came
+            lost += next.dropped
             var fresh = 0
             for item in next.items where held.insert(item.id).inserted {
                 all.append(item)
                 fresh += 1
             }
-            if next.items.count < limit { return all }
-            if let total = next.total, held.count >= total { return all }
-            guard fresh > 0 else {
+            if came < limit { return listing() }
+            if let total = next.total, held.count + lost >= total { return listing() }
+            // A page whose items all left for want of an id moved on all the
+            // same; only a page that brought nothing at all stands still.
+            guard fresh > 0 || next.dropped > 0 else {
                 Logger.music.error("JELLYFIN listing stopped at \(held.count, privacy: .public): a full page brought nothing new, the server ignores StartIndex")
                 throw URLError(.cannotParseResponse)
             }
