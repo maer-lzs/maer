@@ -8,6 +8,13 @@ import Foundation
 import Testing
 @testable import Maer
 
+/// The suites of the one bookmark queue: they share its stored operations
+/// and its answer for the server, so every test runs after the other, also
+/// across the two suites.
+@Suite(.serialized)
+enum BookmarkQueueSuites {}
+
+extension BookmarkQueueSuites {
 /// Tests for the offline bookmark queue: cancelling of Create+Delete,
 /// optimistic view (cache + pending) and order preservation.
 /// Pure logic without network. Flush() is deliberately not tested here.
@@ -280,5 +287,6 @@ struct BookmarkQueueTests {
         await underServer("server-a") { await BookmarkQueue.shared.flush(provider: provider) }
         #expect(provider.created == [40])
     }
+}
 }
 #endif

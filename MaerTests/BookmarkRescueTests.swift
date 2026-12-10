@@ -11,6 +11,7 @@ import Testing
 /// An unreadable bookmark queue is rescued: every entry this build can read
 /// goes out, the unreadable ones stay on the device raw, each on its own,
 /// and are tried again on every read. The raw queue stays aside.
+extension BookmarkQueueSuites {
 @MainActor
 @Suite(.serialized)
 struct BookmarkRescueTests {
@@ -182,5 +183,6 @@ struct BookmarkRescueTests {
             #expect(queue.unreadableOps().count == 2)
         }
     }
+}
 }
 #endif
