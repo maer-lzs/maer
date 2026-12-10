@@ -319,6 +319,34 @@ struct RadioLogoRefusalTests {
         #expect(!broken.booked, "a server error leaves no negative memo")
     }
 
+    @Test("two tiles of one station that stand at once run one chain")
+    @MainActor func twoTilesOfOneStationRunOneChain() async {
+        let key = AppStorageKeys.radioLogoChainEnabled
+        let was = UserDefaults.standard.object(forKey: key)
+        UserDefaults.standard.set(true, forKey: key)
+        defer {
+            if let was { UserDefaults.standard.set(was, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        func service(_ host: Host) -> RadioLogoService {
+            RadioLogoService(wire: { await host.answer($0) }, suite: "radio-logo-twice-\(UUID().uuidString)")
+        }
+        // One tile alone: what one chain asks.
+        let alone = Host(status: 404)
+        let one = service(alone)
+        _ = await TileDwell.standing { await one.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil) }
+        let once = await alone.asked
+        #expect(once > 0, "the precondition: the chain asks the host")
+        // Two tiles of the same station, standing at the same time.
+        let both = Host(status: 404)
+        let shared = service(both)
+        async let first = TileDwell.standing { await shared.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil) }
+        async let second = TileDwell.standing { await shared.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil) }
+        _ = await (first, second)
+        let asked = await both.asked
+        #expect(asked == once, "two tiles ran two chains: \(asked) questions, one chain asks \(once)")
+    }
+
     @Test("the root of the host is the address without a path, a page at the root has none")
     func theRootOfTheHost() {
         let deep = URL(string: "https://www.radio.test/webradio/deutschrap?x=1#top")!

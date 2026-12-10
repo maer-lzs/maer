@@ -56,5 +56,24 @@ struct RequestRetryPolicyTests {
         #expect(RequestRetryPolicy.subsonicDecision(apiCode: 70, attempt: 0) == .fail)
         #expect(RequestRetryPolicy.subsonicDecision(apiCode: 0, attempt: 0) == .fail)
     }
+
+    @Test("the outer retry repeats nothing the door already repeats")
+    func theOuterRetryRepeatsNothingTheDoorRepeats() {
+        for code in [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorCannotConnectToHost] {
+            let error = NSError(domain: NSURLErrorDomain, code: code)
+            #expect(!outerRetries(error), "a request the door tried three times goes three times again: \(code)")
+        }
+        #expect(!outerRetries(NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)),
+                "offline is final, as before")
+        #expect(!outerRetries(APIError.http(503, "")), "a status the door repeats, as before")
+    }
+
+    @Test("Fence: the outer retry asks the door's rule, so the two lists cannot part", .needsTheSources)
+    func theOuterRetryAsksTheDoor() throws {
+        let code = try FetchAnswerTests.squeezedSource("Sources/Networking/Retry.swift")
+        let start = try #require(code.range(of: "func outerRetries("))
+        #expect(code[start.upperBound...].prefix(400).contains("RequestRetryPolicy.decide("),
+                "the outer retry keeps a list of its own")
+    }
 }
 #endif

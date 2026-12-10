@@ -162,5 +162,40 @@ struct CoalescedFlightsTests {
         #expect(text.components(separatedBy: "try await fetchMetadata(").count - 1 == 2,
                 "ein dritter Aufruf der einen Abfrage laeuft am Flug vorbei")
     }
+
+    /// What the work of a flight saw of its caller's task values.
+    actor Seen {
+        var stay: Bool?
+        var automatic: Bool?
+        func note(stay: Bool, automatic: Bool) { self.stay = stay; self.automatic = automatic }
+    }
+
+    @Test("two callers: the shared flight carries no value of its first caller's task but its occasion, and each gets the answer")
+    func theFlightCarriesNoValueOfItsFirstCaller() async throws {
+        let flights = CoalescedFlights<Int>(capacity: .none)
+        let stand = Stand()
+        let seen = Seen()
+        let work: @Sendable () async throws -> (Int, Int) = {
+            await seen.note(stay: TileDwell.stay != nil, automatic: LookupOccasion.isAutomatic)
+            await stand.work()
+            return (5, 1)
+        }
+        // The first caller is a tile with its stay, asking automatically.
+        let first = Task {
+            try await LookupOccasion.$isAutomatic.withValue(true) {
+                try await TileDwell.$stay.withValue(TileDwell.Stay(began: .now)) {
+                    try await flights.value(for: "k", work: work)
+                }
+            }
+        }
+        await Self.settle()
+        let second = Task { try await flights.value(for: "k", work: work) }
+        await Self.settle()
+        await stand.open()
+        #expect(try await first.value == 5)
+        #expect(try await second.value == 5)
+        #expect(await seen.stay == false, "the flight ran under the stay of its first tile")
+        #expect(await seen.automatic == true, "the flight lost its occasion")
+    }
 }
 #endif
