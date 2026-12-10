@@ -36,16 +36,18 @@ nonisolated enum AskedStill {
 
 /// The library a page keeps after the server listed its libraries. Pure.
 nonisolated enum LibraryChoice {
-    /// An empty answer is no proof that the chosen library is gone: the
-    /// choice stays. A list without it takes its first.
+    /// The choice a page stores: a stored one stays, also when the list
+    /// lacks it, since a library missing for a while (rights, a server
+    /// being rebuilt) is no wish to choose another; only no choice takes
+    /// the first.
     static func kept(selected: String, answer: [String]) -> String {
-        guard !answer.isEmpty else { return selected }
-        if selected.isEmpty || !answer.contains(selected) { return answer[0] }
-        return selected
+        selected.isEmpty ? (answer.first ?? selected) : selected
     }
 
+    /// The library a page shows: the stored one when the list has it, else
+    /// the first, as the load takes it (`LibraryViewModel.resolveAndLoad`).
     static func shown(selected: String, answer: [String]) -> String {
-        selected
+        answer.contains(selected) ? selected : (answer.first ?? selected)
     }
 }
 

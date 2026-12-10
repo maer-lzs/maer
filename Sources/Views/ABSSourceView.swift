@@ -96,7 +96,10 @@ struct ABSSourceView: View {
 
                 if availableLibraries.count > 1 {
                     Section("Library") {
-                        Picker(selection: $selectedLibraryId) {
+                        // Shows what the load takes; writes only a pick.
+                        Picker(selection: Binding(
+                            get: { LibraryChoice.shown(selected: selectedLibraryId, answer: availableLibraries.map(\.id)) },
+                            set: { selectedLibraryId = $0 })) {
                             ForEach(availableLibraries) { library in
                                 Text(library.name).tag(library.id)
                             }

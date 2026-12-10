@@ -639,15 +639,36 @@ struct PodcastSourceView: View {
                     // empty fields and none → store nothing (`FeedLoginOnAdd`).
                     let provider = providerLoginSource
                         .flatMap { PodcastFeedAuth.credentials(feedKey: PodcastIdentity.feedKey($0.feedURL)) }
+                    let feedKey = PodcastIdentity.feedKey(url)
+                    let before = PodcastFeedAuth.access(feedKey: feedKey)
+                    var wrote = false
                     if let login = FeedLoginOnAdd.toStore(user: feedUser.trimmingCharacters(in: .whitespaces),
                                                           password: feedPassword, providerLogin: provider,
                                                           typed: { (user: $0, password: $1) }) {
-                        PodcastFeedAuth.set(feedKey: PodcastIdentity.feedKey(url),
+                        PodcastFeedAuth.set(feedKey: feedKey,
                                             user: login.user,
                                             password: login.password)
+                        wrote = true
+                    }
+                    let undo: FeedLoginOnAdd.Undo<(user: String, password: String)>
+                    if case .present(let user, let password) = before {
+                        undo = FeedLoginOnAdd.undo(before: (user, password), beforeRead: true, wrote: wrote)
+                    } else {
+                        undo = FeedLoginOnAdd.undo(before: nil, beforeRead: before != .unknown, wrote: wrote)
                     }
                     Task {
                         let ok = await performSubscribe(feedURL: url)
+                        if !ok {
+                            // A failed add takes its login back: the one that
+                            // stood before returns, a new one goes.
+                            switch undo {
+                            case .nothing: break
+                            case .putBack(let login):
+                                PodcastFeedAuth.set(feedKey: feedKey, user: login.user, password: login.password)
+                            case .remove:
+                                PodcastFeedAuth.set(feedKey: feedKey, user: "", password: "")
+                            }
+                        }
                         if ok {
                             feedURL = ""; feedUser = ""; feedPassword = ""; showAddByURL = false
                         } else if subscribeError == nil {

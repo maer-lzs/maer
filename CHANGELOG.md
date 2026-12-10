@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Your Audiobookshelf library stays chosen.** When the server lists its
+libraries without the one you chose, for example while it is being
+rebuilt, the settings show the library that is loaded but keep your
+choice for when it is back; only picking another changes it. Adding a
+private feed that fails no longer keeps the sign-in you typed: a
+sign-in that was stored for the feed before comes back.
+
 **Fewer repeated requests on a bad connection.** A request that times out
 or loses its connection is tried three times, no longer up to nine,
 when the library loads. Two tiles of the same radio station look up its
