@@ -119,8 +119,13 @@ struct CarPlayLayoutTests {
     @Test("a late answer shows only while the screen and the sort it was asked under still stand")
     func aLateAnswerShowsNoOlderView() {
         typealias Ask = CarPlayRebuild.LateAsk
-        let page = ObjectIdentifier(NSObject())
-        let other = ObjectIdentifier(NSObject())
+        // Both screens live through the case: a freed object's identity can
+        // be the next object's.
+        let pageScreen = NSObject()
+        let otherScreen = NSObject()
+        defer { withExtendedLifetime((pageScreen, otherScreen)) {} }
+        let page = ObjectIdentifier(pageScreen)
+        let other = ObjectIdentifier(otherScreen)
         let asked = Ask(top: page, sort: "Titel", ascending: true)
         #expect(CarPlayRebuild.lateAnswerShows(asked: asked, now: asked))
         #expect(!CarPlayRebuild.lateAnswerShows(asked: asked, now: Ask(top: other, sort: "Titel", ascending: true)),
