@@ -21,7 +21,7 @@ enum ArchiveMusicLoader {
     static func areaPage(_ area: ArchiveMusicArea, rows: Int, page: Int,
                          using clients: CatalogClients = .live) async -> Outcome {
         do {
-            let docs = try await clients.archive.popularMusic(area, rows, page)
+            let docs = try await clients.archive.popularMusic(area, rows, .page(page))
             Logger.library.notice("FREECAT \(area.key, privacy: .public) page=\(page) loaded=\(docs.count)")
             return .loaded(items: register(docs), fetched: docs.count)
         } catch {

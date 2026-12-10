@@ -566,9 +566,8 @@ struct ShellacShelvesPage: View {
             do {
                 // A day page of its own per surface, so the popular row does
                 // not begin identically to a shelf.
-                let page = CatalogRotation.page(total: shelf.measuredTotal, rowSize: 12,
-                                                on: Date(),
-                                                salt: CatalogRotation.salt(forShelf: shelf.key))
+                let page = CatalogPage.rotating(.init(fixedTotal: shelf.measuredTotal, day: Date(),
+                                                      salt: CatalogRotation.salt(forShelf: shelf.key)))
                 // Ten areas in series, once per visit. Through the day store
                 // it is ten per day, and the series needs no cap.
                 let docs = try await CatalogShelfSource.areaPopular(

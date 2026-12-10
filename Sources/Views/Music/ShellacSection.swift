@@ -98,8 +98,7 @@ struct ShellacSection: View {
         let area = ArchiveMusicCatalog.shellacAll
         // Same daily rotation as the other popularity rows: the all-time
         // ranking would otherwise never change.
-        let page = CatalogRotation.page(total: area.measuredTotal, rowSize: 12,
-                                        on: Date(), salt: rowSalt)
+        let page = CatalogPage.rotating(.init(fixedTotal: area.measuredTotal, day: Date(), salt: rowSalt))
         do {
             let docs = try await CatalogShelfSource.areaPopular(
                 area: area, rows: 12, page: page, slot: rowSlot,

@@ -95,8 +95,11 @@ nonisolated enum CatalogRotation {
         var salt: Int = 0
     }
 
+    /// The page of the day of a rotating query: its window from the number
+    /// its last answer named, else the measured one (`total`), at the place
+    /// its shelf's salt sends it to.
     static func dayPage(ask: Ask, remembered: Int?, rows: Int) -> Int {
-        page(total: ask.fixedTotal, rowSize: rows, on: ask.day)
+        page(total: total(remembered: remembered, fixed: ask.fixedTotal), rowSize: rows, on: ask.day, salt: ask.salt)
     }
 }
 

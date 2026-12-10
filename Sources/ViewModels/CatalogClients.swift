@@ -16,7 +16,7 @@ nonisolated struct ArchiveSeam: Sendable {
     var audiobooksOutsideLibriVox: @Sendable (_ rows: Int, _ languageCodes: [String], _ page: CatalogPage,
                                               _ unfiltered: Bool) async throws -> (docs: [ArchivePopularDoc], unfiltered: Bool)
     var popularOldTimeRadio: @Sendable (_ rows: Int, _ page: CatalogPage) async throws -> [ArchivePopularDoc]
-    var popularMusic: @Sendable (_ area: ArchiveMusicArea, _ rows: Int, _ page: Int) async throws -> [ArchivePopularDoc]
+    var popularMusic: @Sendable (_ area: ArchiveMusicArea, _ rows: Int, _ page: CatalogPage) async throws -> [ArchivePopularDoc]
     var popularArchiveMusic: @Sendable (_ query: String, _ rows: Int, _ page: Int) async throws -> [ArchivePopularDoc]
     var metadataOnly: @Sendable (_ identifier: String) async throws -> ArchiveOrgClient.MetadataResponse.Meta?
     var liveness: @Sendable (_ identifier: String) async -> DeadCatalogItems.Liveness

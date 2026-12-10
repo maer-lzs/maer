@@ -188,8 +188,9 @@ enum FreeCatalogLoader {
             // Daily rotation: the row shows a DIFFERENT page of the
             // popularity window today than yesterday, because the
             // all-time ranking never changes on its own.
-            let page = CatalogRotation.page(
-                total: ArchiveMusicCatalog.classical.measuredTotal, rowSize: 12, on: Date())
+            // The page of the day, worked out per query from the number its
+            // last answer named; the measured number is the fallback.
+            let page = CatalogPage.rotating(.init(fixedTotal: ArchiveMusicCatalog.classical.measuredTotal, day: Date()))
             let docs = try await clients.archive.popularMusic(ArchiveMusicCatalog.classical, 12, page)
             Logger.library.notice("FREECAT classical-teaser loaded=\(docs.count)")
             rows.classical = await Self.picks(docs, cap: RowPreview.limit, provider: provider)
@@ -206,8 +207,7 @@ enum FreeCatalogLoader {
                                provider: FreeCatalogProvider) async -> Rows {
         var rows = Rows()
         do {
-            let page = CatalogRotation.page(
-                total: ArchiveMusicCatalog.netlabels.measuredTotal, rowSize: 12, on: Date())
+            let page = CatalogPage.rotating(.init(fixedTotal: ArchiveMusicCatalog.netlabels.measuredTotal, day: Date()))
             let docs = try await clients.archive.popularMusic(ArchiveMusicCatalog.netlabels, 12, page)
             Logger.library.notice("FREECAT netlabels loaded=\(docs.count)")
             rows.netlabels = await Self.picks(docs, cap: RowPreview.limit, provider: provider)

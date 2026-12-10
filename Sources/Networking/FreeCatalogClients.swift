@@ -567,7 +567,7 @@ nonisolated enum CatalogShelfSource {
     /// `slot` separates two rows that ask the SAME area on different pages.
     /// Without it the tab row and the row on the area page would overwrite
     /// each other's day, and one of them would show the other's excerpt.
-    static func areaPopular(area: ArchiveMusicArea, rows: Int, page: Int,
+    static func areaPopular(area: ArchiveMusicArea, rows: Int, page: CatalogPage,
                             slot: String = popularShelf,
                             storedDay: [String: ShelfStock?] = [:]) async throws -> [ArchivePopularDoc] {
         if let stored = storedDay[slot] { return stored?.docs ?? [] }
@@ -626,8 +626,13 @@ nonisolated enum CatalogShelfSource {
     /// Which page a shelf's PREVIEW shows. The preview only. Whoever opens
     /// the full page starts from the front.
     static func shelfPage(shelf: String, rows: Int, on date: Date = Date()) -> Int {
-        CatalogRotation.page(total: 600, rowSize: rows, on: date,
-                             salt: CatalogRotation.salt(forShelf: shelf))
+        CatalogRotation.dayPage(ask: shelfAsk(shelf: shelf, on: date), remembered: nil, rows: rows)
+    }
+
+    /// What a shelf's preview hands its query: 600 as the measured fallback
+    /// of the window, the day, and the shelf's own salt.
+    static func shelfAsk(shelf: String, on date: Date = Date()) -> CatalogRotation.Ask {
+        CatalogRotation.Ask(fixedTotal: 600, day: date, salt: CatalogRotation.salt(forShelf: shelf))
     }
 
     /// `keptStock`/`keptIndex`: the day's decoded stock and its index, handed
@@ -684,9 +689,11 @@ nonisolated enum CatalogShelfSource {
             // The preview reaches into a DIFFERENT place of the stock per
             // shelf. Otherwise two shelves that share a title begin with the
             // same tile.
-            let hit = try await ArchiveOrgClient.popularWithTotal(
+            // The preview rotates per query, from the number the shelf's last
+            // answer named; a deeper page is the page asked.
+            let hit = try await ArchiveOrgClient.popularAtWithTotal(
                 query: "\(base) AND (\(clause))", rows: rows,
-                page: page == 1 ? shelfPage(shelf: shelf, rows: rows) : page)
+                page: page == 1 ? .rotating(shelfAsk(shelf: shelf)) : .page(page))
             return .archive(docs: hit.docs, total: hit.total)
         case .gutenberg:
             // gutendex takes ONE topic per request, so this asks the three
@@ -791,12 +798,17 @@ nonisolated enum ArchiveOrgClient {
     /// leaves only under the memo's ceiling, oldest first, and the fixed
     /// number counts again until the next answer names one.
     static func popularAt(query: String, rows: Int, page: CatalogPage) async throws -> [ArchivePopularDoc] {
-        guard let ask = page.rotation else { return try await popular(query: query, rows: rows, page: page.stated) }
+        try await popularAtWithTotal(query: query, rows: rows, page: page).docs
+    }
+
+    /// `popularAt` with the number the answer named, for a shelf heading.
+    static func popularAtWithTotal(query: String, rows: Int, page: CatalogPage) async throws
+        -> (docs: [ArchivePopularDoc], total: Int?) {
+        guard let ask = page.rotation else { return try await popularWithTotal(query: query, rows: rows, page: page.stated) }
         let key = "rotation|" + query
         var kept: Int?
         if case .found(let text) = Artwork.Memo.remembered(key) { kept = Double(text).flatMap(WholeNumber.of) }
-        let total = CatalogRotation.total(remembered: kept, fixed: ask.fixedTotal)
-        let day = CatalogRotation.page(total: total, rowSize: rows, on: ask.day)
+        let day = CatalogRotation.dayPage(ask: ask, remembered: kept, rows: rows)
         func keep(_ named: Int?) {
             guard CatalogRotation.remembers(succeeded: true, total: named), let named else { return }
             Artwork.Memo.remember(key, value: String(named), until: nil)
@@ -807,7 +819,7 @@ nonisolated enum ArchiveOrgClient {
             answer = try await popularWithTotal(query: query, rows: rows, page: 1)
             keep(answer.total)
         }
-        return answer.docs
+        return answer
     }
 
     /// Popularity PER LANGUAGE, then interleaved. One combined
@@ -935,8 +947,8 @@ nonisolated enum ArchiveOrgClient {
     /// Popular free classical recordings. Same client, one component.
     /// Netlabels/78s/classical all ride this ONE query path. The area
     /// carries its own `q` (ArchiveMusicCatalog), the client stays generic.
-    static func popularMusic(area: ArchiveMusicArea, rows: Int, page: Int = 1) async throws -> [ArchivePopularDoc] {
-        try await popularArchiveMusic(query: area.query, rows: rows, page: page)
+    static func popularMusic(area: ArchiveMusicArea, rows: Int, page: CatalogPage = 1) async throws -> [ArchivePopularDoc] {
+        try await popularAt(query: area.query, rows: rows, page: page)
     }
 
     static func popularArchiveMusic(query: String, rows: Int, page: Int = 1) async throws -> [ArchivePopularDoc] {
