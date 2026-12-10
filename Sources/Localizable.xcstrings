@@ -15565,6 +15565,34 @@
         }
       }
     },
+    "If the server offers no key, Mär needs the password." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bietet der Server keinen Schlüssel an, braucht Mär das Passwort."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si el servidor no ofrece una clave, Mär necesita la contraseña."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si le serveur ne propose pas de clé, Mär a besoin du mot de passe."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se il server non offre una chiave, Mär ha bisogno della password."
+          }
+        }
+      }
+    },
     "Images, Logos & Lyrics" : {
       "localizations" : {
         "de" : {
@@ -32303,6 +32331,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Accedi qui sotto con l'e-mail e la password del tuo account Pocket Casts."
+          }
+        }
+      }
+    },
+    "Sign in with" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anmelden mit"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Iniciar sesión con"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter avec"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Accedi con"
           }
         }
       }

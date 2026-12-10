@@ -7,13 +7,16 @@ sign out or switch the iCloud account while Mär is reading changes
 from iCloud, it now stops after the page it is waiting for and does
 not save how far it got; before, it read on to the end and saved it.
 
-**The Subsonic password field opens the keyboard.** Tapping it showed
-the iOS panel offering a strong password instead, because the API key
-field below it counted as the password's repetition; its button would
-have written one generated value into both. API keys and tokens
-(Subsonic, Audiobookshelf, Pinchflat) are no longer marked as passwords.
-In exchange, password managers no longer offer to save them; Mär keeps
-them itself.
+**The Subsonic password field opens the keyboard.** The Subsonic page
+now asks whether you sign in with your password or an API key and shows
+one field at a time; what you typed in the other stays. Before, the
+password and the key stood one below the other, and tapping the password
+showed the iOS panel offering a strong password instead of the keyboard;
+its button would have written one generated value into both. With the
+key chosen and no password typed, a line says that Mär needs the
+password when the server offers no key. API keys and tokens (Subsonic,
+Audiobookshelf, Pinchflat) are no longer marked as passwords, so
+password managers no longer offer to save them; Mär keeps them itself.
 
 **Shuffling a small Jamendo genre plays something.** The random start
 stays within the tracks the genre holds once Jamendo has named their
