@@ -38,7 +38,15 @@ struct CloudKitStatsCarrierTests {
         }
         func ensureZone() async throws { zoneEnsured += 1 }
         func ensureSubscription() async throws {}
+        /// Runs while a page is asked: the window in which a stop lands
+        /// inside the loop over the pages.
+        var onPage: (@MainActor () -> Void)?
+        /// How many pages still follow the next one.
+        var morePages = 0
+        var pagesAsked = 0
         func changes(since token: Data?) async throws -> CloudZoneChanges<CloudStatsRecord> {
+            pagesAsked += 1
+            if let onPage { onPage() }
             if expireTokenOnce, token != nil {
                 expireTokenOnce = false
                 throw CloudStandFailure.tokenExpired
@@ -49,6 +57,8 @@ struct CloudKitStatsCarrierTests {
             // A pull from the start names no deletions, as the zone does.
             out.deletedRecordNames = token == nil ? [] : deleted.filter { $0.value > since }.map(\.key)
             out.token = Data(String(version).utf8)
+            out.moreComing = morePages > 0
+            morePages = max(0, morePages - 1)
             return out
         }
         func modify(save: [CloudStatsRecord], delete recordNames: [String]) async throws {
@@ -207,6 +217,20 @@ struct CloudKitStatsCarrierTests {
         await carrier.refresh(by: "tick")
         #expect(zone.zoneEnsured == 0, "the stopped carrier made its zone")
         #expect(zone.modifies.isEmpty, "the stopped carrier wrote")
+    }
+
+    @Test("a stop while a page is asked ends the fetch: no further page, no stored token")
+    func aStopDuringAPageEndsTheFetch() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let (carrier, _) = carrier(zone: zone, defaults: defaults)
+        zone.foreignWrite(CloudStatsRecord(deviceId: "other", payload: Data("{}".utf8), t: 1000))
+        zone.morePages = 1
+        zone.onPage = { carrier.stop() }
+        await carrier.refresh(by: "tick")
+        #expect(zone.pagesAsked == 1, "the stopped carrier asked \(zone.pagesAsked) pages")
+        #expect(defaults.data(forKey: CloudKitStatsCarrier.tokenKey) == nil, "the stopped carrier stored its token")
     }
 
     @Test("a pull from the start after an expired token replaces the image: a record deleted meanwhile is gone")

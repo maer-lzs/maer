@@ -46,7 +46,15 @@ struct CloudKitStandCarrierTests {
             if subscriptionFails { throw CloudStandFailure.transport("no push") }
             subscriptions += 1
         }
+        /// Runs while a page is asked: the window in which a stop lands
+        /// inside the loop over the pages.
+        var onPage: (@MainActor () -> Void)?
+        /// How many pages still follow the next one.
+        var morePages = 0
+        var pagesAsked = 0
         func changes(since token: Data?) async throws -> CloudStandChanges {
+            pagesAsked += 1
+            if let onPage { await onPage() }
             if expireTokenOnce, token != nil {
                 expireTokenOnce = false
                 throw CloudStandFailure.tokenExpired
@@ -59,6 +67,8 @@ struct CloudKitStandCarrierTests {
             out.deletedRecordNames = token == nil ? []
                 : deleted.filter { $0.value > since }.map { CloudStandNaming.recordName(for: $0.key) }
             out.token = Data(String(version).utf8)
+            out.moreComing = morePages > 0
+            morePages = max(0, morePages - 1)
             return out
         }
         /// The next `modify` SUSPENDS after it was called and before it
@@ -444,6 +454,20 @@ struct CloudKitStandCarrierTests {
         await carrier.refresh(by: "tick")
         #expect(db.zoneEnsured == 0, "the stopped carrier made its zone")
         #expect(db.modifies.isEmpty, "the stopped carrier wrote")
+    }
+
+    @Test("a stop while a page is asked ends the fetch: no further page, no stored token")
+    func aStopDuringAPageEndsTheFetch() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let db = FakeDatabase()
+        let (carrier, _) = carrier(database: db, defaults: defaults)
+        db.foreignWrite(CloudStandRecord(itemId: "rss:e", entry: [3, 4], tombstone: false))
+        db.morePages = 1
+        db.onPage = { carrier.stop() }
+        await carrier.refresh(by: "tick")
+        #expect(db.pagesAsked == 1, "the stopped carrier asked \(db.pagesAsked) pages")
+        #expect(defaults.data(forKey: CloudKitStandCarrier.tokenKey) == nil, "the stopped carrier stored its token")
     }
 
     @Test("a pull from the start after an expired token replaces the image: a record deleted meanwhile is gone")
