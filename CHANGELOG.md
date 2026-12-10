@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**What you queued comes first in the car's Up Next.** When the car
+allows fewer rows than are waiting, the titles you queued yourself fill
+the list first and the rest of what you started follows; before, each
+part could take the whole list.
+
 **No chapters past the end of a book.** When a server reports a book's
 length as zero, the length of its files counts instead, so a chapter
 that starts after the book ends no longer shows in the chapter list.
