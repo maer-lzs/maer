@@ -232,21 +232,24 @@ final class MusicViewModel: ObservableObject {
             isLoading = false   // grid is on screen — the rest arrives silently
             // Remaining pages: append quietly; an abort keeps the partial list,
             // and a failed page says the list is not whole.
-            var offset = first.count
-            var lastCount = first.count
+            // Pages end and move on by what CAME (`MusicPage.received`): a
+            // page that lost an album for want of an id is no end, and the
+            // next one starts behind it.
+            var offset = first.received
+            var lastCount = first.received
             while lastCount == pageSize {
                 let page = await FetchAnswer.of("album page offset=\(offset)", logger: .music) {
                     try await source.albumsPage(sort, offset, pageSize)
                 }
                 if MusicPageLoad.superseded("albums offset=\(offset)", isCurrent()) { return }
                 if page.failed { albumsIncomplete = true }
-                guard let next = page.value, !next.isEmpty else { break }
+                guard let next = page.value, next.received > 0 else { break }
                 // Layout-shift fix: silent page appends grow the grid. Apply
                 // through the shared calm gate, never mid-scroll. The gate may
                 // run it later, so it asks again then.
                 ScrollCalm.run { [self] in if isCurrent() { albums += next.items } }
-                offset += next.count
-                lastCount = next.count
+                offset += next.received
+                lastCount = next.received
             }
         } catch where MusicPageLoad.superseded("albums", isCurrent()) {
             // A failure of a run the page moved past is not the page's sentence.

@@ -595,6 +595,13 @@ final class JellyfinClient {
 
     func albums(sortBy: String, sortOrder: String = "Ascending",
                 startIndex: Int = 0, limit: Int = 500) async throws -> [JFItem] {
+        try await albumsCounted(sortBy: sortBy, sortOrder: sortOrder, startIndex: startIndex, limit: limit).items
+    }
+
+    /// `albums` with how many came: items without an id left the page
+    /// (`JFItemsResult.itemsDropped`), and the next page starts behind them.
+    func albumsCounted(sortBy: String, sortOrder: String = "Ascending",
+                       startIndex: Int = 0, limit: Int = 500) async throws -> (items: [JFItem], received: Int) {
         let (_, uid) = try await ensureAuth()
         let result = try await get("Users/\(uid)/Items", [
             "IncludeItemTypes": "MusicAlbum", "Recursive": "true",
@@ -602,7 +609,8 @@ final class JellyfinClient {
             "StartIndex": String(startIndex), "Limit": String(limit),
             "Fields": "DateCreated,Genres",
         ], as: JFItemsResult.self)
-        return result.items ?? []
+        let items = result.items ?? []
+        return (items, items.count + result.itemsDropped)
     }
 
     func albumSongs(albumId: String) async throws -> [JFItem] {
@@ -645,6 +653,12 @@ final class JellyfinClient {
     /// `DateCreated` is asked for because the list merged with another
     /// server sorts by it; play count and last play come in `UserData`.
     func songs(startIndex: Int, limit: Int, sortBy: String, sortOrder: String) async throws -> [JFItem] {
+        try await songsCounted(startIndex: startIndex, limit: limit, sortBy: sortBy, sortOrder: sortOrder).items
+    }
+
+    /// `songs` with how many came (`JFItemsResult.itemsDropped`).
+    func songsCounted(startIndex: Int, limit: Int, sortBy: String, sortOrder: String) async throws
+        -> (items: [JFItem], received: Int) {
         let (_, uid) = try await ensureAuth()
         let result = try await get("Users/\(uid)/Items", [
             "IncludeItemTypes": "Audio", "Recursive": "true",
@@ -652,7 +666,8 @@ final class JellyfinClient {
             "Fields": "DateCreated",
             "StartIndex": String(startIndex), "Limit": String(limit),
         ], as: JFItemsResult.self)
-        return result.items ?? []
+        let items = result.items ?? []
+        return (items, items.count + result.itemsDropped)
     }
 
     func topSongs(artistId: String, limit: Int) async throws -> [JFItem] {

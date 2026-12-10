@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Music lists no longer stop early or repeat an album.** When the server
+sends an album or song without an id on a page, the album grid and the
+song list now load on to the end; before, they stopped at that page,
+and the next page started one too early and showed an entry twice.
+
 **Each letter once in the search index.** Titles beginning with Æ, Ø,
 Ł or Œ now stand under A, O and L, and titles beginning with ß under S;
 before, these letters split their base letter into two sections, and

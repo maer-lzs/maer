@@ -109,6 +109,9 @@ struct MusicSongsPage: View {
     @ObservedObject var playerCoordinator: PlayerCoordinator
     @AppStorage(AppStorageKeys.musicSortOption) private var musicSort = MusicSortOption.nameAZ
     @State private var songs: [MusicTopSong] = []
+    /// How many songs the server sent so far: the next page starts there,
+    /// not at the songs that stayed (`MusicPage.received`).
+    @State private var received = 0
     @State private var runs = PageRuns()
     @State private var reachedEnd = false
     @State private var errorText: String?
@@ -175,6 +178,7 @@ struct MusicSongsPage: View {
     private func reload() async {
         runs.reset()
         songs = []
+        received = 0
         reachedEnd = false
         errorText = nil
         await loadMore()
@@ -184,7 +188,7 @@ struct MusicSongsPage: View {
         guard !reachedEnd, let run = runs.begin() else { return }
         defer { runs.end(run) }
         let provider = music
-        let offset = songs.count
+        let offset = received
         let outcome = await MusicPageLoad.run("songs offset=\(offset)", reachable: provider.isAvailable,
                                               isCurrent: { runs.isCurrent(run) }) {
             try await provider.songPage(offset: offset, size: pageSize, sort: musicSort)
@@ -196,10 +200,11 @@ struct MusicSongsPage: View {
         errorText = outcome.failure
         guard let next = outcome.value else { return }
         wholeAt = provider.songListWholeAt
-        if next.isEmpty { reachedEnd = true; return }
+        if next.received == 0 { reachedEnd = true; return }
+        received += next.received
         var seen = Set(songs.map(\.id))
         songs += next.filter { seen.insert($0.id).inserted }
-        if next.count < pageSize { reachedEnd = true }
+        if next.received < pageSize { reachedEnd = true }
     }
 }
 

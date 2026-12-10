@@ -712,9 +712,9 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     func albumPage(sort: MusicSortOption, offset: Int, size: Int) async throws -> MusicPage<LibraryItem> {
         guard let client else { return [] }
         let mapped = Self.shelfSort(for: sort.shelf)
-        let albums = try await client.albums(sortBy: mapped.by, sortOrder: mapped.order,
-                                             startIndex: offset, limit: size)
-        return MusicPage(remember(albums.map(Self.libraryItem(fromAlbum:))))
+        let page = try await client.albumsCounted(sortBy: mapped.by, sortOrder: mapped.order,
+                                                  startIndex: offset, limit: size)
+        return MusicPage(items: remember(page.items.map(Self.libraryItem(fromAlbum:))), received: page.received)
     }
 
     func albumInfo(itemId: String) async -> MusicAlbumInfo? {
@@ -778,10 +778,10 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     func songPage(offset: Int, size: Int, sort: MusicSortOption) async throws -> MusicPage<MusicTopSong> {
         guard let client else { return [] }
         let (sortBy, sortOrder) = Self.songSort(sort)
-        let songs = try await client.songs(startIndex: offset, limit: size, sortBy: sortBy, sortOrder: sortOrder)
-        let result = Self.songPage(from: songs, sort: sort)
+        let page = try await client.songsCounted(startIndex: offset, limit: size, sortBy: sortBy, sortOrder: sortOrder)
+        let result = Self.songPage(from: page.items, sort: sort)
         for entry in result { itemsById[entry.item.id] = entry.item }
-        return MusicPage(result)
+        return MusicPage(items: result, received: page.received)
     }
 
     /// The server's sort for each order `SongOrder` knows, key by key with

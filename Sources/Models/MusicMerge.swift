@@ -60,8 +60,11 @@ nonisolated enum MusicMerge {
                 do {
                     let next = try await fetch(source, streams[source].offset, size)
                     streams[source].buffer += next.items
-                    streams[source].offset += next.items.count
-                    if next.items.count < size { streams[source].exhausted = true }
+                    // Behind what came, and done only when fewer came than
+                    // were asked: a page that lost an entry for want of an
+                    // id is no end.
+                    streams[source].offset += next.received
+                    if next.received < size { streams[source].exhausted = true }
                 } catch {
                     streams[source].exhausted = true
                     failed.append(source)

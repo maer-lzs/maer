@@ -555,16 +555,22 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
 
     /// One page of the album catalog for a semantic sort (staged loading).
     func albumPage(sort: MusicSortOption, offset: Int, size: Int) async throws -> MusicPage<LibraryItem> {
-        MusicPage(try await albumPage(type: Self.albumListType(for: sort.shelf), offset: offset, size: size))
+        try await albumPageCounted(type: Self.albumListType(for: sort.shelf), offset: offset, size: size)
     }
 
     /// One page of the alphabetical album catalog (staged loading. The
     /// grid pages in 100s instead of one 500-album request).
     func albumPage(type: String = "alphabeticalByName", offset: Int, size: Int = 100) async throws -> [LibraryItem] {
+        try await albumPageCounted(type: type, offset: offset, size: size).items
+    }
+
+    /// A page of albums with how many the server sent: albums without an id
+    /// left it (`Identified`), and the next page starts behind what came.
+    private func albumPageCounted(type: String, offset: Int, size: Int) async throws -> MusicPage<LibraryItem> {
         guard let client else { return [] }
-        return remember(await Self.mapAlbums(
-            try await client.albumList2(type: type, size: size, offset: offset,
-                                        musicFolderIds: folderScope(for: .music))))
+        let page = try await client.albumList2Counted(type: type, size: size, offset: offset,
+                                                      musicFolderIds: folderScope(for: .music))
+        return MusicPage(items: remember(await Self.mapAlbums(page.items)), received: page.received)
     }
 
     // MARK: Genres

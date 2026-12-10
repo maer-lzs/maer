@@ -619,19 +619,37 @@ struct SubsonicClient {
     /// and put together as one page (`pageAcross`).
     func albumList2(type: String, size: Int = 100, offset: Int = 0,
                     musicFolderIds: [String] = []) async throws -> [SubsonicAlbum] {
+        try await albumList2Counted(type: type, size: size, offset: offset, musicFolderIds: musicFolderIds).items
+    }
+
+    /// `albumList2` with how many came, for a caller that pages on. Several
+    /// folders put their pages together and the places of the albums they
+    /// lost are unknown: what came is what stayed plus every album lost,
+    /// at most the page.
+    func albumList2Counted(type: String, size: Int = 100, offset: Int = 0,
+                           musicFolderIds: [String] = []) async throws -> SubsonicPage<SubsonicAlbum> {
         guard musicFolderIds.count > 1 else {
-            return try await merging(musicFolderIds) { folderId in
+            var items: [SubsonicAlbum] = []
+            var dropped = 0
+            for folderId in musicFolderIds.isEmpty ? [nil] : musicFolderIds.map(Optional.some) {
                 var params = ["type": type, "size": String(size), "offset": String(offset)]
                 if let folderId { params["musicFolderId"] = folderId }
-                return try await get("getAlbumList2", params).albumList2?.album ?? []
+                let list = try await get("getAlbumList2", params).albumList2
+                items += list?.album ?? []
+                dropped += list?.albumDropped ?? 0
             }
+            return SubsonicPage(items: items, dropped: dropped)
         }
         var pages: [[SubsonicAlbum]] = []
+        var dropped = 0
         for folderId in musicFolderIds {
             let params = ["type": type, "size": String(offset + size), "offset": "0", "musicFolderId": folderId]
-            pages.append(try await get("getAlbumList2", params).albumList2?.album ?? [])
+            let list = try await get("getAlbumList2", params).albumList2
+            pages.append(list?.album ?? [])
+            dropped += list?.albumDropped ?? 0
         }
-        return Self.pageAcross(pages, size: size, offset: offset, ordered: Self.albumOrder(type: type))
+        let page = Self.pageAcross(pages, size: size, offset: offset, ordered: Self.albumOrder(type: type))
+        return SubsonicPage(items: page, dropped: min(dropped, max(0, size - page.count)))
     }
 
     /// One album with its track list.
