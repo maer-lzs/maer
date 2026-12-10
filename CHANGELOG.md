@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Fewer repeated requests on a bad connection.** A request that times out
+or loses its connection is tried three times, no longer up to nine,
+when the library loads. Two tiles of the same radio station look up its
+logo once, and a lookup shared by several tiles no longer waits for the
+first tile's delay.
+
 **All Books in the car no longer freezes on a large library.** The list is
 sorted in the background; before, the car stood still for a moment while
 every book was sorted. A list that arrives after you opened another

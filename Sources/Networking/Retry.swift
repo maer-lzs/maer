@@ -25,12 +25,15 @@ func isTransientError(_ error: Error) -> Bool {
     return transientCodes.contains(ns.code)
 }
 
-/// Whether `withRetry` asks again after `error`, above the door: only a
-/// transport failure. A 429 or 5xx the door already asked again itself
-/// (`RequestRetryPolicy`); asked again here too, one 503 became nine
-/// requests. Pure.
+/// Whether `withRetry` asks again after `error`, above the door: never for
+/// what the door repeats itself (`RequestRetryPolicy.decide`), a 429, a 5xx,
+/// a timeout, a lost connection or an unreachable host; asked again here
+/// too, one of them became up to nine requests. Pure.
 func outerRetries(_ error: Error) -> Bool {
     if let api = error as? APIError, case .http = api { return false }
+    let ns = error as NSError
+    let code = ns.domain == NSURLErrorDomain ? ns.code : nil
+    if case .retry = RequestRetryPolicy.decide(status: nil, urlErrorCode: code, attempt: 0) { return false }
     return isTransientError(error)
 }
 

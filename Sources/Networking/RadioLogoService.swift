@@ -370,6 +370,10 @@ actor RadioLogoService {
         // A tile stays a moment before the chain runs (`TileDwell`), in
         // the tile's own task: a tile that left starts no chain.
         guard await TileDwell.stood(TileDwell.lookup) else { return nil }
+        // The actor gave way at both waits: a second tile of the station may
+        // have started its chain or found the answer meanwhile.
+        if let cached = cache[stationID] { return cached }
+        if let running = inFlight[stationID] { return await running.value }
         let task = Task { [weak self] () -> URL? in
             guard let self else { return nil }
             return await self.runChain(stationID: stationID, name: name, homepage: homepage)

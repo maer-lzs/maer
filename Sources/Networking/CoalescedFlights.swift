@@ -125,7 +125,14 @@ actor CoalescedFlights<Value: Sendable> {
                 if !running.contains(flight) {
                     running.insert(flight)
                     if flight == key, !LookupOccasion.isDeliberate { automaticFlights.insert(key) }
-                    Task { await self.fly(key: key, flight: flight, work: work) }
+                    // The flight is shared: it runs without the stay of the
+                    // tile that started it, and every caller waited its own
+                    // stay before it asked. The occasion stays the flight's.
+                    Task {
+                        await TileDwell.$stay.withValue(nil) {
+                            await self.fly(key: key, flight: flight, work: work)
+                        }
+                    }
                 }
             }
         } onCancel: {
