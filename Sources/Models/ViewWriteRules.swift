@@ -23,6 +23,30 @@ nonisolated enum SourcePageWrite {
     static func switchToWrite(readAtOpen: Bool, onPage: Bool) -> Bool? {
         onPage == readAtOpen ? nil : onPage
     }
+
+    static func savesOnLeaving(addressField: String, userField: String,
+                               storedAddress: String, storedUser: String) -> Bool { true }
+
+    static func isDraft(field: String, stored: String) -> Bool { false }
+
+    static func buttonTitle(draft: Bool) -> String { "Test connection" }
+}
+
+/// The address and user a person typed on a source page and did not sign in
+/// with yet.
+nonisolated enum SourceDraft {
+    struct Draft: Equatable, Sendable {
+        var address: String
+        var user: String
+    }
+
+    static func key(service: String) -> String { "sourceDraft.\(service)" }
+
+    static func save(_ draft: Draft, service: String, defaults: UserDefaults) {}
+
+    static func load(service: String, defaults: UserDefaults) -> Draft? { nil }
+
+    static func clear(service: String, defaults: UserDefaults) {}
 }
 
 /// Whether the answer to a question still belongs to what is asked now:

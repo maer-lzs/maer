@@ -1,0 +1,74 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import Testing
+import Foundation
+@testable import Maer
+
+/// A typed address on the Subsonic, Jellyfin and gpodder page is a draft
+/// until the person signs in: leaving the page stores no switch, the page
+/// says "Not saved yet.", the draft stays in the field until the next
+/// visit, and only the button stores and switches.
+struct SourceDraftTests {
+    @Test("leaving the page stores the access only for the stored address and user")
+    func leavingKeepsASwitchUnsaved() {
+        func leaves(_ address: String, _ user: String) -> Bool {
+            SourcePageWrite.savesOnLeaving(addressField: address, userField: user,
+                                           storedAddress: "https://music.example.org", storedUser: "hoerer")
+        }
+        #expect(leaves("https://music.example.org", "hoerer"), "a new password for the same account is lost")
+        #expect(!leaves("https://other.example.org", "hoerer"), "a typed address switched on leaving")
+        #expect(!leaves("https://music.example.org", "andere"), "a typed user switched on leaving")
+        #expect(leaves("", ""), "an empty field is no switch")
+    }
+
+    @Test("the page says the address is a draft only when it differs from the stored one")
+    func theDraftNoteShowsOnlyForAnotherAddress() {
+        #expect(SourcePageWrite.isDraft(field: "https://other.example.org", stored: "https://music.example.org"))
+        #expect(!SourcePageWrite.isDraft(field: " https://music.example.org ", stored: "https://music.example.org"))
+        #expect(!SourcePageWrite.isDraft(field: "", stored: "https://music.example.org"))
+    }
+
+    @Test("the button says Sign In while a draft stands, Test connection otherwise")
+    func theButtonSaysSignInForADraft() {
+        #expect(SourcePageWrite.buttonTitle(draft: true) == "Sign In")
+        #expect(SourcePageWrite.buttonTitle(draft: false) == "Test connection")
+    }
+
+    @Test("the draft outlasts leaving the page under its own key, and never holds a password")
+    func theDraftOutlastsLeaving() throws {
+        let name = "source-draft-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let draft = SourceDraft.Draft(address: "https://other.example.org", user: "andere")
+        SourceDraft.save(draft, service: "subsonic", defaults: defaults)
+        #expect(SourceDraft.load(service: "subsonic", defaults: defaults) == draft, "the draft was gone on the next visit")
+        SourceDraft.clear(service: "subsonic", defaults: defaults)
+        #expect(SourceDraft.load(service: "subsonic", defaults: defaults) == nil, "a signed in draft stayed")
+        #expect(!SourceDraft.key(service: "subsonic").lowercased().contains("password"))
+    }
+
+    @Test("each of the three pages leaves through the rule, keeps the draft and says it", .needsTheSources)
+    func everyPageLeavesThroughTheRule() throws {
+        for (file, prefix) in [("SubsonicSourceView", "subsonic"), ("JellyfinSourceView", "jellyfin"),
+                               ("GPodderSettingsView", "gpodder")] {
+            let page = try FetchAnswerTests.squeezedSource("Sources/Views/\(file).swift")
+            let keeps = page.contains("SourcePageWrite.savesOnLeaving(") && page.contains("SourceDraft.save(")
+                && page.contains("\"\(prefix)-draft-note\"")
+            #expect(keeps, "\(file) stores a typed address on leaving or does not say it is a draft")
+        }
+    }
+
+    @Test("the note is in the catalog in every language", .needsTheSources)
+    func theNoteIsInTheCatalog() throws {
+        let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
+        let strings = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["strings"] as? [String: Any]
+        let entry = strings?["Not saved yet."] as? [String: Any]
+        let languages = Set(((entry?["localizations"] as? [String: Any]) ?? [:]).keys)
+        #expect(languages == ["de", "es", "fr", "it"], "the note stands in English for: \(languages)")
+    }
+}
+#endif
