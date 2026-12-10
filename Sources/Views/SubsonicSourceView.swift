@@ -66,7 +66,7 @@ struct SubsonicSourceView: View {
                 // Filled and offered by the server over https, the key
                 // alone signs in, never the password.
                 CredentialField.secret("API key", text: $apiKey,
-                                       id: "subsonic-api-key")
+                                       id: "subsonic-api-key", kind: .key)
             } header: {
                 Text("Subsonic Server")
             } footer: {

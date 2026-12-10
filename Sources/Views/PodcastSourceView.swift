@@ -441,7 +441,7 @@ struct PodcastSourceView: View {
                 CleartextHint(address: pinchflatURL)
                 // Token FIELD + help line. No HTML scraping.
                 CredentialField.secret("Route token", text: $pinchflatToken,
-                                       id: "pinchflat-token")
+                                       id: "pinchflat-token", kind: .key)
                 Text("Find the route token in Pinchflat under Settings.")
                     .font(.caption).foregroundStyle(.secondary)
                 CredentialField.username("Username (optional)", text: $pinchflatUser,

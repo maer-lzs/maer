@@ -138,7 +138,7 @@ struct SubsonicKeyChoiceTests {
         #expect(!rule.contains(".retry(.apiKey)"), "die Regel wiederholt nie mit dem Schluessel")
         let form = try FetchAnswerTests.squeezedSource("Sources/Views/SubsonicSourceView.swift")
         #expect(!form.contains("persistSignIn("), "das Formular speichert keine Art mehr")
-        #expect(form.contains("CredentialField.secret(\"API key\", text: $apiKey, id: \"subsonic-api-key\")"),
+        #expect(form.contains("CredentialField.secret(\"API key\", text: $apiKey, id: \"subsonic-api-key\", kind: .key)"),
                 "das Feld der Person ist der eine Weg")
     }
 
