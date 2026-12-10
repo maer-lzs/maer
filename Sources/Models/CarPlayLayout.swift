@@ -64,8 +64,12 @@ nonisolated enum CarPlayLayout {
         }
     }
 
+    /// The rows of the two sections of up next under the one limit of the
+    /// list (`fit`): what the person queued first, then the rest of what
+    /// was started. Each section used to take the whole limit.
     static func upNext(orders: Int, rest: Int, maxItems: Int, maxSections: Int) -> (orders: Int, rest: Int) {
-        (min(orders, maxItems), min(rest, maxItems))
+        let kept = fit(counts: [orders, rest], maxItems: maxItems, maxSections: maxSections)
+        return (kept[0], kept[1])
     }
 
     /// The pages and tabs of the car that can hold nothing.

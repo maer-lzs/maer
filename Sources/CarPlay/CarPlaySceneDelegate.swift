@@ -1324,15 +1324,18 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         defer { upNextPushing = false }
         var sections: [CPListSection] = []
         let orders = upNextItems()
-        if !orders.isEmpty {
-            sections.append(await section(String(localized: "Up Next"),
-                                          orders.prefix(Int(CPListTemplate.maximumItemCount))))
-        }
         let rest = context.shownIds.compactMap { session.playableItem(forId: $0) }
-        if !rest.isEmpty {
+        // One limit of rows for the list, what was queued first.
+        let kept = CarPlayLayout.upNext(orders: orders.count, rest: rest.count,
+                                        maxItems: Int(CPListTemplate.maximumItemCount),
+                                        maxSections: Int(CPListTemplate.maximumSectionCount))
+        if kept.orders > 0 {
+            sections.append(await section(String(localized: "Up Next"), orders.prefix(kept.orders)))
+        }
+        if kept.rest > 0 {
             let header = context.sourceTitle.map { String(localized: "Continuing from \($0)") }
                 ?? String(localized: "Continuing")
-            sections.append(await section(header, rest.prefix(Int(CPListTemplate.maximumItemCount))))
+            sections.append(await section(header, rest.prefix(kept.rest)))
         }
         let list = CPListTemplate(title: String(localized: "Up Next"), sections: sections)
         upNextList = list
