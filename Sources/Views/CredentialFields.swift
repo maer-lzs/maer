@@ -20,6 +20,12 @@ import SwiftUI
 /// can only offer to store what it recognises as a credential, and a route
 /// token is exactly as worth storing as a password.
 enum CredentialField {
+    enum SecretKind: Sendable { case password, key }
+
+    nonisolated static func contentType(kind: SecretKind, new: Bool) -> UITextContentType? {
+        new ? .newPassword : .password
+    }
+
     /// Server address. URL keyboard, no autocorrect, `.URL` content type.
     ///
     /// With a `service` it also offers the KNOWN addresses below the

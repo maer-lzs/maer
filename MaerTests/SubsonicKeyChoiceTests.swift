@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import UIKit
 @testable import Maer
 
 /// The key sign-in of a Subsonic server is the person's choice: a refused
@@ -149,6 +150,31 @@ struct SubsonicKeyChoiceTests {
         #expect(Self.firstName("https://\(host)/sub") == "apiKey")
         #expect(Self.firstName("https://\(host):443/sub") == "apiKey", "der Standardport ist derselbe Schluessel")
         #expect(Self.firstName("https://\(host):8443/sub") == "u", "ein anderer Port fragt neu")
+    }
+
+    @Test("a key or token is no password: iOS offers it nothing; a password keeps its type")
+    func aKeyIsNoPassword() {
+        #expect(CredentialField.contentType(kind: .key, new: false) == nil,
+                "iOS read the key below the password as its repetition and offered a strong password for both")
+        #expect(CredentialField.contentType(kind: .password, new: false) == .password)
+        #expect(CredentialField.contentType(kind: .password, new: true) == .newPassword)
+    }
+
+    @Test("Fence: every secret field titled key, token or secret is of the kind key", .needsTheSources)
+    func everyKeyFieldIsOfTheKindKey() throws {
+        let call = try NSRegularExpression(pattern: #"CredentialField\.secret\("([^"]*)"[^)]*\)"#)
+        var offenders: [String] = []
+        for file in ProjectFileIntegrityTests.sourceFiles() {
+            let code = FetchAnswerTests.squeezed(try SourceTree.text(file))
+            for match in call.matches(in: code, range: NSRange(code.startIndex..., in: code)) {
+                guard let whole = Range(match.range, in: code),
+                      let title = Range(match.range(at: 1), in: code) else { continue }
+                let named = code[title].lowercased()
+                guard ["key", "token", "secret"].contains(where: named.contains) else { continue }
+                if !code[whole].contains("kind: .key") { offenders.append("\(file.lastPathComponent): \(code[title])") }
+            }
+        }
+        #expect(offenders.isEmpty, "key fields typed as passwords: \(offenders)")
     }
 }
 #endif
