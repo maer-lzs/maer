@@ -149,9 +149,12 @@ struct CatalogRotationTests {
 
     @Test("Fence: the rotating rows rotate by their query, the fixed number only as the fallback", .needsTheSources)
     func theRowsRotateByTheirQuery() throws {
-        let code = try FetchAnswerTests.squeezedSource("Sources/ViewModels/CatalogSourceLoader.swift")
-            + (try FetchAnswerTests.squeezedSource("Sources/Networking/FreeCatalogClients.swift"))
-        #expect(code.range(of: #"CatalogRotation\.page\(total: \d"#, options: .regularExpression) == nil,
+        // The three rows of the loader; the shelves of the client keep their
+        // own fixed windows until their own step.
+        let loader = try FetchAnswerTests.squeezedSource("Sources/ViewModels/CatalogSourceLoader.swift")
+        let client = try FetchAnswerTests.squeezedSource("Sources/Networking/FreeCatalogClients.swift")
+        #expect(loader.range(of: #"CatalogRotation\.page\(total: \d"#, options: .regularExpression) == nil
+                    && client.contains("CatalogRotation.total(remembered:"),
                 "a rotating row cuts its window from a fixed number")
     }
 }
