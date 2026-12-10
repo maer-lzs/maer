@@ -17,4 +17,16 @@ nonisolated enum FeedLoginOnAdd {
         guard user.isEmpty, password.isEmpty else { return typed(user, password) }
         return providerLogin
     }
+
+    enum Undo<Login> {
+        case nothing
+        case putBack(Login)
+        case remove
+    }
+
+    static func undo<Login>(before: Login?, beforeRead: Bool, wrote: Bool) -> Undo<Login> {
+        .nothing
+    }
 }
+
+extension FeedLoginOnAdd.Undo: Equatable where Login: Equatable {}

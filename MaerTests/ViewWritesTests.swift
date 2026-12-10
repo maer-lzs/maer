@@ -82,8 +82,22 @@ struct ViewWritesTests {
     func anEmptyAnswerKeepsTheLibrary() throws {
         #expect(LibraryChoice.kept(selected: "lib1", answer: []) == "lib1", "an empty answer replaced the choice with none")
         #expect(LibraryChoice.kept(selected: "", answer: ["a", "b"]) == "a")
-        #expect(LibraryChoice.kept(selected: "gone", answer: ["a"]) == "a")
+        #expect(LibraryChoice.kept(selected: "gone", answer: ["a"]) == "gone",
+                "a list without the stored library replaced the choice for good")
         #expect(try source("Sources/Views/ABSSourceView.swift").contains("LibraryChoice.kept("))
+    }
+
+    @Test("the page shows the library the load takes: the stored one when listed, else the first")
+    func thePageShowsWhatTheLoadTakes() {
+        #expect(LibraryChoice.shown(selected: "gone", answer: ["a", "b"]) == "a", "the page shows a library nobody loads")
+        #expect(LibraryChoice.shown(selected: "b", answer: ["a", "b"]) == "b")
+    }
+
+    @Test("Fence: the library picker writes the choice only when the person picks", .needsTheSources)
+    func thePickerWritesOnlyAPick() throws {
+        let page = try source("Sources/Views/ABSSourceView.swift")
+        #expect(!page.contains("Picker(selection: $selectedLibraryId)") && page.contains("LibraryChoice.shown("),
+                "the picker is bound to the stored choice itself")
     }
 
     @Test("point 7: loading the libraries does not put back the assignment saved before it", .needsTheSources)

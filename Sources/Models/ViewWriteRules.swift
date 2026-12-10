@@ -43,6 +43,10 @@ nonisolated enum LibraryChoice {
         if selected.isEmpty || !answer.contains(selected) { return answer[0] }
         return selected
     }
+
+    static func shown(selected: String, answer: [String]) -> String {
+        selected
+    }
 }
 
 /// Which way a feed is subscribed when the podcast server could take it.
