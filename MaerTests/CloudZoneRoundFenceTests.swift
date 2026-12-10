@@ -17,7 +17,7 @@ struct CloudZoneRoundFenceTests {
     nonisolated static let home = "CloudZoneRound.swift"
 
     /// Per file, the non-comment lines that contain the token.
-    nonisolated static func places(of token: String) throws -> [String: Int] {
+    static func places(of token: String) throws -> [String: Int] {
         var out: [String: Int] = [:]
         for file in ProjectFileIntegrityTests.sourceFiles() {
             let count = MaerSyncDoorFenceTests.lines(naming: token, in: try SourceTree.text(file))
