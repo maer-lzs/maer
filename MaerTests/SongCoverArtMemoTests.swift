@@ -103,7 +103,7 @@ struct SongCoverArtMemoTests {
         #expect(flat.contains("Artwork.rename(from: old, to: new) Artwork.invalidate(new) await Artwork.persist(new)"))
         #expect(flat.contains("songCoverStore = nil"), "a new server starts its own memory")
         // The song list: the page shown learns the cover each kept entry names.
-        #expect(flat.contains("let page = Array(sorted.dropFirst(offset).prefix(size)) learnCoverArt(Self.pageCoverArt(page)) return page"))
+        #expect(flat.contains("let page = Array(sorted.dropFirst(offset).prefix(size)) learnCoverArt(Self.pageCoverArt(page)) return MusicPage(page)"))
         #expect(flat.contains("played: song.played, playCount: song.playCount, coverArt: song.coverArt)"))
         #expect(flat.contains("playCount: entry.playCount, coverArt: entry.coverArt)"))
         #expect(flat.components(separatedBy: "learnCoverArt(").count - 1 == 3,
