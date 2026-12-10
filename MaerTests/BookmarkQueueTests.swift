@@ -20,6 +20,9 @@ struct BookmarkQueueTests {
         UserDefaults.standard.removeObject(forKey: AppStorageKeys.pendingBookmarkOps)
         UserDefaults.standard.removeObject(forKey: AppStorageKeys.refusedBookmarkOps)
         BookmarkQueue.shared.cache([], forItemId: itemId)
+        // No server signed in, whatever another suite running beside this
+        // one signed in: the operations here name none.
+        BookmarkQueue.shared.currentServer = { nil }
     }
 
     final class RecordingHistory: SyncHistoryStoring {

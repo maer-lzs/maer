@@ -24,6 +24,9 @@ struct BookmarkRescueTests {
                     AppStorageKeys.unreadableBookmarkOps, AppStorageKeys.rescuedBookmarkAside, aside] {
             defaults.removeObject(forKey: key)
         }
+        // No server signed in, whatever another suite running beside this
+        // one signed in: the operations here name none.
+        queue.currentServer = { nil }
     }
 
     /// A create, a delete, and between them a kind this build does not know,
