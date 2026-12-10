@@ -384,5 +384,25 @@ struct CarPlayLayoutTests {
         #expect(door.contains("let before = coordinator.activeItem?.id\n        await open()"), "the door does not note the title before the open")
         #expect(door.contains("activeBefore: before,"), "the rule does not hear the title before the open")
     }
+
+    @Test("up next shares one limit of rows: what the person queued first, then the rest")
+    func upNextSharesOneLimit() {
+        func kept(_ orders: Int, _ rest: Int) -> [Int] {
+            let both = CarPlayLayout.upNext(orders: orders, rest: rest, maxItems: 12, maxSections: 2)
+            return [both.orders, both.rest]
+        }
+        #expect(kept(15, 15) == [12, 0], "the two sections held twice the rows of one list")
+        #expect(kept(5, 15) == [5, 7], "the rest took the limit again after the orders")
+        #expect(kept(3, 4) == [3, 4])
+    }
+
+    @Test("Fence: the up next page asks the rule and cuts nothing itself", .needsTheSources)
+    func upNextAsksTheRule() throws {
+        let car = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(
+            "Sources/CarPlay/CarPlaySceneDelegate.swift"), encoding: .utf8))
+        let page = try #require(functionBody(of: "private func pushUpNext() async {", in: car))
+        #expect(page.contains("CarPlayLayout.upNext(") && !page.contains("prefix(Int(CPListTemplate.maximumItemCount))"),
+                "each section of up next takes the whole limit of the list")
+    }
 }
 #endif

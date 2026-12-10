@@ -64,6 +64,10 @@ nonisolated enum CarPlayLayout {
         }
     }
 
+    static func upNext(orders: Int, rest: Int, maxItems: Int, maxSections: Int) -> (orders: Int, rest: Int) {
+        (min(orders, maxItems), min(rest, maxItems))
+    }
+
     /// The pages and tabs of the car that can hold nothing.
     enum Page: Equatable, CaseIterable {
         case continueListening, latestEpisodes, listEntries, downloadedEpisodes, downloadedMusic,
