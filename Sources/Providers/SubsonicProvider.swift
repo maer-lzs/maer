@@ -656,7 +656,16 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         // it now: a position that no longer holds the same song is not sent.
         let shown = songsByItemId[playlistItemId]
         let drawn = indices.map { index in shown.flatMap { $0.indices.contains(index) ? $0[index].id : nil } }
-        let current = try await client.playlist(id: rawId)?.entry?.map(\.id) ?? []
+        let list = try await client.playlist(id: rawId)
+        let current = list?.entry?.map(\.id) ?? []
+        // A list that lost an entry for want of an id: every position after
+        // it points at another song on the server. Refused with the same
+        // sentence as a list that changed.
+        guard PlaylistRemoval.mayRemove(dropped: list?.entryDropped ?? 0) else {
+            Logger.music.notice("PLAYLIST remove refused: the list lost entries without an id")
+            songsByItemId[playlistItemId] = nil
+            throw PlaylistRemoval.Changed()
+        }
         guard PlaylistRemoval.stillAt(indices, drawn: drawn, current: current) else {
             Logger.music.notice("PLAYLIST remove refused: the list changed under the rows shown")
             songsByItemId[playlistItemId] = nil
@@ -982,12 +991,23 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
                                   now: Double) async throws -> SongCatalog {
         let pageSize = 500
         var entries: [SongCatalog.Entry] = []
+        var dropped = 0
         var offset = 0
         while true {
             let page = try await client.songList(offset: offset, size: pageSize)
-            entries += page.map(Self.catalogEntry(from:))
-            if page.count < pageSize { break }
+            entries += page.items.map(Self.catalogEntry(from:))
+            dropped += page.dropped
+            // The page ends at what came: one that lost a song for want of
+            // an id is no last page.
+            if page.received < pageSize { break }
             offset += pageSize
+        }
+        // A list that lost songs is not the whole list: it adds and
+        // removes nothing.
+        if let added = SongCatalogRule.afterDroppedWhole(entries, dropped: dropped, kept: songCatalogKept,
+                                                         count: status?.count, lastScan: status?.lastScan) {
+            Logger.music.notice("SONGS whole list lost \(dropped) songs without an id, added to the kept list")
+            return added
         }
         return SongCatalog(entries: entries, wholeAt: now,
                            serverCount: status?.count, serverLastScan: status?.lastScan)
@@ -1004,13 +1024,14 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         let pageSize = 50
         var fresh: [SongCatalog.Entry] = []
         for page in 0..<20 {
-            let albums = try await client.albumList2(type: "newest", size: pageSize, offset: page * pageSize)
-            let newer = albums.filter { (SongOrder.seconds($0.created) ?? 0) > since }
+            let albums = try await client.albumListPage(type: "newest", size: pageSize, offset: page * pageSize)
+            let newer = albums.items.filter { (SongOrder.seconds($0.created) ?? 0) > since }
             for album in newer {
                 let songs = try await client.album(id: album.id)?.song ?? []
                 fresh += songs.map(Self.catalogEntry(from:))
             }
-            if newer.count < albums.count || albums.count < pageSize {
+            // The page ends at what came, not at what stayed.
+            if newer.count < albums.items.count || albums.received < pageSize {
                 return SongCatalogRule.adding(fresh, to: kept, count: status?.count, lastScan: status?.lastScan)
             }
         }

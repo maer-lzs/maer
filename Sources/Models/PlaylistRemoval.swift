@@ -24,7 +24,10 @@ nonisolated enum PlaylistRemoval {
         }
     }
 
+    /// Whether a list may be removed from by position: not when entries
+    /// left it for want of an id (`Identified.dropped`), since every
+    /// position after one points at another song on the server.
     static func mayRemove(dropped: Int) -> Bool {
-        true
+        dropped == 0
     }
 }

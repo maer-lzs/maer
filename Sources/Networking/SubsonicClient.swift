@@ -606,6 +606,14 @@ struct SubsonicClient {
         }
     }
 
+    /// A page of albums of the whole library, with how many came: for a
+    /// caller that ends at a short page, which must not end at a page that
+    /// lost an entry for want of an id.
+    func albumListPage(type: String, size: Int, offset: Int) async throws -> SubsonicPage<SubsonicAlbum> {
+        let body = try await get("getAlbumList2", ["type": type, "size": String(size), "offset": String(offset)])
+        return SubsonicPage(items: body.albumList2?.album, dropped: body.albumList2?.albumDropped ?? 0)
+    }
+
     /// A page of albums. `type`: newest | recent | frequent | alphabeticalByName …
     /// Several folders are asked from their start up to the end of the page
     /// and put together as one page (`pageAcross`).
@@ -645,7 +653,7 @@ struct SubsonicClient {
     /// Alphabetical song list page (music tab "Titles" entry). Subsonic has no
     /// dedicated all-songs endpoint; `search3` with an empty query is the
     /// de-facto standard for it (Navidrome & co. return the full library).
-    func songList(offset: Int, size: Int) async throws -> [SubsonicSong] {
+    func songList(offset: Int, size: Int) async throws -> SubsonicPage<SubsonicSong> {
         let body = try await get("search3", [
             "query": "",
             "albumCount": "0",
@@ -653,7 +661,7 @@ struct SubsonicClient {
             "songCount": String(size),
             "songOffset": String(offset),
         ])
-        return body.searchResult3?.song ?? []
+        return SubsonicPage(items: body.searchResult3?.song, dropped: body.searchResult3?.songDropped ?? 0)
     }
 
     /// How many songs the server holds and when it last scanned

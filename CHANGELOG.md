@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**One broken song no longer hides a whole album.** When a Subsonic or
+Navidrome server sends a song, album, artist or playlist without an id,
+that one entry is left out and the rest shows; before, the whole album,
+playlist or search failed to load. A playlist with such an entry no
+longer removes songs by position, which could have removed a different
+song on the server, and a library load missing such songs keeps the
+songs already on the device.
+
 **Covers no longer make scrolling stutter while they load.** A cover
 fresh from the network is made into a picture in the background; before,
 the first one took about 15 ms of the screen, and a cover that could not

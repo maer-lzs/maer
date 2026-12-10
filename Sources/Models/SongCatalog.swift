@@ -135,8 +135,17 @@ nonisolated enum SongCatalogRule {
         return next
     }
 
+    /// A whole load that lost entries for want of an id is not the whole
+    /// list: it adds to the kept one and removes nothing, and the kept one
+    /// keeps its date (`wholeAt`). Without a kept list it is taken, dated
+    /// never, so the next run loads whole again. Nil when nothing was lost:
+    /// the whole list then goes its usual way (`afterWhole`).
     static func afterDroppedWhole(_ fresh: [SongCatalog.Entry], dropped: Int, kept: SongCatalog?,
                                   count: Int?, lastScan: String?) -> SongCatalog? {
-        nil
+        guard dropped > 0 else { return nil }
+        guard let kept else {
+            return SongCatalog(entries: fresh, wholeAt: 0, serverCount: count, serverLastScan: lastScan)
+        }
+        return adding(fresh, to: kept, count: count, lastScan: lastScan)
     }
 }

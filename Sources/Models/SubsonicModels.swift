@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 
 /// Subsonic API responses are wrapped in a `"subsonic-response"` object; every
 /// endpoint returns a subset of the fields here (all optional). We decode one
@@ -236,6 +237,15 @@ nonisolated extension SubsonicAPIError {
 
 nonisolated struct SubsonicAlbumList: Decodable {
     let album: [SubsonicAlbum]?
+    /// How many albums left the page for want of an id (`SubsonicPage`).
+    let albumDropped: Int
+
+    private enum CodingKeys: String, CodingKey { case album }
+    init(from decoder: Decoder) throws {
+        let page = try decoder.container(keyedBy: CodingKeys.self).identified(SubsonicAlbum.self, forKey: .album)
+        album = page.items
+        albumDropped = page.dropped
+    }
 }
 
 /// Funkwhale compat: ids arrive as NUMBER there, as string on
@@ -257,11 +267,94 @@ extension KeyedDecodingContainer {
         guard contains(key), try !decodeNil(forKey: key) else { return nil }
         return try lenientID(forKey: key)
     }
+
+    /// A list of entries that carry an id, with how many left it; absent or
+    /// null as no list.
+    nonisolated func identified<Element: SubsonicIdentified>(_ type: Element.Type,
+                                                            forKey key: Key) throws -> Identified<Element> {
+        try decodeIfPresent(Identified<Element>.self, forKey: key) ?? Identified(items: nil)
+    }
+
+    /// Every list of entries that carry an id, also in a synthesized
+    /// conformance: the entries without one leave it (`Identified`).
+    nonisolated func decodeIfPresent<Element: SubsonicIdentified>(_ type: [Element].Type,
+                                                                  forKey key: Key) throws -> [Element]? {
+        try identified(Element.self, forKey: key).items
+    }
 }
+
+/// A Subsonic entry that carries an id; its lists leave out the entries
+/// without one (`Identified`). Songs, albums, artists, playlists.
+nonisolated protocol SubsonicIdentified: Decodable {}
+
+/// A list of Subsonic entries that carry an id. An entry without a
+/// readable id leaves the list, and the rest stands: one such entry used to
+/// fail the whole answer, an album with all its songs. An entry WITH an id
+/// that does not decode still fails, as before. `dropped` counts the
+/// entries that left: a list that lost one is not the whole list, and
+/// nothing that removes by it may take it so.
+nonisolated struct Identified<Element: Decodable>: Decodable {
+    let items: [Element]?
+    /// How many entries left the list for want of an id.
+    let dropped: Int
+
+    init(items: [Element]?) {
+        self.items = items
+        dropped = 0
+    }
+
+    init(from decoder: Decoder) throws {
+        var list = try decoder.unkeyedContainer()
+        var kept: [Element] = []
+        var dropped = 0
+        while !list.isAtEnd {
+            if let entry = try list.decode(Candidate.self).entry { kept.append(entry) } else { dropped += 1 }
+        }
+        items = kept
+        self.dropped = dropped
+        if dropped > 0 {
+            Logger.music.notice("SUBSONIC unidentified dropped kind=\(String(describing: Element.self), privacy: .public) count=\(dropped)")
+        }
+    }
+
+    /// One entry: nil when it carries no readable id, else the entry as it
+    /// decodes, with every failure it has.
+    private struct Candidate: Decodable {
+        let entry: Element?
+        private enum Key: String, CodingKey { case id }
+        init(from decoder: Decoder) throws {
+            let keyed = try decoder.container(keyedBy: Key.self)
+            guard (try? keyed.lenientIDIfPresent(forKey: .id)) ?? nil != nil else {
+                entry = nil
+                return
+            }
+            entry = try Element(from: decoder)
+        }
+    }
+}
+
+extension Identified: Sendable where Element: Sendable {}
+extension Identified: Equatable where Element: Equatable {}
+
+/// One page of a list: the entries that stayed, and how many came. A page
+/// ends a listing only when fewer CAME than were asked for.
+nonisolated struct SubsonicPage<Element: Decodable> {
+    let items: [Element]
+    let received: Int
+
+    init(items: [Element]?, dropped: Int) {
+        self.items = items ?? []
+        received = self.items.count + dropped
+    }
+
+    var dropped: Int { received - items.count }
+}
+
+extension SubsonicPage: Sendable where Element: Sendable {}
 
 /// An album. `getAlbumList2` returns it without `song`; `getAlbum` includes the
 /// track list in `song`.
-nonisolated struct SubsonicAlbum: Decodable, Identifiable {
+nonisolated struct SubsonicAlbum: SubsonicIdentified, Identifiable {
     let id: String
     let name: String?
     let artist: String?
@@ -297,7 +390,7 @@ nonisolated struct SubsonicAlbum: Decodable, Identifiable {
         created = try c.decodeIfPresent(String.self, forKey: .created)
         musicBrainzId = try c.decodeIfPresent(String.self, forKey: .musicBrainzId)
         played = try c.decodeIfPresent(String.self, forKey: .played)
-        song = try c.decodeIfPresent([SubsonicSong].self, forKey: .song)
+        song = try c.identified(SubsonicSong.self, forKey: .song).items
     }
     init(id: String, name: String?, artist: String?, artistId: String?,
          coverArt: String?, songCount: Int?, duration: Int?, year: Int?,
@@ -309,7 +402,7 @@ nonisolated struct SubsonicAlbum: Decodable, Identifiable {
     }
 }
 
-nonisolated struct SubsonicSong: Decodable, Identifiable {
+nonisolated struct SubsonicSong: SubsonicIdentified, Identifiable {
     let id: String
     let title: String?
     let album: String?
@@ -365,7 +458,7 @@ nonisolated struct SubsonicArtistIndexEntry: Decodable {
     let artist: [SubsonicArtist]?
 }
 
-nonisolated struct SubsonicArtist: Decodable, Identifiable {
+nonisolated struct SubsonicArtist: SubsonicIdentified, Identifiable {
     let id: String
     let name: String?
     let coverArt: String?
@@ -379,7 +472,7 @@ nonisolated struct SubsonicArtist: Decodable, Identifiable {
         name = try c.decodeIfPresent(String.self, forKey: .name)
         coverArt = try c.decodeIfPresent(String.self, forKey: .coverArt)
         albumCount = try c.decodeIfPresent(Int.self, forKey: .albumCount)
-        album = try c.decodeIfPresent([SubsonicAlbum].self, forKey: .album)
+        album = try c.identified(SubsonicAlbum.self, forKey: .album).items
     }
     init(id: String, name: String?, coverArt: String?, albumCount: Int?, album: [SubsonicAlbum]?) {
         self.id = id; self.name = name; self.coverArt = coverArt
@@ -391,13 +484,30 @@ nonisolated struct SubsonicSearchResult3: Decodable {
     let artist: [SubsonicArtist]?
     let album: [SubsonicAlbum]?
     let song: [SubsonicSong]?
+    /// How many songs left the page for want of an id (`SubsonicPage`).
+    let songDropped: Int
+
+    private enum CodingKeys: String, CodingKey { case artist, album, song }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        artist = try c.identified(SubsonicArtist.self, forKey: .artist).items
+        album = try c.identified(SubsonicAlbum.self, forKey: .album).items
+        let songs = try c.identified(SubsonicSong.self, forKey: .song)
+        song = songs.items
+        songDropped = songs.dropped
+    }
+
+    init(artist: [SubsonicArtist]?, album: [SubsonicAlbum]?, song: [SubsonicSong]?) {
+        self.artist = artist; self.album = album; self.song = song
+        songDropped = 0
+    }
 }
 
 nonisolated struct SubsonicPlaylists: Decodable {
     let playlist: [SubsonicPlaylist]?
 }
 
-nonisolated struct SubsonicPlaylist: Decodable, Identifiable {
+nonisolated struct SubsonicPlaylist: SubsonicIdentified, Identifiable {
     let id: String
     let name: String?
     let songCount: Int?
@@ -407,6 +517,9 @@ nonisolated struct SubsonicPlaylist: Decodable, Identifiable {
     /// ISO-8601 last-modified timestamp. The playlist cards sort "recently changed first".
     let changed: String?
     let entry: [SubsonicSong]?   // getPlaylist
+    /// How many entries left `entry` for want of an id: a list that lost
+    /// one may not be removed from by position (`PlaylistRemoval.mayRemove`).
+    let entryDropped: Int
 
     enum CodingKeys: String, CodingKey {
         case id, name, songCount, duration, coverArt, owner, changed, entry
@@ -420,11 +533,14 @@ nonisolated struct SubsonicPlaylist: Decodable, Identifiable {
         coverArt = try c.decodeIfPresent(String.self, forKey: .coverArt)
         owner = try c.decodeIfPresent(String.self, forKey: .owner)
         changed = try c.decodeIfPresent(String.self, forKey: .changed)
-        entry = try c.decodeIfPresent([SubsonicSong].self, forKey: .entry)
+        let entries = try c.identified(SubsonicSong.self, forKey: .entry)
+        entry = entries.items
+        entryDropped = entries.dropped
     }
     init(id: String, name: String?, songCount: Int?, duration: Int?,
          coverArt: String?, owner: String?, changed: String?, entry: [SubsonicSong]?) {
         self.id = id; self.name = name; self.songCount = songCount; self.duration = duration
         self.coverArt = coverArt; self.owner = owner; self.changed = changed; self.entry = entry
+        entryDropped = 0
     }
 }
