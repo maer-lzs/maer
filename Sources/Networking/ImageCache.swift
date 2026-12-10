@@ -727,7 +727,9 @@ final class ImageCache {
     /// originals untouched. nonisolated + static: runs on a background thread,
     /// NOT on the MainActor (ImageIO decodes of large covers would otherwise
     /// stutter the UI).
-    private nonisolated static func downsampled(_ data: Data, maxPixelSize: CGFloat) -> (UIImage, Data)? {
+    /// `reduces` false: ImageIO's reduction fails, as a witness needs it.
+    nonisolated static func downsampled(_ data: Data, maxPixelSize: CGFloat,
+                                        reduces: Bool = true) -> (UIImage, Data)? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let w = props?[kCGImagePropertyPixelWidth] as? CGFloat ?? 0
@@ -741,7 +743,7 @@ final class ImageCache {
             kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
             kCGImageSourceCreateThumbnailWithTransform: true
         ]
-        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+        guard reduces, let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
             guard let image = UIImage(data: data) else { return nil }
             return (image, data)
         }
