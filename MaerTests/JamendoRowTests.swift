@@ -114,4 +114,25 @@ struct JamendoRowTests {
         #expect(tagLesen.lowerBound < leerPruefung.lowerBound,
                 "die Reihe fragt das Netz, bevor sie den Tag liest")
     }
+
+    @Test("the full count Jamendo names is read; without it, nothing is read and all stays as today")
+    func theFullCountIsRead() {
+        let named = #"{"headers":{"status":"success","code":0,"results_count":12,"results_fullcount":900},"results":[]}"#
+        #expect(JamendoDecoder.decodeFullCount(Data(named.utf8)) == 900, "the number Jamendo named was not read")
+        let without = #"{"headers":{"status":"success","code":0,"results_count":12},"results":[]}"#
+        #expect(JamendoDecoder.decodeFullCount(Data(without.utf8)) == nil)
+    }
+
+    @Test("the chosen window of Jamendo only shrinks to the number Jamendo named, never grows past it")
+    func aChosenWindowOnlyShrinks() {
+        #expect(CatalogRotation.capped(remembered: 900, chosen: 6_000) == 900, "a stock of 900 rotated over the window of 6000")
+        #expect(CatalogRotation.capped(remembered: 500_000, chosen: 6_000) == 6_000)
+        #expect(CatalogRotation.capped(remembered: nil, chosen: 6_000) == 6_000, "without a named number all stays as today")
+    }
+
+    @Test("Fence: the Jamendo row cuts its window through the named number", .needsTheSources)
+    func theRowCapsItsWindow() throws {
+        let loader = try FetchAnswerTests.squeezedSource("Sources/ViewModels/FreeCatalogLoader.swift")
+        #expect(!loader.contains("total: JamendoClient.rotationWindow"), "the row cuts its window from the chosen number alone")
+    }
 }

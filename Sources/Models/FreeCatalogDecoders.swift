@@ -164,4 +164,8 @@ nonisolated enum JamendoDecoder {
         }
         return envelope.results ?? []
     }
+
+    static func decodeFullCount(_ data: Data) -> Int? {
+        nil
+    }
 }

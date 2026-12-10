@@ -101,6 +101,10 @@ nonisolated enum CatalogRotation {
     static func dayPage(ask: Ask, remembered: Int?, rows: Int) -> Int {
         page(total: total(remembered: remembered, fixed: ask.fixedTotal), rowSize: rows, on: ask.day, salt: ask.salt)
     }
+
+    static func capped(remembered: Int?, chosen: Int) -> Int {
+        chosen
+    }
 }
 
 /// The page a popularity request asks: a stated one, or the page of the day
