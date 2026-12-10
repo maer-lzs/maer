@@ -108,8 +108,27 @@ struct CarPlayLayoutTests {
     @Test("All Books in the car asks the list without a filter", .needsTheSources)
     func allBooksInTheCarIgnoresTheAppsFilter() throws {
         let car = try FetchAnswerTests.squeezedSource("Sources/CarPlay/CarPlaySceneDelegate.swift")
-        #expect(car.contains("library.sortedEntries.map("), "All Books does not ask the list without a filter")
+        #expect(car.contains("library.sortedEntriesOffMain()"), "All Books sorts the whole library on the main thread")
+        #expect(!car.contains("sortedEntries.map("), "All Books still asks the list sorted on the main thread")
         #expect(!car.contains("sortedFilteredEntries"), "the car inherits the app's filter")
+        let library = try FetchAnswerTests.squeezedSource("Sources/ViewModels/LibraryViewModel.swift")
+        #expect(library.contains("@concurrent nonisolated static func sortedOffMain("), "the sort of all books has no form off the main thread")
+        #expect(car.contains("CarPlayRebuild.lateAnswerShows("), "a list that arrives late is pushed without asking whether it is still wanted")
+    }
+
+    @Test("a late answer shows only while the screen and the sort it was asked under still stand")
+    func aLateAnswerShowsNoOlderView() {
+        typealias Ask = CarPlayRebuild.LateAsk
+        let page = ObjectIdentifier(NSObject())
+        let other = ObjectIdentifier(NSObject())
+        let asked = Ask(top: page, sort: "Titel", ascending: true)
+        #expect(CarPlayRebuild.lateAnswerShows(asked: asked, now: asked))
+        #expect(!CarPlayRebuild.lateAnswerShows(asked: asked, now: Ask(top: other, sort: "Titel", ascending: true)),
+                "a list pushed over a screen the person opened since")
+        #expect(!CarPlayRebuild.lateAnswerShows(asked: asked, now: Ask(top: page, sort: "Autor", ascending: true)),
+                "a list in the sort before the person changed it")
+        #expect(!CarPlayRebuild.lateAnswerShows(asked: asked, now: Ask(top: page, sort: "Titel", ascending: false)),
+                "a list in the direction before the person changed it")
     }
 
     @Test("a failed query is not an empty library in the car", .needsTheSources)

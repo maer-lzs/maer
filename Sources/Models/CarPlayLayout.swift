@@ -216,6 +216,16 @@ nonisolated enum CarPlayRebuild {
         !cancelled
     }
 
+    struct LateAsk: Equatable, Sendable {
+        var top: ObjectIdentifier?
+        var sort: String = ""
+        var ascending: Bool = true
+    }
+
+    static func lateAnswerShows(asked: LateAsk, now: LateAsk) -> Bool {
+        true
+    }
+
     /// What the server's answers in the car were asked under: the sources
     /// set up and the title that plays.
     struct FetchKey: Equatable, Sendable {

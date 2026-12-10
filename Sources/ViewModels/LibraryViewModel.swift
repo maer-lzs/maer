@@ -362,6 +362,10 @@ final class LibraryViewModel: ObservableObject {
                             filter: .alle, downloadedIds: [])
     }
 
+    func sortedEntriesOffMain() async -> [LibraryEntry] {
+        sortedEntries
+    }
+
     /// Internal (not private) so tests can compare the memoized accessor
     /// against a fresh computation.
     func computeSortedFilteredEntries() -> [LibraryEntry] {

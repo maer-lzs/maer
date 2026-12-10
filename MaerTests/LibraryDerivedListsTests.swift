@@ -147,19 +147,39 @@ struct LibraryDerivedListsTests {
 
     // MARK: - Memoization stays fresh across every mutation
 
-    @Test("the list without its own filter carries all books, even if the app's filter is set")
-    func theListWithoutAFilterHoldsEveryBook() {
-        withCleanSortDefaults { vm in
+    /// The same as `withCleanSortDefaults`, for a body that waits.
+    private func withCleanSortDefaultsWaiting(_ body: (LibraryViewModel) async -> Void) async {
+        let defaults = UserDefaults.standard
+        let keys = [AppStorageKeys.librarySortOption, AppStorageKeys.libraryFilterOption,
+                    AppStorageKeys.librarySortAscending]
+        let saved = keys.map { defaults.object(forKey: $0) }
+        let vm = LibraryViewModel(provider: LocalProvider.shared)
+        await body(vm)
+        for (key, value) in zip(keys, saved) {
+            if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+        }
+    }
+
+    @Test("All Books in the car carries all books whatever the app's filter, in the app's order for every sort and direction")
+    func theCarsAllBooksKeepsTheAppsOrder() async {
+        await withCleanSortDefaultsWaiting { vm in
             vm.sortOption = .titel
             vm.entries = fixtureEntries
             for filter in FilterOption.allCases {
                 vm.filterOption = filter
-                #expect(vm.sortedEntries.map(\.id).sorted() == ["b1", "b2", "b3", "b4", "b5"], "filter \(filter.rawValue)")
+                #expect(await vm.sortedEntriesOffMain().map(\.id).sorted() == ["b1", "b2", "b3", "b4", "b5"], "filter \(filter.rawValue)")
             }
             vm.filterOption = .fertig
             #expect(vm.sortedFilteredEntries.map(\.id) == ["b2"], "the app's own list keeps its filter")
             vm.filterOption = .alle
-            #expect(vm.sortedEntries.map(\.id) == vm.sortedFilteredEntries.map(\.id), "the same order as the app")
+            for sort in SortOption.allCases {
+                for ascending in [true, false] {
+                    vm.sortOption = sort
+                    vm.sortAscending = ascending
+                    #expect(await vm.sortedEntriesOffMain().map(\.id) == vm.sortedFilteredEntries.map(\.id),
+                            "the same order as the app: \(sort.rawValue) ascending \(ascending)")
+                }
+            }
         }
     }
 

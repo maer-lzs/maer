@@ -187,5 +187,49 @@ struct CarPlayRebuildMeasureTests {
         }
         #expect(library.count == 22_000)
     }
+
+    /// Counts the main thread's steps, one each millisecond, and keeps the
+    /// longest gap between two: how long the main thread stood still.
+    @MainActor final class Stall {
+        var last = Date()
+        var longest = 0.0
+        var running = true
+    }
+
+    /// The longest stall of the main thread while `work` runs.
+    static func stall(_ work: @MainActor () async -> Void) async -> Double {
+        let stall = Stall()
+        let counter = Task { @MainActor in
+            while stall.running {
+                let now = Date()
+                stall.longest = max(stall.longest, now.timeIntervalSince(stall.last) * 1000)
+                stall.last = now
+                try? await Task.sleep(for: .milliseconds(1))
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+        stall.longest = 0
+        await work()
+        try? await Task.sleep(for: .milliseconds(20))
+        stall.running = false
+        await counter.value
+        return stall.longest
+    }
+
+    @Test("Measurement: the longest stall of the main thread while All Books sorts 22,000 books, before and after")
+    func theLongestStallOfAllBooks() async {
+        let books = (0..<22_000).map {
+            LibraryEntry(item: CatalogDatabaseTests.item("li_book-\($0)", title: "Book \(($0 * 7_919) % 22_000)"), progress: nil)
+        }
+        let model = LibraryViewModel(provider: LocalProvider.shared)
+        model.entries = books
+        let before = await Self.stall {
+            _ = LibraryViewModel.sortedFiltered(entries: books, sort: model.sortOption, ascending: model.sortAscending,
+                                                filter: .alle, downloadedIds: [])
+        }
+        let after = await Self.stall { _ = await model.sortedEntriesOffMain() }
+        print(String(format: "CARPLAYMESS step=allBooks_stall books=%d before_ms=%.1f after_ms=%.1f", books.count, before, after))
+        #expect(books.count == 22_000)
+    }
 }
 #endif
