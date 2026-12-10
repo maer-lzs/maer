@@ -138,9 +138,18 @@ struct AddChapterTests {
         #expect(catalog.contains("\"Add Chapter\" : {") && catalog.contains("\"Kapitel hinzufügen\""))
     }
 
-    /// The sentences only the removed chain said.
-    static let chainSentences = ["This book already waits in Up Next.", "No chapter follows from here.",
-                                 "This book cannot go into Up Next."]
+    /// The sentences only the removed chain said. "No chapter follows from
+    /// here." is not one of them: Add Chapter says it too.
+    static let chainSentences = ["This book already waits in Up Next.", "This book cannot go into Up Next."]
+
+    @Test("when no chapter follows, Add Chapter says so in the app's language: the catalog holds the sentence in every language", .needsTheSources)
+    func theLastChapterSaysItsSentence() throws {
+        let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
+        let strings = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["strings"] as? [String: Any]
+        let entry = strings?["No chapter follows from here."] as? [String: Any]
+        let languages = Set(((entry?["localizations"] as? [String: Any]) ?? [:]).keys)
+        #expect(languages == ["de", "es", "fr", "it"], "the sentence stands in English for: \(languages)")
+    }
 
     /// What is left of the chain that put a whole book into Up Next: its
     /// call, its sentence and the chapter type of its outcome. The radio
