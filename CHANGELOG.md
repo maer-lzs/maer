@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Reloading catalog data clears looked-up images too.** The feed images
+and station logos the app looked up, and the title counts of the
+popular catalog rows, are cleared with the rest and looked up again
+when next needed.
+
 **The popular rows of the free catalogs no longer stand empty.** Each
 day they show another page of their most popular titles; when a
 catalog has shrunk and that page lies past its end, the row now shows
