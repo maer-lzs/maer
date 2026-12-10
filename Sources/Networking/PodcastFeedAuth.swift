@@ -116,10 +116,14 @@ nonisolated enum PodcastFeedAuth {
         stamp(feedKey: feedKey, at: now, defaults: defaults)
     }
 
+    /// Puts back a sign-in that stood before a failed add, with the moment
+    /// it had: stamped now, it would win every merge against a newer sign-in
+    /// of another device. Booked only for a write that landed, as `set`.
     static func putBack(feedKey: String, user: String, password: String, momentMs: Double?,
                         defaults: UserDefaults,
                         writing: (String, String, String) -> Bool = write) {
-        set(feedKey: feedKey, user: user, password: password, defaults: defaults, writing: writing)
+        guard writing(feedKey, user, password) else { return }
+        stamp(feedKey: feedKey, atMs: momentMs, defaults: defaults)
     }
 
     // MARK: - The whole class, for the carrier

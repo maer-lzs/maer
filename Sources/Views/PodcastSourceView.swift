@@ -641,6 +641,7 @@ struct PodcastSourceView: View {
                         .flatMap { PodcastFeedAuth.credentials(feedKey: PodcastIdentity.feedKey($0.feedURL)) }
                     let feedKey = PodcastIdentity.feedKey(url)
                     let before = PodcastFeedAuth.access(feedKey: feedKey)
+                    let momentBefore = PodcastFeedAuth.moment(feedKey: feedKey)
                     var wrote = false
                     if let login = FeedLoginOnAdd.toStore(user: feedUser.trimmingCharacters(in: .whitespaces),
                                                           password: feedPassword, providerLogin: provider,
@@ -660,11 +661,13 @@ struct PodcastSourceView: View {
                         let ok = await performSubscribe(feedURL: url)
                         if !ok {
                             // A failed add takes its login back: the one that
-                            // stood before returns, a new one goes.
+                            // stood before returns with its own moment, a new
+                            // one goes.
                             switch undo {
                             case .nothing: break
                             case .putBack(let login):
-                                PodcastFeedAuth.set(feedKey: feedKey, user: login.user, password: login.password)
+                                PodcastFeedAuth.putBack(feedKey: feedKey, user: login.user, password: login.password,
+                                                        momentMs: momentBefore, defaults: .standard)
                             case .remove:
                                 PodcastFeedAuth.set(feedKey: feedKey, user: "", password: "")
                             }
