@@ -769,15 +769,42 @@ nonisolated enum ArchiveOrgClient {
     /// Most-downloaded LibriVox items (the keyless popularity source).
     /// Language filters SERVER-side (ISO-639-3 clause); an empty
     /// language result falls back to unfiltered (rule unchanged).
-    static func popularLibriVox(rows: Int, languageCodes: [String] = [], page: Int = 1) async throws -> [ArchivePopularDoc] {
+    static func popularLibriVox(rows: Int, languageCodes: [String] = [], page: CatalogPage = 1) async throws -> [ArchivePopularDoc] {
         if let clause = FreeCatalog.archiveLanguageClause(codes: languageCodes) {
-            let filtered = try await popular(
+            let filtered = try await popularAt(
                 query: "collection:librivoxaudio AND \(clause)", rows: rows, page: page)
             if !filtered.isEmpty { return filtered }
             // Fallback only on the FIRST page. Deeper pages legitimately end.
-            guard page == 1 else { return [] }
+            guard page.stated == 1 else { return [] }
         }
-        return try await popular(query: "collection:librivoxaudio AND mediatype:(audio)", rows: rows, page: page)
+        return try await popularAt(query: "collection:librivoxaudio AND mediatype:(audio)", rows: rows, page: page)
+    }
+
+    /// One page of a popularity query. A rotating one works its page of the
+    /// day out per query: the window from the number the query's last answer
+    /// named (`CatalogRotation.total`, kept in the memo under `rotation|`),
+    /// else from the measured number of its row; a page of the day that came
+    /// back empty from a successful answer asks page 1 once
+    /// (`CatalogRotation.retriesFirst`); only an answer that named its number
+    /// is kept (`CatalogRotation.remembers`).
+    static func popularAt(query: String, rows: Int, page: CatalogPage) async throws -> [ArchivePopularDoc] {
+        guard let ask = page.rotation else { return try await popular(query: query, rows: rows, page: page.stated) }
+        let key = "rotation|" + query
+        var kept: Int?
+        if case .found(let text) = Artwork.Memo.remembered(key) { kept = Double(text).flatMap(WholeNumber.of) }
+        let total = CatalogRotation.total(remembered: kept, fixed: ask.fixedTotal)
+        let day = CatalogRotation.page(total: total, rowSize: rows, on: ask.day)
+        func keep(_ named: Int?) {
+            guard CatalogRotation.remembers(succeeded: true, total: named), let named else { return }
+            Artwork.Memo.remember(key, value: String(named), until: nil)
+        }
+        var answer = try await popularWithTotal(query: query, rows: rows, page: day)
+        keep(answer.total)
+        if CatalogRotation.retriesFirst(page: day, received: answer.docs.count) {
+            answer = try await popularWithTotal(query: query, rows: rows, page: 1)
+            keep(answer.total)
+        }
+        return answer.docs
     }
 
     /// Popularity PER LANGUAGE, then interleaved. One combined
@@ -786,7 +813,7 @@ nonisolated enum ArchiveOrgClient {
     /// shows English". Queries run concurrently; a failing language drops
     /// out instead of taking the row down with it.
     static func popularLibriVoxByLanguage(rowsPerLanguage: Int, languageCodes: [String],
-                                          limit: Int, page: Int = 1) async throws -> [ArchivePopularDoc] {
+                                          limit: Int, page: CatalogPage = 1) async throws -> [ArchivePopularDoc] {
         let codes = languageCodes.isEmpty ? [""] : languageCodes
         // Per-language errors are collected: if EVERY language fails, that
         // is a row FAILURE and throws instead of collapsing to an empty row
@@ -832,8 +859,8 @@ nonisolated enum ArchiveOrgClient {
     /// being. See `mayDownload`.
     static let oldTimeRadioQuery = "collection:oldtimeradio"
 
-    static func popularOldTimeRadio(rows: Int, page: Int = 1) async throws -> [ArchivePopularDoc] {
-        try await popular(query: oldTimeRadioQuery, rows: rows, page: page)
+    static func popularOldTimeRadio(rows: Int, page: CatalogPage = 1) async throws -> [ArchivePopularDoc] {
+        try await popularAt(query: oldTimeRadioQuery, rows: rows, page: page)
     }
 
     /// Audiobooks in `audio_bookspoetry` OUTSIDE LibriVox.
@@ -880,8 +907,8 @@ nonisolated enum ArchiveOrgClient {
     }
 
     static func audiobooksOutsideLibriVox(
-        rows: Int, languageCodes: [String], page: Int = 1, unfiltered: Bool = false,
-        fetch: (String, Int, Int) async throws -> [ArchivePopularDoc] = { try await popular(query: $0, rows: $1, page: $2) }
+        rows: Int, languageCodes: [String], page: CatalogPage = 1, unfiltered: Bool = false,
+        fetch: (String, Int, CatalogPage) async throws -> [ArchivePopularDoc] = { try await popularAt(query: $0, rows: $1, page: $2) }
     ) async throws -> (docs: [ArchivePopularDoc], unfiltered: Bool) {
         let base = archiveBaseQuery(for: .archiveBooks)!
         // Without dropping the NOT clause this row is empty for German
@@ -896,7 +923,7 @@ nonisolated enum ArchiveOrgClient {
                 .filter { FreeCatalog.isCuratedArchiveDoc($0) }
             if !filtered.isEmpty { return (filtered, false) }
             // Filtered mode with stock on deeper pages legitimately ends.
-            guard page == 1 else { return ([], false) }
+            guard page.stated == 1 else { return ([], false) }
         }
         let docs = try await fetch(base, rows, page)
         return (docs.filter { FreeCatalog.isCuratedArchiveDoc($0) }, true)

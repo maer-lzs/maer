@@ -46,13 +46,13 @@ enum CatalogPopularSource {
         do {
             switch source {
             case .librivox:
-                let docs = try await clients.archive.popularLibriVoxByLanguage(rows, codes, rows, page)
+                let docs = try await clients.archive.popularLibriVoxByLanguage(rows, codes, rows, .page(page))
                 fresh = curated(docs)
                 if docs.count < rows { atEnd = true }
             case .archiveBooks:
                 // The fallback is a SESSION state. Once fallen back,
                 // deeper pages browse the unfiltered corpus too.
-                let result = try await clients.archive.audiobooksOutsideLibriVox(rows, codes, page, unfiltered)
+                let result = try await clients.archive.audiobooksOutsideLibriVox(rows, codes, .page(page), unfiltered)
                 fallback = result.unfiltered
                 fresh = curated(result.docs)
                 if result.docs.count < rows { atEnd = true }
@@ -65,7 +65,7 @@ enum CatalogPopularSource {
                 fresh = CatalogShelfEntries.books(books)
                 if books.isEmpty { atEnd = true }
             case .oldTimeRadio:
-                let docs = try await clients.archive.popularOldTimeRadio(rows, page)
+                let docs = try await clients.archive.popularOldTimeRadio(rows, .page(page))
                 fresh = curated(docs)
                 if docs.count < rows { atEnd = true }
             default:

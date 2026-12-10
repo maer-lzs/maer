@@ -104,9 +104,12 @@ enum CatalogSourceLoader {
             rows.gutenberg = gutenbergFromStock
             onRow?({ $0.gutenberg = gutenbergFromStock })
         }
-        let lvPage = CatalogRotation.page(total: 21_711, rowSize: 12, on: today)
-        let iaPage = CatalogRotation.page(total: 4_257, rowSize: 12, on: today)
-        let otrPage = CatalogRotation.page(total: 2_309, rowSize: 12, on: today)
+        // The page of the day is worked out per query in the client, from
+        // the number the query's last answer named; these measured numbers
+        // are only the fallback (`CatalogRotation.total`).
+        let lvRotation = CatalogPage.rotating(CatalogRotation.Ask(fixedTotal: 21_711, day: today))
+        let iaRotation = CatalogPage.rotating(CatalogRotation.Ask(fixedTotal: 4_257, day: today))
+        let otrRotation = CatalogPage.rotating(CatalogRotation.Ask(fixedTotal: 2_309, day: today))
 
         // ONE pass, sources concurrent. And published in the
         // order they FINISH. `async let` plus sequential `await` publishes in
@@ -122,11 +125,8 @@ enum CatalogSourceLoader {
                     return .librivoxNew(books, reason)
                 }
                 group.addTask {
-                    var (docs, reason) = await attempt {
-                        try await archive.popularLibriVoxByLanguage(12, codes, 12, lvPage) }
-                    if CatalogRotation.retriesFirst(page: lvPage, received: docs?.count) {
-                        (docs, reason) = await attempt { try await archive.popularLibriVoxByLanguage(12, codes, 12, 1) }
-                    }
+                    let (docs, reason) = await attempt {
+                        try await archive.popularLibriVoxByLanguage(12, codes, 12, lvRotation) }
                     return .librivoxPopular(docs, reason)
                 }
             }
@@ -152,11 +152,8 @@ enum CatalogSourceLoader {
             }
             if archiveOn {
                 group.addTask {
-                    var (docs, reason) = await attempt {
-                        try await archive.audiobooksOutsideLibriVox(12, codes, iaPage, false).docs }
-                    if CatalogRotation.retriesFirst(page: iaPage, received: docs?.count) {
-                        (docs, reason) = await attempt { try await archive.audiobooksOutsideLibriVox(12, codes, 1, false).docs }
-                    }
+                    let (docs, reason) = await attempt {
+                        try await archive.audiobooksOutsideLibriVox(12, codes, iaRotation, false).docs }
                     return .archiveBooks(docs, reason)
                 }
                 // The row used to exist only when English was among the
@@ -169,11 +166,8 @@ enum CatalogSourceLoader {
                 // is shown anyway rather than hidden; ordering may prefer
                 // a language, existence may not depend on it.
                 group.addTask {
-                    var (docs, reason) = await attempt {
-                        try await archive.popularOldTimeRadio(12, otrPage) }
-                    if CatalogRotation.retriesFirst(page: otrPage, received: docs?.count) {
-                        (docs, reason) = await attempt { try await archive.popularOldTimeRadio(12, 1) }
-                    }
+                    let (docs, reason) = await attempt {
+                        try await archive.popularOldTimeRadio(12, otrRotation) }
                     return .oldTimeRadio(docs, reason)
                 }
             }

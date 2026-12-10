@@ -12,10 +12,10 @@ import Foundation
 /// without the network.
 nonisolated struct ArchiveSeam: Sendable {
     var popularLibriVoxByLanguage: @Sendable (_ rowsPerLanguage: Int, _ languageCodes: [String],
-                                              _ limit: Int, _ page: Int) async throws -> [ArchivePopularDoc]
-    var audiobooksOutsideLibriVox: @Sendable (_ rows: Int, _ languageCodes: [String], _ page: Int,
+                                              _ limit: Int, _ page: CatalogPage) async throws -> [ArchivePopularDoc]
+    var audiobooksOutsideLibriVox: @Sendable (_ rows: Int, _ languageCodes: [String], _ page: CatalogPage,
                                               _ unfiltered: Bool) async throws -> (docs: [ArchivePopularDoc], unfiltered: Bool)
-    var popularOldTimeRadio: @Sendable (_ rows: Int, _ page: Int) async throws -> [ArchivePopularDoc]
+    var popularOldTimeRadio: @Sendable (_ rows: Int, _ page: CatalogPage) async throws -> [ArchivePopularDoc]
     var popularMusic: @Sendable (_ area: ArchiveMusicArea, _ rows: Int, _ page: Int) async throws -> [ArchivePopularDoc]
     var popularArchiveMusic: @Sendable (_ query: String, _ rows: Int, _ page: Int) async throws -> [ArchivePopularDoc]
     var metadataOnly: @Sendable (_ identifier: String) async throws -> ArchiveOrgClient.MetadataResponse.Meta?

@@ -70,13 +70,54 @@ nonisolated enum CatalogRotation {
         page > 1 && received == 0
     }
 
+    /// The stock a rotating query's window is cut from: the number its last
+    /// answer named, else the measured number its row carries. The number
+    /// belongs to the query, not to the row: a row asks once per language,
+    /// and a language with a small stock rotated over pages it lacks.
     static func total(remembered: Int?, fixed: Int) -> Int {
-        fixed
+        guard let remembered, remembered > 0 else { return fixed }
+        return remembered
     }
 
+    /// Whether an answer's number is kept for its query: only one that
+    /// succeeded and named it. A failure or a missing number leaves the kept
+    /// one standing.
     static func remembers(succeeded: Bool, total: Int?) -> Bool {
-        false
+        succeeded && total != nil
     }
+
+    /// What a rotating row hands its queries: the measured number its window
+    /// falls back to, and the day the page belongs to.
+    struct Ask: Sendable, Equatable {
+        let fixedTotal: Int
+        let day: Date
+    }
+}
+
+/// The page a popularity request asks: a stated one, or the page of the day
+/// of a rotating row, worked out per query where the query is made.
+nonisolated enum CatalogPage: Sendable, Equatable, ExpressibleByIntegerLiteral {
+    case page(Int)
+    case rotating(CatalogRotation.Ask)
+
+    init(integerLiteral page: Int) {
+        self = .page(page)
+    }
+
+    /// The stated page; a rotating request counts as the first, the end of
+    /// its stock is handled where it rotates.
+    var stated: Int {
+        if case .page(let page) = self { return page }
+        return 1
+    }
+
+    var rotation: CatalogRotation.Ask? {
+        if case .rotating(let ask) = self { return ask }
+        return nil
+    }
+}
+
+nonisolated extension CatalogRotation {
 
     /// A stable seed derived from the shelf name and independent of the
     /// source text. `hashValue` would be salted per process, making the
