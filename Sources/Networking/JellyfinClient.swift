@@ -492,6 +492,16 @@ final class JellyfinClient {
     /// pages past this has not ended its listing, and a cut one is no whole.
     nonisolated static let mostPages = 1_000
 
+    nonisolated static func allPagesCounted(limit: Int,
+                                            page: (_ start: Int, _ limit: Int) async throws -> (items: [JFItem], total: Int?, dropped: Int))
+        async throws -> (items: [JFItem], whole: Bool) {
+        let items = try await allPages(limit: limit) { start, limit in
+            let next = try await page(start, limit)
+            return (next.items, next.total)
+        }
+        return (items, true)
+    }
+
     /// Every item of a listing: pages asked from where the last ended, until
     /// a page comes back short or empty or the server's total is reached. A
     /// page that fails throws, so a listing cut in the middle never stands

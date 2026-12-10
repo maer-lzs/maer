@@ -213,4 +213,12 @@ nonisolated enum JellyfinBookFold {
     static func markAfterNeighbours(planned: Int, failed: Int) -> Int? {
         failed == 0 ? planned : nil
     }
+
+    static func listingTotal(books: Int, lostFiles: Int) -> Int {
+        books
+    }
+
+    static func mayShow(lostFiles: Int) -> Bool {
+        true
+    }
 }
