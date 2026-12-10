@@ -786,7 +786,10 @@ nonisolated enum ArchiveOrgClient {
     /// else from the measured number of its row; a page of the day that came
     /// back empty from a successful answer asks page 1 once
     /// (`CatalogRotation.retriesFirst`); only an answer that named its number
-    /// is kept (`CatalogRotation.remembers`).
+    /// is kept (`CatalogRotation.remembers`). A kept number stays when the
+    /// cover cache is cleared (`Artwork.clearCache` leaves the memo); it
+    /// leaves only under the memo's ceiling, oldest first, and the fixed
+    /// number counts again until the next answer names one.
     static func popularAt(query: String, rows: Int, page: CatalogPage) async throws -> [ArchivePopularDoc] {
         guard let ask = page.rotation else { return try await popular(query: query, rows: rows, page: page.stated) }
         let key = "rotation|" + query
