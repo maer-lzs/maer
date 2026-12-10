@@ -87,10 +87,16 @@ nonisolated enum CatalogRotation {
     }
 
     /// What a rotating row hands its queries: the measured number its window
-    /// falls back to, and the day the page belongs to.
+    /// falls back to, the day the page belongs to, and the salt that sends
+    /// each shelf to its own place of the window.
     struct Ask: Sendable, Equatable {
         let fixedTotal: Int
         let day: Date
+        var salt: Int = 0
+    }
+
+    static func dayPage(ask: Ask, remembered: Int?, rows: Int) -> Int {
+        page(total: ask.fixedTotal, rowSize: rows, on: ask.day)
     }
 }
 

@@ -153,9 +153,40 @@ struct CatalogRotationTests {
         // own fixed windows until their own step.
         let loader = try FetchAnswerTests.squeezedSource("Sources/ViewModels/CatalogSourceLoader.swift")
         let client = try FetchAnswerTests.squeezedSource("Sources/Networking/FreeCatalogClients.swift")
-        #expect(loader.range(of: #"CatalogRotation\.page\(total: \d"#, options: .regularExpression) == nil
-                    && client.contains("CatalogRotation.total(remembered:"),
+        // The window from the remembered number, asked directly or through
+        // the page of the day (`dayPage`, which asks `total`).
+        let remembered = client.contains("CatalogRotation.total(remembered:") || client.contains("CatalogRotation.dayPage(")
+        #expect(loader.range(of: #"CatalogRotation\.page\(total: \d"#, options: .regularExpression) == nil && remembered,
                 "a rotating row cuts its window from a fixed number")
+    }
+
+    @Test("the page of the day takes the salt of its shelf and the number its query last named")
+    func theDayPageTakesSaltAndTheRememberedNumber() {
+        let day = Date(timeIntervalSince1970: 3 * 86_400)
+        let first = CatalogRotation.dayPage(ask: .init(fixedTotal: 120_000, day: day, salt: 1), remembered: nil, rows: 12)
+        let second = CatalogRotation.dayPage(ask: .init(fixedTotal: 120_000, day: day, salt: 2), remembered: nil, rows: 12)
+        #expect(first != second, "two shelves began at the same place of the same window")
+        // 600 fixed gives five pages (page 4 on day 3); 50 remembered gives one.
+        #expect(CatalogRotation.dayPage(ask: .init(fixedTotal: 600, day: day), remembered: 50, rows: 12) == 1,
+                "a shelf of 50 titles rotated over the pages of 600")
+    }
+
+    @Test("Fence: no window is cut from a fixed number, but by the page of the day", .needsTheSources)
+    func noWindowIsCutFromAFixedNumber() throws {
+        // Stocks held on the device count themselves; Jamendo is another
+        // service with a chosen window, its own row to measure.
+        let allowed: Set<String> = ["ordered.count", "JamendoClient.rotationWindow"]
+        var offenders: [String] = []
+        for file in ProjectFileIntegrityTests.sourceFiles() {
+            let code = FetchAnswerTests.squeezed(try SourceTree.text(file))
+            let regex = try NSRegularExpression(pattern: #"CatalogRotation\.page\( ?total: ([^,]+),"#)
+            for match in regex.matches(in: code, range: NSRange(code.startIndex..., in: code)) {
+                guard let range = Range(match.range(at: 1), in: code) else { continue }
+                let total = String(code[range]).trimmingCharacters(in: .whitespaces)
+                if !allowed.contains(total) { offenders.append("\(file.lastPathComponent): \(total)") }
+            }
+        }
+        #expect(offenders.isEmpty, "windows cut from a fixed number: \(offenders)")
     }
 }
 #endif
