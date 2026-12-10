@@ -134,4 +134,9 @@ nonisolated enum SongCatalogRule {
         if let count, next.entries.count < count { next.shortOfCount = true }
         return next
     }
+
+    static func afterDroppedWhole(_ fresh: [SongCatalog.Entry], dropped: Int, kept: SongCatalog?,
+                                  count: Int?, lastScan: String?) -> SongCatalog? {
+        nil
+    }
 }

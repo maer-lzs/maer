@@ -23,4 +23,8 @@ nonisolated enum PlaylistRemoval {
             return current[index] == song
         }
     }
+
+    static func mayRemove(dropped: Int) -> Bool {
+        true
+    }
 }
