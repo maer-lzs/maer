@@ -28,7 +28,7 @@ extension Artwork {
     /// thresholds change, its old "no" is stale and re-asked, while a "yes"
     /// stays a yes under any rule.
     nonisolated enum Memo {
-        static let key = "artworkMemo"
+        static let key = ArtworkMemoKey.name
 
         struct Entry: Codable, Equatable {
             /// The fact found; nil is a clean "none".

@@ -147,9 +147,11 @@ struct ArtworkMemoTests {
             let name = file.lastPathComponent
             let text = try SourceTree.text(file)
             let namesDirectory = text.contains("\"artworkMemo\"")
-            // The old keys are fenced in `RetiredDocumentsFenceTests`; the
-            // door alone names its own.
-            if namesDirectory, name != "Artwork+Memo.swift" { offenders.append("\(name) names the directory key") }
+            // The old keys are fenced in `RetiredDocumentsFenceTests`. The
+            // key lives in Models (`ArtworkMemoKey`), so the lever of derived
+            // stores names it without reaching up; the door reads it there.
+            let home = ["Artwork+Memo.swift", "ArtworkMemoKey.swift"]
+            if namesDirectory, !home.contains(name) { offenders.append("\(name) names the directory key") }
         }
         #expect(offenders.isEmpty, "\(offenders)")
     }
