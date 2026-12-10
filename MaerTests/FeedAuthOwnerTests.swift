@@ -432,5 +432,36 @@ struct FeedAuthOwnerTests {
         }
         #expect(callers == ["FeedAuthSync.swift"], "the change of account removes elsewhere: \(callers)")
     }
+
+    /// A shelf with one rest file of `family` for `owner`, its bytes or a
+    /// folder in its place.
+    private func shelfWithRest(_ bytes: Data?) throws -> (RestingShelf, URL, URL) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("rest-\(UUID().uuidString)", isDirectory: true)
+        let file = folder.appendingPathComponent("choices", isDirectory: true).appendingPathComponent("anna.json")
+        if let bytes {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try bytes.write(to: file)
+        } else {
+            try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+        }
+        return (RestingShelf(directory: folder), file, folder)
+    }
+
+    @Test("a rest that was read and does not decode is set aside and rests no more")
+    func anUndecodableRestIsSetAside() throws {
+        let (shelf, file, folder) = try shelfWithRest(Data("not json".utf8))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var threw = false
+        do { _ = try shelf.rest([String: Double].self, of: "choices", owner: "anna") } catch { threw = true }
+        #expect(!threw, "an undecodable rest holds its owner for good")
+        #expect(FileManager.default.fileExists(atPath: file.path + ".corrupt"), "the undecodable rest was not set aside")
+    }
+
+    @Test("a rest that cannot be read still holds")
+    func anUnreadableRestStillHolds() throws {
+        let (shelf, _, folder) = try shelfWithRest(nil)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(throws: (any Error).self) { _ = try shelf.rest([String: Double].self, of: "choices", owner: "anna") }
+    }
 }
 #endif

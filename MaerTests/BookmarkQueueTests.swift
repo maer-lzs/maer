@@ -138,8 +138,8 @@ struct BookmarkQueueTests {
         BookmarkQueue.shared.enqueue(.create(itemId: itemId, time: 2, title: "B"))
         let ops = BookmarkQueue.shared.pendingOps()
         #expect(ops.count == 2)
-        if case .create(_, let t, _) = ops[0] { #expect(t == 1) }
-        if case .create(_, let t, _) = ops[1] { #expect(t == 2) }
+        if case .create(_, let t, _, _) = ops[0] { #expect(t == 1) }
+        if case .create(_, let t, _, _) = ops[1] { #expect(t == 2) }
         reset()
     }
 
@@ -240,6 +240,42 @@ struct BookmarkQueueTests {
         await BookmarkQueue.shared.flush(provider: provider)
         #expect(provider.created == [10])
         #expect(BookmarkQueue.shared.pendingOps() == [.delete(itemId: itemId, time: 10)])
+    }
+
+    /// Runs `body` with the queue's server answered by `server`, and puts the
+    /// answer back after.
+    private func underServer(_ server: String?, _ body: () async -> Void) async {
+        let kept = BookmarkQueue.shared.currentServer
+        BookmarkQueue.shared.currentServer = { server }
+        await body()
+        BookmarkQueue.shared.currentServer = kept
+    }
+
+    @Test("a bookmark made under one server goes only to that server")
+    func anOperationGoesOnlyToItsServer() async {
+        reset()
+        defer { reset() }
+        let provider = HookProvider()
+        await underServer("server-a") { BookmarkQueue.shared.enqueue(.create(itemId: itemId, time: 30, title: "a")) }
+        await underServer("server-b") { await BookmarkQueue.shared.flush(provider: provider) }
+        #expect(provider.created.isEmpty, "a bookmark of server A went to server B")
+        await underServer("server-a") { await BookmarkQueue.shared.flush(provider: provider) }
+        #expect(provider.created == [30], "back at its server the bookmark did not go")
+    }
+
+    @Test("a bookmark stored before bookmarks named their server belongs to the server it is first read under")
+    func anOldOperationBelongsToTheFirstServer() async throws {
+        reset()
+        defer { reset() }
+        // The stored form of a build before: no server in the operation.
+        let old = Data(#"[{"create":{"itemId":"bookmark-test-item","time":40,"title":"old"}}]"#.utf8)
+        UserDefaults.standard.set(old, forKey: AppStorageKeys.pendingBookmarkOps)
+        let provider = HookProvider()
+        await underServer("server-a") { _ = BookmarkQueue.shared.pendingOps() }
+        await underServer("server-b") { await BookmarkQueue.shared.flush(provider: provider) }
+        #expect(provider.created.isEmpty, "an old bookmark went to a server it was never read under")
+        await underServer("server-a") { await BookmarkQueue.shared.flush(provider: provider) }
+        #expect(provider.created == [40])
     }
 }
 #endif

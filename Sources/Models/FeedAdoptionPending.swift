@@ -55,6 +55,10 @@ nonisolated enum FeedAdoptionPending {
             let reason = Reason(meaning)
             return reason == .signIn && tokenAddress && !hasCredentials ? .accessRefused : reason
         }
+
+        static func from(meaning: StatusMeaning, tokenAddress: Bool, signIn: Bool?) -> Reason {
+            from(meaning: meaning, tokenAddress: tokenAddress, hasCredentials: signIn == true)
+        }
     }
 
     struct Entry: Equatable, Sendable {

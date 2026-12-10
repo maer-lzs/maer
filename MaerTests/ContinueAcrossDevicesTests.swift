@@ -103,5 +103,50 @@ struct ContinueAcrossDevicesTests {
         #expect(model[halt.upperBound...].prefix(400).contains("ownStampMs("), "the halt stamps with the hybrid clock")
         #expect(!model.contains("atMs: now * 1000"), "the tick stamps with the bare clock")
     }
+
+    // MARK: A later halt writes only by comparison
+
+    @Test("the halt rule as a table: a running piece stamps fresh, a paused one keeps its pause, a newer stand stays")
+    func theHaltRuleAsATable() {
+        #expect(AccountSwitchHold.haltStampMs(isPlaying: true, ownStandMs: 1_000, freshMs: 5_000) == 5_000)
+        #expect(AccountSwitchHold.haltStampMs(isPlaying: false, ownStandMs: 1_000, freshMs: 5_000) == 1_000,
+                "a paused piece took a fresh stamp for its old position")
+        #expect(AccountSwitchHold.haltStampMs(isPlaying: false, ownStandMs: nil, freshMs: 5_000) == 5_000)
+        #expect(AccountSwitchHold.haltWrites(storedMs: nil, haltMs: 1_000))
+        #expect(AccountSwitchHold.haltWrites(storedMs: 1_000, haltMs: 1_000))
+        #expect(!AccountSwitchHold.haltWrites(storedMs: 2_000, haltMs: 1_000), "the halt wrote over a newer stand")
+    }
+
+    @Test("two devices: a later halt of device A never overwrites the newer stand of device B")
+    func aLaterHaltNeverOverwritesANewerStandOfAnotherDevice() throws {
+        let suite = "halt-two-devices-\(UUID().uuidString)"
+        let deviceA = try #require(UserDefaults(suiteName: suite))
+        defer { deviceA.removePersistentDomain(forName: suite) }
+        let id = "rss:haltfeed:episode-1"
+        // Device A pauses at 100 s; its round ends in a conflict, the mark stays.
+        ListeningStore.record(id, position: 100, duration: 3_600, atMs: 1_000, in: deviceA)
+        // Device B listens on to 600 s; its stand reaches A, the newer wins.
+        ListeningStore.merge(id, epoch: nil, in: deviceA) { stored in
+            (stored?[1] ?? 0) < 2_000 ? [600, 2_000] : stored
+        }
+        #expect(ListeningStore.position(id, in: deviceA) == 600, "the precondition: B's stand is at A")
+        // A changes its account: the halt of the paused piece, by the rule.
+        let haltMs = AccountSwitchHold.haltStampMs(isPlaying: false, ownStandMs: 1_000, freshMs: 5_000)
+        let storedMs = ListeningStore.positions(in: deviceA)[id]?[1]
+        if AccountSwitchHold.haltWrites(storedMs: storedMs, haltMs: haltMs) {
+            ListeningStore.record(id, position: 100, duration: 3_600, atMs: haltMs, in: deviceA)
+        }
+        #expect(ListeningStore.position(id, in: deviceA) == 600, "the old position of A overwrote B's newer stand")
+    }
+
+    @Test("Fence: the halt of a piece asks the rule for its stamp and whether it writes", .needsTheSources)
+    func recordHaltStandAsksTheRule() throws {
+        let model = SyncContractFenceTests.stripped(try String(
+            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
+        let halt = try #require(model.range(of: "func recordHaltStand() {"))
+        let body = model[halt.upperBound...].prefix(900)
+        #expect(body.contains("AccountSwitchHold.haltStampMs("), "the halt stamps without the rule")
+        #expect(body.contains("AccountSwitchHold.haltWrites("), "the halt writes without comparing")
+    }
 }
 #endif

@@ -167,4 +167,12 @@ nonisolated enum AccountSwitchHold {
     static func clearsPauseMark(roundBeganPending: Bool, roundWrote: Bool) -> Bool {
         roundBeganPending && roundWrote
     }
+
+    static func haltStampMs(isPlaying: Bool, ownStandMs: Double?, freshMs: Double) -> Double {
+        freshMs
+    }
+
+    static func haltWrites(storedMs: Double?, haltMs: Double) -> Bool {
+        true
+    }
 }

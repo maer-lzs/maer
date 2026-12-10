@@ -354,6 +354,10 @@ nonisolated enum PodcastFeedAuth {
         credentials(feedKey: feedKey) != nil
     }
 
+    static func signInHeld(feedKey: String) -> Bool? {
+        hasCredentials(feedKey: feedKey)
+    }
+
     /// The stream and download headers of an `rss:<feedKey>:<guid>` item
     /// id from the three answers: `Authorization: Basic …` with a sign-in,
     /// empty without one (and for any other id), nil while it cannot be

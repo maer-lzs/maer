@@ -179,5 +179,21 @@ struct UnreadableStoreTests {
         #expect(Self.decodesToEmpty("let x = try?  JSONDecoder().decode([A].self, from: d) else { return [:] }"))
         #expect(!Self.decodesToEmpty("return try? JSONDecoder().decode(A.self, from: d)"))
     }
+
+    @Test("the read rule: a value that is no data is no empty store, it lies aside and reads as corrupt")
+    func aValueThatIsNoDataIsCorrupt() throws {
+        let defaults = try fresh()
+        defaults.set("not data", forKey: "probe")
+        let outcome = CorruptStore.load([String].self, defaultsKey: "probe", defaults: defaults, label: "PROBE")
+        #expect(outcome.blocksEmptySave, "a text under the key read as a fresh store")
+        #expect(defaults.string(forKey: CorruptStore.asideKey("probe")) == "not data", "the text was not set aside")
+    }
+
+    @Test("the read rule: nothing stored is a fresh store")
+    func nothingStoredIsFresh() throws {
+        let defaults = try fresh()
+        let outcome = CorruptStore.load([String].self, defaultsKey: "probe", defaults: defaults, label: "PROBE")
+        if case .fresh = outcome {} else { Issue.record("nothing stored did not read as fresh") }
+    }
 }
 #endif

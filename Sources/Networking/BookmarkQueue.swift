@@ -18,14 +18,27 @@ final class BookmarkQueue {
     static let shared = BookmarkQueue()
 
     nonisolated enum Operation: Codable, Equatable, Sendable {
-        case create(itemId: String, time: Double, title: String)
-        case delete(itemId: String, time: Double)
+        case create(itemId: String, time: Double, title: String, server: String? = nil)
+        case delete(itemId: String, time: Double, server: String? = nil)
 
         var itemId: String {
             switch self {
-            case .create(let id, _, _), .delete(let id, _): return id
+            case .create(let id, _, _, _), .delete(let id, _, _): return id
             }
         }
+
+        /// The server the operation was made under; nil for one stored
+        /// before operations named it.
+        var server: String? {
+            switch self {
+            case .create(_, _, _, let server), .delete(_, _, let server): return server
+            }
+        }
+    }
+
+    /// The server signed in now, by its identity.
+    var currentServer: @MainActor () -> String? = {
+        AppStorageKeys.string(AppStorageKeys.absSignedInServer).map(ABSServerScope.identity(of:))
     }
 
     private let opsKey = AppStorageKeys.pendingBookmarkOps
@@ -61,9 +74,9 @@ final class BookmarkQueue {
         var ops = pendingOps()
         // A bookmark created offline and deleted again offline cancels out.
         // Drop both ops instead of sending them.
-        if case .delete(let itemId, let time) = op,
+        if case .delete(let itemId, let time, _) = op,
            let idx = ops.lastIndex(where: {
-               if case .create(let cid, let ctime, _) = $0 { return cid == itemId && Self.sameSecond(ctime, time) }
+               if case .create(let cid, let ctime, _, _) = $0 { return cid == itemId && Self.sameSecond(ctime, time) }
                return false
            }) {
             ops.remove(at: idx)
@@ -196,9 +209,9 @@ final class BookmarkQueue {
             guard !failedItemIds.contains(op.itemId) else { continue }
             do {
                 switch op {
-                case .create(let itemId, let time, let title):
+                case .create(let itemId, let time, let title, _):
                     try await provider.createBookmark(itemId: itemId, time: time, title: title)
-                case .delete(let itemId, let time):
+                case .delete(let itemId, let time, _):
                     try await provider.deleteBookmark(itemId: itemId, time: time)
                 }
                 sent.append(op)
@@ -352,14 +365,14 @@ final class BookmarkQueue {
             guard !bookmarks.contains(where: { sameSecond($0.time, time) }) else { return }
             bookmarks.append(ABSBookmark(libraryItemId: id, title: title, time: time, createdAt: nil))
         }
-        for case .create(let id, let time, let title) in refused where id == itemId {
+        for case .create(let id, let time, let title, _) in refused where id == itemId {
             add(id, time, title)
         }
         for op in pending where op.itemId == itemId {
             switch op {
-            case .create(let id, let time, let title):
+            case .create(let id, let time, let title, _):
                 add(id, time, title)
-            case .delete(_, let time):
+            case .delete(_, let time, _):
                 bookmarks.removeAll { sameSecond($0.time, time) }
             }
         }
@@ -371,7 +384,7 @@ final class BookmarkQueue {
     /// removes it here only: the server never held it. Pure.
     nonisolated static func withoutRefused(_ refused: [Operation], itemId: String, time: Double) -> [Operation]? {
         guard let index = refused.firstIndex(where: {
-            if case .create(let id, let at, _) = $0 { return id == itemId && sameSecond(at, time) }
+            if case .create(let id, let at, _, _) = $0 { return id == itemId && sameSecond(at, time) }
             return false
         }) else { return nil }
         var rest = refused
@@ -384,7 +397,7 @@ final class BookmarkQueue {
         for op in sent {
             if let index = out.firstIndex(of: op) {
                 out.remove(at: index)
-            } else if case .create(let itemId, let time, _) = op {
+            } else if case .create(let itemId, let time, _, _) = op {
                 out.append(.delete(itemId: itemId, time: time))
             }
         }

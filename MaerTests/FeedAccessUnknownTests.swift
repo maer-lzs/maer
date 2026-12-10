@@ -353,5 +353,35 @@ struct FeedAccessUnknownTests {
         #expect(folds.isEmpty, "the unknown is folded into none: \(folds)")
         #expect(readers == Self.signInReaders.mapValues(\.count), "the readers of a feed's sign-in: \(readers)")
     }
+
+    @Test("a sign-in that cannot be read now is no missing one: the reason of a refused token feed and the class of its row")
+    func anUnreadableSignInIsNoMissingOne() {
+        let url = "https://premium.example/feed.xml?token=abc"
+        let key = PodcastIdentity.feedKey(url)
+        let refused = StatusMeaning.from(status: 401)
+        PodcastFeedAuth.$reading.withValue(Self.keychain(key, .unreadable)) {
+            #expect(PodcastFeedAuth.signInHeld(feedKey: key) == nil, "a sign-in not readable now answered yes or no")
+            #expect(FeedAdoptionPending.Reason.from(meaning: refused, tokenAddress: true,
+                                                    signIn: PodcastFeedAuth.signInHeld(feedKey: key)) == .signIn,
+                    "a sign-in not readable now was taken for none, the token for refused")
+            #expect(PremiumFeedsSection.classLabel(url) == String(localized: "Login"),
+                    "a feed whose sign-in is not readable now lost its class")
+        }
+        // No sign-in stored: as before.
+        PodcastFeedAuth.$reading.withValue(Self.keychain(key, .missing)) {
+            #expect(FeedAdoptionPending.Reason.from(meaning: refused, tokenAddress: true,
+                                                    signIn: PodcastFeedAuth.signInHeld(feedKey: key)) == .accessRefused)
+            #expect(PremiumFeedsSection.classLabel(url) == String(localized: "Token URL"))
+        }
+    }
+
+    @Test("Fence: no caller folds the three answers of a feed's sign-in into yes or no", .needsTheSources)
+    func noCallerFoldsTheThreeAnswers() throws {
+        var found: [String] = []
+        for file in ProjectFileIntegrityTests.sourceFiles() where try SourceTree.text(file).contains("hasCredentials(feedKey:") {
+            found.append(file.lastPathComponent)
+        }
+        #expect(found == [], "folds the unknown into no: \(found)")
+    }
 }
 #endif
