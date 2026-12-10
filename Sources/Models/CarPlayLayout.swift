@@ -216,14 +216,20 @@ nonisolated enum CarPlayRebuild {
         !cancelled
     }
 
+    /// What a list that waits for its answer was asked under: the template
+    /// on top of the stack, and for a sorted list its sort and direction.
     struct LateAsk: Equatable, Sendable {
         var top: ObjectIdentifier?
         var sort: String = ""
         var ascending: Bool = true
     }
 
+    /// Whether an answer that arrives after a wait still shows: only while
+    /// what it was asked under still stands. The person may have opened
+    /// another screen or changed the sort meanwhile, and a late list must
+    /// not cover the newer view.
     static func lateAnswerShows(asked: LateAsk, now: LateAsk) -> Bool {
-        true
+        asked == now
     }
 
     /// What the server's answers in the car were asked under: the sources

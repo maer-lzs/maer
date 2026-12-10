@@ -562,8 +562,20 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                                          empty: .tab(.audiobooks))
                 },
                 Page(title: String(localized: "All Books"), symbol: "books.vertical") { [weak self] in
-                    await self?.pushList(String(localized: "All Books"), library.sortedEntries.map(\.item),
-                                         empty: .tab(.audiobooks))
+                    // The sort runs off the main thread; what the person did
+                    // while it ran decides whether it still shows.
+                    guard let self else { return }
+                    let asked = CarPlayRebuild.LateAsk(top: self.topTemplateId(), sort: library.sortOption.rawValue,
+                                                       ascending: library.sortAscending)
+                    let books = await library.sortedEntriesOffMain()
+                    let now = CarPlayRebuild.LateAsk(top: self.topTemplateId(), sort: library.sortOption.rawValue,
+                                                     ascending: library.sortAscending)
+                    guard CarPlayRebuild.lateAnswerShows(asked: asked, now: now) else {
+                        Logger.player.notice("CARPLAY late list dropped title=all-books")
+                        return
+                    }
+                    await self.pushList(String(localized: "All Books"), books.map(\.item),
+                                        empty: .tab(.audiobooks), askedTop: asked.top)
                 },
             ]
         case .podcasts:
@@ -1074,16 +1086,30 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         return row
     }
 
-    /// A page of playable titles.
+    /// A page of playable titles. It waits for its covers; a page that
+    /// arrives after the person opened another screen is not pushed over it
+    /// (`CarPlayRebuild.lateAnswerShows`). `askedTop` is the screen the page
+    /// was asked from when the caller waited before; by default the screen
+    /// on top now.
     private func pushList(_ title: String, _ items: [LibraryItem], failed: Bool = false,
-                          empty page: CarPlayLayout.Page) async {
+                          empty page: CarPlayLayout.Page, askedTop: ObjectIdentifier?? = nil) async {
+        let asked = CarPlayRebuild.LateAsk(top: askedTop ?? topTemplateId())
         var rows: [CPListItem] = []
         let shown = Array(items.prefix(Int(CPListTemplate.maximumItemCount)))
         let covers = await InOrderLoads.all(shown.map(\.id), atMost: 8) { @MainActor [weak self] id in
             await self?.cover(forItemId: id)
         }
+        guard CarPlayRebuild.lateAnswerShows(asked: asked, now: CarPlayRebuild.LateAsk(top: topTemplateId())) else {
+            Logger.player.notice("CARPLAY late list dropped: another screen is on top")
+            return
+        }
         for (item, cover) in zip(shown, covers) { rows.append(playableItem(item, cover: cover)) }
         pushRows(title, rows, failed: failed, empty: page)
+    }
+
+    /// The template on top of the car's stack, by its identity.
+    private func topTemplateId() -> ObjectIdentifier? {
+        interfaceController?.topTemplate.map { ObjectIdentifier($0) }
     }
 
     /// A page of rows. A fetch that failed says so: alone on a page without

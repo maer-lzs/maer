@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**All Books in the car no longer freezes on a large library.** The list is
+sorted in the background; before, the car stood still for a moment while
+every book was sorted. A list that arrives after you opened another
+screen in the car no longer covers it.
+
 **Where you listened on another device stays.** Switching accounts on a
 device where a paused title had not reached the server yet could carry
 that older position over the newer one from your other device. A
