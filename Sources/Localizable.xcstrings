@@ -21455,6 +21455,34 @@
         }
       }
     },
+    "No chapter follows from here." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ab hier folgt kein Kapitel mehr."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A partir de aquí no hay más capítulos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun chapitre ne suit à partir d’ici."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Da qui non segue nessun capitolo."
+          }
+        }
+      }
+    },
     "No differences. This device and the server already match." : {
       "localizations" : {
         "de" : {
