@@ -39,7 +39,7 @@ struct MusicViewModelTests {
             albumsPage: { _, offset, _ in
                 if let error = controls.albumsError { throw error }
                 controls.pageRequests.append(offset)
-                return offset == 0 ? albums : []   // one partial page → done
+                return MusicPage(offset == 0 ? albums : [])   // one partial page → done
             },
             shelf: { _, _ in [] },
             artists: { [] },
@@ -192,7 +192,7 @@ struct MusicViewModelTests {
             albumsPage: { _, _, _ in
                 controls.pageRequests.append(0)
                 if controls.pageRequests.count == 1 { throw CancellationError() }
-                return controls.pageRequests.count <= 2 ? albums : []
+                return MusicPage(controls.pageRequests.count <= 2 ? albums : [])
             },
             shelf: { _, _ in [] },
             artists: { [] },
@@ -215,7 +215,7 @@ struct MusicViewModelTests {
             albumsPage: { _, offset, size in
                 controls.pageRequests.append(offset)
                 // Two full pages, then a partial one ends the loop.
-                if offset < 200 { return (0..<size).map { self.album("p\(offset)-\($0)") } }
+                if offset < 200 { return MusicPage((0..<size).map { self.album("p\(offset)-\($0)") }) }
                 return [self.album("last")]
             },
             shelf: { _, _ in [] },
@@ -229,6 +229,27 @@ struct MusicViewModelTests {
         #expect(!vm.albumsIncomplete, "a library read to its end is whole")
     }
 
+    @Test("a page that lost an album for want of an id is no end, and the next asks behind what came")
+    func theGridAsksOnAfterALostAlbum() async {
+        let controls = Controls()
+        let vm = MusicViewModel(source: MusicSource(
+            albumsPage: { _, offset, size in
+                controls.pageRequests.append(offset)
+                // A full page, then one that came full and lost an album,
+                // then the last forty.
+                if offset == 0 { return MusicPage((0..<size).map { self.album("p0-\($0)") }) }
+                if offset == 100 { return MusicPage(items: (0..<(size - 1)).map { self.album("p1-\($0)") }, received: size) }
+                return MusicPage((0..<40).map { self.album("p2-\($0)") })
+            },
+            shelf: { _, _ in [] },
+            artists: { [] },
+            playlists: { [] }
+        ))
+        await vm.reload()
+        #expect(controls.pageRequests == [0, 100, 200], "the grid ended or drifted at a page that lost an album: \(controls.pageRequests)")
+        #expect(vm.albums.count == 239)
+    }
+
     /// A later page fails: the pages read stay, and the page says the list
     /// is not whole (before, the loop broke silently and a cut library
     /// looked complete).
@@ -239,7 +260,7 @@ struct MusicViewModelTests {
         let vm = MusicViewModel(source: MusicSource(
             albumsPage: { _, offset, size in
                 controls.pageRequests.append(offset)
-                if offset == 0 { return (0..<size).map { self.album("p0-\($0)") } }
+                if offset == 0 { return MusicPage((0..<size).map { self.album("p0-\($0)") }) }
                 if let error = controls.albumsError { throw error }
                 return [self.album("last")]
             },
@@ -344,7 +365,7 @@ struct MusicViewModelTests {
         let vm = MusicViewModel(source: MusicSource(
             albumsPage: { sort, offset, size in
                 guard sort == .nameAZ else { return [self.album("new")] }
-                if offset == 0 { return (0..<size).map { self.album("old-\($0)") } }
+                if offset == 0 { return MusicPage((0..<size).map { self.album("old-\($0)") }) }
                 // The second page of the old sort: the sort changes while it is on its way.
                 hook.oldLateAsked = true
                 await hook.vm?.setSort(.meistgespielt)

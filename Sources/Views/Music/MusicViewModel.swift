@@ -19,7 +19,7 @@ struct MusicSource {
     /// wiring maps the semantic MusicSortOption to the Subsonic getAlbumList2
     /// type here (provider-level mapping. A future provider translates or
     /// reports a case unavailable).
-    var albumsPage: @MainActor @Sendable (_ sort: MusicSortOption, _ offset: Int, _ size: Int) async throws -> [LibraryItem]
+    var albumsPage: @MainActor @Sendable (_ sort: MusicSortOption, _ offset: Int, _ size: Int) async throws -> MusicPage<LibraryItem>
     var shelf: @MainActor @Sendable (_ shelf: MusicShelf, _ size: Int) async throws -> [LibraryItem]
     var artists: @MainActor @Sendable () async throws -> [MusicArtist]
     var playlists: @MainActor @Sendable () async throws -> [MusicPlaylist]
@@ -57,7 +57,7 @@ extension MusicSource {
     /// Serves the seeded albums without a server (see UITestSeed), so the Music
     /// tab (and its background behind the bar) are harness-visible.
     static let uitestSeed = MusicSource(
-        albumsPage: { _, offset, _ in offset == 0 ? UITestSeed.seedAlbums : [] },
+        albumsPage: { _, offset, _ in MusicPage(offset == 0 ? UITestSeed.seedAlbums : []) },
         shelf: { _, _ in Array(UITestSeed.seedAlbums.prefix(3)) },
         artists: { UITestSeed.seedArtists },
         playlists: { UITestSeed.seedPlaylists }
@@ -228,7 +228,7 @@ final class MusicViewModel: ObservableObject {
             }
             MusicPageLoad.logStep("albums first page", since: start, count: first.count)
             if MusicPageLoad.superseded("albums", isCurrent()) { return }
-            albums = first
+            albums = first.items
             isLoading = false   // grid is on screen — the rest arrives silently
             // Remaining pages: append quietly; an abort keeps the partial list,
             // and a failed page says the list is not whole.
@@ -244,7 +244,7 @@ final class MusicViewModel: ObservableObject {
                 // Layout-shift fix: silent page appends grow the grid. Apply
                 // through the shared calm gate, never mid-scroll. The gate may
                 // run it later, so it asks again then.
-                ScrollCalm.run { [self] in if isCurrent() { albums += next } }
+                ScrollCalm.run { [self] in if isCurrent() { albums += next.items } }
                 offset += next.count
                 lastCount = next.count
             }

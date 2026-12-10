@@ -1,0 +1,42 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+import Foundation
+
+/// One page of a list a music server pages: the entries that stayed, and
+/// how many the server sent. An entry without an id leaves the page
+/// (`Identified`), so a page can hold fewer than came; it ends a list only
+/// when fewer CAME than were asked for, and the next page starts behind
+/// what came. It reads as the list of its entries.
+nonisolated struct MusicPage<Item> {
+    var items: [Item]
+    /// How many entries the server sent for this page.
+    var received: Int
+
+    init(items: [Item], received: Int) {
+        self.items = items
+        self.received = received
+    }
+
+    /// A page that lost nothing.
+    init(_ items: [Item]) {
+        self.init(items: items, received: items.count)
+    }
+}
+
+extension MusicPage: RandomAccessCollection {
+    var startIndex: Int { items.startIndex }
+    var endIndex: Int { items.endIndex }
+    subscript(position: Int) -> Item { items[position] }
+}
+
+extension MusicPage: ExpressibleByArrayLiteral {
+    init(arrayLiteral elements: Item...) {
+        self.init(elements)
+    }
+}
+
+extension MusicPage: Equatable where Item: Equatable {}
+extension MusicPage: Sendable where Item: Sendable {}

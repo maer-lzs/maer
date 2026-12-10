@@ -48,7 +48,7 @@ nonisolated enum MusicMerge {
     /// is reported, so the other still pages on.
     static func page<Item>(_ size: Int, streams: inout [Stream<Item>],
                            inOrder: (Item, Item) -> Bool,
-                           fetch: (_ source: Int, _ offset: Int, _ size: Int) async throws -> [Item])
+                           fetch: (_ source: Int, _ offset: Int, _ size: Int) async throws -> MusicPage<Item>)
         async -> (items: [Item], failed: [Int]) {
         var items: [Item] = []
         var failed: [Int] = []
@@ -59,9 +59,9 @@ nonisolated enum MusicMerge {
             for source in step.needs {
                 do {
                     let next = try await fetch(source, streams[source].offset, size)
-                    streams[source].buffer += next
-                    streams[source].offset += next.count
-                    if next.count < size { streams[source].exhausted = true }
+                    streams[source].buffer += next.items
+                    streams[source].offset += next.items.count
+                    if next.items.count < size { streams[source].exhausted = true }
                 } catch {
                     streams[source].exhausted = true
                     failed.append(source)

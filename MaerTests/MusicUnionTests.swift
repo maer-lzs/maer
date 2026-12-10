@@ -53,10 +53,10 @@ struct MusicUnionTests {
         func albumShelf(shelf: MusicShelf, size: Int) async throws -> [LibraryItem] {
             try list("shelf"); return Array(albums.prefix(size))
         }
-        func albumPage(sort: MusicSortOption, offset: Int, size: Int) async throws -> [LibraryItem] {
+        func albumPage(sort: MusicSortOption, offset: Int, size: Int) async throws -> MusicPage<LibraryItem> {
             try list("page@\(offset)")
             for _ in 0..<yields { await Task.yield() }
-            return Array(albums.dropFirst(offset).prefix(size))
+            return MusicPage(Array(albums.dropFirst(offset).prefix(size)))
         }
         func albumInfo(itemId: String) async -> MusicAlbumInfo? { asked.append("info \(itemId)"); return nil }
         func album(ofSong songItemId: String) async throws -> LibraryItem? { asked.append("album \(songItemId)"); return nil }
@@ -72,9 +72,9 @@ struct MusicUnionTests {
         /// Songs in whatever order they were given; a page hands them out
         /// sorted, the way both real servers do for the song list.
         var songs: [MusicTopSong] = []
-        func songPage(offset: Int, size: Int, sort: MusicSortOption) async throws -> [MusicTopSong] {
+        func songPage(offset: Int, size: Int, sort: MusicSortOption) async throws -> MusicPage<MusicTopSong> {
             try list("songs")
-            return Array(SongOrder.sorted(songs, by: sort).dropFirst(offset).prefix(size))
+            return MusicPage(Array(SongOrder.sorted(songs, by: sort).dropFirst(offset).prefix(size)))
         }
         var genreList = [MusicGenre(name: "Jazz")]
         func genres() async throws -> [MusicGenre] { try list("genres"); return genreList }
@@ -143,7 +143,7 @@ struct MusicUnionTests {
         return (MusicUnion(sources: [sub, jf]), sub, jf)
     }
 
-    static func titles(_ items: [LibraryItem]) -> [String] { items.map { $0.media?.metadata?.title ?? "?" } }
+    static func titles<Items: Sequence<LibraryItem>>(_ items: Items) -> [String] { items.map { $0.media?.metadata?.title ?? "?" } }
 
     /// The merged sequence as paging from the front gives it, page by page.
     static func fromTheFront(size: Int) async throws -> [String] {
@@ -247,7 +247,7 @@ struct MusicUnionTests {
         let (union, _, _) = Self.pair()
         let first = try await union.albumPage(sort: .zuletztGespielt, offset: 0, size: 4)
         let second = try await union.albumPage(sort: .zuletztGespielt, offset: 4, size: 4)
-        #expect(Self.titles(first + second) == ["Abba", "Björk", "Cure", "Cure", "Eno", "Dylan", "Genesis", "Fugazi"])
+        #expect(Self.titles(first.items + second.items) == ["Abba", "Björk", "Cure", "Cure", "Eno", "Dylan", "Genesis", "Fugazi"])
     }
 
     // MARK: A failing source

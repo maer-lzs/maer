@@ -76,7 +76,9 @@ protocol MusicProvider: AudioProvider {
 
     // MARK: Albums
     func albumShelf(shelf: MusicShelf, size: Int) async throws -> [LibraryItem]
-    func albumPage(sort: MusicSortOption, offset: Int, size: Int) async throws -> [LibraryItem]
+    /// A page of the album catalog, with how many the server sent
+    /// (`MusicPage.received`): the next page starts behind what came.
+    func albumPage(sort: MusicSortOption, offset: Int, size: Int) async throws -> MusicPage<LibraryItem>
     func albumInfo(itemId: String) async -> MusicAlbumInfo?
     /// The album a song belongs to, asked of the server (a song id carries
     /// no album). Nil when the server knows the song without an album, or
@@ -97,7 +99,7 @@ protocol MusicProvider: AudioProvider {
 
     /// A page of the whole song library (music tab "Titles" list), in the
     /// order `SongOrder` gives for `sort`, the same orders as the album grid.
-    func songPage(offset: Int, size: Int, sort: MusicSortOption) async throws -> [MusicTopSong]
+    func songPage(offset: Int, size: Int, sort: MusicSortOption) async throws -> MusicPage<MusicTopSong>
     /// When a song list kept on the device was last loaded whole, or nil
     /// when the songs come from the server as asked.
     var songListWholeAt: Date? { get }

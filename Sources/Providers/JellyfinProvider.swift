@@ -709,12 +709,12 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         return remember(albums.map(Self.libraryItem(fromAlbum:)))
     }
 
-    func albumPage(sort: MusicSortOption, offset: Int, size: Int) async throws -> [LibraryItem] {
+    func albumPage(sort: MusicSortOption, offset: Int, size: Int) async throws -> MusicPage<LibraryItem> {
         guard let client else { return [] }
         let mapped = Self.shelfSort(for: sort.shelf)
         let albums = try await client.albums(sortBy: mapped.by, sortOrder: mapped.order,
                                              startIndex: offset, limit: size)
-        return remember(albums.map(Self.libraryItem(fromAlbum:)))
+        return MusicPage(remember(albums.map(Self.libraryItem(fromAlbum:))))
     }
 
     func albumInfo(itemId: String) async -> MusicAlbumInfo? {
@@ -775,13 +775,13 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         return result
     }
 
-    func songPage(offset: Int, size: Int, sort: MusicSortOption) async throws -> [MusicTopSong] {
+    func songPage(offset: Int, size: Int, sort: MusicSortOption) async throws -> MusicPage<MusicTopSong> {
         guard let client else { return [] }
         let (sortBy, sortOrder) = Self.songSort(sort)
         let songs = try await client.songs(startIndex: offset, limit: size, sortBy: sortBy, sortOrder: sortOrder)
         let result = Self.songPage(from: songs, sort: sort)
         for entry in result { itemsById[entry.item.id] = entry.item }
-        return result
+        return MusicPage(result)
     }
 
     /// The server's sort for each order `SongOrder` knows, key by key with

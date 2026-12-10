@@ -71,7 +71,7 @@ struct SongListOrderTests {
             let union = MusicUnion(sources: [sub, jf])
             let first = try await union.songPage(offset: 0, size: 3, sort: sort)
             let rest = try await union.songPage(offset: 3, size: 3, sort: sort)
-            #expect(Self.ids(first + rest) == Self.ids(SongOrder.sorted(all, by: sort)), "\(sort)")
+            #expect(Self.ids(first.items + rest.items) == Self.ids(SongOrder.sorted(all, by: sort)), "\(sort)")
         }
     }
 

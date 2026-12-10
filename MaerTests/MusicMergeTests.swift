@@ -44,10 +44,10 @@ struct MusicMergeTests {
         let b = (1...3).map { String(format: "b%02d", $0) }
         var asked: [(Int, Int)] = []
         var s = [S(), S()]
-        func fetch(_ source: Int, _ offset: Int, _ size: Int) async throws -> [String] {
+        func fetch(_ source: Int, _ offset: Int, _ size: Int) async throws -> MusicPage<String> {
             asked.append((source, offset))
             let list = source == 0 ? a : b
-            return Array(list.dropFirst(offset).prefix(size))
+            return MusicPage(Array(list.dropFirst(offset).prefix(size)))
         }
         let first = await MusicMerge.page(4, streams: &s, inOrder: <, fetch: fetch)
         let second = await MusicMerge.page(4, streams: &s, inOrder: <, fetch: fetch)
@@ -66,7 +66,7 @@ struct MusicMergeTests {
         var s = [S(), S()]
         let page = await MusicMerge.page(3, streams: &s, inOrder: <) { source, offset, size in
             if source == 1 { throw Down() }
-            return Array(["x1", "x2", "x3", "x4"].dropFirst(offset).prefix(size))
+            return MusicPage(Array(["x1", "x2", "x3", "x4"].dropFirst(offset).prefix(size)))
         }
         #expect(page.items == ["x1", "x2", "x3"])
         #expect(page.failed == [1])
@@ -194,6 +194,35 @@ struct MusicMergeTests {
         let genres = [Self.g(" Jazz", songs: 1), Self.g("jazz"), Self.g("")]
         #expect(MusicMerge.genres([(source: 0, genres: genres)]).genres == genres,
                 "eine Quelle: nichts getrimmt, nichts zusammengelegt, nichts entfernt")
+    }
+
+    @Test("a page that lost an entry for want of an id is no end, and the next asks behind what came")
+    func aShortenedPageIsNoEnd() async {
+        var asked: [Int] = []
+        var s = [S()]
+        // Four came, one of them without an id; then the last two.
+        func fetch(_ source: Int, _ offset: Int, _ size: Int) async throws -> MusicPage<String> {
+            asked.append(offset)
+            if offset == 0 { return MusicPage(items: ["a1", "a2", "a4"], received: 4) }
+            return MusicPage(["a5", "a6"])
+        }
+        let first = await MusicMerge.page(4, streams: &s, inOrder: <, fetch: fetch)
+        _ = await MusicMerge.page(4, streams: &s, inOrder: <, fetch: fetch)
+        #expect(first.items == ["a1", "a2", "a4", "a5"], "the source counted as ended at a page that lost an entry")
+        #expect(asked == [0, 4], "the next page started inside the last one: \(asked)")
+    }
+
+    @Test("Fence: no list of music pages ends or moves on by what stayed", .needsTheSources)
+    func pagesEndAtWhatCame() throws {
+        let merge = try FetchAnswerTests.squeezedSource("Sources/Models/MusicMerge.swift")
+        let grid = try FetchAnswerTests.squeezedSource("Sources/Views/Music/MusicViewModel.swift")
+        let songs = try FetchAnswerTests.squeezedSource("Sources/Views/Music/MusicLibraryPages.swift")
+        let byWhatStayed = [
+            ("MusicMerge", merge.contains("offset += next.items.count") || merge.contains("next.items.count < size")),
+            ("MusicViewModel", grid.contains("offset += next.count") || grid.contains("lastCount = next.count")),
+            ("MusicLibraryPages", songs.contains("if next.count < pageSize")),
+        ].filter(\.1).map(\.0)
+        #expect(byWhatStayed.isEmpty, "lists that end or move on by what stayed: \(byWhatStayed)")
     }
 }
 #endif

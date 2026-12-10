@@ -25,7 +25,7 @@ final class MergedList<Item: Sendable> {
         let rank: Int
     }
 
-    typealias Fetch = (_ source: Int, _ offset: Int, _ size: Int) async throws -> [Item]
+    typealias Fetch = (_ source: Int, _ offset: Int, _ size: Int) async throws -> MusicPage<Item>
 
     private let sources: Int
     private let inOrder: (Tagged, Tagged) -> Bool
@@ -70,8 +70,9 @@ final class MergedList<Item: Sendable> {
             // other question touches the streams meanwhile.
             var working = streams
             let step = await MusicMerge.page(size, streams: &working, inOrder: inOrder) { source, from, count in
-                let items = try await fetch(source, from, count)
-                return items.enumerated().map { Tagged(item: $0.element, source: source, rank: from + $0.offset) }
+                let page = try await fetch(source, from, count)
+                let tagged = page.items.enumerated().map { Tagged(item: $0.element, source: source, rank: from + $0.offset) }
+                return MusicPage(items: tagged, received: page.received)
             }
             streams = working
             produced += step.items.map(\.item)
@@ -243,7 +244,7 @@ final class MusicUnion: MusicProvider {
         return Array(merged.prefix(size))
     }
 
-    func albumPage(sort: MusicSortOption, offset: Int, size: Int) async throws -> [LibraryItem] {
+    func albumPage(sort: MusicSortOption, offset: Int, size: Int) async throws -> MusicPage<LibraryItem> {
         let order: (MergedList<LibraryItem>.Tagged, MergedList<LibraryItem>.Tagged) -> Bool
         switch sort {
         case .nameAZ: order = Self.byTitle
@@ -252,22 +253,24 @@ final class MusicUnion: MusicProvider {
         case .zuletztGespielt, .meistgespielt: order = MergedList<LibraryItem>.rankByRank
         }
         let sources = self.sources
-        return try paged(await list("albums|\(sort.rawValue)", order).items(offset: offset, size: size) { source, from, count in
+        // The merged page holds what the merge kept; it is short only at the
+        // end of every source.
+        return MusicPage(try paged(await list("albums|\(sort.rawValue)", order).items(offset: offset, size: size) { source, from, count in
             try await sources[source].albumPage(sort: sort, offset: from, size: count)
-        })
+        }))
     }
 
     /// Each server hands its songs in the order of `sort` (Navidrome
     /// sorted on the device, Jellyfin on the server), and the merge compares
     /// with the same rule, so the list is ordered across both.
-    func songPage(offset: Int, size: Int, sort: MusicSortOption) async throws -> [MusicTopSong] {
+    func songPage(offset: Int, size: Int, sort: MusicSortOption) async throws -> MusicPage<MusicTopSong> {
         let sources = self.sources
         let order: (MergedList<MusicTopSong>.Tagged, MergedList<MusicTopSong>.Tagged) -> Bool = {
             SongOrder.inOrder($0.item, $1.item, by: sort)
         }
-        return try paged(await songList("songs|\(sort.rawValue)", order).items(offset: offset, size: size) { source, from, count in
+        return MusicPage(try paged(await songList("songs|\(sort.rawValue)", order).items(offset: offset, size: size) { source, from, count in
             try await sources[source].songPage(offset: from, size: count, sort: sort)
-        })
+        }))
     }
 
     /// The oldest whole load among the servers that keep a list: the page
@@ -285,7 +288,7 @@ final class MusicUnion: MusicProvider {
                 Logger.music.notice("MUSICUNION genre not asked of source \(source): its genre list lacks it")
                 return []
             }
-            return try await sources[source].genreAlbums(genre: name, offset: from, size: count)
+            return MusicPage(try await sources[source].genreAlbums(genre: name, offset: from, size: count))
         })
     }
 
@@ -297,7 +300,7 @@ final class MusicUnion: MusicProvider {
                 Logger.music.notice("MUSICUNION genre not asked of source \(source): its genre list lacks it")
                 return []
             }
-            return try await sources[source].genreSongs(genre: name, offset: from, size: count)
+            return MusicPage(try await sources[source].genreSongs(genre: name, offset: from, size: count))
         })
     }
 

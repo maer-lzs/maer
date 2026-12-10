@@ -554,8 +554,8 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     }
 
     /// One page of the album catalog for a semantic sort (staged loading).
-    func albumPage(sort: MusicSortOption, offset: Int, size: Int) async throws -> [LibraryItem] {
-        try await albumPage(type: Self.albumListType(for: sort.shelf), offset: offset, size: size)
+    func albumPage(sort: MusicSortOption, offset: Int, size: Int) async throws -> MusicPage<LibraryItem> {
+        MusicPage(try await albumPage(type: Self.albumListType(for: sort.shelf), offset: offset, size: size))
     }
 
     /// One page of the alphabetical album catalog (staged loading. The
@@ -771,7 +771,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// through the `Ablage`, and afterwards only what is new is added
     /// (`SongCatalogRule`). The server is asked whether anything changed
     /// only when a list is opened from the top, not for every page.
-    func songPage(offset: Int, size: Int, sort: MusicSortOption) async throws -> [MusicTopSong] {
+    func songPage(offset: Int, size: Int, sort: MusicSortOption) async throws -> MusicPage<MusicTopSong> {
         guard let client else { return [] }
         let catalog = try await songCatalog(client: client, opening: offset == 0)
         let sorted: [MusicTopSong]
@@ -785,7 +785,8 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         // Only the page shown learns its covers: the memory stays capped
         // however many songs the list holds.
         learnCoverArt(Self.pageCoverArt(page))
-        return page
+        // Cut from the list on the device: a short page is its end.
+        return MusicPage(page)
     }
 
     /// Each song of a page with the cover id the kept list names for it.
