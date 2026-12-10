@@ -142,5 +142,50 @@ struct CarPlayRebuildMeasureTests {
         }
         #expect(episodes.count == Self.shows * Self.episodesPerShow)
     }
+
+    /// The rest of a rebuild, each step with the thread it runs on in the
+    /// car (`SharedRows` and the scene delegate are on the main actor; only
+    /// the sections before Continue are computed detached). Continue takes
+    /// the titles under way, so it is measured at that size too; the first
+    /// case fed it every episode, an upper bound.
+    @Test("Measurement: the other steps of a rebuild, with their thread")
+    func theOtherStepsOfARebuild() throws {
+        let suite = "carplay-measure-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let shows = Self.showSet(0)
+        let episodes = shows.flatMap(\.episodes).map { LibraryItem(id: $0.guid, media: nil, addedAt: nil) }
+        let underWay = Array(episodes.prefix(200))
+        let booksUnderWay = (0..<50).map { LibraryEntry(item: LibraryItem(id: "li_book-\($0)", media: nil, addedAt: nil), progress: nil) }
+        func titled(_ count: Int) -> [LibraryEntry] {
+            (0..<count).map { LibraryEntry(item: CatalogDatabaseTests.item("li_book-\($0)", title: "Book \(($0 * 7_919) % count)"), progress: nil) }
+        }
+        let books = titled(Self.books)
+        let library = titled(22_000)
+        var positions: [String: [Double]] = [:]
+        for (index, item) in episodes.enumerated() { positions[item.id] = [Double(index % 1_800), 1_700_000_000_000 + Double(index)] }
+        for index in 0..<Self.books { positions["li_book-\(index)"] = [600, 1_700_000_000_000 + Double(index)] }
+        let lists = (0..<200).map { Double($0 * 31 % 200) }
+
+        let steps: [(String, String, (Int) -> Void)] = [
+            ("continueStreams_underWay", "main", { _ in
+                _ = SharedRows.continueStreams(books: booksUnderWay, episodes: underWay, hidden: [:], browsed: []) }),
+            ("listenAgain_positionless", "main", { _ in
+                _ = ContinueSources.positionless(positions: positions, serverKnows: [], deadStore: defaults) }),
+            ("allBooks_sorted_2000", "main", { _ in
+                _ = LibraryViewModel.sortedFiltered(entries: books, sort: .titel, ascending: true, filter: .alle, downloadedIds: []) }),
+            ("allBooks_sorted_22000", "main", { _ in
+                _ = LibraryViewModel.sortedFiltered(entries: library, sort: .titel, ascending: true, filter: .alle, downloadedIds: []) }),
+            ("podcastDownloads_ordered", "main", { _ in _ = DownloadKind.podcasts.ordered(episodes) }),
+            ("playlists_sortedByChanged_200", "main", { _ in
+                _ = PlaylistPresentation.sortedByChanged(lists) { Date(timeIntervalSince1970: $0) } }),
+        ]
+        for (name, thread, body) in steps {
+            let time = Self.timed(body)
+            print(String(format: "CARPLAYMESS step=%@ thread=%@ ms_median=%.1f ms_max=%.1f",
+                         name, thread, time.median, time.max))
+        }
+        #expect(library.count == 22_000)
+    }
 }
 #endif
