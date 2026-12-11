@@ -563,13 +563,14 @@ enum MaerSyncSignIn {
         delete(KeychainKey.maerSyncToken)
         if let account = base.flatMap(FeedKeyStore.account(for:)) { delete(account) }
         let back = readBack(at: base)
-        Logger.library.notice("MAERSYNC sign-out read back by=\(by, privacy: .public) token=\(back.token.rawValue, privacy: .public) feedKey=\(back.feedKey.rawValue, privacy: .public)")
+        Logger.library.notice("MAERSYNC sign-out read back by=\(by, privacy: .public) token=\(back.token.rawValue, privacy: .public) feedKey=\(back.feedKey.rawValue, privacy: .public) access=\(back.access.rawValue, privacy: .public)")
         return back
     }
 
     private static func readBack(at base: URL?) -> MaerSyncSignOutReadBack {
         let feed = base.flatMap(FeedKeyStore.account(for:)).map { MaerSyncKeyReadBack.of(KeychainStore.read(forKey: $0)) }
-        return MaerSyncSignOutReadBack(token: .of(AppStorageKeys.maerSyncTokenRead), feedKey: feed ?? .gone)
+        return MaerSyncSignOutReadBack(token: .of(AppStorageKeys.maerSyncTokenRead), feedKey: feed ?? .gone,
+                                       access: .of(AppStorageKeys.maerSyncAccessRead))
     }
 }
 
@@ -592,7 +593,7 @@ nonisolated enum MaerSyncKeyReadBack: String, Equatable, Sendable {
 nonisolated struct MaerSyncSignOutReadBack: Equatable, Sendable {
     var token: MaerSyncKeyReadBack
     var feedKey: MaerSyncKeyReadBack
-    /// Red stub: the one item of the access, never read back.
+    /// The one item of the access (`maerSyncAccess`).
     var access: MaerSyncKeyReadBack = .gone
 }
 

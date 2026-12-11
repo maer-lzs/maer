@@ -36,7 +36,12 @@ nonisolated struct MaerSyncAccess: Equatable, Sendable {
         if case .unreadable = itemRead {
             return MaerSyncAccessRead.of(url: AppStorageKeys.maerSyncURLValue, token: .unreadable)
         }
-        let item = MaerSyncStoredAccess.of(itemRead)
+        // The item counts only while its token is the bare token: an older
+        // build writes past the item, and its sign-in to another service or
+        // its sign-out must hold; a crash between the item and the bare
+        // token leaves the former sign-in whole.
+        let bare = AppStorageKeys.maerSyncTokenRead
+        let item = MaerSyncStoredAccess.of(itemRead).flatMap { bare == .value($0.token) ? $0 : nil }
         if let item { MaerSyncSignIn.followTheItem(item) }
         let url = AppStorageKeys.maerSyncURLValue
         // Under a sign-out mark a token that stayed is no access: the
@@ -46,7 +51,7 @@ nonisolated struct MaerSyncAccess: Equatable, Sendable {
         // An address stored with a path, a query or a fragment reads as
         // signed out; the log says so once per start.
         if MaerSyncPaths.readsSignedOutForPath(url) { MaerSyncPathSilence.sayOnce(url) }
-        return MaerSyncAccessRead.of(url: url, token: item.map { .value($0.token) } ?? AppStorageKeys.maerSyncTokenRead)
+        return MaerSyncAccessRead.of(url: url, token: bare)
     }
 }
 
