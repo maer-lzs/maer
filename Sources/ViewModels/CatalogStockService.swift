@@ -56,7 +56,23 @@ final class CatalogStockService: ObservableObject {
     /// The surfaces asked as a dump (no archive query) in this session: a
     /// dump's rhythm is its full re-fetch, not the daily delta.
     private var dumps: Set<String> = []
-    private let store = CatalogStockStore.shared
+    private let store: CatalogStockStore
+    /// The network, the Wi-Fi gate, the record of the gap and the clock,
+    /// handed in so a witness drives the service; `shared` takes the app's.
+    private let fetch: any CatalogStockFetching
+    private let onWiFi: @MainActor () async -> Bool
+    private let retryDefaults: UserDefaults
+    private let now: () -> Date
+
+    init(fetch: any CatalogStockFetching = LiveCatalogStockFetch(), store: CatalogStockStore = .shared,
+         onWiFi: @escaping @MainActor () async -> Bool = { await NetworkStatus.isOnWiFi() },
+         retryDefaults: UserDefaults = AppStorageKeys.store, now: @escaping () -> Date = Date.init) {
+        self.fetch = fetch
+        self.store = store
+        self.onWiFi = onWiFi
+        self.retryDefaults = retryDefaults
+        self.now = now
+    }
 
     func state(_ surface: String) -> State { states[surface] ?? .idle }
 
@@ -173,8 +189,8 @@ final class CatalogStockService: ObservableObject {
             Logger.library.notice("STOCK \(surface, privacy: .public) is running already; this occasion leaves it to that run")
             return
         }
-        let retry = CatalogStockRetry.load(surface: surface)
-        let wait = retry.wait(now: Date())
+        let retry = CatalogStockRetry.load(surface: surface, defaults: retryDefaults)
+        let wait = retry.wait(now: now())
         if wait > 0 {
             Logger.library.notice("STOCK \(surface, privacy: .public) waits: failed, failures=\(retry.failures) next=\(Int(wait)) s")
             // The gap outlasts a restart; the surface shows what the failure
@@ -201,7 +217,7 @@ final class CatalogStockService: ObservableObject {
         // The gate sits BEFORE the fetch, and it is the same one the
         // automatic download uses. Unattended traffic never runs on the
         // user's data plan.
-        if await !NetworkStatus.isOnWiFi() {
+        if await !onWiFi() {
             // Asking beats refusing: whoever wants it on cellular may have
             // it, but only after being told what it costs. The consent is
             // per SESSION and per collection, never a standing permission
@@ -214,7 +230,7 @@ final class CatalogStockService: ObservableObject {
                     Logger.library.notice("STOCK \(surface, privacy: .public) top-up waits for Wi-Fi, the kept stock stands")
                     return
                 }
-                if let megabytes = CatalogStockFetch.transferMegabytes(surface: surface) {
+                if let megabytes = fetch.transferMegabytes(surface: surface) {
                     states[surface] = .asksForCellular(megabytes: megabytes)
                 } else {
                     states[surface] = .waitingForWiFi
@@ -246,7 +262,7 @@ final class CatalogStockService: ObservableObject {
                     try await self.firstFetch(surface: surface, archiveQuery: archiveQuery)
                 }
                 // A run that ends without a failure ends the gap.
-                CatalogStockRetry.none.store(surface: surface)
+                CatalogStockRetry.none.store(surface: surface, defaults: self.retryDefaults)
             } catch {
                 self.report(error, surface: surface)
             }
@@ -284,10 +300,10 @@ final class CatalogStockService: ObservableObject {
         let technical = FreeCatalog.logReason(error) ?? FailureReason.of(error)
         // Noted before the branch for a kept stock: that is the case that
         // used to ask again at every occasion without a gap.
-        let now = Date()
-        let retry = CatalogStockRetry.load(surface: surface).failed(at: now)
-        retry.store(surface: surface)
-        Logger.library.error("STOCK \(surface, privacy: .public) failed: \(technical, privacy: .public) failures=\(retry.failures) next=\(Int(retry.wait(now: now))) s")
+        let moment = now()
+        let retry = CatalogStockRetry.load(surface: surface, defaults: retryDefaults).failed(at: moment)
+        retry.store(surface: surface, defaults: retryDefaults)
+        Logger.library.error("STOCK \(surface, privacy: .public) failed: \(technical, privacy: .public) failures=\(retry.failures) next=\(Int(retry.wait(now: moment))) s")
         // And a surface that HAS content is not in total failure. Whoever
         // already holds a stock keeps being told what it holds.
         if let kept = store.load(surface: surface) {
@@ -314,8 +330,7 @@ final class CatalogStockService: ObservableObject {
             var cursor: String? = angefangen?.fetchCursor
             var total = 0
             repeat {
-                let slice = try await CatalogStockFetch.archiveSlice(query: archiveQuery,
-                                                                     cursor: cursor)
+                let slice = try await fetch.archiveSlice(query: archiveQuery, cursor: cursor)
                 entries += slice.entries
                 total = max(total, slice.total)
                 cursor = slice.cursor
@@ -336,7 +351,7 @@ final class CatalogStockService: ObservableObject {
             try finish(surface: surface, entries: entries, previous: nil)
         } else {
             let partial = CatalogStockFetch.DumpPartial(surface: surface)
-            let entries = try await CatalogStockFetch.gutenbergStock(partial: partial)
+            let entries = try await fetch.gutenbergStock(partial: partial)
             states[surface] = .loading(done: entries.count, total: entries.count)
             // The unfinished file goes only once the stock it made is on the
             // disk; until then the next run reads it instead of fetching it.
@@ -362,10 +377,9 @@ final class CatalogStockService: ObservableObject {
         states[surface] = .refreshing(kept.entries.count)
         let fresh: [CatalogStockEntry]
         if let watermark = kept.watermark {
-            fresh = try await CatalogStockFetch.archiveSince(query: archiveQuery,
-                                                             watermark: watermark).entries
+            fresh = try await fetch.archiveSince(query: archiveQuery, watermark: watermark).entries
         } else {
-            fresh = try await CatalogStockFetch.archiveSlice(query: archiveQuery).entries
+            fresh = try await fetch.archiveSlice(query: archiveQuery, cursor: nil).entries
         }
         // An empty answer is a clean answer and keeps everything. That is
         // the class where a generator exited cleanly and left a dead file.
@@ -467,7 +481,7 @@ final class CatalogStockService: ObservableObject {
         var counts = start.popularity ?? [:]
         while !Task.isCancelled {
             do {
-                let answer = try await CatalogStockFetch.gutenbergPopularityPage(page)
+                let answer = try await fetch.gutenbergPopularityPage(page)
                 counts.merge(answer.counts) { _, new in new }
                 // Read, modify, write per page: a fetch of the same surface
                 // may finish between two pages, and a snapshot taken before
