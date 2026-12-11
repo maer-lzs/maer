@@ -6,17 +6,6 @@
 import Foundation
 import OSLog
 
-/// Reconciles local RSS subscriptions with the Audiobookshelf server. ABS is
-/// the canonical, cross-device syncing source: every locally subscribed feed
-/// not yet on the server is created there; an archived server entry is
-/// reactivated instead of recreated. Nothing is deleted (unsubscribe = archive,
-/// server history stays). Via the feed-URL dedup in `allShows` the app then
-/// shows each feed only once (ABS preferred). RSS stays as an offline/fallback
-/// source in the background. Only the button of the source page runs it
-/// (06.12.2026): a pass at every session start put each local show on the
-/// server, against the rule that a show lives here or there. A feed that
-/// stays home goes never, nothing is created after a refresh that missed a
-/// show, and a created show downloads nothing by itself.
 /// What the mirror pass asks of the server, handed in so a witness can
 /// answer it; the app's is `ABSPodcastProvider`.
 @MainActor
@@ -34,6 +23,17 @@ protocol SubscriptionMirrorServer: AnyObject {
 
 extension ABSPodcastProvider: SubscriptionMirrorServer {}
 
+/// Reconciles local RSS subscriptions with the Audiobookshelf server. ABS is
+/// the canonical, cross-device syncing source: every locally subscribed feed
+/// not yet on the server is created there; an archived server entry is
+/// reactivated instead of recreated. Nothing is deleted (unsubscribe = archive,
+/// server history stays). Via the feed-URL dedup in `allShows` the app then
+/// shows each feed only once (ABS preferred). RSS stays as an offline/fallback
+/// source in the background. Only the button of the source page runs it
+/// (06.12.2026): a pass at every session start put each local show on the
+/// server, against the rule that a show lives here or there. A feed that
+/// stays home goes never, nothing is created after a refresh that missed a
+/// show, and a created show downloads nothing by itself.
 @MainActor
 enum PodcastSubscriptionSync {
     struct Report: Equatable {
