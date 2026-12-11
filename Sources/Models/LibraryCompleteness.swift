@@ -48,4 +48,17 @@ nonisolated enum LibraryCompleteness {
     static func isWhole(_ step: Step) -> Bool {
         step == .reachedTotal || step == .endedShort
     }
+
+    /// A whole list that names no book holds, as a list that is not whole
+    /// does: no offline copy, no cleanup. Only when the device held books
+    /// of it before, or could not read what it held (`heldBefore` nil):
+    /// an unread stock is not an empty one. A server that answers empty by
+    /// mistake (rights changed, a fault) then costs nothing; a library that
+    /// really is empty cleans up once a book comes again. One rule for the
+    /// books and the folders of a music server.
+    static func emptyAnswerHolds(listed: Int, heldBefore: Int?) -> Bool {
+        guard listed == 0 else { return false }
+        guard let held = heldBefore else { return true }
+        return held > 0
+    }
 }

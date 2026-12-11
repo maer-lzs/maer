@@ -61,6 +61,16 @@ libraries use the stored account. Before, leaving the page with a half
 typed address switched the server and forgot the sign-in and what the
 old server had sent. A draft never holds a password.
 
+**An empty answer from the server no longer wipes your books.** When
+Audiobookshelf answers that a library holds no books while this device
+held some, Mär now keeps the library and its start rows as they were
+and removes nothing:
+playback speed, where you stopped, positions not yet sent, the recent
+jumps and offline bookmarks of each book stay. The same holds when the
+device could not read its own copy yet. A library that really is empty
+is cleared once a book comes again. An empty folder list from a Subsonic
+server likewise keeps which folder is music and which is audiobooks.
+
 **Shuffling a small Jamendo genre plays something.** The random start
 stays within the tracks the genre holds once Jamendo has named their
 number; before, a genre with fewer than 600 tracks often drew past its

@@ -211,6 +211,10 @@ final class LibraryViewModel: ObservableObject {
     private let provider: any AudioProvider
     private var cachedItems: [LibraryItem] = []
     private var libraryId: String?
+    #if DEBUG
+    /// The library whose answer was taken over last, for witnesses.
+    var _testLibraryId: String? { libraryId }
+    #endif
     /// Server-prebuilt "Continue"/"Recently Added" rows. Merged in `rebuild`
     /// with the already-loaded pages so the top rows are complete immediately and
     /// never get shorter while loading.
@@ -231,6 +235,13 @@ final class LibraryViewModel: ObservableObject {
     private let database: MaerDatabase
     /// The one opening of the rows: every caller awaits the same task.
     private var rowsOpening: Task<LibraryRowStore?, Never>?
+    /// The rows were read once in this run: before, the stock on the
+    /// device is unknown, not empty (`LibraryCompleteness.emptyAnswerHolds`).
+    private var rowsReadAtStart = false
+    /// The library the books shown belong to: the selected one when the
+    /// rows are read at the start, then the one whose answer was taken
+    /// over. An empty answer is held only over books of the same library.
+    private var stockLibrary: String?
     /// The rows' one write chain (`RowChain`): what they hold as far as
     /// this run knows, the mark of a start read that failed as a whole, and
     /// the serial writes. Over rows the start could not read, a write reads
@@ -990,6 +1001,16 @@ final class LibraryViewModel: ObservableObject {
     /// list stayed partial; the caller cleans up (`cleanUpPerBook`).
     private func loadContent(libraryId id: String) async throws -> Set<String>? {
         Self.lastKnownLibraryId = id
+        // What the device held before this load, taken before a page
+        // rebuilds it; nil while the rows were not read whole.
+        // Books of another library are no stock of this one: its empty
+        // answer is taken as it is, as before the rule (a switch to a
+        // library that is really empty shows it empty).
+        let heldBefore: Int? = if let stockLibrary, stockLibrary != id {
+            0
+        } else {
+            rowsReadAtStart && !rowChain.startIncomplete ? cachedItems.count : nil
+        }
         async let progressTask = provider.fetchAllProgress()
         // Prebuilt "Continue"/"Recently Added" rows from the server (one small
         // request). So the top rows are complete IMMEDIATELY, regardless of
@@ -1015,16 +1036,23 @@ final class LibraryViewModel: ObservableObject {
         }
         let progress = ProgressAnswer.of(fetchedProgress, known: lastProgress)
         if let fetchedProgress { noteServerAnswer(fetchedProgress) }
+        let answeredSeed: LibrarySeed
         do {
-            librarySeed = try await seedTask
+            answeredSeed = try await seedTask
         } catch {
             // The start rows fall back to the pages; the line says why.
             Logger.library.notice("LIBRARY seed failed, rows from the pages: \(FailureReason.of(error), privacy: .public)")
-            librarySeed = LibrarySeed()
+            answeredSeed = LibrarySeed()
         }
-
-        libraryId = id
-        isShowingOfflineCache = false
+        // The answer's start rows, library and online state are taken over
+        // only by a rebuild of this answer: a held empty answer leaves the
+        // rows of the shown books for every later rebuild.
+        func takeOverAnswer() {
+            librarySeed = answeredSeed
+            libraryId = id
+            stockLibrary = id
+            isShowingOfflineCache = false
+        }
         var accumulated = first.items
         let total = first.total
         var distinct: Int { Set(accumulated.map(\.id)).count }
@@ -1038,6 +1066,7 @@ final class LibraryViewModel: ObservableObject {
         // rebuilds and publish once at the end instead.
         let renderPartialPages = entries.isEmpty
         if renderPartialPages {
+            takeOverAnswer()
             await rebuild(items: accumulated, progress: progress)
             isLoadingMore = step == .askMore
         }
@@ -1070,6 +1099,15 @@ final class LibraryViewModel: ObservableObject {
             // is then neither kept nor handed to the cleanup.
             Logger.library.error("LIBRARY page \(page) failed, the list stays partial: \(FailureReason.of(error), privacy: .public)")
         }
+        // An empty whole answer over books the device held keeps them
+        // shown, and is neither kept nor handed to the cleanup.
+        if LibraryCompleteness.isWhole(step),
+           LibraryCompleteness.emptyAnswerHolds(listed: distinct, heldBefore: heldBefore) {
+            isLoadingMore = false
+            Logger.library.notice("LIBRARY whole list empty over held=\(heldBefore ?? -1): not kept, no cleanup")
+            return nil
+        }
+        takeOverAnswer()
         await rebuild(items: accumulated, progress: progress)   // final rebuild
         isLoadingMore = false
 
@@ -1811,6 +1849,8 @@ final class LibraryViewModel: ObservableObject {
             let (cache, skipped) = try await rows.loadAllCounted()
             // Rows that did not decode make the rows unknown, never fresh.
             rowChain.started(rows: cache, skipped: skipped)
+            rowsReadAtStart = true
+            stockLibrary = AppStorageKeys.string(AppStorageKeys.selectedLibraryId)
             return cache
         } catch {
             rowChain.startReadFailedAsAWhole(reason: String(describing: error))
