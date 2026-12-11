@@ -1089,29 +1089,30 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // The track a queue that ran out waits for: where playback stands.
         let waitedFor = queueAppendIndex
         var last: AVPlayerItem?
-        while queueAppendIndex < end {
+        queue: while queueAppendIndex < end {
             let index = queueAppendIndex
-            if let url = resolveTrackURL(index: index), needsPlan(url) {
-                guard let plan = streamPlanner?.plans[url] else { break }
-                if plan == .waiting || plan == .unanswered {
-                    // Only a queue that ran out and gained nothing in this
-                    // pass stops here, at the track it waited for, also when
-                    // tracks between could not be built; a track appended in
-                    // this pass plays first, and its end asks again.
-                    if waitsForPlannedTrack, last == nil { stopWaitingForPlan(at: waitedFor, unanswered: plan == .unanswered) }
-                    break
-                }
-            }
-            // A track whose sign-in cannot be read now is not skipped: the
-            // queue waits before it, a queue that ran out stops there, and
-            // the book does not end at the track before it.
-            if let url = resolveTrackURL(index: index), !url.isFileURL,
-               provider.streamAuthHeaders(forItemId: self.item?.id ?? "", to: url) == nil {
+            let request = trackRequest(index: index)
+            switch request {
+            case .planNotAsked:
+                break queue
+            case .waitsForPlan(let unanswered, _):
+                // Only a queue that ran out and gained nothing in this
+                // pass stops here, at the track it waited for, also when
+                // tracks between could not be built; a track appended in
+                // this pass plays first, and its end asks again.
+                if waitsForPlannedTrack, last == nil { stopWaitingForPlan(at: waitedFor, unanswered: unanswered) }
+                break queue
+            case .waitsForSignIn:
+                // A track whose sign-in cannot be read now is not skipped:
+                // the queue waits before it, a queue that ran out stops
+                // there, and the book does not end at the track before it.
                 if waitsForPlannedTrack, last == nil { stopWaitingForPlan(at: waitedFor) }
+                break queue
+            case .noAddress, .local, .stream:
                 break
             }
             queueAppendIndex += 1
-            guard let item = queueItem(index: index, isRadio: isRadio) else { continue }
+            guard let item = queueItem(index: index, isRadio: isRadio, request: request) else { continue }
             player.insert(item, after: nil)
             last = item
         }
@@ -1187,7 +1188,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 break
             }
             let signInBefore = queueWaitedForSignIn
-            guard let item = queueItem(index: index, isRadio: isRadio) else {
+            guard let item = queueItem(index: index, isRadio: isRadio, request: trackRequest(index: index)) else {
                 unbuilt = (index, queueWaitedForSignIn && !signInBefore)
                 break
             }
@@ -1218,17 +1219,23 @@ final class PlayerViewModel: NSObject, ObservableObject {
         return true
     }
 
-    /// One track as an item of the queue, with its observers; nil when the
-    /// track is not asked: no address, or a sign-in or server headers that
-    /// cannot be read now.
-    private func queueItem(index: Int, isRadio: Bool) -> AVPlayerItem? {
+    /// What the queue does with the track at `index` (`TrackRequest`), the
+    /// one place the queue asks a track's sign-in: for the address the
+    /// track is fetched from, since a sign-in bound to a host travels only
+    /// there.
+    private func trackRequest(index: Int) -> TrackRequest {
+        let url = resolveTrackURL(index: index)
+        let headers = url.flatMap { $0.isFileURL ? [:] : provider.streamAuthHeaders(forItemId: self.item?.id ?? "", to: $0) }
+        return TrackRequest.of(url: url, headers: headers, serverNeedsPlan: url.map(ServerHeaders.needsPlan) ?? false,
+                               plan: url.flatMap { streamPlanner?.plans[$0] })
+    }
+
+    /// One track as an item of the queue, with its observers, built as its
+    /// request says; nil when the track is not asked: no address, or a
+    /// sign-in or server headers that cannot be read now. A queue without a
+    /// track fails the way an unloadable one does.
+    private func queueItem(index: Int, isRadio: Bool, request: TrackRequest) -> AVPlayerItem? {
         guard let url = resolveTrackURL(index: index) else { return nil }
-        // Asked per track, for the address the track is fetched from: a
-        // sign-in bound to a host travels only there. Nil while a sign-in
-        // the address needs cannot be read now: the track is not requested
-        // without it, and a queue without a track fails the way an
-        // unloadable one does.
-        let streamHeaders = url.isFileURL ? [:] : provider.streamAuthHeaders(forItemId: self.item?.id ?? "", to: url)
         if isRadio {
             // Persistent breadcrumb. A station that never plays leaves
             // the resolved stream URL and, below, its load error in the log.
@@ -1237,29 +1244,15 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // Decide per track: a partially downloaded book can mix local
         // files and streaming (auth header only makes sense remotely).
         let item: AVPlayerItem
-        if url.isFileURL {
-            item = AVPlayerItem(asset: AVURLAsset(url: url))
-        } else if let streamHeaders {
+        switch request {
+        case .noAddress:
+            return nil
+        case .local(let file):
+            item = AVPlayerItem(asset: AVURLAsset(url: file))
+        case .stream(let target, let headers):
             // A stream with server headers or a sign-in is asked as its plan
             // says (`StreamPlanner`), and not at all without one; every
             // other stream at its address, where the source attaches nothing.
-            let plan: ServerHeaders.Stream = needsPlan(url) ? (streamPlanner?.plans[url] ?? .waiting) : .plain
-            let target: (url: URL, headers: [String: String])
-            switch plan {
-            case .plain:
-                target = (url, streamHeaders)
-            case .resolved(let end, let headers):
-                target = (end, headers)
-            case .waiting:
-                Logger.player.notice("PLAY not requested, the stream's plan is not there or its headers cannot be read now: track=\(index)")
-                queueWaitedForSignIn = true
-                return nil
-            case .unanswered:
-                // Not built at an address whose redirects are unknown; the
-                // rebuild after the failure asks the end again.
-                Logger.player.notice("PLAY not requested, the end of the stream could not be asked: track=\(index)")
-                return nil
-            }
             // The stream names the app like every other request. Measured
             // on eight hosts (archive.org, gutenberg.org, three live
             // stations, two podcast CDNs): none answers the app's name
@@ -1267,10 +1260,19 @@ final class PlayerViewModel: NSObject, ObservableObject {
             // episode already carried it.
             // A file of Gutenberg's www goes to its mirror while www rests;
             // the track keeps the address of www.
-            let asset = AVURLAsset(url: target.url.viaGutenbergMirror, options: ["AVURLAssetHTTPHeaderFieldsKey": target.headers,
-                                                             AVURLAssetHTTPUserAgentKey: AppUserAgent.value])
+            let asset = AVURLAsset(url: target.viaGutenbergMirror, options: ["AVURLAssetHTTPHeaderFieldsKey": headers,
+                                                                          AVURLAssetHTTPUserAgentKey: AppUserAgent.value])
             item = AVPlayerItem(asset: asset)
-        } else {
+        case .planNotAsked(signInReadable: true), .waitsForPlan(unanswered: false, signInReadable: true):
+            Logger.player.notice("PLAY not requested, the stream's plan is not there or its headers cannot be read now: track=\(index)")
+            queueWaitedForSignIn = true
+            return nil
+        case .waitsForPlan(unanswered: true, signInReadable: true):
+            // Not built at an address whose redirects are unknown; the
+            // rebuild after the failure asks the end again.
+            Logger.player.notice("PLAY not requested, the end of the stream could not be asked: track=\(index)")
+            return nil
+        case .planNotAsked(signInReadable: false), .waitsForPlan(_, signInReadable: false), .waitsForSignIn:
             Logger.player.notice("PLAY not requested, the sign-in cannot be read now: track=\(index)")
             queueWaitedForSignIn = true
             return nil

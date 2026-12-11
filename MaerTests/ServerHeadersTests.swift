@@ -920,12 +920,16 @@ struct ServerHeadersFenceTests {
     func theStreamAsksThePlan() throws {
         let player = try Self.code("Sources/ViewModels/PlayerViewModel.swift")
         // A stream that needs a plan is built from its plan and not at all
-        // without one; only a stream that needs none is plain.
-        #expect(player.contains("let plan: ServerHeaders.Stream = needsPlan(url) ? (streamPlanner?.plans[url] ?? .waiting) : .plain"),
+        // without one; only a stream that needs none is plain. The rule is
+        // the track's one answer (`TrackRequest`), the build takes it.
+        let request = try Self.code("Sources/ViewModels/TrackRequest.swift")
+        #expect(request.contains("guard needsPlan else { return headers.map { .stream(url, headers: $0) } ?? .waitsForSignIn }"),
+                "a stream that needs no plan is not built from its address")
+        #expect(request.contains("case nil:\n            return .planNotAsked(signInReadable: readable)"),
                 "a stream that needs a plan is built without one")
-        #expect(player.contains("case .plain:\n                target = (url, streamHeaders)"),
+        #expect(request.contains("case .plain:\n            return headers.map { .stream(url, headers: $0) } ?? .waitsForSignIn"),
                 "a plain stream is built from the address and the source's headers alone")
-        #expect(player.components(separatedBy: "AVURLAsset(url: target.url").count - 1 == 1)
+        #expect(player.components(separatedBy: "AVURLAsset(url: target.viaGutenbergMirror").count - 1 == 1)
         // In all of the sources one place gives an asset headers: the one
         // behind the plan.
         var givers: [String: Int] = [:]
