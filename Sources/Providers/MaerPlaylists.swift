@@ -110,9 +110,21 @@ final class MaerPlaylists: ObservableObject {
     /// Deleted lists with the moment of deletion. Without this mark a list
     /// deleted here returns from iCloud on the next reconcile.
     private static let tombstoneKey = "maerPlaylistTombstones"
+    /// Where a stored value that is no set of marks is set aside before
+    /// new marks are written over it.
+    private static let tombstoneAsideKey = "maerPlaylistTombstones.unread"
+    /// The marks as `PlaylistTombstones` reads them; every writer (a
+    /// delete, a merge, a change of owner) keeps what does not read.
     static var tombstones: [String: Double] {
-        get { (AppStorageKeys.dictionary(tombstoneKey) as? [String: Double]) ?? [:] }
-        set { AppStorageKeys.set(newValue, for: tombstoneKey) }
+        get { PlaylistTombstones.marks(AppStorageKeys.object(tombstoneKey)) }
+        set {
+            let raw = AppStorageKeys.object(tombstoneKey)
+            if PlaylistTombstones.isUnread(raw) {
+                AppStorageKeys.set(raw, for: tombstoneAsideKey)
+                Logger.library.error("PLAYLIST deletion marks do not read, set aside, the new marks are written")
+            }
+            AppStorageKeys.set(PlaylistTombstones.merged(newValue, over: raw), for: tombstoneKey)
+        }
     }
 
     @Published private(set) var playlists: [Playlist] = [] {
