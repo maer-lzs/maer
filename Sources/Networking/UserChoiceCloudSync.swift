@@ -978,6 +978,15 @@ final class UserChoiceCloudSync {
         defaults.set(Array(set).sorted(), forKey: listKey)
     }
 
+    /// Red stub: a station's entry as today, a station that does not
+    /// encode reads as nil.
+    nonisolated static func stationEntry(_ station: RadioStation, stamp: Double?,
+                                         encode: (RadioStation) throws -> Data = { try JSONEncoder().encode($0) }) -> UserChoiceEntry? {
+        let value: UserChoiceValue?
+        do { value = .data(try encode(station)) } catch { value = nil }
+        return UserChoiceMerge.localEntry(value: value, stamp: stamp)
+    }
+
     /// The local truth as cloud-shaped entries: travelling scalars, dynamic
     /// families and the element-wise groups.
     private func collectLocalEntries(stamps: [String: Double], domain: [String: Any]) -> [String: UserChoiceEntry] {
