@@ -79,7 +79,12 @@ enum SearchDoor {
 
     /// How many artists the music source holds (the deck tile's count).
     static func artistCount() async -> Int? {
-        (try? await AppSession.shared.musicProvider.allArtists())?.count
+        do {
+            return try await AppSession.shared.musicProvider.allArtists().count
+        } catch {
+            Logger.music.notice("SEARCH artist count not read: \(FailureReason.of(error), privacy: .public)")
+            return nil
+        }
     }
 
     /// Every artist, for the deck's drill level. Nil when the source could

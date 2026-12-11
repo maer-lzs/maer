@@ -274,8 +274,13 @@ enum CatalogTap {
                      coordinator: PlayerCoordinator,
                      pushMusicRoute: @MainActor (MusicRoute) -> Void,
                      router: ItemRouter = .live) async {
-        let count = (try? await router.provider(item.id).fetchItemDetail(itemId: item.id))?
-            .media.tracks?.count ?? 1
+        let count: Int
+        do {
+            count = try await router.provider(item.id).fetchItemDetail(itemId: item.id).media.tracks?.count ?? 1
+        } catch {
+            Logger.library.notice("SHUFFLE detail not read, played as one track: \(FailureReason.of(error), privacy: .public)")
+            count = 1
+        }
         if count > 1 {
             pushMusicRoute(.catalogAlbum(item.id))
         } else {

@@ -449,6 +449,7 @@ nonisolated struct SubsonicSong: SubsonicIdentified, Identifiable {
         id = try c.lenientID(forKey: .id)
         title = try c.decodeIfPresent(String.self, forKey: .title)
         album = try c.decodeIfPresent(String.self, forKey: .album)
+        // bearable, because an album id that does not read is no album id, and the song stands without its album.
         albumId = c.contains(.albumId) ? try? c.lenientID(forKey: .albumId) : nil
         artist = try c.decodeIfPresent(String.self, forKey: .artist)
         track = try c.decodeIfPresent(Int.self, forKey: .track)

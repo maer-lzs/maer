@@ -97,7 +97,11 @@ final class LyricsService: ObservableObject {
     private nonisolated static var cacheDir: URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Lyrics", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        } catch {
+            Logger.music.error("LYRICS cache folder not made: \(FailureReason.of(error), privacy: .public)")
+        }
         return dir
     }
 
@@ -181,8 +185,11 @@ final class LyricsService: ObservableObject {
         let entry = CacheEntry(fetchedAt: Date().timeIntervalSince1970, lyrics: result, webAsked: webAsked)
         // detached because the cache write must finish once started
         Task.detached(priority: .utility) {
-            guard let data = try? JSONEncoder().encode(entry) else { return }
-            try? data.write(to: file, options: .atomic)
+            do {
+                try JSONEncoder().encode(entry).write(to: file, options: .atomic)
+            } catch {
+                Logger.music.error("LYRICS cache entry not written: \(FailureReason.of(error), privacy: .public)")
+            }
         }
         return result
     }

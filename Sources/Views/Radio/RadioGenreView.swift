@@ -260,8 +260,13 @@ struct RadioGenreView: View {
         var lookedUp: [RadioStation] = []
         for missName in resolution.misses.prefix(6) {
             for query in RadioCoreResolve.lookupQueries(missName, countryCode: nil).prefix(3) {
-                guard let found = try? await RadioBrowserClient.search(name: query, limit: 10)
-                else { continue }
+                let found: [RadioStation]
+                do {
+                    found = try await RadioBrowserClient.search(name: query, limit: 10)
+                } catch {
+                    Logger.library.notice("RADIO lookup of a missing station failed: \(FailureReason.of(error), privacy: .public)")
+                    continue
+                }
                 let probe = RadioCoreResolve.resolve(core: [missName], pool: found,
                                                      countryCode: nil)
                 if !probe.stations.isEmpty {

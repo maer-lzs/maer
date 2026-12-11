@@ -281,7 +281,10 @@ final class FeedAuthSync: ObservableObject {
             code = nil
             Logger.library.notice("FEEDAUTH code forgotten: the own block sealed with the feed key stands")
         }
-        guard feed != nil || code != nil else { return }
+        guard feed != nil || code != nil else {
+            Logger.library.notice("FEEDAUTH round ends: neither a feed key nor a code stands")
+            return
+        }
         // The listing of the keychain and the opening of the other devices'
         // blocks are the heavy part (measured 07.12.2026: 200 sign-ins, three
         // devices, about 21 ms a round), so they run off the main thread and

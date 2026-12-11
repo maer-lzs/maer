@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 
 /// One writer at a time over every store's blob: `store` reads it whole,
 /// changes it and writes it whole, and a key is written from more than one
@@ -114,8 +115,15 @@ nonisolated struct ResolutionCacheStore<Value: Codable & Sendable>: Sendable {
         resolutionWrites.lock()
         defer { resolutionWrites.unlock() }
         return {
-            var stored = defaults.data(forKey: key)
-                .flatMap { try? JSONDecoder().decode([String: Stored].self, from: $0) } ?? [:]
+            var stored: [String: Stored] = [:]
+            if let data = defaults.data(forKey: key) {
+                do {
+                    stored = try JSONDecoder().decode([String: Stored].self, from: data)
+                } catch {
+                    // A cache: what does not read is asked again, and the write starts it anew.
+                    Logger.library.notice("RESOLUTION cache does not read, starts anew: \(FailureReason.of(error), privacy: .public)")
+                }
+            }
             // A day-bound store throws out what no longer answers. Without this
             // the blob would carry every past day and every past rule forever:
             // reading skips them, writing never touched them, and nothing else

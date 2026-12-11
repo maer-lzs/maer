@@ -804,7 +804,13 @@ struct RadioCountryPickerList: View {
         }
         .task {
             guard countries.isEmpty else { return }
-            let raw = (try? await RadioBrowserClient.countries()) ?? []
+            let raw: [RadioBrowserClient.RBCountry]
+            do {
+                raw = try await RadioBrowserClient.countries()
+            } catch {
+                Logger.library.notice("RADIO country list not read: \(FailureReason.of(error), privacy: .public)")
+                raw = []
+            }
             let mapped = raw.compactMap { entry -> (code: String, name: String, count: Int)? in
                 guard let code = entry.iso_3166_1, !code.isEmpty,
                       let name = entry.name?.trimmingCharacters(in: .whitespacesAndNewlines),

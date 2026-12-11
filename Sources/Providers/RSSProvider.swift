@@ -121,15 +121,26 @@ final class RSSProvider: AudioProvider {
     /// Load chapter JSON and map it to `[ABSChapter]` (end = next start, episode
     /// duration for the last). Error → nil (episode plays without chapters).
     static func loadChapters(url: URL, duration: Double) async -> [ABSChapter]? {
-        guard let (data, _) = try? await RequestRetryPolicy.fetch(URLRequest(url: url)) else { return nil }
-        return chapters(from: data, duration: duration)
+        do {
+            let (data, _) = try await RequestRetryPolicy.fetch(URLRequest(url: url))
+            return chapters(from: data, duration: duration)
+        } catch {
+            Logger.rss.notice("RSS chapters not fetched, the episode plays without: \(FailureReason.of(error), privacy: .public)")
+            return nil
+        }
     }
 
     /// The chapters of a chapter JSON, pure. A mark that is no length
     /// (huge, negative, non-finite) is left out, so it never reaches a
     /// conversion to whole seconds.
     nonisolated static func chapters(from data: Data, duration: Double) -> [ABSChapter]? {
-        guard let list = try? JSONDecoder().decode(PC20ChapterList.self, from: data) else { return nil }
+        let list: PC20ChapterList
+        do {
+            list = try JSONDecoder().decode(PC20ChapterList.self, from: data)
+        } catch {
+            Logger.rss.notice("RSS chapters do not read, the episode plays without: \(FailureReason.of(error), privacy: .public)")
+            return nil
+        }
         let marks = list.chapters.filter { PodcastDuration.known($0.startTime) == $0.startTime }
         guard !marks.isEmpty else { return nil }
         let sorted = marks.sorted { $0.startTime < $1.startTime }

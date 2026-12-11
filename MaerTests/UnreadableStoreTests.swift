@@ -146,7 +146,7 @@ struct UnreadableStoreTests {
         "KnownServers.swift": 1,
         "PodcastTranscript.swift": 1,
         "RadioModels.swift": 2,
-        "ResolutionCacheStore.swift": 2,
+        "ResolutionCacheStore.swift": 1,
         "StandCarrier.swift": 1,
     ]
 

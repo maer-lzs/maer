@@ -174,16 +174,25 @@ enum PodcastRefreshService {
         if case .show(let feedURL) = message.target {
             content.userInfo = [PodcastOpenRequest.feedKey: feedURL]
         }
-        try? await center.add(UNNotificationRequest(
-            identifier: UUID().uuidString, content: content, trigger: nil))
-        Logger.rss.notice("PODCAST notify: one message per run, target=\(String(describing: message.target), privacy: .public)")
+        do {
+            try await center.add(UNNotificationRequest(
+                identifier: UUID().uuidString, content: content, trigger: nil))
+            Logger.rss.notice("PODCAST notify: one message per run, target=\(String(describing: message.target), privacy: .public)")
+        } catch {
+            Logger.rss.error("PODCAST notify: the message was not added: \(FailureReason.of(error), privacy: .public)")
+        }
     }
 
     /// Request notification permission (when enabling the toggle).
     @discardableResult
     static func requestAuthorization() async -> Bool {
-        (try? await UNUserNotificationCenter.current()
-            .requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        do {
+            return try await UNUserNotificationCenter.current()
+                .requestAuthorization(options: [.alert, .sound, .badge])
+        } catch {
+            Logger.rss.error("PODCAST notify: permission not asked: \(FailureReason.of(error), privacy: .public)")
+            return false
+        }
     }
 
     /// What this DEVICE allows. The switch is the person's intent and
