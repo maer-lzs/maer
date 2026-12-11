@@ -35,6 +35,8 @@ nonisolated struct SourceLibraryAssignment: Equatable, Sendable {
     /// Assignments for libraries the server no longer reports are dead weight.
     /// They would keep a mode looking complete after the folder is gone.
     func pruned(toKnown known: [SourceLibrary]) -> SourceLibraryAssignment {
+        // An empty answer after folders were assigned is no list of them.
+        if LibraryCompleteness.emptyAnswerHolds(listed: known.count, heldBefore: byLibrary.count) { return self }
         let ids = Set(known.map(\.id))
         return SourceLibraryAssignment(byLibrary: byLibrary.filter { ids.contains($0.key) })
     }

@@ -231,6 +231,9 @@ final class LibraryViewModel: ObservableObject {
     private let database: MaerDatabase
     /// The one opening of the rows: every caller awaits the same task.
     private var rowsOpening: Task<LibraryRowStore?, Never>?
+    /// The rows were read once in this run: before, the stock on the
+    /// device is unknown, not empty (`LibraryCompleteness.emptyAnswerHolds`).
+    private var rowsReadAtStart = false
     /// The rows' one write chain (`RowChain`): what they hold as far as
     /// this run knows, the mark of a start read that failed as a whole, and
     /// the serial writes. Over rows the start could not read, a write reads
@@ -990,6 +993,9 @@ final class LibraryViewModel: ObservableObject {
     /// list stayed partial; the caller cleans up (`cleanUpPerBook`).
     private func loadContent(libraryId id: String) async throws -> Set<String>? {
         Self.lastKnownLibraryId = id
+        // What the device held before this load, taken before a page
+        // rebuilds it; nil while the rows were not read whole.
+        let heldBefore: Int? = rowsReadAtStart && !rowChain.startIncomplete ? cachedItems.count : nil
         async let progressTask = provider.fetchAllProgress()
         // Prebuilt "Continue"/"Recently Added" rows from the server (one small
         // request). So the top rows are complete IMMEDIATELY, regardless of
@@ -1069,6 +1075,14 @@ final class LibraryViewModel: ObservableObject {
             // Abort while loading more: keep the loaded partial list, which
             // is then neither kept nor handed to the cleanup.
             Logger.library.error("LIBRARY page \(page) failed, the list stays partial: \(FailureReason.of(error), privacy: .public)")
+        }
+        // An empty whole answer over books the device held keeps them
+        // shown, and is neither kept nor handed to the cleanup.
+        if LibraryCompleteness.isWhole(step),
+           LibraryCompleteness.emptyAnswerHolds(listed: distinct, heldBefore: heldBefore) {
+            isLoadingMore = false
+            Logger.library.notice("LIBRARY whole list empty over held=\(heldBefore ?? -1): not kept, no cleanup")
+            return nil
         }
         await rebuild(items: accumulated, progress: progress)   // final rebuild
         isLoadingMore = false
@@ -1811,6 +1825,7 @@ final class LibraryViewModel: ObservableObject {
             let (cache, skipped) = try await rows.loadAllCounted()
             // Rows that did not decode make the rows unknown, never fresh.
             rowChain.started(rows: cache, skipped: skipped)
+            rowsReadAtStart = true
             return cache
         } catch {
             rowChain.startReadFailedAsAWhole(reason: String(describing: error))
