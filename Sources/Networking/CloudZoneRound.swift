@@ -161,30 +161,32 @@ final class CloudZoneRound<Record: Equatable & Sendable> {
     }
 }
 
-/// The image after a pull from the start, one rule for every cloud
-/// carrier: what the pull brought, with what this device still has to send
-/// laid over it. A queued value stands as queued, a queued removal stays
-/// out. Such a pull names no deletions, so a record deleted meanwhile is
-/// simply not in it and leaves the image. What is queued stays queued and
-/// goes out on the next send; the image only no longer shows the past.
+/// The image of a cloud carrier, one rule for every carrier. After a pull
+/// from the start it is what the pull brought, with the values this device
+/// still has to send laid over it. A queued removal keeps the record the
+/// cloud holds: the image is what an arriving record is compared with
+/// (`CloudZoneRemoval`), and only what is shown hides the removal. Such a
+/// pull names no deletions, so a record deleted meanwhile is simply not in
+/// it and leaves the image.
 nonisolated enum CloudZoneImage {
-    static func rebuilt<Value>(whole: [String: Value], queued: [String: Value],
-                               removed: Set<String>) -> [String: Value] {
+    static func rebuilt<Value>(whole: [String: Value], queued: [String: Value]) -> [String: Value] {
         var out = whole
         for (key, value) in queued { out[key] = value }
-        for key in removed { out[key] = nil }
         return out
     }
 
-    /// Red stub: what is shown, the image as it is.
+    /// What the runner is shown: the image without the queued removals.
     static func shown<Value>(image: [String: Value], removed: Set<String>) -> [String: Value] {
-        image
+        removed.isEmpty ? image : image.filter { !removed.contains($0.key) }
     }
 }
 
+/// A queued removal against a record that arrives from the cloud.
 nonisolated enum CloudZoneRemoval {
-    /// Red stub: a queued removal never stands against an arriving record.
+    /// The removal stands only against the record the image held: that one
+    /// was listed again (a pull from the start lists every record). A record
+    /// that differs was written anew by another device, and it wins.
     static func stands<Value: Equatable>(held: Value?, arriving: Value) -> Bool {
-        false
+        held == arriving
     }
 }

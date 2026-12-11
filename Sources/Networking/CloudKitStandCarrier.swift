@@ -90,7 +90,7 @@ final class CloudKitStandCarrier: StandCarrier {
     /// moment wins, so a device on an older build is still heard.
     func stands() -> [String: [Double]] {
         if fellBack { return fallback.stands() }
-        return Self.union(cloud: mirror, legacy: fallback.stands())
+        return Self.union(cloud: CloudZoneImage.shown(image: mirror, removed: queuedRemovals), legacy: fallback.stands())
     }
 
     func write(upserts: [String: [Double]], removing: Set<String>, by caller: String) {
@@ -106,8 +106,9 @@ final class CloudKitStandCarrier: StandCarrier {
             queue[id] = entry
             queuedRemovals.remove(id)
         }
+        // The image keeps what the cloud holds until the removal is sent:
+        // an arriving record is compared with it (`CloudZoneRemoval`).
         for id in removing {
-            mirror[id] = nil
             queue[id] = nil
             queuedRemovals.insert(id)
         }
@@ -241,7 +242,10 @@ final class CloudKitStandCarrier: StandCarrier {
             // would drop it while the mirror already reports it as stored.
             // A position lost that way had no line anywhere.
             for record in records where queue[record.itemId] == record.entry { queue[record.itemId] = nil }
-            for id in removals { queuedRemovals.remove(id) }
+            for id in removals {
+                queuedRemovals.remove(id)
+                mirror[id] = nil
+            }
             written += records.count
             persist()
         }
@@ -280,6 +284,9 @@ final class CloudKitStandCarrier: StandCarrier {
             // asks no further one and stores no token.
             guard !stopped else { return }
             for record in page.changed {
+                if !CloudZoneRemoval.stands(held: mirror[record.itemId], arriving: record.entry) {
+                    queuedRemovals.remove(record.itemId)
+                }
                 mirror[record.itemId] = record.entry
                 fromStart?[record.itemId] = record.entry
                 changed += 1
@@ -297,7 +304,7 @@ final class CloudKitStandCarrier: StandCarrier {
         }
         if let whole = fromStart {
             // What this device still has to send stands as queued.
-            let image = CloudZoneImage.rebuilt(whole: whole, queued: queue, removed: queuedRemovals)
+            let image = CloudZoneImage.rebuilt(whole: whole, queued: queue)
             deleted += mirror.keys.filter { image[$0] == nil }.count
             mirror = image
         }

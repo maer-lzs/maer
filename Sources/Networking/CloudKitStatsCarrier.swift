@@ -295,7 +295,7 @@ final class CloudKitStatsCarrier: StatsCarrier {
         }
         if let whole = fromStart {
             // The own record that waits stands as queued.
-            let image = CloudZoneImage.rebuilt(whole: whole, queued: queued.map { [$0.deviceId: $0] } ?? [:], removed: [])
+            let image = CloudZoneImage.rebuilt(whole: whole, queued: queued.map { [$0.deviceId: $0] } ?? [:])
             deleted += mirror.keys.filter { image[$0] == nil }.count
             mirror = image
         }

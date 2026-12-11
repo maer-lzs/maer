@@ -8,7 +8,9 @@ to read all your settings from the start, Mär showed the old value of a
 setting you had just changed, and a setting you had removed came back
 and was never removed from iCloud. Now what this device still has to
 send stays as you left it, for settings, playlists, listening positions
-and statistics, and goes out once iCloud takes it.
+and statistics, and goes out once iCloud takes it. A newer listening
+position from another device is no longer deleted by an older cleanup
+on this device that was still waiting to be sent.
 
 **Signing out of iCloud stops a sync that is still loading.** When you
 sign out or switch the iCloud account while Mär is reading changes

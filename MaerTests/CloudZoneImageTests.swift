@@ -14,7 +14,7 @@ struct CloudZoneImageTests {
     @Test("a queued value goes in, a queued removal goes out, everything else is the pull")
     func aQueuedValueAndRemovalOutlastAPullFromTheStart() {
         let whole = ["changed": "cloud", "removed": "cloud", "untouched": "cloud"]
-        let image = CloudZoneImage.rebuilt(whole: whole, queued: ["changed": "device"], removed: ["removed"])
+        let image = CloudZoneImage.rebuilt(whole: whole, queued: ["changed": "device"])
         #expect(image["changed"] == "device", "a queued value lost against the pull")
         #expect(image["removed"] == "cloud", "the image lost what the cloud holds for a queued removal")
         #expect(CloudZoneImage.shown(image: image, removed: ["removed"])["removed"] == nil, "a queued removal came back into what is shown")
