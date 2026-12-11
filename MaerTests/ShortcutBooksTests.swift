@@ -229,7 +229,7 @@ struct ShortcutBooksTests {
         let shortcuts = try FetchAnswerTests.squeezedSource("Sources/AppShortcuts.swift")
         #expect(shortcuts.contains("nonisolated static func prints<Entity: Sendable>(of offer: [Entity]) async -> Set<String> { await Task.detached(priority: .userInitiated) { Set(offer.map(fingerprint)) }.value }"),
                 "the prints are not worked out off the main actor")
-        #expect(shortcuts.contains("let printed = await Self.prints(of: offer) guard pass(offer: printed, indexed: indexed) == .replace"),
+        #expect(shortcuts.contains("let printed = await Self.prints(of: offer) guard pass(offer: printed, indexed: kind.prints) == .replace"),
                 "the pass does not take the prints from beside the main actor")
         #expect(shortcuts.components(separatedBy: "map(fingerprint)").count == 2, "a print is worked out a second way")
     }

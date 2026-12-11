@@ -919,17 +919,32 @@ enum SpotlightIndex {
     /// The index the books go to: the task's own, else the process's.
     private static var bookIndex: Index<AudiobookEntity> { taskIndex ?? index }
 
-    static var index = Index<AudiobookEntity>(
+    /// One kind of the index: its seam, the prints indexed last in this
+    /// process (nil when unknown), and its name in the log.
+    struct Kind<Entity> {
+        var index: Index<Entity>
+        var prints: Set<String>?
+        let name: String
+    }
+
+    private static var bookKind = Kind(index: Index<AudiobookEntity>(
         removeAll: { try await CSSearchableIndex.default().deleteAppEntities(ofType: AudiobookEntity.self) },
-        add: { try await CSSearchableIndex.default().indexAppEntities($0) })
+        add: { try await CSSearchableIndex.default().indexAppEntities($0) }), prints: nil, name: "books")
 
-    static var showIndex = Index<PodcastShowEntity>(
+    private static var showKind = Kind(index: Index<PodcastShowEntity>(
         removeAll: { try await CSSearchableIndex.default().deleteAppEntities(ofType: PodcastShowEntity.self) },
-        add: { try await CSSearchableIndex.default().indexAppEntities($0) })
+        add: { try await CSSearchableIndex.default().indexAppEntities($0) }), prints: nil, name: "shows")
 
-    /// The prints indexed last in this process, per kind; nil when unknown.
-    private static var indexed: Set<String>?
-    private static var showsIndexed: Set<String>?
+    /// The seams of the two kinds, where a witness stands in for the system.
+    static var index: Index<AudiobookEntity> {
+        get { bookKind.index }
+        set { bookKind.index = newValue }
+    }
+
+    static var showIndex: Index<PodcastShowEntity> {
+        get { showKind.index }
+        set { showKind.index = newValue }
+    }
 
     /// Whether a pass with `offer` changes the index: not when it holds
     /// exactly these prints already.
@@ -1005,7 +1020,7 @@ enum SpotlightIndex {
                 Logger.library.notice("SPOTLIGHT books kept: the library or its tags did not read")
                 return
             }
-            indexed = await replace(known.map(AudiobookEntity.init), in: bookIndex, indexed: indexed, kind: "books")
+            bookKind.prints = await replace(known.map(AudiobookEntity.init), in: bookIndex, of: bookKind)
         }
     }
 
@@ -1018,26 +1033,27 @@ enum SpotlightIndex {
                 Logger.library.notice("SPOTLIGHT shows kept: the server's shows are not read yet")
                 return
             }
-            showsIndexed = await replace(known, in: showIndex, indexed: showsIndexed, kind: "shows")
+            showKind.prints = await replace(known, in: showKind.index, of: showKind)
         }
     }
 
-    /// Sets `index` to `offer` unless it holds exactly these prints, and
-    /// gives the prints it holds now. A failure gives nil, unknown, so the
-    /// next pass sets it again. The pass stays in line while the prints are
-    /// worked out beside it.
+    /// Sets `index` to `offer` unless the kind holds exactly these prints,
+    /// and gives the prints it holds now. A failure gives nil, unknown, so
+    /// the next pass sets it again. The pass stays in line while the prints
+    /// are worked out beside it. `index` is the kind's seam, or the task's
+    /// own for the books (`taskIndex`).
     private static func replace<Entity: IndexedEntity>(
-        _ offer: [Entity], in index: Index<Entity>, indexed: Set<String>?, kind: String
+        _ offer: [Entity], in index: Index<Entity>, of kind: Kind<Entity>
     ) async -> Set<String>? {
         let printed = await Self.prints(of: offer)
-        guard pass(offer: printed, indexed: indexed) == .replace else { return indexed }
+        guard pass(offer: printed, indexed: kind.prints) == .replace else { return kind.prints }
         do {
             try await index.removeAll()
             if !offer.isEmpty { try await index.add(offer) }
-            Logger.library.notice("SPOTLIGHT \(kind, privacy: .public) indexed=\(offer.count)")
+            Logger.library.notice("SPOTLIGHT \(kind.name, privacy: .public) indexed=\(offer.count)")
             return printed
         } catch {
-            Logger.library.error("SPOTLIGHT \(kind, privacy: .public) not indexed: \(FailureReason.of(error), privacy: .public)")
+            Logger.library.error("SPOTLIGHT \(kind.name, privacy: .public) not indexed: \(FailureReason.of(error), privacy: .public)")
             return nil
         }
     }
@@ -1060,10 +1076,10 @@ enum SpotlightIndex {
 
     /// The removal of every book, run in line by both ways.
     private static func removeBooks() async {
-        indexed = nil
+        bookKind.prints = nil
         do {
             try await bookIndex.removeAll()
-            indexed = []
+            bookKind.prints = []
             Logger.library.notice("SPOTLIGHT books removed")
         } catch {
             Logger.library.error("SPOTLIGHT books not removed: \(FailureReason.of(error), privacy: .public)")
