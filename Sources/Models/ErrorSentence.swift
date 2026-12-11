@@ -40,7 +40,6 @@ nonisolated extension ErrorSentence {
 
     /// The sentence of a service's key the keychain did not take, where no
     /// password was in play: the acceptance of a new key and the rounds.
-    /// The same words on every platform.
     static func keyNotStored(status: Int?) -> String {
         with(String(localized: "The key of this service could not be stored in the keychain."), code: status)
     }
