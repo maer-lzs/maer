@@ -246,7 +246,8 @@ nonisolated enum PodcastAutoDownloadRules {
     /// or with its own, it takes the episode. A pause by hand is a decision
     /// about the episode: the run leaves it until the person resumes,
     /// also its own and also after a start.
-    static func takes(hasPhase: Bool, partial: Bool, begunByRun: Bool, pausedByHand: Bool) -> Bool {
+    static func takes(hasPhase: Bool, partial: Bool, begunByRun: Bool, pausedByHand: Bool,
+                      failedByHand: Bool = false) -> Bool {
         if pausedByHand { return false }
         return hasPhase || partial ? begunByRun : true
     }

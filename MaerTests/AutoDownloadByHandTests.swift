@@ -234,7 +234,7 @@ struct AutoDownloadByHandTests {
         #expect(!s.owned.contains(s.e[0]))
     }
 
-    @Test("an episode whose download by hand failed is not loaded and not owned")
+    @Test("an episode whose download by hand failed without the mark of that failure (before the mark existed) is not loaded and not owned")
     func aFailedDownloadByHandStaysByHand() async {
         let s = Show(keep: 3)
         defer { s.end() }
@@ -515,6 +515,97 @@ struct AutoDownloadByHandTests {
         #expect(disk.asked.isEmpty)
         #expect(!disk.deleted.isEmpty, "nothing went over the count")
         #expect(s.owned.isSubset(of: [s.e[3], s.e[4]]))
+    }
+
+    // MARK: - A download by hand that failed
+
+    /// The mark of a download by hand that failed, put back afterwards.
+    private func withMark(_ ids: Set<String>, _ body: () async -> Void) async {
+        let kept = DownloadManager.failedByHand
+        DownloadManager.failedByHand = kept.union(ids)
+        await body()
+        DownloadManager.failedByHand = kept
+    }
+
+    @Test("the rule: a download by hand that failed is the run's to take, also over its partial folder; a pause by hand goes first")
+    func theRuleOfAFailureByHand() {
+        #expect(PodcastAutoDownloadRules.takes(hasPhase: true, partial: true, begunByRun: false, pausedByHand: false, failedByHand: true),
+                "a failure by hand held the episode for good")
+        #expect(!PodcastAutoDownloadRules.takes(hasPhase: true, partial: true, begunByRun: false, pausedByHand: true, failedByHand: true),
+                "the mark took a pause by hand away")
+        #expect(!PodcastAutoDownloadRules.takes(hasPhase: true, partial: false, begunByRun: false, pausedByHand: false, failedByHand: false))
+    }
+
+    @Test("in the same session the run takes an episode whose download by hand failed with its mark, and owns it")
+    func theRunTakesAFailureByHandInTheSession() async {
+        let s = Show(keep: 1)
+        defer { s.end() }
+        let disk = Disk()
+        disk.phases[s.e[0]] = .failed("offline")
+        disk.partials = [s.e[0]]
+        await withMark([s.e[0]]) { await s.run(disk) }
+        #expect(disk.asked == [s.e[0]], "the run left a download by hand that failed: \(disk.asked)")
+        #expect(s.owned == [s.e[0]])
+    }
+
+    @Test("after a launch the run takes a partial folder whose download by hand failed with its mark")
+    func theRunTakesAFailureByHandAfterALaunch() async {
+        let s = Show(keep: 1)
+        defer { s.end() }
+        let disk = Disk()
+        disk.partials = [s.e[0]]
+        await withMark([s.e[0]]) { await s.run(disk) }
+        #expect(disk.asked == [s.e[0]], "the run left the partial folder of a failure by hand: \(disk.asked)")
+    }
+
+    @Test("the mark lifts only the claim by hand: a switched off show, an episode beyond the count and no Wi-Fi still hold")
+    func theMarkLiftsOnlyTheClaimByHand() async {
+        let off = Show(keep: 1)
+        defer { off.end() }
+        UserDefaults.standard.set(false, forKey: PodcastAutoDownload.flagKey(off.show.id))
+        let offDisk = Disk()
+        offDisk.partials = [off.e[0]]
+        await withMark([off.e[0]]) { await off.run(offDisk) }
+        #expect(offDisk.asked.isEmpty, "a show without automatic download took a marked episode")
+
+        let beyond = Show(keep: 1)
+        defer { beyond.end() }
+        let beyondDisk = Disk()
+        beyondDisk.downloaded = [beyond.e[0]]
+        beyondDisk.partials = [beyond.e[3]]
+        await withMark([beyond.e[3]]) { await beyond.run(beyondDisk) }
+        #expect(!beyondDisk.asked.contains(beyond.e[3]), "a marked episode beyond the count was loaded")
+
+        let cellular = Show(keep: 1)
+        defer { cellular.end() }
+        let cellularDisk = Disk()
+        cellularDisk.partials = [cellular.e[0]]
+        await withMark([cellular.e[0]]) { await cellular.run(cellularDisk, wifi: false) }
+        #expect(cellularDisk.asked.isEmpty, "a marked episode was loaded without Wi-Fi")
+    }
+
+    @Test("no storm: a marked episode that fails again is tried at most once a run, and not at all offline")
+    func aMarkedEpisodeIsTriedOnceARun() async {
+        let s = Show(keep: 1)
+        defer { s.end() }
+        let disk = Disk()
+        disk.phases[s.e[0]] = .failed("offline")
+        disk.partials = [s.e[0]]
+        disk.begins = { id in disk.phases[id] = .failed("no room"); return false }
+        await withMark([s.e[0]]) {
+            await s.run(disk, wifi: false)
+            await s.run(disk, wifi: false)
+            #expect(disk.asked.isEmpty, "a run without Wi-Fi tried the episode")
+            await s.run(disk)
+            await s.run(disk)
+        }
+        #expect(disk.asked == [s.e[0], s.e[0]], "not one try a run: \(disk.asked)")
+    }
+
+    @Test("the mark lies with the device like the pause and is read the same way")
+    func theMarkIsTheDevicesLikeThePause() {
+        #expect(UserChoiceCatalog.statics[DownloadManager.failedByHandKey] == UserChoiceCatalog.statics[DownloadManager.pausedByHandKey],
+                "the mark is not classed like the pause")
     }
 }
 #endif

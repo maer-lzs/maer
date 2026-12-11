@@ -745,6 +745,13 @@ final class DownloadManager {
         set { AppStorageKeys.set(Array(newValue), for: pausedByHandKey) }
     }
 
+    /// Red stub: the mark of a download by hand that failed, never written.
+    static let failedByHandKey = "downloadsFailedByHand"
+    static var failedByHand: Set<String> {
+        get { Set(AppStorageKeys.stringArray(failedByHandKey) ?? []) }
+        set { AppStorageKeys.set(Array(newValue), for: failedByHandKey) }
+    }
+
     /// Pause: cancel the current track transfer, keeping resume data.
     func pauseDownload(itemId: String) {
         guard case .downloading = phase[itemId], var control = controls[itemId] else { return }
