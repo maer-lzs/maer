@@ -978,13 +978,18 @@ final class UserChoiceCloudSync {
         defaults.set(Array(set).sorted(), forKey: listKey)
     }
 
-    /// Red stub: a station's entry as today, a station that does not
-    /// encode reads as nil.
+    /// A station's entry among the local choices. A station that does not
+    /// encode makes no entry: read as nil with its stamp it would go out as
+    /// a tombstone and clear the favourite, or the station entered by hand,
+    /// on every other device.
     nonisolated static func stationEntry(_ station: RadioStation, stamp: Double?,
                                          encode: (RadioStation) throws -> Data = { try JSONEncoder().encode($0) }) -> UserChoiceEntry? {
-        let value: UserChoiceValue?
-        do { value = .data(try encode(station)) } catch { value = nil }
-        return UserChoiceMerge.localEntry(value: value, stamp: stamp)
+        do {
+            return UserChoiceMerge.localEntry(value: .data(try encode(station)), stamp: stamp)
+        } catch {
+            Logger.library.error("CHOICE station kept out, it does not encode: \(FailureReason.of(error), privacy: .public)")
+            return nil
+        }
     }
 
     /// The local truth as cloud-shaped entries: travelling scalars, dynamic
@@ -1023,9 +1028,8 @@ final class UserChoiceCloudSync {
         // stay inside the device that ran it.
         for station in RadioStore.favorites(defaults: defaults)
         where !UserChoiceCatalog.isHarnessSeed(id: station.id) {
-            add(UserChoiceCatalog.favoritePrefix + station.id,
-                // bearable, because a station encodes plain strings and numbers, and a failure leaves only this favorite's statement out.
-                (try? JSONEncoder().encode(station)).map(UserChoiceValue.data))
+            let key = UserChoiceCatalog.favoritePrefix + station.id
+            if let entry = Self.stationEntry(station, stamp: stamps[key]) { out[key] = entry }
         }
         // The chosen stream variant of a station, one statement per key.
         for (key, url) in RadioStore.allVariantSelections(defaults: defaults) {
@@ -1035,9 +1039,8 @@ final class UserChoiceCloudSync {
         // favourites.
         for station in RadioStore.manualStations(defaults: defaults)
         where !UserChoiceCatalog.isHarnessSeed(id: station.id) {
-            add(UserChoiceCatalog.manualStationPrefix + station.id,
-                // bearable, because a station that does not encode is no statement
-                (try? JSONEncoder().encode(station)).map(UserChoiceValue.data))
+            let key = UserChoiceCatalog.manualStationPrefix + station.id
+            if let entry = Self.stationEntry(station, stamp: stamps[key]) { out[key] = entry }
         }
         // The last-heard stations, stamped with their play moment: the
         // stamp when the play noted, else the ring's own time for stock
