@@ -239,5 +239,53 @@ struct ServiceKeyPinHoldTests {
         await carrier.refresh(by: "held")
         #expect(session.keyNotStored == nil, "the line ends when a way goes through")
     }
+
+    /// A session over the fake transport at one address, and the pin's
+    /// keychain record of that address cleared afterwards.
+    private func pinnedSession(_ body: (MaerSyncSession, MaerSyncStandCarrier, MaerSyncCarrierTests.FakeTransport, URL) async -> Void) async {
+        let name = "maer-sync-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let base = URL(string: "https://pin-\(UUID().uuidString).example.test")!
+        defer { if let account = ServiceKeyPin.account(for: base) { KeychainStore.delete(forKey: account) } }
+        let transport = MaerSyncCarrierTests.FakeTransport()
+        let access = MaerSyncAccess(baseURL: base, token: "a-token")
+        let session = MaerSyncSession(transport: transport, announcer: MaerSyncCarrierTests.FakeAnnouncer(),
+                                      access: { access }, deviceId: { "dev-a" }, defaults: defaults)
+        await body(session, MaerSyncStandCarrier(session: session), transport, base)
+    }
+
+    @Test("the line of a key not stored ends once the keychain holds the key, also when the next request fails")
+    func theLineFollowsTheKeychain() async {
+        await pinnedSession { session, carrier, transport, base in
+            #expect(!ServiceKeyPin.hold("held-key", for: base, adding: { _ in errSecInteractionNotAllowed }))
+            transport.keyNotStored = errSecInteractionNotAllowed
+            carrier.write(upserts: ["rss:a:1": [100, 1_000]], removing: [], by: "witness")
+            await carrier.refresh(by: "witness")
+            #expect(session.keyNotStored == MaerSyncKeyNotStored(status: Self.refused), "the precondition: the line stands")
+            // A later handshake holds the key, and the request after it fails.
+            #expect(ServiceKeyPin.hold("held-key", for: base))
+            transport.keyNotStored = nil
+            transport.failStatus = 500
+            // A way counts as failing after the same status three times.
+            for round in 0..<MaerSyncFailing.repeats { await carrier.refresh(by: "held \(round)") }
+            #expect(session.keyNotStored == nil, "the line stayed over a key the keychain holds")
+            #expect(session.failing.failing != nil, "the failing request is not what the page shows")
+        }
+    }
+
+    @Test("while the keychain keeps the failure, another failing request leaves the line of a key not stored")
+    func theLineStaysWhileTheKeychainRefuses() async {
+        await pinnedSession { session, carrier, transport, base in
+            #expect(!ServiceKeyPin.hold("held-key", for: base, adding: { _ in errSecInteractionNotAllowed }))
+            transport.keyNotStored = errSecInteractionNotAllowed
+            carrier.write(upserts: ["rss:a:1": [100, 1_000]], removing: [], by: "witness")
+            await carrier.refresh(by: "witness")
+            transport.keyNotStored = nil
+            transport.failStatus = 500
+            await carrier.refresh(by: "still refused")
+            #expect(session.keyNotStored == MaerSyncKeyNotStored(status: Self.refused), "the line went while the key is not held")
+        }
+    }
 }
 #endif
