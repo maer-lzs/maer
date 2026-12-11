@@ -17,6 +17,23 @@ import OSLog
 /// server, against the rule that a show lives here or there. A feed that
 /// stays home goes never, nothing is created after a refresh that missed a
 /// show, and a created show downloads nothing by itself.
+/// What the mirror pass asks of the server, handed in so a witness can
+/// answer it; the app's is `ABSPodcastProvider`.
+@MainActor
+protocol SubscriptionMirrorServer: AnyObject {
+    var hasPodcasts: Bool { get }
+    var shows: [PodcastShow] { get }
+    var archivedShowIds: Set<String> { get }
+    var lastRefreshMissed: Int { get }
+    func refresh() async
+    func setArchived(_ showId: String, _ archived: Bool)
+    func updateShowCover(showId: String, coverURL: String) async
+    func subscribeOnServer(feedURL: String, coverURL: String?, autoDownload: Bool) async -> String?
+    func pushLocalHistoryToServer() async
+}
+
+extension ABSPodcastProvider: SubscriptionMirrorServer {}
+
 @MainActor
 enum PodcastSubscriptionSync {
     struct Report: Equatable {
@@ -89,7 +106,9 @@ enum PodcastSubscriptionSync {
     /// - Parameter refreshExistingCovers: also re-push the high-resolution feed
     ///   cover for already-synced shows.
     @discardableResult
-    static func reconcile(refreshExistingCovers: Bool = false) async -> Report {
+    static func reconcile(refreshExistingCovers: Bool = false,
+                          server: any SubscriptionMirrorServer = ABSPodcastProvider.shared,
+                          localShows: @MainActor () -> [PodcastShow] = { PodcastSubscriptions.shared.shows }) async -> Report {
         var report = Report()
         guard !isRunning else {
             report.alreadyRunning = true
@@ -98,7 +117,7 @@ enum PodcastSubscriptionSync {
         isRunning = true
         defer { isRunning = false }
 
-        let abs = ABSPodcastProvider.shared
+        let abs = server
         // Without a server podcast library there is no target to mirror to.
         guard abs.hasPodcasts else { return report }
         // Load the real server state first, otherwise we might create duplicates.
@@ -114,7 +133,7 @@ enum PodcastSubscriptionSync {
 
         // Dedupe local subscriptions internally (same normalized URL only once).
         var seen = Set<String>()
-        for show in PodcastSubscriptions.shared.shows where !show.feedURL.isEmpty {
+        for show in localShows() where !show.feedURL.isEmpty {
             let norm = PodcastIdentity.normalizeFeedURL(show.feedURL)
             guard seen.insert(norm).inserted else { continue }
 
