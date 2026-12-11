@@ -263,6 +263,10 @@ nonisolated enum KeychainKey {
     static let jellyfinPassword = "jellyfinPassword"
     static let jellyfinToken = "jellyfinToken"
     static let maerSyncToken = "maerSyncToken"
+    /// Address, account and token of the Mär Sync access in one item
+    /// (`MaerSyncStoredAccess`), written in one go; `maerSyncToken` stays
+    /// the bare token for older builds.
+    static let maerSyncAccess = "maerSyncAccess"
     // The second places of the names this device keeps for itself stand
     // beside their rule (`StoredIdentity.ShelfKey`).
 }
@@ -291,4 +295,19 @@ nonisolated struct FailureOnce {
     mutating func first(_ key: String) -> Bool {
         said.insert(key).inserted
     }
+}
+
+/// Red stub: the access of Mär Sync as one keychain item.
+nonisolated struct MaerSyncStoredAccess: Codable, Equatable, Sendable {
+    var url: String
+    var owner: String
+    var token: String
+}
+
+nonisolated extension AppStorageKeys {
+    /// Red stub: the item is never read.
+    static var maerSyncAccessRead: KeychainRead { .missing }
+    /// Red stub: the item is never written.
+    @discardableResult
+    static func setMaerSyncAccess(_ value: MaerSyncStoredAccess?) -> Bool { true }
 }
