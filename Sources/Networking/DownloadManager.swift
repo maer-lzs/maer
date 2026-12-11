@@ -745,7 +745,11 @@ final class DownloadManager {
         set { AppStorageKeys.set(Array(newValue), for: pausedByHandKey) }
     }
 
-    /// Red stub: the mark of a download by hand that failed, never written.
+    /// A download by hand that failed: the person wanted the episode, and
+    /// the automatic run may fetch it (`PodcastAutoDownloadRules.takes`).
+    /// Set by the ways by hand after a failure (`noteOutcomeByHand`); gone
+    /// with a new start, a finished download, a pause, a cancel and a
+    /// delete. This device's own record, read like the pause.
     static let failedByHandKey = "downloadsFailedByHand"
     static var failedByHand: Set<String> {
         get { Set(AppStorageKeys.stringArray(failedByHandKey) ?? []) }
@@ -756,6 +760,7 @@ final class DownloadManager {
     func pauseDownload(itemId: String) {
         guard case .downloading = phase[itemId], var control = controls[itemId] else { return }
         Self.pausedByHand.insert(itemId)
+        Self.failedByHand.remove(itemId)
         control.pendingPause = true
         controls[itemId] = control
         control.currentTask?.cancel { _ in /* resume data arrives via delegate */ }
@@ -779,6 +784,7 @@ final class DownloadManager {
         // The kind recorded at the start carries over; resuming names none.
         Task {
             let ran = await download(item: control.detail, provider: provider, kind: kinds[itemId])
+            noteOutcomeByHand(itemId)
             // A resume that sent nothing (the sign-in cannot be read now)
             // stays the pause it was: without a phase the title showed
             // nothing while its control, with the resume data, stood.
@@ -792,6 +798,7 @@ final class DownloadManager {
     /// fetches only the missing files), clear the visible state.
     func cancelDownload(itemId: String) {
         Self.pausedByHand.remove(itemId)
+        Self.failedByHand.remove(itemId)
         guard var control = controls[itemId] else {
             phase[itemId] = nil
             return
@@ -1048,6 +1055,7 @@ final class DownloadManager {
             await downloadByHand(item: detail, provider: provider, kind: kind)
         } catch {
             phase[itemId] = .failed(Self.failureSentence(for: error))
+            noteOutcomeByHand(itemId)
             Logger.library.error("DOWNLOAD detail fetch failed for \(itemId, privacy: .public): \(FailureReason.of(error), privacy: .public)")
         }
     }
@@ -1072,12 +1080,19 @@ final class DownloadManager {
     @discardableResult
     func downloadByHand(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {
         endPauseByHand(item.id)
-        return await download(item: item, provider: provider, kind: kind)
+        let began = await download(item: item, provider: provider, kind: kind)
+        noteOutcomeByHand(item.id)
+        return began
     }
 
     /// The one place a start by hand ends a pause by hand.
     func endPauseByHand(_ itemId: String) {
         Self.pausedByHand.remove(itemId)
+    }
+
+    /// After a way by hand: a failure leaves the mark for the automatic run.
+    func noteOutcomeByHand(_ itemId: String) {
+        if case .failed = phase[itemId] { Self.failedByHand.insert(itemId) }
     }
 
     /// `kind` is the kind the surface that starts the download shows the
@@ -1177,6 +1192,8 @@ final class DownloadManager {
         }
         controls[itemId] = DownloadControl(detail: item, provider: provider, resumeData: nil)
         phase[itemId] = .downloading(0)
+        // A new start: an earlier failure by hand is over.
+        Self.failedByHand.remove(itemId)
 
         let perTrackWeight = 1.0 / Double(tracks.count)
         var completedFraction: Double = 0
@@ -1316,8 +1333,9 @@ final class DownloadManager {
 
             MusicServerStampBook.stamp(itemId, kind: .download)
             downloadedItemIds.insert(itemId)
-            // A finished download is no pause any more.
+            // A finished download is no pause any more, and no failure.
             Self.pausedByHand.remove(itemId)
+            Self.failedByHand.remove(itemId)
             phase[itemId] = nil
             controls[itemId] = nil
             lastPublishedFraction[itemId] = nil
@@ -1424,6 +1442,7 @@ final class DownloadManager {
         // A deleted download is no pause any more, also when the cleanup of
         // the automatic run deletes it: no record stays behind.
         Self.pausedByHand.subtract(itemIds)
+        Self.failedByHand.subtract(itemIds)
         var kindsChanged = false
         var sessionCoversChanged = false
         for itemId in itemIds {

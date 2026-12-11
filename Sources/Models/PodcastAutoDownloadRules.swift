@@ -245,10 +245,14 @@ nonisolated enum PodcastAutoDownloadRules {
     /// belongs to a download by hand, and the run leaves it; without either,
     /// or with its own, it takes the episode. A pause by hand is a decision
     /// about the episode: the run leaves it until the person resumes,
-    /// also its own and also after a start.
+    /// also its own and also after a start. A download by hand that failed
+    /// is no claim any more: the person wanted the episode, and the run
+    /// takes it, also over its partial folder. The mark lifts only that
+    /// claim; what the run fetches at all is still its plan's and Wi-Fi's.
     static func takes(hasPhase: Bool, partial: Bool, begunByRun: Bool, pausedByHand: Bool,
                       failedByHand: Bool = false) -> Bool {
         if pausedByHand { return false }
+        if failedByHand { return true }
         return hasPhase || partial ? begunByRun : true
     }
 }

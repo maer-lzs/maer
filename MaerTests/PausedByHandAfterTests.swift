@@ -171,5 +171,17 @@ struct PausedByHandAfterTests {
         manager.deleteDownload(itemId: deleted)
         #expect(!DownloadManager.failedByHand.contains(deleted), "a delete kept the mark")
     }
+
+    @Test("every way by hand notes its outcome, so a failure leaves the mark", .needsTheSources)
+    func everyWayByHandNotesItsOutcome() throws {
+        let manager = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"))
+        for head in ["    func downloadByHand(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {",
+                     "    func startDownload(itemId: String, kind: DownloadKind, provider: (any AudioProvider)? = nil) async {",
+                     "    func resumeDownload(itemId: String) {"] {
+            let start = try #require(manager.range(of: head), "missing: \(head)")
+            let end = try #require(manager[start.upperBound...].range(of: "\n    }\n"))
+            #expect(manager[start.upperBound..<end.lowerBound].contains("noteOutcomeByHand("), "a way by hand notes no outcome: \(head)")
+        }
+    }
 }
 #endif
