@@ -66,7 +66,8 @@ final class CloudKitStatsCarrier: StatsCarrier {
     nonisolated static let migratedKey = "cloudStatsMigrated"
     nonisolated static let subscribedKey = "cloudStatsSubscribed"
 
-    private let database: any CloudStatsDatabase
+    /// The zone's part: account, zone, push, token, the pages, the stop.
+    private let round: CloudZoneRound<CloudStatsRecord>
     private let fallback: KeyValueStatsCarrier
     private let defaults: UserDefaults
     private let carrierRows: CarrierRecordRows
@@ -76,32 +77,29 @@ final class CloudKitStatsCarrier: StatsCarrier {
     private var mirror: [String: CloudStatsRecord]
     /// The own pot written here, not yet accepted by the cloud.
     private var queued: CloudStatsRecord?
-    private var token: Data?
     /// The cloud took the own record once; from then on the cloud is the
     /// carrier and the key-value pot is read only.
     private var migrated: Bool
     /// The account said no this session: the key-value carrier runs.
-    private(set) var fellBack = false
-    private var zoneReady = false
-    private var refreshing = false
-    private var subscribed: Bool
+    var fellBack: Bool { round.fellBack }
+    private var stopped: Bool { round.stopped }
 
     init(database: any CloudStatsDatabase, fallback: KeyValueStatsCarrier,
          defaults: UserDefaults = AppStorageKeys.store, rows: CarrierRecordRows? = nil) {
-        self.database = database
+        let round = CloudZoneRound(database: database, defaults: defaults, tokenKey: Self.tokenKey,
+                                   subscribedKey: Self.subscribedKey, family: "STATS", fallbackName: "pot")
+        self.round = round
         self.fallback = fallback
         self.defaults = defaults
         let rows = rows ?? CarrierRecordRows.matching(defaults)
         carrierRows = rows
         mirror = Self.records(of: rows.rows(Self.mirrorKey))
         queued = Self.records(of: rows.rows(Self.queueKey)).values.first
-        token = defaults.data(forKey: Self.tokenKey)
         migrated = defaults.bool(forKey: Self.migratedKey)
-        subscribed = defaults.bool(forKey: Self.subscribedKey)
-        rows.forgetUntilRead({
-            token = nil
-            defaults.removeObject(forKey: Self.tokenKey)
-        }, then: { [weak self] in self?.takeTheReadRows() })
+        rows.forgetUntilRead({ round.forgetToken() }, then: { [weak self] in self?.takeTheReadRows() })
+        // A store that waits for the first state asks again: the
+        // key-value pot answers from now on.
+        round.onNoAccount = { [weak self] in self?.onChange?() }
     }
 
     /// The rows read after a start that could not read them, under what
@@ -167,56 +165,26 @@ final class CloudKitStatsCarrier: StatsCarrier {
     /// No round, no send, no delivery from now on, the blob fallback
     /// included; a send that was queued before finds the carrier stopped.
     func stop() {
-        stopped = true
+        round.stop()
         onChange = nil
         fallback.stop()
         CarrierRefreshers.unregister(self)
     }
-    private var stopped = false
 
-    /// One round: account, zone, the silent push once, the queue, then the
+    /// One round of the zone (`CloudZoneRound.run`), then the queue and the
     /// changes since the token. A round that finds nothing is a line in
     /// the log, not an event.
     func refresh(by caller: String) async {
         let signpost = PerfSignpost.syncRound(.stats, .cloudKit)
         defer { signpost.end() }
-        guard !stopped, !fellBack, !refreshing else { return }
-        refreshing = true
-        defer { refreshing = false }
-        guard await database.accountAvailable() else {
-            fellBack = true
-            Logger.library.notice("STATS cloud unavailable reason=noAccount by=\(caller, privacy: .public); the key-value pot carries on")
-            // A store that waits for the first state asks again: the
-            // key-value pot answers from now on.
-            onChange?()
-            return
-        }
-        // A stop can land at every wait of the round: asked after each.
-        guard !stopped else { return }
-        if !zoneReady {
-            do {
-                try await database.ensureZone()
-                zoneReady = true
-            } catch {
-                note(error, by: caller)
-                return
-            }
-        }
-        guard !stopped else { return }
-        if !subscribed {
-            do {
-                try await database.ensureSubscription()
-                subscribed = true
-                defaults.set(true, forKey: Self.subscribedKey)
-            } catch {
-                Logger.library.notice("STATS cloud push subscribe failed reason=\(String(describing: error), privacy: .public); the poll carries on")
-            }
-        }
-        guard !stopped else { return }
-        await flush(by: caller)
-        guard !stopped else { return }
-        await fetch(by: caller)
+        await round.run(by: caller, waiting: waiting, steps: [
+            { [weak self] in await self?.flush(by: caller) },
+            { [weak self] in await self?.fetch(by: caller) },
+        ])
     }
+
+    /// What still waits to be sent, for the log line of a failure.
+    private var waiting: String { "queued=\(queued == nil ? 0 : 1)" }
 
     // MARK: - The rounds
 
@@ -234,11 +202,11 @@ final class CloudKitStatsCarrier: StatsCarrier {
     }
 
     private func flushNow(by caller: String) async {
-        guard !stopped, !fellBack, zoneReady, let record = queued else { return }
+        guard !stopped, !fellBack, round.zoneReady, let record = queued else { return }
         do {
-            try await database.modify(save: [record], delete: [])
+            try await round.database.modify(save: [record], delete: [])
         } catch {
-            note(error, by: caller)
+            round.note(error, by: caller, waiting: waiting)
             return
         }
         if queued == record { queued = nil }
@@ -257,47 +225,29 @@ final class CloudKitStatsCarrier: StatsCarrier {
         let started = Date()
         var changed = 0
         var deleted = 0
-        var more = true
         // A pull from the start names no deletions: it builds the image anew
-        // and replaces the one held at its end, as the stand carrier does.
-        var fromStart: [String: CloudStatsRecord]? = token == nil ? [:] : nil
-        while more {
-            let page: CloudZoneChanges<CloudStatsRecord>
-            do {
-                page = try await database.changes(since: token)
-            } catch let failure as CloudStandFailure where failure == .tokenExpired {
-                token = nil
-                defaults.removeObject(forKey: Self.tokenKey)
-                fromStart = [:]
-                Logger.library.notice("STATS cloud token expired, fetching from the start by=\(caller, privacy: .public)")
-                continue
-            } catch {
-                note(error, by: caller)
-                return
-            }
-            // A carrier stopped while the page was asked takes no page,
-            // asks no further one and stores no token.
-            guard !stopped else { return }
+        // and replaces the one held at its end (`CloudZoneImage`).
+        var whole: [String: CloudStatsRecord] = [:]
+        let end = await round.pull(by: caller, waiting: waiting, restart: { whole = [:] }) { page in
             for record in page.changed {
                 // The own record comes back too; the queued one, when
                 // there is one, is newer than anything the cloud sends.
                 if let queued, queued.deviceId == record.deviceId { continue }
                 mirror[record.deviceId] = record
-                fromStart?[record.deviceId] = record
+                whole[record.deviceId] = record
                 changed += 1
             }
             for name in page.deletedRecordNames where mirror[name] != nil {
                 mirror[name] = nil
                 deleted += 1
             }
-            token = page.token
-            more = page.moreComing
         }
-        if var whole = fromStart {
-            // The own record that waits keeps what the image held.
-            if let queued { whole[queued.deviceId] = mirror[queued.deviceId] }
-            deleted += mirror.keys.filter { whole[$0] == nil }.count
-            mirror = whole
+        guard case .whole(let fromStart) = end else { return }
+        if fromStart {
+            // The own record that waits stands as queued.
+            let image = CloudZoneImage.rebuilt(whole: whole, queued: queued.map { [$0.deviceId: $0] } ?? [:])
+            deleted += mirror.keys.filter { image[$0] == nil }.count
+            mirror = image
         }
         persist()
         Logger.library.notice("STATS cloud fetch changed=\(changed) deleted=\(deleted) ms=\(Int(Date().timeIntervalSince(started) * 1000)) by=\(caller, privacy: .public)")
@@ -314,25 +264,6 @@ final class CloudKitStatsCarrier: StatsCarrier {
 
     var hasDeliveredFirst: Bool { fellBack ? fallback.hasDeliveredFirst : fetchedOnce }
 
-    private func note(_ error: Error, by caller: String) {
-        // The person deleted the app's iCloud data: the zone, its changes and
-        // its subscription went with it. The next pass makes the zone again,
-        // asks from the start and sends what waits.
-        if let failure = error as? CloudStandFailure, failure == .zoneGone {
-            CloudZoneForgetting.forget(zoneReady: &zoneReady, token: &token, subscribed: &subscribed,
-                                       defaults: defaults, tokenKey: Self.tokenKey, subscribedKey: Self.subscribedKey,
-                                       family: "STATS", by: caller)
-            return
-        }
-        if let failure = error as? CloudStandFailure, failure == .noAccount {
-            fellBack = true
-            Logger.library.notice("STATS cloud unavailable reason=noAccount by=\(caller, privacy: .public); the key-value pot carries on")
-            onChange?()
-            return
-        }
-        Logger.library.error("STATS cloud failed reason=\(String(describing: error), privacy: .public) by=\(caller, privacy: .public); queued=\(self.queued == nil ? 0 : 1)")
-    }
-
     // MARK: - The door
 
     /// The mirror and the queue in the rows as `device → [moment, payload
@@ -342,7 +273,7 @@ final class CloudKitStatsCarrier: StatsCarrier {
     private func persist() {
         carrierRows.set(Self.mirrorKey, Self.rows(of: Array(mirror.values)))
         carrierRows.set(Self.queueKey, Self.rows(of: queued.map { [$0] } ?? []))
-        if let token { defaults.set(token, forKey: Self.tokenKey) }
+        round.saveToken()
     }
 
     nonisolated static func rows(of records: [CloudStatsRecord]) -> [String: [String]] {

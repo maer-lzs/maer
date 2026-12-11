@@ -28,6 +28,8 @@ struct CloudKitChoiceCarrierTests {
         var refuseEveryModify: CloudStandFailure?
         let hold = ModifyHold()
         var saves: [[CloudChoiceRecord]] = []
+        /// Every record name a write deleted, in order.
+        var deletes: [String] = []
         var modifies = 0
         var zoneEnsured = 0
         /// The next write meets a zone the person deleted.
@@ -79,6 +81,7 @@ struct CloudKitChoiceCarrierTests {
                 version += 1
                 records[name] = nil
                 deleted[name] = version
+                deletes.append(name)
             }
         }
         func foreignWrite(_ record: CloudChoiceRecord) {
@@ -245,10 +248,11 @@ struct CloudKitChoiceCarrierTests {
         let carrier = try FetchAnswerTests.squeezedSource("Sources/Networking/CloudKitChoiceCarrier.swift")
         #expect(carrier.contains("let changes = Self.changes(desired: desired, mirror: mirror, held: held, known: known) known.formUnion(desired.keys)"),
                 "the removals are not asked against what the runner has held")
-        // Known only below the loop over the pages, never inside it.
+        // Known only below the loop over the pages, never inside it: the
+        // pages are the round's, and their end is the whole pull.
         let fetch = try #require(carrier.range(of: "private func fetch(by caller: String) async {"))
         let body = String(carrier[fetch.upperBound...])
-        let pages = try #require(body.range(of: "more = page.moreComing }"))
+        let pages = try #require(body.range(of: "guard case .whole(let fromStart) = end else { return }"))
         let learned = try #require(body.range(of: "known.formUnion(mirror.keys)"))
         #expect(pages.upperBound <= learned.lowerBound, "a page teaches the carrier its keys before the fetch ran to its end")
         #expect(carrier.components(separatedBy: "known.formUnion(").count - 1 == 2, "the carrier learns keys in another place")
@@ -494,6 +498,136 @@ struct CloudKitChoiceCarrierTests {
         await carrier.refresh(by: "tick")
         #expect(entries(carrier.loadBlob())["sort.books"] == nil, "a deleted record stayed in the image for good")
         #expect(entries(carrier.loadBlob())["sort.podcasts"]?.value == .string("newest"))
+    }
+
+    // MARK: - What waits outlasts a pull from the start
+
+    private func choice(_ key: String, _ value: String, _ t: Double) -> CloudChoiceRecord {
+        CloudChoiceRecord(key: key, payload: CloudChoicePayload.encode(.string(value)), t: t, tombstone: false)
+    }
+
+    /// The cloud holds two choices, then refuses writes: what the device
+    /// stores waits in the queue while its token runs out, and the next
+    /// round pulls from the start.
+    private func waitThroughAPullFromTheStart(_ zone: FakeZone, _ carrier: CloudKitChoiceCarrier,
+                                              storing blob: [String: Any], deletedElsewhere: String? = nil) async {
+        zone.foreignWrite(choice("sort.books", "title", 1000))
+        zone.foreignWrite(choice("sort.podcasts", "newest", 1000))
+        await carrier.refresh(by: "start")
+        zone.refuseEveryModify = .transport("refused")
+        carrier.storeBlob(blob)
+        await carrier.refresh(by: "settle")
+        if let key = deletedElsewhere {
+            let name = CloudStandNaming.recordName(for: key)
+            zone.version += 1
+            zone.records[name] = nil
+            zone.deleted[name] = zone.version
+        }
+        zone.expireTokenOnce = true
+        await carrier.refresh(by: "tick")
+    }
+
+    private var podcastsOnly: [String: Any] {
+        ["sort.podcasts": UserChoiceEntry(value: .string("newest"), t: 1000).plist]
+    }
+
+    private var booksByAuthor: [String: Any] {
+        podcastsOnly.merging(["sort.books": UserChoiceEntry(value: .string("author"), t: 4000).plist]) { a, _ in a }
+    }
+
+    @Test("a queued removal stays out of the image after a pull from the start")
+    func aQueuedRemovalStaysOutAfterAPullFromTheStart() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let carrier = carrier(zone, defaults)
+        await waitThroughAPullFromTheStart(zone, carrier, storing: podcastsOnly, deletedElsewhere: "sort.books")
+        #expect(entries(carrier.loadBlob())["sort.books"] == nil, "a queued removal came back into the image")
+    }
+
+    @Test("a queued value stays new in the image after a pull from the start")
+    func aQueuedValueStaysNewAfterAPullFromTheStart() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let carrier = carrier(zone, defaults)
+        await waitThroughAPullFromTheStart(zone, carrier, storing: booksByAuthor)
+        #expect(entries(carrier.loadBlob())["sort.books"]?.value == .string("author"), "the image showed the old value of a queued one")
+    }
+
+    @Test("a removal still queued after a pull from the start goes out, then the round is quiet")
+    func aQueuedRemovalGoesOutAfterAPullFromTheStart() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let carrier = carrier(zone, defaults)
+        await waitThroughAPullFromTheStart(zone, carrier, storing: podcastsOnly)
+        zone.refuseEveryModify = nil
+        await carrier.refresh(by: "send")
+        #expect(zone.record(forKey: "sort.books") == nil, "the queued removal never left")
+        #expect(zone.record(forKey: "sort.podcasts") != nil)
+        let sent = zone.modifies
+        await carrier.refresh(by: "quiet")
+        await self.carrier(zone, defaults).refresh(by: "restart")
+        #expect(zone.modifies == sent, "the queue was not empty after the send")
+    }
+
+    @Test("a value still queued after a pull from the start goes out, then the round is quiet")
+    func aQueuedValueGoesOutAfterAPullFromTheStart() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let carrier = carrier(zone, defaults)
+        await waitThroughAPullFromTheStart(zone, carrier, storing: booksByAuthor)
+        zone.refuseEveryModify = nil
+        await carrier.refresh(by: "send")
+        #expect(zone.record(forKey: "sort.books") == choice("sort.books", "author", 4000), "the queued value never left")
+        let sent = zone.modifies
+        await carrier.refresh(by: "quiet")
+        await self.carrier(zone, defaults).refresh(by: "restart")
+        #expect(zone.modifies == sent, "the queue was not empty after the send")
+    }
+
+    @Test("a newer write of another device still drops a queued removal, also on a pull from the start")
+    func aNewerForeignWriteDropsAQueuedRemoval() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let carrier = carrier(zone, defaults)
+        zone.foreignWrite(choice("sort.books", "title", 1000))
+        zone.foreignWrite(choice("sort.podcasts", "newest", 1000))
+        await carrier.refresh(by: "start")
+        zone.refuseEveryModify = .transport("refused")
+        carrier.storeBlob(podcastsOnly)
+        await carrier.refresh(by: "settle")
+        // Another device sets the choice anew while this one's token runs out.
+        zone.foreignWrite(choice("sort.books", "series", 5000))
+        zone.expireTokenOnce = true
+        await carrier.refresh(by: "tick")
+        zone.refuseEveryModify = nil
+        await carrier.refresh(by: "send")
+        #expect(zone.record(forKey: "sort.books") == choice("sort.books", "series", 5000), "the older removal deleted the newer write")
+        #expect(entries(carrier.loadBlob())["sort.books"]?.value == .string("series"))
+    }
+
+    @Test("a queued removal outlasts two pulls from the start: exactly one deletion goes out, then the round is quiet")
+    func aQueuedRemovalOutlastsTwoPullsFromTheStart() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let carrier = carrier(zone, defaults)
+        await waitThroughAPullFromTheStart(zone, carrier, storing: podcastsOnly)
+        zone.expireTokenOnce = true
+        await carrier.refresh(by: "again")
+        zone.refuseEveryModify = nil
+        await carrier.refresh(by: "send")
+        #expect(zone.record(forKey: "sort.books") == nil, "the queued removal was dropped by the second pull")
+        #expect(zone.deletes == [CloudStandNaming.recordName(for: "sort.books")], "not exactly one deletion went out")
+        let sent = zone.modifies
+        await carrier.refresh(by: "quiet")
+        await self.carrier(zone, defaults).refresh(by: "restart")
+        #expect(zone.modifies == sent, "the round was not quiet after the deletion")
+        #expect(entries(carrier.loadBlob())["sort.books"] == nil)
     }
 }
 #endif

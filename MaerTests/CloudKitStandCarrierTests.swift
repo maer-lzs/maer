@@ -520,5 +520,121 @@ struct CloudKitStandCarrierTests {
         #expect(CloudZoneFailures.firstRefusal([.success(()), .failure(missingType)]) != nil)
         #expect(CloudZoneFailures.firstRefusal([.success(()), .success(())]) == nil)
     }
+
+    // MARK: - What waits outlasts a pull from the start
+
+    /// The cloud holds two stands, then refuses writes: what the device
+    /// writes waits in the queue while its token runs out, and the next
+    /// round pulls from the start.
+    private func waitThroughAPullFromTheStart(_ db: FakeDatabase, _ carrier: CloudKitStandCarrier,
+                                              upserts: [String: [Double]], removing: Set<String>,
+                                              deletedElsewhere: String? = nil) async {
+        db.foreignWrite(CloudStandRecord(itemId: "rss:a", entry: [3, 4], tombstone: false))
+        db.foreignWrite(CloudStandRecord(itemId: "rss:b", entry: [5, 6], tombstone: false))
+        await carrier.refresh(by: "start")
+        db.refuseEveryModify = .transport("refused")
+        carrier.write(upserts: upserts, removing: removing, by: "witness")
+        await carrier.refresh(by: "settle")
+        if let id = deletedElsewhere {
+            db.version += 1
+            db.records[id] = nil
+            db.deleted[id] = db.version
+        }
+        db.expireTokenOnce = true
+        await carrier.refresh(by: "tick")
+    }
+
+    @Test("a queued removal stays out of the image after a pull from the start")
+    func aQueuedRemovalStaysOutAfterAPullFromTheStart() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let db = FakeDatabase()
+        let (carrier, _) = carrier(database: db, defaults: defaults)
+        await waitThroughAPullFromTheStart(db, carrier, upserts: [:], removing: ["rss:a"], deletedElsewhere: "rss:a")
+        #expect(carrier.stands()["rss:a"] == nil, "a queued removal came back into the image")
+    }
+
+    @Test("a queued value stays new in the image after a pull from the start")
+    func aQueuedValueStaysNewAfterAPullFromTheStart() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let db = FakeDatabase()
+        let (carrier, _) = carrier(database: db, defaults: defaults)
+        await waitThroughAPullFromTheStart(db, carrier, upserts: ["rss:a": [30, 40]], removing: [])
+        #expect(carrier.stands()["rss:a"] == [30, 40], "the image showed the old value of a queued one")
+    }
+
+    @Test("a removal still queued after a pull from the start goes out, then the round is quiet")
+    func aQueuedRemovalGoesOutAfterAPullFromTheStart() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let db = FakeDatabase()
+        let (carrier, _) = carrier(database: db, defaults: defaults)
+        await waitThroughAPullFromTheStart(db, carrier, upserts: [:], removing: ["rss:a"])
+        db.refuseEveryModify = nil
+        await carrier.refresh(by: "send")
+        #expect(db.records["rss:a"] == nil, "the queued removal never left")
+        #expect(db.records["rss:b"] != nil)
+        let sent = db.modifies.count
+        await carrier.refresh(by: "quiet")
+        await self.carrier(database: db, defaults: defaults).0.refresh(by: "restart")
+        #expect(db.modifies.count == sent, "the queue was not empty after the send")
+    }
+
+    /// A removal waits while the cloud refuses writes; another device then
+    /// writes a newer stand for the same item.
+    private func newerStandArrivesOverAQueuedRemoval(_ db: FakeDatabase, _ carrier: CloudKitStandCarrier, fromTheStart: Bool) async {
+        db.foreignWrite(CloudStandRecord(itemId: "rss:a", entry: [3, 4], tombstone: false))
+        await carrier.refresh(by: "start")
+        db.refuseEveryModify = .transport("refused")
+        carrier.write(upserts: [:], removing: ["rss:a"], by: "witness")
+        await carrier.refresh(by: "settle")
+        db.foreignWrite(CloudStandRecord(itemId: "rss:a", entry: [30, 40], tombstone: false))
+        db.expireTokenOnce = fromTheStart
+        await carrier.refresh(by: "tick")
+        db.refuseEveryModify = nil
+        await carrier.refresh(by: "send")
+    }
+
+    @Test("a newer stand of another device outlasts an older queued removal")
+    func aNewerForeignStandOutlastsAQueuedRemoval() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let db = FakeDatabase()
+        let (carrier, _) = carrier(database: db, defaults: defaults)
+        await newerStandArrivesOverAQueuedRemoval(db, carrier, fromTheStart: false)
+        #expect(db.records["rss:a"]?.record.entry == [30, 40], "the older removal deleted the newer stand")
+    }
+
+    @Test("a newer stand of another device outlasts an older queued removal on a pull from the start")
+    func aNewerForeignStandOutlastsAQueuedRemovalFromTheStart() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let db = FakeDatabase()
+        let (carrier, _) = carrier(database: db, defaults: defaults)
+        await newerStandArrivesOverAQueuedRemoval(db, carrier, fromTheStart: true)
+        #expect(db.records["rss:a"]?.record.entry == [30, 40], "the older removal deleted the newer stand")
+    }
+
+    @Test("a queued removal outlasts two pulls from the start: exactly one deletion goes out, then the round is quiet")
+    func aQueuedRemovalOutlastsTwoPullsFromTheStart() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let db = FakeDatabase()
+        let (carrier, _) = carrier(database: db, defaults: defaults)
+        await waitThroughAPullFromTheStart(db, carrier, upserts: [:], removing: ["rss:a"])
+        db.expireTokenOnce = true
+        await carrier.refresh(by: "again")
+        db.refuseEveryModify = nil
+        await carrier.refresh(by: "send")
+        #expect(db.records["rss:a"] == nil, "the queued removal was dropped by the second pull")
+        #expect(db.modifies.flatMap(\.delete).filter { $0 == CloudStandNaming.recordName(for: "rss:a") }.count == 1,
+                "not exactly one deletion went out")
+        let sent = db.modifies.count
+        await carrier.refresh(by: "quiet")
+        await self.carrier(database: db, defaults: defaults).0.refresh(by: "restart")
+        #expect(db.modifies.count == sent, "the round was not quiet after the deletion")
+        #expect(carrier.stands()["rss:a"] == nil)
+    }
 }
 #endif

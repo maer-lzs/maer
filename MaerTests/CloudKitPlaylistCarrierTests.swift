@@ -310,5 +310,50 @@ struct CloudKitPlaylistCarrierTests {
         #expect(carrier.held().lists["gone"] == nil, "a deleted record stayed in the image for good")
         #expect(carrier.held().lists["stays"]?.itemIds == ["sub:song:2"])
     }
+
+    // MARK: - What waits outlasts a pull from the start
+
+    /// The cloud holds a list, then refuses writes: the device's change
+    /// waits in the queue while its token runs out, and the next round
+    /// pulls from the start.
+    private func waitThroughAPullFromTheStart(_ zone: FakeZone, _ carrier: CloudKitPlaylistCarrier) async {
+        zone.foreignWrite(CloudPlaylistRecord(listId: "l1", payload: MaerPlaylistEntryWire.encode(entry("Mix", 1_700_000_100, ["jam:1"])),
+                                              t: 1_700_000_100, tombstone: false))
+        await carrier.refresh(by: "start")
+        zone.refuseEveryModify = .transport("refused")
+        var snap = MaerPlaylistMerge.Snapshot()
+        snap.lists["l1"] = entry("Mix", 1_700_000_200, ["jam:1", "jam:2"])
+        carrier.store(snap)
+        await carrier.refresh(by: "settle")
+        zone.expireTokenOnce = true
+        await carrier.refresh(by: "tick")
+    }
+
+    @Test("a queued list stays new in the image after a pull from the start")
+    func aQueuedValueStaysNewAfterAPullFromTheStart() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let (carrier, _) = carrier(zone, defaults)
+        await waitThroughAPullFromTheStart(zone, carrier)
+        #expect(carrier.held().lists["l1"]?.itemIds == ["jam:1", "jam:2"], "the image showed the old state of a queued list")
+    }
+
+    @Test("a list still queued after a pull from the start goes out, then the round is quiet")
+    func aQueuedValueGoesOutAfterAPullFromTheStart() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let (carrier, _) = carrier(zone, defaults)
+        await waitThroughAPullFromTheStart(zone, carrier)
+        zone.refuseEveryModify = nil
+        await carrier.refresh(by: "send")
+        let held = zone.records["l1"].flatMap { MaerPlaylistEntryWire.decode($0.record.payload) }
+        #expect(held?.itemIds == ["jam:1", "jam:2"], "the queued list never left")
+        let sent = zone.modifies
+        await carrier.refresh(by: "quiet")
+        await self.carrier(zone, defaults).0.refresh(by: "restart")
+        #expect(zone.modifies == sent, "the queue was not empty after the send")
+    }
 }
 #endif
