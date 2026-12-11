@@ -63,6 +63,13 @@ struct GPodderSettingsView: View {
                                           id: "gpodder-url",
                                           service: .gpodder,
                                           asksBeforeCleartext: true)
+                // Another address stays a draft until the person signs in.
+                if SourcePageWrite.isDraft(field: serverURL, stored: AppStorageKeys.gpodderServerURLValue) {
+                    Text("Not saved yet.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("gpodder-draft-note")
+                }
                 CredentialField.username("Username", text: $username,
                                          id: "gpodder-username")
                 CredentialField.secret("Password", text: $password,
@@ -100,7 +107,7 @@ struct GPodderSettingsView: View {
                 Button {
                     signInAsking { testConnection() }
                 } label: {
-                    Label("Test connection", systemImage: "bolt.horizontal")
+                    Label(LocalizedStringKey(SourcePageWrite.buttonTitle(draft: hasDraft)), systemImage: "bolt.horizontal")
                 }
                 .disabled(isTesting || serverURL.isEmpty)
 
@@ -171,11 +178,17 @@ struct GPodderSettingsView: View {
         )) { Button("OK", role: .cancel) {} } message: { Text(podcastServerNote ?? "") }
         // Don't let the mini-player overlay overlap.
         .bottomBarClearance()
-        // Save on leaving so nothing is lost.
-        .onDisappear { save() }
+        // Leaving stores the fields of the stored account; another address
+        // or user stays a draft.
+        .onDisappear { saveKeepingDraft() }
         // The mask always prefills the LAST stored state.
         // Also refills fields the early @State init may have read empty.
         .onAppear {
+            // A draft left on the page comes back into its fields.
+            if let draft = SourceDraft.load(service: Self.draftService) {
+                serverURL = draft.address
+                username = draft.user
+            }
             if serverURL.isEmpty { serverURL = AppStorageKeys.gpodderServerURLValue }
             if username.isEmpty { username = AppStorageKeys.gpodderUsernameValue }
             if password.isEmpty { password = Self.storedPassword() }
@@ -187,8 +200,13 @@ struct GPodderSettingsView: View {
         }
     }
 
+    /// Signs in with a draft (stores it, and the switch of server goes with
+    /// it); without one it only asks the server with what is stored.
     private func testConnection() {
-        save()
+        if hasDraft {
+            save(committed: true)
+            SourceDraft.clear(service: Self.draftService)
+        }
         if sayNotStored() { return }
         isTesting = true
         Task {
@@ -205,7 +223,7 @@ struct GPodderSettingsView: View {
     }
 
     private func syncNow() {
-        save()
+        saveKeepingDraft()
         if sayNotStored() { return }
         // While gpodder rests, the button says so instead of a
         // round that ran nothing and would read "in sync".
@@ -235,7 +253,7 @@ struct GPodderSettingsView: View {
             .disabled(isSyncing)
             .confirmationDialog("Continue with this account…", isPresented: $confirmsContinue, titleVisibility: .visible) {
                 Button("Continue with this account") {
-                    save()
+                    saveKeepingDraft()
                     isSyncing = true
                     Task {
                         if let error = await GPodderSync.shared.continueWithThisAccount() {
@@ -268,12 +286,49 @@ struct GPodderSettingsView: View {
                     serverURL = ""
                     username = ""
                     password = ""
+                    SourceDraft.clear(service: Self.draftService)
                     rest = GPodderSync.rest(on: MaerDatabase.restingShelf, quietly: true)
                 }
             }
     }
 
-    private func save() {
+    static let draftService = "gpodder"
+
+    /// Another address or user than the stored one stands in the fields.
+    private var hasDraft: Bool {
+        !SourcePageWrite.savesOnLeaving(addressField: serverURL, userField: username,
+                                        storedAddress: AppStorageKeys.gpodderServerURLValue,
+                                        storedUser: AppStorageKeys.gpodderUsernameValue)
+    }
+
+    /// What leaving, a sync and going on with the account store: the fields
+    /// only for the stored account. Another address or user is kept as a
+    /// draft under its own key and stores nothing, so no switch of server
+    /// happens on the way out; the switch of the page is written all the same.
+    private func saveKeepingDraft() {
+        if hasDraft {
+            SourceDraft.save(SourceDraft.Draft(address: serverURL, user: username), service: Self.draftService)
+            save(committed: false)
+        } else {
+            SourceDraft.clear(service: Self.draftService)
+            save(committed: true)
+        }
+    }
+
+    /// `committed`: the fields are stored (signing in, or the stored
+    /// account); otherwise only the switch.
+    private func save(committed: Bool) {
+        if committed { saveFields() }
+        // Only a switch moved on this page is written (it enforces
+        // gpodder↔ABS exclusivity); one that came from the other device
+        // meanwhile stays.
+        if let write = SourcePageWrite.switchToWrite(readAtOpen: enabledAtOpen, onPage: enabled) {
+            AppStorageKeys.setGpodderEnabled(write)
+            enabledAtOpen = write
+        }
+    }
+
+    private func saveFields() {
         // As on the music source page: a transiently EMPTY
         // field must never erase the stored value. The unconditional save on
         // disappear could nuke URL, user AND the keychain password. Clearing
@@ -295,13 +350,6 @@ struct GPodderSettingsView: View {
         }
         if !password.isEmpty {
             if !AppStorageKeys.setGpodderPassword(password) { sayNotStored() }
-        }
-        // Only a switch moved on this page is written (it enforces
-        // gpodder↔ABS exclusivity); one that came from the other device
-        // meanwhile stays.
-        if let write = SourcePageWrite.switchToWrite(readAtOpen: enabledAtOpen, onPage: enabled) {
-            AppStorageKeys.setGpodderEnabled(write)
-            enabledAtOpen = write
         }
         if dropped { setStatus(ErrorSentence.encryptionDropped, isError: true) }
     }

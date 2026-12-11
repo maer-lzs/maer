@@ -42,6 +42,13 @@ struct JellyfinSourceView: View {
                                           id: "jellyfin-url",
                                           service: .jellyfin,
                                           asksBeforeCleartext: true)
+                // Another address stays a draft until the person signs in.
+                if SourcePageWrite.isDraft(field: serverURL, stored: AppStorageKeys.jellyfinServerURLValue) {
+                    Text("Not saved yet.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("jellyfin-draft-note")
+                }
                 CredentialField.username("Username", text: $username,
                                          id: "jellyfin-username")
                 CredentialField.secret("Password", text: $password,
@@ -86,7 +93,7 @@ struct JellyfinSourceView: View {
                 AppSwitch("Use as music source", isOn: $enabled)
                     // Locale-independent handle for the UI-test harness.
                     .accessibilityIdentifier("jellyfin-source-toggle")
-                    .onChange(of: enabled) { _, _ in save() }
+                    .onChange(of: enabled) { _, _ in saveKeepingDraft() }
             } footer: {
                 Text("When on, your Jellyfin albums, artists and playlists appear in the Music tab.")
             }
@@ -95,7 +102,7 @@ struct JellyfinSourceView: View {
                 Button {
                     signInAsking { testConnection() }
                 } label: {
-                    Label("Test connection", systemImage: "bolt.horizontal")
+                    Label(LocalizedStringKey(SourcePageWrite.buttonTitle(draft: hasDraft)), systemImage: "bolt.horizontal")
                 }
                 .disabled(isTesting || !SourceReadiness.fieldsFilled(address: serverURL, username: username))
 
@@ -120,9 +127,11 @@ struct JellyfinSourceView: View {
         .navigationTitle("Jellyfin")
         .navigationBarTitleDisplayMode(.inline)
         .bottomBarClearance()
+        // Leaving stores the fields of the stored account; another address
+        // or user stays a draft.
         .onDisappear {
             quickConnectTask?.cancel()
-            save()
+            saveKeepingDraft()
         }
         // Asked again for each typed address, once typing rests.
         .task(id: serverURL) {
@@ -138,6 +147,11 @@ struct JellyfinSourceView: View {
         // Prefill the LAST stored state; a transiently empty
         // field must never erase a stored value.
         .onAppear {
+            // A draft left on the page comes back into its fields.
+            if let draft = SourceDraft.load(service: Self.draftService) {
+                serverURL = draft.address
+                username = draft.user
+            }
             if serverURL.isEmpty { serverURL = AppStorageKeys.jellyfinServerURLValue }
             if username.isEmpty { username = AppStorageKeys.jellyfinUsernameValue }
             if password.isEmpty { password = Self.storedPassword() }
@@ -149,8 +163,13 @@ struct JellyfinSourceView: View {
         }
     }
 
+    /// Signs in with a draft (stores it, and the switch of server goes with
+    /// it); without one it only asks the server with what is stored.
     private func testConnection() {
-        save()
+        if hasDraft {
+            save(committed: true)
+            SourceDraft.clear(service: Self.draftService)
+        }
         if sayNotStored() { return }
         isTesting = true
         Task {
@@ -168,7 +187,7 @@ struct JellyfinSourceView: View {
     }
 
     private func syncNow() {
-        save()
+        saveKeepingDraft()
         if sayNotStored() { return }
         isTesting = true
         Task {
@@ -184,10 +203,38 @@ struct JellyfinSourceView: View {
         AppStorageKeys.jellyfinStoredPassword?.reveal() ?? ""
     }
 
-    private func save() {
-        // Asked against the stored address, before `keep` writes the new one.
-        let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.jellyfinServerURLValue, to: serverURL.trimmingCharacters(in: .whitespaces))
-        password = Self.keep(serverURL: serverURL, username: username, password: password)
+    static let draftService = "jellyfin"
+
+    /// Another address or user than the stored one stands in the fields.
+    private var hasDraft: Bool {
+        !SourcePageWrite.savesOnLeaving(addressField: serverURL, userField: username,
+                                        storedAddress: AppStorageKeys.jellyfinServerURLValue,
+                                        storedUser: AppStorageKeys.jellyfinUsernameValue)
+    }
+
+    /// What leaving, a sync and the switch store: the fields only for the
+    /// stored account. Another address or user is kept as a draft under its
+    /// own key and stores nothing, so no switch of server happens on the way
+    /// out; the switch of the page is written all the same.
+    private func saveKeepingDraft() {
+        if hasDraft {
+            SourceDraft.save(SourceDraft.Draft(address: serverURL, user: username), service: Self.draftService)
+            save(committed: false)
+        } else {
+            SourceDraft.clear(service: Self.draftService)
+            save(committed: true)
+        }
+    }
+
+    /// `committed`: the fields are stored (signing in, or the stored
+    /// account); otherwise only the switch.
+    private func save(committed: Bool) {
+        var dropped = false
+        if committed {
+            // Asked against the stored address, before `keep` writes the new one.
+            dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.jellyfinServerURLValue, to: serverURL.trimmingCharacters(in: .whitespaces))
+            password = Self.keep(serverURL: serverURL, username: username, password: password)
+        }
         AppStorageKeys.jellyfinEnabledValue = enabled
         JellyfinProvider.shared.reloadConfig()
         if dropped { setStatus(ErrorSentence.encryptionDropped, isError: true) }
@@ -255,6 +302,8 @@ struct JellyfinSourceView: View {
                 },
                 wait: { try await JellyfinQuickConnect.waitBetweenLooks() })
             if outcome == .signedIn {
+                // Signed in at the typed address: no draft is left.
+                SourceDraft.clear(service: Self.draftService)
                 username = AppStorageKeys.jellyfinUsernameValue
                 password = ""
                 KnownServers.remember(address, service: .jellyfin)
