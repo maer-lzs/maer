@@ -221,5 +221,19 @@ struct SourceLibrariesTests {
         // The second run is a no-op.
         #expect(empty.pruned(toKnown: many).byLibrary.isEmpty)
     }
+
+    @Test("an empty folder answer keeps the assignment; a list without a folder drops it")
+    func anEmptyFolderAnswerKeepsTheAssignment() {
+        let full = SourceLibraryAssignment(byLibrary: ["1": .music, "2": .audiobooks])
+        #expect(full.pruned(toKnown: []).byLibrary == full.byLibrary,
+                "an empty answer of the server dropped every folder assignment")
+        #expect(full.pruned(toKnown: [SourceLibrary(id: "1", name: "Musik")]).byLibrary == ["1": .music])
+    }
+
+    @Test("the folders ask the same rule as the library", .needsTheSources)
+    func theFoldersAskTheSameRule() throws {
+        let rule = try FetchAnswerTests.squeezedSource("Sources/Models/SourceLibraries.swift")
+        #expect(rule.contains("LibraryCompleteness.emptyAnswerHolds("), "the folders judge an empty answer by a rule of their own")
+    }
 }
 #endif

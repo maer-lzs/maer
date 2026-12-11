@@ -94,5 +94,28 @@ struct LibraryCompletenessTests {
         let client = try FetchAnswerTests.squeezedSource("Sources/Networking/APIClient.swift")
         #expect(client.contains("return (response.results, response.total ?? LibraryCompleteness.unknownTotal)"))
     }
+
+    @Test("a whole but empty list after books holds: no copy, no cleanup; a real list or an empty device do not")
+    func anEmptyWholeListHoldsAfterBooks() {
+        #expect(LibraryCompleteness.emptyAnswerHolds(listed: 0, heldBefore: 5),
+                "an empty answer after five books removed what the device held of them")
+        #expect(!LibraryCompleteness.emptyAnswerHolds(listed: 0, heldBefore: 0), "an empty library never empties")
+        #expect(!LibraryCompleteness.emptyAnswerHolds(listed: 3, heldBefore: 5), "a list with books holds back its cleanup")
+    }
+
+    @Test("an empty answer over a stock that could not be read holds: unread is not empty")
+    func anUnreadableStockHolds() {
+        #expect(LibraryCompleteness.emptyAnswerHolds(listed: 0, heldBefore: nil),
+                "an unread stock counted as empty, and the empty answer cleaned up")
+    }
+
+    @Test("the load asks the rule before it keeps the copy and hands out the ids", .needsTheSources)
+    func theLoadAsksTheRuleBeforeKeeping() throws {
+        let library = try FetchAnswerTests.squeezedSource("Sources/ViewModels/LibraryViewModel.swift")
+        let asked = library.range(of: "LibraryCompleteness.emptyAnswerHolds(")
+        let kept = library.range(of: "saveLibraryDiskCache(items: accumulated, progress: progress)")
+        #expect(asked != nil && kept != nil && asked!.lowerBound < kept!.lowerBound,
+                "the load keeps an empty answer and hands it to the cleanup without asking")
+    }
 }
 #endif

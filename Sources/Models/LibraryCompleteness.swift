@@ -48,4 +48,6 @@ nonisolated enum LibraryCompleteness {
     static func isWhole(_ step: Step) -> Bool {
         step == .reachedTotal || step == .endedShort
     }
+
+    static func emptyAnswerHolds(listed: Int, heldBefore: Int?) -> Bool { false }
 }
