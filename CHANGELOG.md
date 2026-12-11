@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A crash while signing in to Mär Sync no longer mixes two sign-ins.**
+Address, account and token are now stored together in one step, so
+an app that quits in the middle of a sign-in never sends the new token
+to the former address.
+
 **Signing out of iCloud stops a sync that is still loading.** When you
 sign out or switch the iCloud account while Mär is reading changes
 from iCloud, it now stops after the page it is waiting for and does

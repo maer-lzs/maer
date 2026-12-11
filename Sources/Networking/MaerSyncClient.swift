@@ -27,6 +27,17 @@ nonisolated struct MaerSyncAccess: Equatable, Sendable {
     static func read() -> MaerSyncAccessRead {
         let signpost = PerfSignpost.accessRead()
         defer { signpost.end() }
+        // The one item first: address, account and token written in one go.
+        // The address and account of the page follow it when a crash left
+        // them behind; without the item the old form holds, the bare token
+        // at the stored address. An item that cannot be read now is not
+        // the old form.
+        let itemRead = AppStorageKeys.maerSyncAccessRead
+        if case .unreadable = itemRead {
+            return MaerSyncAccessRead.of(url: AppStorageKeys.maerSyncURLValue, token: .unreadable)
+        }
+        let item = MaerSyncStoredAccess.of(itemRead)
+        if let item { MaerSyncSignIn.followTheItem(item) }
         let url = AppStorageKeys.maerSyncURLValue
         // Under a sign-out mark a token that stayed is no access: the
         // address stays on purpose, and with it a token would be a whole
@@ -35,7 +46,7 @@ nonisolated struct MaerSyncAccess: Equatable, Sendable {
         // An address stored with a path, a query or a fragment reads as
         // signed out; the log says so once per start.
         if MaerSyncPaths.readsSignedOutForPath(url) { MaerSyncPathSilence.sayOnce(url) }
-        return MaerSyncAccessRead.of(url: url, token: AppStorageKeys.maerSyncTokenRead)
+        return MaerSyncAccessRead.of(url: url, token: item.map { .value($0.token) } ?? AppStorageKeys.maerSyncTokenRead)
     }
 }
 

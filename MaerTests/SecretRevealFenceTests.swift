@@ -122,6 +122,7 @@ struct SecretRevealFenceTests {
         "PodcastDirectory.swift": (1, "the PodcastIndex secret into the SHA1 signature of a request; only the hash travels"),
         "PodcastSourceView.swift": (1, "the stored PodcastIndex secret into the field the person edits"),
         "JellyfinSourceView.swift": (1, "the stored Jellyfin password into the field the person edits"),
+        "KeychainStore.swift": (2, "the Mär Sync token into the one item of the access and out of it, read back from the keychain"),
         "MaerSyncClient.swift": (2, "the Mär Sync token in its Bearer header, and the body of the sign-in and of a password change"),
         "MaerSyncSignIn.swift": (1, "the Mär Sync token into the keychain after a sign-in"),
         "OutwardServerTag.swift": (1, "the salt of the outward ids, decoded from base64"),

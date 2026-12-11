@@ -30,8 +30,12 @@ struct MaerSyncStoredAccessTests {
         MaerSyncCarriers.session.reloadAccess()
     }
 
-    private let former = MaerSyncStoredAccess(url: "https://former.example.test", owner: "owner-former", token: "token-former")
-    private let fresh = MaerSyncStoredAccess(url: "https://fresh.example.test", owner: "owner-fresh", token: "token-fresh")
+    private let former = MaerSyncStoredAccess(url: "https://former.example.test", owner: "owner-former", token: Secret("token-former"))
+    private let fresh = MaerSyncStoredAccess(url: "https://fresh.example.test", owner: "owner-fresh", token: Secret("token-fresh"))
+    /// A real sign-in signs in where the other suites do, as the same
+    /// account: another account is a change of owner, and that moves the
+    /// feed credentials of the next suite (`MaerSyncSignOutReadBackTests`).
+    private let signIn = MaerSyncStoredAccess(url: "https://sync.example.test", owner: "probe", token: Secret("token-probe"))
 
     /// The state a crash leaves after the one item of the new sign-in was
     /// written and before anything else: the old address, account and
@@ -39,7 +43,7 @@ struct MaerSyncStoredAccessTests {
     private func crashAfterTheItem() {
         AppStorageKeys.maerSyncURLValue = former.url
         AppStorageKeys.maerSyncOwnerValue = former.owner
-        AppStorageKeys.setMaerSyncToken(former.token)
+        AppStorageKeys.setMaerSyncToken(former.token.reveal())
         AppStorageKeys.setMaerSyncAccess(fresh)
     }
 
@@ -49,7 +53,7 @@ struct MaerSyncStoredAccessTests {
             crashAfterTheItem()
             let access = MaerSyncAccess.stored()
             #expect(access?.baseURL.absoluteString == fresh.url, "the access kept the old address: \(String(describing: access?.baseURL))")
-            #expect(access?.token.reveal() == fresh.token, "the access did not take the item's token")
+            #expect(access?.token.reveal() == fresh.token.reveal(), "the access did not take the item's token")
         }
     }
 
@@ -68,27 +72,27 @@ struct MaerSyncStoredAccessTests {
         keeping {
             KeychainStore.delete(forKey: KeychainKey.maerSyncAccess)
             AppStorageKeys.maerSyncURLValue = former.url
-            AppStorageKeys.setMaerSyncToken(former.token)
+            AppStorageKeys.setMaerSyncToken(former.token.reveal())
             let access = MaerSyncAccess.stored()
-            #expect(access?.baseURL.absoluteString == former.url && access?.token.reveal() == former.token)
+            #expect(access?.baseURL.absoluteString == former.url && access?.token.reveal() == former.token.reveal())
         }
     }
 
     @Test("a sign-in writes the one item, and the bare token stays for older builds")
     func aSignInWritesTheItemAndTheBareToken() {
         keeping {
-            let stored = MaerSyncSignIn.store(MaerSyncAccess(baseURL: URL(string: fresh.url)!, token: Secret(fresh.token)), owner: fresh.owner)
+            let stored = MaerSyncSignIn.store(MaerSyncAccess(baseURL: URL(string: signIn.url)!, token: signIn.token), owner: signIn.owner)
             #expect(stored)
             if case .value(let secret) = AppStorageKeys.maerSyncTokenRead {
-                #expect(secret.reveal() == fresh.token, "the bare token is not the token")
+                #expect(secret.reveal() == signIn.token.reveal(), "the bare token is not the token")
             } else {
                 Issue.record("no bare token for older builds")
             }
             let item: MaerSyncStoredAccess? = if case .value(let secret) = KeychainStore.read(forKey: KeychainKey.maerSyncAccess) {
                 try? JSONDecoder().decode(MaerSyncStoredAccess.self, from: Data(secret.reveal().utf8))
             } else { nil }
-            #expect(item == fresh, "the sign-in did not write the one item")
-            MaerSyncSignedOutMark.lift(URL(string: fresh.url)!)
+            #expect(item == signIn, "the sign-in did not write the one item")
+            MaerSyncSignedOutMark.lift(URL(string: signIn.url)!)
         }
     }
 
@@ -96,7 +100,7 @@ struct MaerSyncStoredAccessTests {
     func aSignOutDeletesBoth() {
         keeping {
             AppStorageKeys.maerSyncURLValue = former.url
-            AppStorageKeys.setMaerSyncToken(former.token)
+            AppStorageKeys.setMaerSyncToken(former.token.reveal())
             KeychainStore.save(String(decoding: try! JSONEncoder().encode(former), as: UTF8.self), forKey: KeychainKey.maerSyncAccess)
             _ = MaerSyncSignIn.signOut()
             #expect(KeychainStore.read(forKey: KeychainKey.maerSyncAccess) == .missing, "the sign-out left the one item")

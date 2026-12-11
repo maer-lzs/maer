@@ -297,17 +297,67 @@ nonisolated struct FailureOnce {
     }
 }
 
-/// Red stub: the access of Mär Sync as one keychain item.
+/// The access of Mär Sync as one keychain item: address, account and
+/// token, written in one go, so a crash between two writes cannot leave a
+/// new token beside an old address. The bare token under `maerSyncToken`
+/// stays beside it for older builds, which read only that.
 nonisolated struct MaerSyncStoredAccess: Codable, Equatable, Sendable {
     var url: String
     var owner: String
-    var token: String
+    var token: Secret
+
+    init(url: String, owner: String, token: Secret) {
+        self.url = url
+        self.owner = owner
+        self.token = token
+    }
+
+    private enum CodingKeys: String, CodingKey { case url, owner, token }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        url = try fields.decode(String.self, forKey: .url)
+        owner = try fields.decode(String.self, forKey: .owner)
+        token = Secret(try fields.decode(String.self, forKey: .token))
+    }
+
+    /// The token comes out here, into the one item of the keychain.
+    func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(url, forKey: .url)
+        try fields.encode(owner, forKey: .owner)
+        try fields.encode(token.reveal(), forKey: .token)
+    }
+
+    /// The item as the keychain holds it; nil when it is missing or its
+    /// text is no access, which says a line.
+    static func of(_ read: KeychainRead) -> MaerSyncStoredAccess? {
+        guard case .value(let secret) = read else { return nil }
+        do {
+            return try JSONDecoder().decode(MaerSyncStoredAccess.self, from: Data(secret.reveal().utf8))
+        } catch {
+            Logger.library.error("MAERSYNC the item of the access does not decode, the bare token counts: \(FailureReason.of(error), privacy: .public)")
+            return nil
+        }
+    }
 }
 
 nonisolated extension AppStorageKeys {
-    /// Red stub: the item is never read.
-    static var maerSyncAccessRead: KeychainRead { .missing }
-    /// Red stub: the item is never written.
+    /// The one item of the access, saying whether it is missing or could
+    /// not be read.
+    static var maerSyncAccessRead: KeychainRead {
+        KeychainStore.read(forKey: KeychainKey.maerSyncAccess)
+    }
+    /// Writes the one item; nil deletes it. Says whether the keychain took it.
     @discardableResult
-    static func setMaerSyncAccess(_ value: MaerSyncStoredAccess?) -> Bool { true }
+    static func setMaerSyncAccess(_ value: MaerSyncStoredAccess?) -> Bool {
+        guard let value else { KeychainStore.delete(forKey: KeychainKey.maerSyncAccess); return true }
+        do {
+            let data = try JSONEncoder().encode(value)
+            return KeychainStore.save(String(decoding: data, as: UTF8.self), forKey: KeychainKey.maerSyncAccess)
+        } catch {
+            Logger.library.error("MAERSYNC the item of the access does not encode: \(FailureReason.of(error), privacy: .public)")
+            return false
+        }
+    }
 }

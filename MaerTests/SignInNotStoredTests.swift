@@ -54,6 +54,8 @@ struct SignInNotStoredTests {
             AppStorageKeys.maerSyncOwnerValue = kept.1
             MaerSyncSignedOutMark.lift(base)
             UserDefaults.standard.set(servers, forKey: KnownServers.storeKey)
+            // The one item of the access a sign-in here wrote goes too.
+            AppStorageKeys.setMaerSyncAccess(nil)
             MaerSyncCarriers.session.reloadAccess()
         }
         AppStorageKeys.maerSyncURLValue = "https://former.example.test"

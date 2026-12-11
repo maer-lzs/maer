@@ -409,7 +409,7 @@ enum MaerSyncSignIn {
     /// beside `store`, so the key is named only where the access is written
     /// (fence `AccessFollowersTests.theSeam`).
     static var notStoredSentence: String? {
-        KeychainStore.notStoredSentence(forKeys: [KeychainKey.maerSyncToken])
+        KeychainStore.notStoredSentence(forKeys: [KeychainKey.maerSyncAccess, KeychainKey.maerSyncToken])
     }
 
     /// Stores what the service accepted, tells the session, and moves every
@@ -425,9 +425,20 @@ enum MaerSyncSignIn {
     /// fail; the app passes nothing.
     @discardableResult
     static func store(_ access: MaerSyncAccess, owner: String,
+                      keepAccess: (MaerSyncStoredAccess?) -> Bool = { AppStorageKeys.setMaerSyncAccess($0) },
                       keepToken: (String) -> Bool = { AppStorageKeys.setMaerSyncToken($0) }) -> Bool {
+        // The one item first, in one write: what is read from here on.
+        let before = MaerSyncStoredAccess.of(AppStorageKeys.maerSyncAccessRead)
+        let itemKept = keepAccess(MaerSyncStoredAccess(url: access.baseURL.absoluteString, owner: owner, token: access.token))
+        guard itemKept else {
+            Logger.library.error("MAERSYNC sign-in not stored: the keychain did not take the access, the former sign-in stays")
+            return false
+        }
+        // The bare token for older builds; without it the item goes back to
+        // what it was, so the former sign-in stays whole in both forms.
         let kept = keepToken(access.token.reveal())
         guard kept else {
+            _ = keepAccess(before)
             Logger.library.error("MAERSYNC sign-in not stored: the keychain did not take the token, the former sign-in stays")
             return false
         }
@@ -448,6 +459,15 @@ enum MaerSyncSignIn {
         NotificationCenter.default.post(name: FeedAdoptionPending.accessArrived, object: nil,
                                         userInfo: ["by": "maer-sync sign-in"])
         return true
+    }
+
+    /// The address and account of the page follow the one item of the
+    /// access when a crash left them behind it (`MaerSyncAccess.read`).
+    nonisolated static func followTheItem(_ item: MaerSyncStoredAccess) {
+        guard item.url != AppStorageKeys.maerSyncURLValue || item.owner != AppStorageKeys.maerSyncOwnerValue else { return }
+        AppStorageKeys.maerSyncURLValue = item.url
+        AppStorageKeys.maerSyncOwnerValue = item.owner
+        Logger.library.notice("MAERSYNC the page's address and account follow the one item of the access")
     }
 
     /// A sign-in that worked puts the ADDRESS into the register of known
@@ -539,6 +559,7 @@ enum MaerSyncSignIn {
     }
 
     private static func deleteAndReadBack(at base: URL?, delete: (String) -> Void, by: String) -> MaerSyncSignOutReadBack {
+        delete(KeychainKey.maerSyncAccess)
         delete(KeychainKey.maerSyncToken)
         if let account = base.flatMap(FeedKeyStore.account(for:)) { delete(account) }
         let back = readBack(at: base)
