@@ -26,12 +26,12 @@ struct PausedByHandTests {
 
     @Test("the rule: an episode paused by hand is not taken, with its phase and as a partial folder after a start, even if the run began it")
     func theRuleLeavesAPause() {
-        #expect(!PodcastAutoDownloadRules.takes(hasPhase: true, partial: false, begunByRun: true, pausedByHand: true), "a paused own phase")
-        #expect(!PodcastAutoDownloadRules.takes(hasPhase: false, partial: true, begunByRun: true, pausedByHand: true),
+        #expect(!PodcastAutoDownloadRules.takes(hasPhase: true, partial: false, begunByRun: true, pausedByHand: true, failedByHand: false), "a paused own phase")
+        #expect(!PodcastAutoDownloadRules.takes(hasPhase: false, partial: true, begunByRun: true, pausedByHand: true, failedByHand: false),
                 "after a start: no phase, the partial folder, the episode paused")
-        #expect(!PodcastAutoDownloadRules.takes(hasPhase: true, partial: true, begunByRun: true, pausedByHand: true))
-        #expect(PodcastAutoDownloadRules.takes(hasPhase: true, partial: false, begunByRun: true, pausedByHand: false), "an own running phase")
-        #expect(PodcastAutoDownloadRules.takes(hasPhase: false, partial: true, begunByRun: true, pausedByHand: false), "an own partial folder")
+        #expect(!PodcastAutoDownloadRules.takes(hasPhase: true, partial: true, begunByRun: true, pausedByHand: true, failedByHand: false))
+        #expect(PodcastAutoDownloadRules.takes(hasPhase: true, partial: false, begunByRun: true, pausedByHand: false, failedByHand: false), "an own running phase")
+        #expect(PodcastAutoDownloadRules.takes(hasPhase: false, partial: true, begunByRun: true, pausedByHand: false, failedByHand: false), "an own partial folder")
     }
 
     @Test("a pause by hand enters the record; a resume, a cancel and a delete take it out")

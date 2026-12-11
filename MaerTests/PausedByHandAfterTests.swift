@@ -86,9 +86,9 @@ struct PausedByHandAfterTests {
 
     @Test("after a start by hand the run takes its own episode as it does today")
     func theRunAfterAStartByHand() {
-        #expect(PodcastAutoDownloadRules.takes(hasPhase: true, partial: true, begunByRun: true, pausedByHand: false),
+        #expect(PodcastAutoDownloadRules.takes(hasPhase: true, partial: true, begunByRun: true, pausedByHand: false, failedByHand: false),
                 "its own episode, no longer paused")
-        #expect(!PodcastAutoDownloadRules.takes(hasPhase: true, partial: true, begunByRun: false, pausedByHand: false),
+        #expect(!PodcastAutoDownloadRules.takes(hasPhase: true, partial: true, begunByRun: false, pausedByHand: false, failedByHand: false),
                 "a download by hand stays the person's")
     }
 

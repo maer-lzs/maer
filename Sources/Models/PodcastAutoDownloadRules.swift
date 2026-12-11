@@ -250,7 +250,7 @@ nonisolated enum PodcastAutoDownloadRules {
     /// takes it, also over its partial folder. The mark lifts only that
     /// claim; what the run fetches at all is still its plan's and Wi-Fi's.
     static func takes(hasPhase: Bool, partial: Bool, begunByRun: Bool, pausedByHand: Bool,
-                      failedByHand: Bool = false) -> Bool {
+                      failedByHand: Bool) -> Bool {
         if pausedByHand { return false }
         if failedByHand { return true }
         return hasPhase || partial ? begunByRun : true
