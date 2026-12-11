@@ -258,29 +258,46 @@ final class UserChoiceCloudSync {
         note(cloudKey: key, value: read.value)
     }
 
-    /// Red stub: the encoding of a station, settable for the witnesses.
-    var stationEncode: (RadioStation) throws -> Data = { try JSONEncoder().encode($0) }
+    /// The one encoding of a station among the choices.
+    nonisolated static func encodeStation(_ station: RadioStation) throws -> Data {
+        try JSONEncoder().encode(station)
+    }
 
-    /// Red stub: a station's value, nil when it does not encode.
+    /// The encoding the three ways by hand use; the witnesses set a refusing one.
+    var stationEncode: (RadioStation) throws -> Data = UserChoiceCloudSync.encodeStation
+
+    /// A station's value, or nil with a line when it does not encode. A
+    /// caller makes no statement of nil: with a stamp it would go out as a
+    /// tombstone and clear the station on every device.
     nonisolated static func stationValue(_ station: RadioStation,
-                                         encode: (RadioStation) throws -> Data) -> UserChoiceValue? {
-        do { return .data(try encode(station)) } catch { return nil }
+                                         encode: (RadioStation) throws -> Data = encodeStation) -> UserChoiceValue? {
+        do {
+            return .data(try encode(station))
+        } catch {
+            Logger.library.error("CHOICE station kept out, it does not encode: \(FailureReason.of(error), privacy: .public)")
+            return nil
+        }
+    }
+
+    /// A present station's statement, or none when it does not encode; a
+    /// removal is the tombstone.
+    private func noteStation(_ station: RadioStation, present: Bool, prefix: String) {
+        if present {
+            guard let value = Self.stationValue(station, encode: stationEncode) else { return }
+            note(cloudKey: prefix + station.id, value: value)
+        } else {
+            note(cloudKey: prefix + station.id, value: nil)
+        }
     }
 
     func noteFavorite(_ station: RadioStation, added: Bool) {
-        let value: UserChoiceValue? = added
-            ? Self.stationValue(station, encode: stationEncode)
-            : nil
-        note(cloudKey: UserChoiceCatalog.favoritePrefix + station.id, value: value)
+        noteStation(station, present: added, prefix: UserChoiceCatalog.favoritePrefix)
     }
 
     /// A station entered by hand: the statement carries the station, a
     /// removal is its tombstone. Same shape as the favourites.
     func noteManualStation(_ station: RadioStation, removed: Bool) {
-        let value: UserChoiceValue? = removed
-            ? nil
-            : Self.stationValue(station, encode: stationEncode)
-        note(cloudKey: UserChoiceCatalog.manualStationPrefix + station.id, value: value)
+        noteStation(station, present: !removed, prefix: UserChoiceCatalog.manualStationPrefix)
     }
 
     /// A chosen stream variant of a station; nil means the choice was
@@ -300,10 +317,7 @@ final class UserChoiceCloudSync {
     /// A station played: the statement carries the station, its time is the
     /// play moment. Removal from "Listen Again" is the tombstone.
     func noteRecentStation(_ station: RadioStation, removed: Bool) {
-        let value: UserChoiceValue? = removed
-            ? nil
-            : Self.stationValue(station, encode: stationEncode)
-        note(cloudKey: UserChoiceCatalog.recentStationPrefix + station.id, value: value)
+        noteStation(station, present: !removed, prefix: UserChoiceCatalog.recentStationPrefix)
     }
 
     func noteSearch(_ term: String, removed: Bool) {
@@ -990,13 +1004,8 @@ final class UserChoiceCloudSync {
     /// a tombstone and clear the favourite, or the station entered by hand,
     /// on every other device.
     nonisolated static func stationEntry(_ station: RadioStation, stamp: Double?,
-                                         encode: (RadioStation) throws -> Data = { try JSONEncoder().encode($0) }) -> UserChoiceEntry? {
-        do {
-            return UserChoiceMerge.localEntry(value: .data(try encode(station)), stamp: stamp)
-        } catch {
-            Logger.library.error("CHOICE station kept out, it does not encode: \(FailureReason.of(error), privacy: .public)")
-            return nil
-        }
+                                         encode: (RadioStation) throws -> Data = encodeStation) -> UserChoiceEntry? {
+        stationValue(station, encode: encode).flatMap { UserChoiceMerge.localEntry(value: $0, stamp: stamp) }
     }
 
     /// The local truth as cloud-shaped entries: travelling scalars, dynamic
@@ -1057,11 +1066,7 @@ final class UserChoiceCloudSync {
         where !UserChoiceCatalog.isHarnessSeed(id: station.id) {
             let key = UserChoiceCatalog.recentStationPrefix + station.id
             let stamp = stamps[key] ?? recentTimes[station.id].map { $0 * 1000 }
-            // bearable, because a station that does not encode is no statement
-            if let data = try? JSONEncoder().encode(station),
-               let entry = UserChoiceMerge.localEntry(value: .data(data), stamp: stamp) {
-                out[key] = entry
-            }
+            if let entry = Self.stationEntry(station, stamp: stamp) { out[key] = entry }
         }
         // When each list was last heard, stamped like the stations: the
         // note's stamp, else the moment itself.

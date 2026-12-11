@@ -23,13 +23,14 @@ struct StationEncodeTests {
         #expect(entry?.value != nil && entry?.t == 5_000)
     }
 
-    @Test("the favourites and the stations entered by hand go through the one rule", .needsTheSources)
+    @Test("the favourites, the stations entered by hand and the heard stations go through the one rule", .needsTheSources)
     func bothLoopsAskTheRule() throws {
         let text = SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/UserChoiceCloudSync.swift")))
         let start = try #require(text.range(of: "func collectLocalEntries("))
         let body = text[start.upperBound...].prefix(6_000)
         #expect(!body.contains("(try? JSONEncoder().encode(station))"), "a loop encodes a station past the rule")
-        #expect(body.components(separatedBy: "Self.stationEntry(").count - 1 == 2, "not both loops ask the rule")
+        // The favourites, the stations entered by hand and the heard stations.
+        #expect(body.components(separatedBy: "Self.stationEntry(").count - 1 == 3, "not all three loops ask the rule")
     }
 }
 #endif
