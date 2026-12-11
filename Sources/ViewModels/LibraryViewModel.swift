@@ -1021,16 +1021,22 @@ final class LibraryViewModel: ObservableObject {
         }
         let progress = ProgressAnswer.of(fetchedProgress, known: lastProgress)
         if let fetchedProgress { noteServerAnswer(fetchedProgress) }
+        let answeredSeed: LibrarySeed
         do {
-            librarySeed = try await seedTask
+            answeredSeed = try await seedTask
         } catch {
             // The start rows fall back to the pages; the line says why.
             Logger.library.notice("LIBRARY seed failed, rows from the pages: \(FailureReason.of(error), privacy: .public)")
-            librarySeed = LibrarySeed()
+            answeredSeed = LibrarySeed()
         }
-
-        libraryId = id
-        isShowingOfflineCache = false
+        // The answer's start rows, library and online state are taken over
+        // only by a rebuild of this answer: a held empty answer leaves the
+        // rows of the shown books for every later rebuild.
+        func takeOverAnswer() {
+            librarySeed = answeredSeed
+            libraryId = id
+            isShowingOfflineCache = false
+        }
         var accumulated = first.items
         let total = first.total
         var distinct: Int { Set(accumulated.map(\.id)).count }
@@ -1044,6 +1050,7 @@ final class LibraryViewModel: ObservableObject {
         // rebuilds and publish once at the end instead.
         let renderPartialPages = entries.isEmpty
         if renderPartialPages {
+            takeOverAnswer()
             await rebuild(items: accumulated, progress: progress)
             isLoadingMore = step == .askMore
         }
@@ -1084,6 +1091,7 @@ final class LibraryViewModel: ObservableObject {
             Logger.library.notice("LIBRARY whole list empty over held=\(heldBefore ?? -1): not kept, no cleanup")
             return nil
         }
+        takeOverAnswer()
         await rebuild(items: accumulated, progress: progress)   // final rebuild
         isLoadingMore = false
 

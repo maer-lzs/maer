@@ -9,7 +9,8 @@ not save how far it got; before, it read on to the end and saved it.
 
 **An empty answer from the server no longer wipes your books.** When
 Audiobookshelf answers that a library holds no books while this device
-held some, Mär now keeps the library as it was and removes nothing:
+held some, Mär now keeps the library and its start rows as they were
+and removes nothing:
 playback speed, where you stopped, positions not yet sent, the recent
 jumps and offline bookmarks of each book stay. The same holds when the
 device could not read its own copy yet. A library that really is empty
