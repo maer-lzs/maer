@@ -175,4 +175,16 @@ nonisolated enum CloudZoneImage {
         for key in removed { out[key] = nil }
         return out
     }
+
+    /// Red stub: what is shown, the image as it is.
+    static func shown<Value>(image: [String: Value], removed: Set<String>) -> [String: Value] {
+        image
+    }
+}
+
+nonisolated enum CloudZoneRemoval {
+    /// Red stub: a queued removal never stands against an arriving record.
+    static func stands<Value: Equatable>(held: Value?, arriving: Value) -> Bool {
+        false
+    }
 }

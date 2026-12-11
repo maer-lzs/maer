@@ -28,6 +28,8 @@ struct CloudKitChoiceCarrierTests {
         var refuseEveryModify: CloudStandFailure?
         let hold = ModifyHold()
         var saves: [[CloudChoiceRecord]] = []
+        /// Every record name a write deleted, in order.
+        var deletes: [String] = []
         var modifies = 0
         var zoneEnsured = 0
         /// The next write meets a zone the person deleted.
@@ -79,6 +81,7 @@ struct CloudKitChoiceCarrierTests {
                 version += 1
                 records[name] = nil
                 deleted[name] = version
+                deletes.append(name)
             }
         }
         func foreignWrite(_ record: CloudChoiceRecord) {
@@ -604,6 +607,26 @@ struct CloudKitChoiceCarrierTests {
         await carrier.refresh(by: "send")
         #expect(zone.record(forKey: "sort.books") == choice("sort.books", "series", 5000), "the older removal deleted the newer write")
         #expect(entries(carrier.loadBlob())["sort.books"]?.value == .string("series"))
+    }
+
+    @Test("a queued removal outlasts two pulls from the start: exactly one deletion goes out, then the round is quiet")
+    func aQueuedRemovalOutlastsTwoPullsFromTheStart() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let carrier = carrier(zone, defaults)
+        await waitThroughAPullFromTheStart(zone, carrier, storing: podcastsOnly)
+        zone.expireTokenOnce = true
+        await carrier.refresh(by: "again")
+        zone.refuseEveryModify = nil
+        await carrier.refresh(by: "send")
+        #expect(zone.record(forKey: "sort.books") == nil, "the queued removal was dropped by the second pull")
+        #expect(zone.deletes == [CloudStandNaming.recordName(for: "sort.books")], "not exactly one deletion went out")
+        let sent = zone.modifies
+        await carrier.refresh(by: "quiet")
+        await self.carrier(zone, defaults).refresh(by: "restart")
+        #expect(zone.modifies == sent, "the round was not quiet after the deletion")
+        #expect(entries(carrier.loadBlob())["sort.books"] == nil)
     }
 }
 #endif
