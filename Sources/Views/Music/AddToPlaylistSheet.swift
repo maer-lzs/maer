@@ -111,7 +111,10 @@ final class PlaylistPresenter: ObservableObject {
                      listId: String, listName: String) async {
         let expanded = await Self.expandedForDevice(ids, titles: titles)
         let outcome = lists.add(itemIds: expanded.ids, to: listId, knownTitles: expanded.titles)
-        message = Self.text(for: outcome, listName: listName)
+        // The sheet reads the outcomes that add nothing as before, until the
+        // word on its sentences.
+        let shown = Self.sheetOutcome(outcome)
+        message = Self.text(for: shown, listName: listName)
         offeringDirection = RoutinePlayback.offerDirection(for: expanded.ids)
         if outcome == .added { offeringAutoDownload = RoutinePlayback.autoDownloadOffer(for: expanded.ids) }
     }

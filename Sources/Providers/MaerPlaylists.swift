@@ -323,7 +323,7 @@ final class MaerPlaylists: ObservableObject {
     @discardableResult
     func add(itemId: String, to playlistId: String, knownTitle: String? = nil) -> AddOutcome {
         guard PlayQueue.canEnqueue(itemId) else { return .notQueueable }
-        guard let index = playlists.firstIndex(where: { $0.id == playlistId }) else { return .notQueueable }
+        guard let index = playlists.firstIndex(where: { $0.id == playlistId }) else { return .listGone }
         if RoutineRule.clashes(itemId, in: playlists[index].itemIds) { return .showHasRule }
         if playlists[index].itemIds.contains(itemId) { return .alreadyThere }
         guard totalEntries < Self.entryLimit else { return .limitReached(limit: Self.entryLimit) }
@@ -438,14 +438,29 @@ final class MaerPlaylists: ObservableObject {
     /// Several at once (album, saving the queue). The bound counts per entry,
     /// as much is appended as fits, and the caller learns when something did
     /// not: the bound, or a rule over a show the routine already has one for.
+    /// When nothing went in, the caller learns why: every entry already
+    /// there, only what no list takes, or a list that is gone.
     @discardableResult
     func add(itemIds: [String], to playlistId: String,
              knownTitles: [String: String] = [:]) -> AddOutcome {
         var outcome = AddOutcome.added
+        var addedAny = false
+        var refusal: AddOutcome?
         for id in itemIds {
             let result = add(itemId: id, to: playlistId, knownTitle: knownTitles[id])
             if case .limitReached = result { outcome = result; break }
-            if result == .showHasRule { outcome = result }
+            switch result {
+            case .added: addedAny = true
+            case .showHasRule: outcome = result
+            case .listGone: refusal = result
+            case .alreadyThere, .notQueueable: refusal = refusal ?? result
+            case .limitReached: break
+            }
+            if result == .listGone { break }
+        }
+        if outcome == .added, !addedAny, let refusal {
+            Logger.library.notice("PLAYLIST bulk add of \(itemIds.count) entries added none: \(String(describing: refusal), privacy: .public)")
+            return refusal
         }
         return outcome
     }
