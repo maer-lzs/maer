@@ -258,9 +258,18 @@ final class UserChoiceCloudSync {
         note(cloudKey: key, value: read.value)
     }
 
+    /// Red stub: the encoding of a station, settable for the witnesses.
+    var stationEncode: (RadioStation) throws -> Data = { try JSONEncoder().encode($0) }
+
+    /// Red stub: a station's value, nil when it does not encode.
+    nonisolated static func stationValue(_ station: RadioStation,
+                                         encode: (RadioStation) throws -> Data) -> UserChoiceValue? {
+        do { return .data(try encode(station)) } catch { return nil }
+    }
+
     func noteFavorite(_ station: RadioStation, added: Bool) {
         let value: UserChoiceValue? = added
-            ? (try? JSONEncoder().encode(station)).map(UserChoiceValue.data)
+            ? Self.stationValue(station, encode: stationEncode)
             : nil
         note(cloudKey: UserChoiceCatalog.favoritePrefix + station.id, value: value)
     }
@@ -270,8 +279,7 @@ final class UserChoiceCloudSync {
     func noteManualStation(_ station: RadioStation, removed: Bool) {
         let value: UserChoiceValue? = removed
             ? nil
-            // bearable, because a station that does not encode is no statement
-            : (try? JSONEncoder().encode(station)).map(UserChoiceValue.data)
+            : Self.stationValue(station, encode: stationEncode)
         note(cloudKey: UserChoiceCatalog.manualStationPrefix + station.id, value: value)
     }
 
@@ -294,8 +302,7 @@ final class UserChoiceCloudSync {
     func noteRecentStation(_ station: RadioStation, removed: Bool) {
         let value: UserChoiceValue? = removed
             ? nil
-            // bearable, because a station that does not encode is no statement
-            : (try? JSONEncoder().encode(station)).map(UserChoiceValue.data)
+            : Self.stationValue(station, encode: stationEncode)
         note(cloudKey: UserChoiceCatalog.recentStationPrefix + station.id, value: value)
     }
 
