@@ -229,10 +229,10 @@ struct JellyfinSourceView: View {
     /// `committed`: the fields are stored (signing in, or the stored
     /// account); otherwise only the switch.
     private func save(committed: Bool) {
-        var dropped = false
+        // Asked against the stored address, before `keep` writes the new one;
+        // only stored fields can drop the encryption.
+        let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.jellyfinServerURLValue, to: serverURL.trimmingCharacters(in: .whitespaces)) && committed
         if committed {
-            // Asked against the stored address, before `keep` writes the new one.
-            dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.jellyfinServerURLValue, to: serverURL.trimmingCharacters(in: .whitespaces))
             password = Self.keep(serverURL: serverURL, username: username, password: password)
         }
         AppStorageKeys.jellyfinEnabledValue = enabled
