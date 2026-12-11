@@ -209,6 +209,7 @@ nonisolated enum LogSecretFence {
         "MaerSyncCarriers.swift: access.baseURL.host ?? \"-\"": (1, "the host of the own service, public by an earlier decision"),
         "MaerSyncCarriers.swift: foreignKinds <- read.foreign.keys.sorted().joined(separator: \",\")": (1, "the names of kinds a newer build wrote"),
         "MaerSyncCarriers.swift: stored <- try await transport.fetch(kind: family.kind, scope: scope, access: access)?.etag": (2, "the version tag of a document"),
+        "MaerSyncSignIn.swift: back.access.rawValue": (1, "a read-back word of the one item of the access: gone, stands or unknown"),
         "MaerSyncSignIn.swift: back.feedKey.rawValue": (1, "a read-back word: gone, stands or unknown"),
         "MaerSyncSignIn.swift: back.token.rawValue": (1, "a read-back word: gone, stands or unknown"),
         "MaerSyncSignIn.swift: salt.form.rawValue": (1, "the form the service reported, a word, not the salt"),

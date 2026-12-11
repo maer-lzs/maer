@@ -500,7 +500,9 @@ struct AccessFollowersTests {
         // from them the lines that only read the key: the sentence of a
         // token the keychain did not take (`notStoredSentence`).
         let lines = try Self.accessLines()
-        #expect(lines.writers == ["Sources/Networking/MaerSyncSignIn.swift": 3],
+        // Four in sign-in: the address of the sign-in, and the address the
+        // page follows after a crash behind the one item (`followTheItem`).
+        #expect(lines.writers == ["Sources/Networking/MaerSyncSignIn.swift": 4],
                 "a writer of the access outside sign-in and sign-out: \(lines.writers)")
         #expect(lines.readers == ["Sources/Networking/MaerSyncSignIn.swift": 1],
                 "a reader of the key outside sign-in: \(lines.readers)")

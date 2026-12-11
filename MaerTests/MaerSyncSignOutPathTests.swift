@@ -46,6 +46,8 @@ struct MaerSyncSignOutPathTests {
             AppStorageKeys.maerSyncURLValue = url
             AppStorageKeys.maerSyncOwnerValue = owner
             AppStorageKeys.setMaerSyncToken(token)
+            // The one item of the access a sign-in here wrote goes too.
+            AppStorageKeys.setMaerSyncAccess(nil)
             MaerSyncCarriers.session.reloadAccess()
         }
     }

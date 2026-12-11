@@ -117,6 +117,8 @@ struct FeedAuthWayTests {
             AppStorageKeys.maerSyncURLValue = heldURL
             AppStorageKeys.maerSyncOwnerValue = heldOwner
             AppStorageKeys.setMaerSyncToken(heldToken)
+            // The one item of the access a sign-in here wrote goes too.
+            AppStorageKeys.setMaerSyncAccess(nil)
             MaerSyncCarriers.session.reloadAccess()
             defaults.removePersistentDomain(forName: suiteName)
         }

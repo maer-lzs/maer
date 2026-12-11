@@ -34,6 +34,8 @@ struct MaerSyncSignOutReadBackTests {
             AppStorageKeys.maerSyncURLValue = url
             AppStorageKeys.maerSyncOwnerValue = owner
             AppStorageKeys.setMaerSyncToken(token)
+            // The one item of the access a sign-in here wrote goes too.
+            AppStorageKeys.setMaerSyncAccess(nil)
             MaerSyncCarriers.session.reloadAccess()
         }
     }
@@ -85,13 +87,21 @@ struct MaerSyncSignOutReadBackTests {
         #expect(lines.contains { $0.contains("token=stands") && $0.contains("feedKey=gone") }, "the line: \(lines)")
     }
 
-    @Test("a sign-out asks the seam for the token and the feed key once each, and for nothing else")
+    @Test("the read back of a sign-out says it when the keychain kept the one item of the access")
+    func theReadBackKnowsTheItem() throws {
+        let stand = try signedIn()
+        defer { stand.restore(base) }
+        let readBack = MaerSyncSignIn.signOut(delete: seam(keeping: KeychainKey.maerSyncAccess, asked: Asked()))
+        #expect(readBack.access == .stands, "an item the keychain kept read back as gone")
+    }
+
+    @Test("a sign-out asks the seam for the one item of the access, the token and the feed key once each, and for nothing else")
     func aSignOutDeletesEachKeyOnce() throws {
         let stand = try signedIn()
         defer { stand.restore(base) }
         let asked = Asked()
         MaerSyncSignIn.signOut(delete: seam(keeping: nil, asked: asked))
-        #expect(asked.keys.sorted() == [KeychainKey.maerSyncToken, feedAccount].sorted(), "\(asked.keys)")
+        #expect(asked.keys.sorted() == [KeychainKey.maerSyncAccess, KeychainKey.maerSyncToken, feedAccount].sorted(), "\(asked.keys)")
         #expect(AppStorageKeys.maerSyncURLValue == base.absoluteString, "the address stays for the next sign-in")
         #expect(AppStorageKeys.maerSyncOwnerValue == owner, "the account stays for the next sign-in")
     }
