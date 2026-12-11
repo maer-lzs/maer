@@ -951,12 +951,20 @@ extension GPodderSync.StoredReport {
 
     static func load() -> GPodderSync.StoredReport? {
         guard let data = AppStorageKeys.data(key) else { return nil }
-        return try? JSONDecoder().decode(GPodderSync.StoredReport.self, from: data)
+        do {
+            return try JSONDecoder().decode(GPodderSync.StoredReport.self, from: data)
+        } catch {
+            Logger.gpodder.error("GPODDER stored report does not read: \(FailureReason.of(error), privacy: .public)")
+            return nil
+        }
     }
 
     func save() {
-        guard let data = try? JSONEncoder().encode(self) else { return }
-        AppStorageKeys.set(data, for: Self.key)
+        do {
+            AppStorageKeys.set(try JSONEncoder().encode(self), for: Self.key)
+        } catch {
+            Logger.gpodder.error("GPODDER report not stored: \(FailureReason.of(error), privacy: .public)")
+        }
     }
 }
 

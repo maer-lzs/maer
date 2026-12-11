@@ -191,6 +191,7 @@ nonisolated enum PocketCastsAPI {
     // MARK: - Helpers
 
     private static func object(_ data: Data) -> [String: Any]? {
+        // bearable, because an answer that is no JSON object reads as none, and the caller says the import failed.
         (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 

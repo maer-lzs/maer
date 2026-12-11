@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 import SQLite3
 
 /// A value as SQLite carries it. The hull speaks this and nothing else.
@@ -182,7 +183,11 @@ actor SQLiteConnection {
             try execute("COMMIT")
             return changed
         } catch {
-            try? execute("ROLLBACK")
+            do {
+                try execute("ROLLBACK")
+            } catch let rollback {
+                Logger.library.error("SQLITE rollback failed: \(FailureReason.of(rollback), privacy: .public)")
+            }
             throw error
         }
     }

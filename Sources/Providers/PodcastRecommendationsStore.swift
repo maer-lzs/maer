@@ -185,7 +185,11 @@ final class PodcastRecommendationsStore: ObservableObject {
             ownTitleByAuthor[author] = show.title
         }
         for author in topAuthors.prefix(3) {
-            guard let found = try? await directory.search(author) else {
+            let found: [PodcastSearchResult]
+            do {
+                found = try await directory.search(author)
+            } catch {
+                Logger.rss.notice("RECOMMENDATIONS author search failed: \(FailureReason.of(error), privacy: .public)")
                 failedQueries += 1
                 continue
             }

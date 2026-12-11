@@ -34,6 +34,7 @@ struct ContinueListeningProvider: AppIntentTimelineProvider {
     private func currentEntry(_ layout: WidgetRows.Layout) -> ContinueListeningEntry {
         let snapshot = WidgetSnapshot.load()
         var cover: UIImage?
+        // bearable, because a cover that does not read shows the placeholder, and the widget has no line of its own.
         if let url = WidgetSnapshot.coverURL, let data = try? Data(contentsOf: url) {
             cover = UIImage(data: data)
         }
@@ -41,6 +42,7 @@ struct ContinueListeningProvider: AppIntentTimelineProvider {
         let homeRows = pass?.rows ?? []
         var rowCovers: [String: UIImage] = [:]
         for name in homeRows.compactMap(\.cover) {
+            // bearable, because a row's cover that does not read shows the placeholder.
             if let url = WidgetCoverStore.continueRows.url(named: name), let data = try? Data(contentsOf: url) {
                 rowCovers[name] = UIImage(data: data)
             }

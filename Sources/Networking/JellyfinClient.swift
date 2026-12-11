@@ -743,7 +743,12 @@ final class JellyfinClient {
         let data = try await post("Playlists", jsonBody: [
             "Name": name, "UserId": uid, "MediaType": "Audio",
         ], repeatable: false)
-        return (try? JSONDecoder().decode(JFCreatedPlaylist.self, from: data))?.id
+        do {
+            return try JSONDecoder().decode(JFCreatedPlaylist.self, from: data).id
+        } catch {
+            Logger.music.error("JELLYFIN created playlist answer does not read: \(FailureReason.of(error), privacy: .public)")
+            return nil
+        }
     }
 
     func addToPlaylist(playlistId: String, songIds: [String]) async throws {

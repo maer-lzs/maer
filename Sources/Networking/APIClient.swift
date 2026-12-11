@@ -232,7 +232,13 @@ final class APIClient {
             path: "api/libraries/\(libraryId)/personalized",
             query: [URLQueryItem(name: "minified", value: "1")]
         )
-        guard let shelves = try? await decode([PersonalizedShelf].self, from: data) else {
+        let shelves: [PersonalizedShelf]
+        do {
+            shelves = try await decode([PersonalizedShelf].self, from: data)
+        } catch {
+            // Best effort: the start rows come from the pages, which the
+            // progressive full load fills anyway.
+            Logger.library.notice("LIBRARY start rows of another shape, rows from the pages: \(FailureReason.of(error), privacy: .public)")
             return LibrarySeed()
         }
         func entities(_ id: String) -> [LibraryItem] {
@@ -437,7 +443,10 @@ final class APIClient {
         let data = try await send(method: "POST", path: "api/podcasts/feed", body: ["rssFeed": rssFeed])
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let podcast = obj["podcast"] as? [String: Any],
-              let episodes = podcast["episodes"] as? [[String: Any]] else { return [] }
+              let episodes = podcast["episodes"] as? [[String: Any]] else {
+            Logger.rss.error("PODCAST feed episodes: the server answered another shape, no episodes")
+            return []
+        }
         return episodes
     }
 

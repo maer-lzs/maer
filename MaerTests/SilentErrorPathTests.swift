@@ -15,6 +15,8 @@ import Testing
 struct SilentErrorPathTests {
     /// Unreasoned `try?` per file once the named spots speak: the count
     /// before, less the spots of the reviews.
+    // BESTAND OHNE EINZELGRUENDE: the count each file keeps once the spots of
+    // the reviews speak; the reason of a single `try?` belongs at the spot.
     static let after: [String: Int] = [
         "LiveActivityWidget/ContinueListeningWidget.swift": 0,
         "Sources/Models/PocketCastsAPI.swift": 0,

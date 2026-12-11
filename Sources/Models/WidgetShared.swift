@@ -765,7 +765,11 @@ nonisolated struct PodcastQueueSnapshot: Codable {
     }
 
     func save() {
-        guard let url = Self.url, let data = try? JSONEncoder().encode(self) else { return }
-        try? data.write(to: url, options: .atomic)
+        guard let url = Self.url else { return }
+        do {
+            try JSONEncoder().encode(self).write(to: url, options: .atomic)
+        } catch {
+            WidgetLog.logger.error("WIDGET queue snapshot not saved: \(String(describing: type(of: error)), privacy: .public)")
+        }
     }
 }

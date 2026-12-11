@@ -193,8 +193,13 @@ final class LibriVoxImporter: ObservableObject {
             for entry in entries {
                 let name = entry.lastPathComponent
                 guard name.hasPrefix("librivox-import-") || (name.hasPrefix("upload-") && name.hasSuffix(".body")) else { continue }
-                freed += Self.itemSize(at: entry, fm: fm)
-                try? fm.removeItem(at: entry)
+                let size = Self.itemSize(at: entry, fm: fm)
+                do {
+                    try fm.removeItem(at: entry)
+                    freed += size
+                } catch {
+                    Logger.library.error("LIBRIVOX temp file not removed: \(FailureReason.of(error), privacy: .public)")
+                }
             }
             if freed > 0 {
                 Logger.library.notice("LIBRIVOX temp sweep freed \(ByteCountFormatter.string(fromByteCount: freed, countStyle: .file), privacy: .public)")

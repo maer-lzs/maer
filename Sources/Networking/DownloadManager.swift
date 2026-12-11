@@ -936,6 +936,7 @@ final class DownloadManager {
             try FileManager.default.moveItem(at: url, to: target)
             return target
         } catch {
+            Logger.library.error("DOWNLOADS file kept under its old ending, the rename failed: \(FailureReason.of(error), privacy: .public)")
             return url
         }
     }
@@ -1446,7 +1447,13 @@ final class DownloadManager {
         var kindsChanged = false
         var sessionCoversChanged = false
         for itemId in itemIds {
-            if let dir = itemDirectory(itemId) { try? FileManager.default.removeItem(at: dir) }
+            if let dir = itemDirectory(itemId) {
+                do {
+                    try FileManager.default.removeItem(at: dir)
+                } catch {
+                    Logger.library.error("DOWNLOADS folder not removed: \(FailureReason.of(error), privacy: .public)")
+                }
+            }
             // The mark leaves with the files, whether or not the folder went.
             details.removeValue(forKey: itemId)
             if kinds.removeValue(forKey: itemId) != nil { kindsChanged = true }

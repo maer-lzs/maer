@@ -61,6 +61,7 @@ struct PlayQueueView: View {
                             guard SyncCarried.resolvesOnDemand(
                                 id, sourceConfigured: router.provider(id).isAvailable) else { return }
                             // The row stays a moment before it asks (`TileDwell`).
+                            // bearable, because a row that could not fill stays the stub it was and asks again when it shows.
                             _ = try? await TileDwell.standing {
                                 try await LookupOccasion.automatic {
                                     try await router.provider(id).fetchItemDetail(itemId: id)

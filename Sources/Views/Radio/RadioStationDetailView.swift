@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import SwiftUI
+import OSLog
 
 /// The station detail page. Reached from a station's context menu
 /// ("Station Details"). The tap itself still plays directly, this is the
@@ -95,13 +96,23 @@ struct RadioStationDetailView: View {
             let stationTags = Set(station.tags.map { $0.lowercased() }.filter { !$0.isEmpty })
             var pool: [RadioStation] = []
             if let cc = station.countryCode, !cc.isEmpty {
-                let national = (try? await RadioBrowserClient.byRegion(countryCode: cc, limit: 80)) ?? []
+                let national: [RadioStation]
+                do {
+                    national = try await RadioBrowserClient.byRegion(countryCode: cc, limit: 80)
+                } catch {
+                    Logger.library.notice("RADIO similar stations by region not read: \(FailureReason.of(error), privacy: .public)")
+                    national = []
+                }
                 pool = national
                     .filter { !Set($0.tags.map { $0.lowercased() }).isDisjoint(with: stationTags) }
                 if pool.isEmpty { pool = national }
             }
             if pool.isEmpty, let tag = station.tags.first, !tag.isEmpty {
-                pool = (try? await RadioBrowserClient.byTag(tag: tag, limit: 20)) ?? []
+                do {
+                    pool = try await RadioBrowserClient.byTag(tag: tag, limit: 20)
+                } catch {
+                    Logger.library.notice("RADIO similar stations by tag not read: \(FailureReason.of(error), privacy: .public)")
+                }
             }
             // Rank by tag overlap so the closest neighbours lead.
             let ranked = pool

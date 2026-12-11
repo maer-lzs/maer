@@ -64,6 +64,7 @@ final class PodcastServerSave {
                 return
             }
         }
+        Logger.library.notice("PODCAST server save: the episode did not appear on the server after twelve tries, the handover waits for the next pass")
     }
 
     /// Move the local/iCloud progress of the rss episode onto the server episode

@@ -1015,6 +1015,7 @@ final class UserChoiceCloudSync {
         for station in RadioStore.favorites(defaults: defaults)
         where !UserChoiceCatalog.isHarnessSeed(id: station.id) {
             add(UserChoiceCatalog.favoritePrefix + station.id,
+                // bearable, because a station encodes plain strings and numbers, and a failure leaves only this favorite's statement out.
                 (try? JSONEncoder().encode(station)).map(UserChoiceValue.data))
         }
         // The chosen stream variant of a station, one statement per key.
