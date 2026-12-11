@@ -26,9 +26,8 @@ final class StreamPlanner {
     /// The waits of the windows for their plans, each until it is done.
     private var ahead: [UUID: Task<Void, Never>] = [:]
     /// How many asks run now, and the asks waiting for their turn, first
-    /// in first out.
-    private var running = 0
-    private var turns: [(url: URL, go: CheckedContinuation<Void, Never>)] = []
+    /// in first out (`TurnLine`).
+    private var line: TurnLine<URL, CheckedContinuation<Void, Never>>
     /// Set by `stop()`: nothing is asked or kept after it.
     private var stopped = false
 
@@ -48,6 +47,7 @@ final class StreamPlanner {
     init(limit: Int = 4, ask: @escaping Ask) {
         self.limit = limit
         self.ask = ask
+        line = TurnLine(width: limit)
     }
 
     /// The plan of one address: held, or the ask on its way, or asked now.
@@ -84,29 +84,19 @@ final class StreamPlanner {
     }
 
     private func turn(for url: URL, now: Bool) async {
-        if now || running < limit {
-            running += 1
-            return
-        }
-        await withCheckedContinuation { turns.append((url, $0)) }
+        if line.take(force: now) { return }
+        await withCheckedContinuation { line.wait(url, $0) }
     }
 
     /// An ask of this address that waits for its turn starts now, beside
     /// the ones running.
     private func startAtOnce(_ url: URL) {
-        guard let index = turns.firstIndex(where: { $0.url == url }) else { return }
-        let waiting = turns.remove(at: index)
-        running += 1
-        waiting.go.resume()
+        line.jump(url)?.resume()
     }
 
     /// Hands the turn to the next ask waiting, or frees it.
     private func release() {
-        if turns.isEmpty {
-            running -= 1
-        } else {
-            turns.removeFirst().go.resume()
-        }
+        line.leave()?.resume()
     }
 
     /// Lets the plan of one address go, so the next `plan` asks it anew: a
@@ -157,11 +147,6 @@ final class StreamPlanner {
         ahead = [:]
         for task in asking.values { task.cancel() }
         asking = [:]
-        let waiting = turns
-        turns = []
-        for turn in waiting {
-            running += 1
-            turn.go.resume()
-        }
+        for waiting in line.drain() { waiting.resume() }
     }
 }

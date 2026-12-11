@@ -12,29 +12,24 @@ import Foundation
 /// waiter whose task is cancelled, a cell that left the screen, gives its
 /// place up without decoding.
 actor SizingGate {
-    private let width: Int
-    private var running = 0
-    private struct Waiter {
-        let id: UUID
-        let turn: CheckedContinuation<Void, Error>
-    }
-    private var waiting: [Waiter] = []
+    /// The places and the waiting, in the order they asked (`TurnLine`).
+    private var line: TurnLine<UUID, CheckedContinuation<Void, Error>>
     /// The most that ran at once since the start, for the witness.
     private(set) var mostAtOnce = 0
     /// How many hold a place or wait for one, for the witness: it lets the
     /// next ask only after the last one stands in the gate.
-    var asked: Int { running + waiting.count }
+    var asked: Int { line.running + line.waitingCount }
 
     init(width: Int) {
-        self.width = width
+        line = TurnLine(width: width)
     }
 
     /// Waits for a place; throws `CancellationError` when the task is
     /// cancelled before its turn. Every `enter` that returns is followed
     /// by one `leave`.
     func enter() async throws {
-        if running < width, waiting.isEmpty {
-            take()
+        if line.take() {
+            mostAtOnce = max(mostAtOnce, line.running)
             return
         }
         let id = UUID()
@@ -44,30 +39,21 @@ actor SizingGate {
                     turn.resume(throwing: CancellationError())
                     return
                 }
-                waiting.append(Waiter(id: id, turn: turn))
+                line.wait(id, turn)
             }
         } onCancel: {
             Task { await self.giveUp(id) }
         }
     }
 
+    /// The place goes to the first waiter, or is free.
     func leave() {
-        running -= 1
-        guard !waiting.isEmpty else { return }
-        let next = waiting.removeFirst()
-        take()
-        next.turn.resume()
-    }
-
-    private func take() {
-        running += 1
-        mostAtOnce = max(mostAtOnce, running)
+        line.leave()?.resume()
     }
 
     /// A cancelled waiter leaves the line. One that already got its place
     /// runs and leaves as usual.
     private func giveUp(_ id: UUID) {
-        guard let at = waiting.firstIndex(where: { $0.id == id }) else { return }
-        waiting.remove(at: at).turn.resume(throwing: CancellationError())
+        line.giveUp(id)?.resume(throwing: CancellationError())
     }
 }
