@@ -416,13 +416,16 @@ enum MaerSyncSignIn {
     /// runner built so far onto the service at once. Together with
     /// `signOut` the only place that writes the access (fence
     /// `AccessFollowersTests`).
-    /// The token comes first: only when the keychain took it do address,
-    /// account and every step after follow. Without it nothing changes,
-    /// the former sign-in stands whole (a failed write leaves the former
-    /// token in place), and the page says the sentence instead of
-    /// „Signed in.“. Returns whether the keychain took the token.
-    /// `keepToken` is the write itself, handed in so a witness can let it
-    /// fail; the app passes nothing.
+    /// The keychain comes first, in two writes: the one item
+    /// `maerSyncAccess` (address, account and token together, what is read
+    /// from here on), then the bare token for older builds. Only when the
+    /// keychain took both do address, account and every step after follow.
+    /// When the item is refused nothing changes; when the bare token is
+    /// refused the item goes back to what it was. Either way the former
+    /// sign-in stands whole, and the page says the sentence instead of
+    /// „Signed in.“. Returns whether the keychain took both.
+    /// `keepAccess` and `keepToken` are the writes themselves, handed in so
+    /// a witness can let either fail; the app passes nothing.
     @discardableResult
     static func store(_ access: MaerSyncAccess, owner: String,
                       keepAccess: (MaerSyncStoredAccess?) -> Bool = { AppStorageKeys.setMaerSyncAccess($0) },
