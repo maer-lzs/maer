@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Mär Sync stops saying its key was not stored once it is.** When the
+keychain refused the key of the Mär Sync service and a later connection
+stored it, the page kept saying „The key of this service could not be
+stored in the keychain.“ as long as the requests after it failed for
+another reason; it now shows what really fails.
+
 **Signing out of iCloud stops a sync that is still loading.** When you
 sign out or switch the iCloud account while Mär is reading changes
 from iCloud, it now stops after the page it is waiting for and does

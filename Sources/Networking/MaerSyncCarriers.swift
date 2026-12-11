@@ -1697,6 +1697,12 @@ final class MaerSyncSession {
             Logger.library.error("MAERSYNC \(what, privacy: .public) did not open: the key could not be stored, status=\(status.map(String.init) ?? "-", privacy: .public) by=\(caller, privacy: .public); the next round asks again")
             return
         }
+        // The line of a key not stored follows the keychain: a later
+        // handshake that held the key cleared its failure there, also when
+        // the request after it failed for another reason.
+        if keyNotStored != nil, let base = access?.baseURL, ServiceKeyPin.failedStatus(for: base) == nil {
+            keyNotStored = nil
+        }
         guard !error.isCancellation else { return }
         Logger.library.notice("MAERSYNC \(what, privacy: .public) failed reason=\(MaerSyncFailure.reason(of: error), privacy: .public) by=\(caller, privacy: .public)")
         // A request that died on the line says the socket on the same line
