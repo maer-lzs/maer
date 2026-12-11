@@ -39,6 +39,11 @@ struct SubsonicSourceView: View {
     /// fill does not.
     @State private var apiKey = Self.storedApiKey()
     @State private var apiKeyAtOpen = Self.storedApiKey()
+    /// Which of the two secret fields stands on the page. Only one at a
+    /// time: with two secret fields below a user name, iOS laid its strong
+    /// password panel over the first instead of the keyboard. The choice
+    /// only shows; what travels follows the filled fields as before.
+    @State private var signInChoice = Self.initialChoice(storedKey: Self.storedApiKey())
     @State private var statusMessage: String?
     @State private var statusIsError = false
     /// The question before a sign-in at a public http address, and the
@@ -61,12 +66,30 @@ struct SubsonicSourceView: View {
                                           asksBeforeCleartext: true)
                 CredentialField.username("Username", text: $username,
                                          id: "subsonic-username")
-                CredentialField.secret("Password", text: $password,
-                                       id: "subsonic-password")
-                // Filled and offered by the server over https, the key
-                // alone signs in, never the password.
-                CredentialField.secret("API key", text: $apiKey,
-                                       id: "subsonic-api-key")
+                Picker("Sign in with", selection: $signInChoice) {
+                    Text("Password").tag(SignInChoice.password)
+                    Text("API key").tag(SignInChoice.key)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("subsonic-signin-choice")
+                // The other field keeps its value while it is not shown.
+                if signInChoice == .password {
+                    CredentialField.secret("Password", text: $password,
+                                           id: "subsonic-password")
+                } else {
+                    // Filled and offered by the server over https, the key
+                    // alone signs in, never the password.
+                    CredentialField.secret("API key", text: $apiKey,
+                                           id: "subsonic-api-key", kind: .key)
+                }
+                // Without an offer of the server the sign-in falls back to
+                // the password, which is typed under the other choice.
+                if Self.fallbackNoteShown(choice: signInChoice, passwordEmpty: password.isEmpty) {
+                    Text("If the server offers no key, Mär needs the password.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("subsonic-key-fallback")
+                }
             } header: {
                 Text("Subsonic Server")
             } footer: {
@@ -197,6 +220,8 @@ struct SubsonicSourceView: View {
             if apiKey.isEmpty {
                 apiKey = Self.storedApiKey()
                 apiKeyAtOpen = apiKey
+                // A key the early read missed opens the page on the key too.
+                signInChoice = Self.initialChoice(storedKey: apiKey)
             }
             sayNotStored()
         }
@@ -284,6 +309,23 @@ struct SubsonicSourceView: View {
         case .signedInWithKey: "subsonic-key-signed-in"
         case .notOffered: "subsonic-key-not-offered"
         }
+    }
+
+    /// The secret field on the page: the password or the API key.
+    nonisolated enum SignInChoice: Hashable, Sendable { case password, key }
+
+    /// The page opens on the key when one is stored, so a person who signs
+    /// in with a key sees it; otherwise on the password.
+    nonisolated static func initialChoice(storedKey: String) -> SignInChoice {
+        storedKey.isEmpty ? .password : .key
+    }
+
+    /// The sentence that the fallback needs the password stands under the
+    /// key while no password is typed: a server without an offer of key
+    /// sign-in takes the password (`SubsonicSignIn`), and under the key
+    /// the password field is not on the page.
+    nonisolated static func fallbackNoteShown(choice: SignInChoice, passwordEmpty: Bool) -> Bool {
+        choice == .key && passwordEmpty
     }
 
     /// Whether the form says the server's offer of key sign-in: offered,

@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import UIKit
 @testable import Maer
 
 /// The key sign-in of a Subsonic server is the person's choice: a refused
@@ -137,7 +138,7 @@ struct SubsonicKeyChoiceTests {
         #expect(!rule.contains(".retry(.apiKey)"), "die Regel wiederholt nie mit dem Schluessel")
         let form = try FetchAnswerTests.squeezedSource("Sources/Views/SubsonicSourceView.swift")
         #expect(!form.contains("persistSignIn("), "das Formular speichert keine Art mehr")
-        #expect(form.contains("CredentialField.secret(\"API key\", text: $apiKey, id: \"subsonic-api-key\")"),
+        #expect(form.contains("CredentialField.secret(\"API key\", text: $apiKey, id: \"subsonic-api-key\", kind: .key)"),
                 "das Feld der Person ist der eine Weg")
     }
 
@@ -149,6 +150,61 @@ struct SubsonicKeyChoiceTests {
         #expect(Self.firstName("https://\(host)/sub") == "apiKey")
         #expect(Self.firstName("https://\(host):443/sub") == "apiKey", "der Standardport ist derselbe Schluessel")
         #expect(Self.firstName("https://\(host):8443/sub") == "u", "ein anderer Port fragt neu")
+    }
+
+    @Test("a key or token is no password: iOS offers it nothing; a password keeps its type")
+    func aKeyIsNoPassword() {
+        #expect(CredentialField.contentType(kind: .key, new: false) == nil,
+                "iOS read the key below the password as its repetition and offered a strong password for both")
+        #expect(CredentialField.contentType(kind: .password, new: false) == .password)
+        #expect(CredentialField.contentType(kind: .password, new: true) == .newPassword)
+    }
+
+    @Test("Fence: every secret field titled key, token or secret is of the kind key", .needsTheSources)
+    func everyKeyFieldIsOfTheKindKey() throws {
+        let call = try NSRegularExpression(pattern: #"CredentialField\.secret\("([^"]*)"[^)]*\)"#)
+        var offenders: [String] = []
+        for file in ProjectFileIntegrityTests.sourceFiles() {
+            let code = FetchAnswerTests.squeezed(try SourceTree.text(file))
+            for match in call.matches(in: code, range: NSRange(code.startIndex..., in: code)) {
+                guard let whole = Range(match.range, in: code),
+                      let title = Range(match.range(at: 1), in: code) else { continue }
+                let named = code[title].lowercased()
+                guard ["key", "token", "secret"].contains(where: named.contains) else { continue }
+                if !code[whole].contains("kind: .key") { offenders.append("\(file.lastPathComponent): \(code[title])") }
+            }
+        }
+        #expect(offenders.isEmpty, "key fields typed as passwords: \(offenders)")
+    }
+
+    @Test("the page opens on the key when one is stored, on the password otherwise")
+    func theFirstChoiceFollowsTheStoredKey() {
+        #expect(SubsonicSourceView.initialChoice(storedKey: "") == .password)
+        #expect(SubsonicSourceView.initialChoice(storedKey: "schluessel-7") == .key, "a stored key opened on the password")
+    }
+
+    @Test("the sentence about the missing fallback stands only under the key with no password typed")
+    func theFallbackSentenceShowsOnlyWithoutAPassword() {
+        #expect(SubsonicSourceView.fallbackNoteShown(choice: .key, passwordEmpty: true), "no word that the fallback needs the password")
+        #expect(!SubsonicSourceView.fallbackNoteShown(choice: .key, passwordEmpty: false))
+        #expect(!SubsonicSourceView.fallbackNoteShown(choice: .password, passwordEmpty: true))
+    }
+
+    @Test("the sentence about the missing fallback is in the catalog in every language", .needsTheSources)
+    func theFallbackSentenceIsInTheCatalog() throws {
+        let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
+        let strings = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["strings"] as? [String: Any]
+        let entry = strings?["If the server offers no key, Mär needs the password."] as? [String: Any]
+        let languages = Set(((entry?["localizations"] as? [String: Any]) ?? [:]).keys)
+        #expect(languages == ["de", "es", "fr", "it"], "the sentence stands in English for: \(languages)")
+    }
+
+    @Test("the form shows the choice and one secret field at a time, never both", .needsTheSources)
+    func theFormShowsOneSecretField() throws {
+        let form = try FetchAnswerTests.squeezedSource("Sources/Views/SubsonicSourceView.swift")
+        let branches = "if signInChoice == .password { CredentialField.secret(\"Password\", text: $password, id: \"subsonic-password\") } "
+            + "else { CredentialField.secret(\"API key\", text: $apiKey, id: \"subsonic-api-key\", kind: .key) }"
+        #expect(form.contains(branches), "the password and the key stand on the page at once, and iOS lays its panel over them")
     }
 }
 #endif

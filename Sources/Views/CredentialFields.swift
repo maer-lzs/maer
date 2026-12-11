@@ -16,10 +16,24 @@ import SwiftUI
 /// them right in ONE place gets them right everywhere. Including Bitwarden
 /// and any other manager, which read the same system hints as the keychain.
 ///
-/// Secrets always use `SecureField` + `.password`. TOKENS too: a manager
-/// can only offer to store what it recognises as a credential, and a route
-/// token is exactly as worth storing as a password.
+/// Secrets always use `SecureField`. A password carries `.password`; a key
+/// or token carries no content type. iOS reads a second `.password` field
+/// below a password as its repetition, takes the form for a new account and
+/// lays its strong password panel over the password field; its button
+/// would write one generated value into both. A manager therefore offers
+/// nothing for keys and tokens; the app keeps them itself.
 enum CredentialField {
+    /// A password the person knows, or a key or token a server issued.
+    enum SecretKind: Sendable { case password, key }
+
+    /// The content type of a secret field. Pure.
+    nonisolated static func contentType(kind: SecretKind, new: Bool) -> UITextContentType? {
+        switch kind {
+        case .key: nil
+        case .password: new ? .newPassword : .password
+        }
+    }
+
     /// Server address. URL keyboard, no autocorrect, `.URL` content type.
     ///
     /// With a `service` it also offers the KNOWN addresses below the
@@ -94,15 +108,17 @@ enum CredentialField {
 
     /// Password, API key, route token. Everything secret takes this one.
     /// `new` marks a password being SET: iOS then offers a strong one and
-    /// does not fill in the one it keeps for the account.
+    /// does not fill in the one it keeps for the account. `kind: .key` for
+    /// a key or token (`contentType(kind:new:)`).
     static func secret(_ title: LocalizedStringKey, text: Binding<String>,
-                       id: String? = nil, new: Bool = false) -> some View {
+                       id: String? = nil, new: Bool = false,
+                       kind: SecretKind = .password) -> some View {
         TitledCredential(title: title) { large in
             Group {
                 if large { SecureField(text: text, prompt: Text(verbatim: "")) { Text(title) } }
                 else { SecureField(title, text: text) }
             }
-            .textContentType(new ? .newPassword : .password)
+            .textContentType(contentType(kind: kind, new: new))
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .accessibilityIdentifier(id ?? "credential-secret")

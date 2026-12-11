@@ -145,7 +145,7 @@ struct ABSLoginForm: View {
                                            id: "setup-password")
                 case .token:
                     CredentialField.secret("API Token", text: $viewModel.apiToken,
-                                           id: "setup-token")
+                                           id: "setup-token", kind: .key)
                 }
             } header: {
                 Text("Sign In")
