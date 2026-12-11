@@ -248,10 +248,11 @@ struct CloudKitChoiceCarrierTests {
         let carrier = try FetchAnswerTests.squeezedSource("Sources/Networking/CloudKitChoiceCarrier.swift")
         #expect(carrier.contains("let changes = Self.changes(desired: desired, mirror: mirror, held: held, known: known) known.formUnion(desired.keys)"),
                 "the removals are not asked against what the runner has held")
-        // Known only below the loop over the pages, never inside it.
+        // Known only below the loop over the pages, never inside it: the
+        // pages are the round's, and their end is the whole pull.
         let fetch = try #require(carrier.range(of: "private func fetch(by caller: String) async {"))
         let body = String(carrier[fetch.upperBound...])
-        let pages = try #require(body.range(of: "more = page.moreComing }"))
+        let pages = try #require(body.range(of: "guard case .whole(let fromStart) = end else { return }"))
         let learned = try #require(body.range(of: "known.formUnion(mirror.keys)"))
         #expect(pages.upperBound <= learned.lowerBound, "a page teaches the carrier its keys before the fetch ran to its end")
         #expect(carrier.components(separatedBy: "known.formUnion(").count - 1 == 2, "the carrier learns keys in another place")

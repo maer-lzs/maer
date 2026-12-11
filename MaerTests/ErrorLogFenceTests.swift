@@ -48,7 +48,6 @@ struct ErrorLogFenceTests {
         "CatalogSourcePage.swift": (1, catalogue),
         "CatalogStockService.swift": (1, catalogue),
         "CatalogStockStore.swift": (2, device),
-        "CloudKitChoiceCarrier.swift": (2, cloud),
         "CloudZoneRound.swift": (2, cloud),
         "DownloadManager.swift": (2, "the folder of the downloads on the device"),
         "FeedAuthSync.swift": (1, device),
