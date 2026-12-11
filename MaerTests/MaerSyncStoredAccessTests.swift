@@ -37,14 +37,57 @@ struct MaerSyncStoredAccessTests {
     /// feed credentials of the next suite (`MaerSyncSignOutReadBackTests`).
     private let signIn = MaerSyncStoredAccess(url: "https://sync.example.test", owner: "probe", token: Secret("token-probe"))
 
-    /// The state a crash leaves after the one item of the new sign-in was
-    /// written and before anything else: the old address, account and
-    /// bare token around the new item.
+    /// The state a crash leaves after the one item and the bare token of
+    /// the new sign-in were written, before the address: the old address
+    /// and account around the new item and token. The window the item is
+    /// built for.
     private func crashAfterTheItem() {
         AppStorageKeys.maerSyncURLValue = former.url
         AppStorageKeys.maerSyncOwnerValue = former.owner
-        AppStorageKeys.setMaerSyncToken(former.token.reveal())
+        AppStorageKeys.setMaerSyncToken(fresh.token.reveal())
         AppStorageKeys.setMaerSyncAccess(fresh)
+    }
+
+    /// The access the stored state reads as, address and token.
+    private func readAccess() -> (url: String?, token: String?) {
+        let access = MaerSyncAccess.stored()
+        return (access?.baseURL.absoluteString, access?.token.reveal())
+    }
+
+    @Test("an older build signs in to another service beside a stale item: its sign-in holds, not the item's")
+    func anOlderBuildsSignInHolds() {
+        keeping {
+            AppStorageKeys.setMaerSyncAccess(former)
+            // The older build knows the bare token and the address only.
+            AppStorageKeys.setMaerSyncToken(fresh.token.reveal())
+            AppStorageKeys.maerSyncURLValue = fresh.url
+            AppStorageKeys.maerSyncOwnerValue = fresh.owner
+            let read = readAccess()
+            #expect(read.url == fresh.url && read.token == fresh.token.reveal(), "the stale item took the access back: \(String(describing: read.url))")
+            #expect(AppStorageKeys.maerSyncOwnerValue == fresh.owner, "the stale item turned the account back")
+        }
+    }
+
+    @Test("an older build signs out beside a stale item: no sign-in holds")
+    func anOlderBuildsSignOutHolds() {
+        keeping {
+            AppStorageKeys.setMaerSyncAccess(former)
+            AppStorageKeys.maerSyncURLValue = former.url
+            KeychainStore.delete(forKey: KeychainKey.maerSyncToken)
+            #expect(MaerSyncAccess.stored() == nil, "the stale item signed in again")
+        }
+    }
+
+    @Test("a crash between the item and the bare token leaves the former sign-in whole")
+    func aCrashBeforeTheBareTokenKeepsTheFormer() {
+        keeping {
+            AppStorageKeys.maerSyncURLValue = former.url
+            AppStorageKeys.maerSyncOwnerValue = former.owner
+            AppStorageKeys.setMaerSyncToken(former.token.reveal())
+            AppStorageKeys.setMaerSyncAccess(fresh)
+            let read = readAccess()
+            #expect(read.url == former.url && read.token == former.token.reveal(), "the half written sign-in counted: \(String(describing: read.url))")
+        }
     }
 
     @Test("after a crash behind the one item the access is the new address with the new token, never the new token at the old address")

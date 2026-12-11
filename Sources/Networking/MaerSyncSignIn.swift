@@ -592,6 +592,8 @@ nonisolated enum MaerSyncKeyReadBack: String, Equatable, Sendable {
 nonisolated struct MaerSyncSignOutReadBack: Equatable, Sendable {
     var token: MaerSyncKeyReadBack
     var feedKey: MaerSyncKeyReadBack
+    /// Red stub: the one item of the access, never read back.
+    var access: MaerSyncKeyReadBack = .gone
 }
 
 /// That this device signed out of the service at an address: while it
