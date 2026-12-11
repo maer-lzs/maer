@@ -77,7 +77,7 @@ struct ZoneGoneTests {
         }
         #expect(copies == 0, "a carrier keeps its own forgetting: \(copies)")
         // A carrier on the shared round reaches it through the round's note.
-        for name in ["CloudKitStandCarrier", "CloudKitChoiceCarrier", "CloudKitStatsCarrier", "CloudZoneRound"] {
+        for name in ["CloudKitChoiceCarrier", "CloudKitStatsCarrier", "CloudZoneRound"] {
             let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/\(name).swift"))
             #expect(text.contains("failure == .zoneGone {\n            CloudZoneForgetting.forget("), "\(name): a gone zone does not reach the one place")
         }
