@@ -199,6 +199,9 @@ final class MockProvider: AudioProvider {
     }
     func coverURL(forItemId itemId: String) -> URL? { nil }
     func streamURL(forContentPath contentPath: String) -> URL? { nil }
+    /// The prebuilt start rows the server answers (`fetchLibrarySeed`).
+    var seed = LibrarySeed()
+    func fetchLibrarySeed(libraryId: String) async throws -> LibrarySeed { seed }
     func fetchAllProgress() async throws -> [String: BookProgress] {
         if failProgress { throw URLError(.notConnectedToInternet) }
         return progress

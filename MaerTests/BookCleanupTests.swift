@@ -192,6 +192,8 @@ struct BookCleanupTests {
 
         let ids = (0..<5).map { "empty-\($0)-\(UUID().uuidString)" }
         let started = ids[0]
+        // A started book that only the server's start rows name, on no page.
+        let seedOnly = "empty-seed-\(UUID().uuidString)"
         let d = UserDefaults.standard
         defer {
             for id in ids {
@@ -208,7 +210,10 @@ struct BookCleanupTests {
         let five = ids.enumerated().map { book($0.element, added: Double(1000 + $0.offset)) }
         let provider = MockProvider()
         provider.items = five
-        provider.progress = [started: BookProgress(fraction: 0.4, isFinished: false, lastUpdate: Date().timeIntervalSince1970 * 1000)]
+        let now = Date().timeIntervalSince1970 * 1000
+        provider.progress = [started: BookProgress(fraction: 0.4, isFinished: false, lastUpdate: now),
+                             seedOnly: BookProgress(fraction: 0.3, isFinished: false, lastUpdate: now)]
+        provider.seed = LibrarySeed(continueListening: [book(seedOnly, added: 999)], recentlyAdded: [])
         let model = LibraryViewModel(provider: provider, database: database)
         // The start read of the rows: an empty table, read whole.
         await model.showCachedLibraryIfAvailable()
@@ -225,9 +230,11 @@ struct BookCleanupTests {
         let keptBefore = try await onDisk()
         #expect(shown().count == 5 && keptBefore.count == 5, "the precondition: five books shown and kept")
         #expect(model.continueListening.contains { $0.id == started }, "the precondition: the started book continues")
+        #expect(model.continueListening.contains { $0.id == seedOnly }, "the precondition: the book of the start rows continues")
 
         // The server answers total 0.
         provider.items = []
+        provider.seed = LibrarySeed()
         await model.loadLibrary()
         let swept = model.keySweep != nil
         await model.keySweep?.value
@@ -240,6 +247,9 @@ struct BookCleanupTests {
         #expect(d.object(forKey: AppStorageKeys.playbackRate(started)) as? Double == 1.5, "the empty answer removed the speed")
         #expect(model.continueListening.contains { $0.id == started }, "Continue emptied with the empty seed")
         #expect(Set(model.recentlyAdded.map(\.id)).intersection(ids).count == 5, "Recently Added emptied with the empty seed")
+        // A later rebuild reads the start rows the load kept.
+        await model.refreshContinueRows()
+        #expect(model.continueListening.contains { $0.id == seedOnly }, "a later rebuild read the empty start rows of the held answer")
 
         // The other way: a list of four after five is whole and cleans the one that left.
         provider.items = Array(five.dropFirst())
