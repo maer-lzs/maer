@@ -259,5 +259,42 @@ struct BookCleanupTests {
         #expect(shown() == Set(ids.dropFirst()), "a list of four was not shown")
         #expect(ListeningStore.backup(started) == nil, "a list without the book kept its stand")
     }
+
+    @Test("a switch to a library that is really empty shows it empty, as the answer of another library is not held; with two libraries nothing is cleaned, as before")
+    @MainActor
+    func aSwitchToAnEmptyLibraryShowsItEmpty() async throws {
+        let keys = [AppStorageKeys.selectedLibraryId, AppStorageKeys.absSignedInServer, AppStorageKeys.absLastFullLoadServer,
+                    AppStorageKeys.absMoreThanOneServer]
+        let saved = keys.map { ($0, AppStorageKeys.object($0)) }
+        defer { for (key, value) in saved { AppStorageKeys.set(value, for: key) } }
+        AppStorageKeys.set("https://one.example", for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set("https://one.example", for: AppStorageKeys.absLastFullLoadServer)
+        AppStorageKeys.set(nil, for: AppStorageKeys.absMoreThanOneServer)
+        AppStorageKeys.set("lib-a", for: AppStorageKeys.selectedLibraryId)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("maer-switch-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path)
+        let ids = (0..<5).map { "switch-\($0)-\(UUID().uuidString)" }
+        let started = ids[0]
+        defer { ListeningStore.forgetBackups(where: { ids.contains($0) }) }
+        let model = LibraryViewModel(provider: Libraries(["lib-a": ids, "lib-b": []]), database: database)
+        await model.showCachedLibraryIfAvailable()
+        await model.loadLibrary()
+        await model.keySweep?.value
+        await model._testAwaitCacheWrite()
+        ListeningStore.store(started, entry: [321, Date().timeIntervalSince1970 * 1000])
+        #expect(Set(model.entries.map(\.id)).intersection(ids).count == 5, "the precondition: the books of A are shown")
+
+        // The person picks the other library, which holds no book.
+        AppStorageKeys.set("lib-b", for: AppStorageKeys.selectedLibraryId)
+        await model.loadLibrary()
+        let swept = model.keySweep != nil
+        await model.keySweep?.value
+        #expect(Set(model.entries.map(\.id)).intersection(ids).isEmpty, "the empty library showed the books of the other one")
+        #expect(model._testLibraryId == "lib-b", "the page kept the other library")
+        #expect(!swept, "a switch with two libraries set off a sweep")
+        #expect(ListeningStore.backup(started)?.first == 321, "the switch cleaned the stand of the other library")
+    }
 }
 #endif

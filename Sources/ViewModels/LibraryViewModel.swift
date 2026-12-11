@@ -211,6 +211,10 @@ final class LibraryViewModel: ObservableObject {
     private let provider: any AudioProvider
     private var cachedItems: [LibraryItem] = []
     private var libraryId: String?
+    #if DEBUG
+    /// The library whose answer was taken over last, for witnesses.
+    var _testLibraryId: String? { libraryId }
+    #endif
     /// Server-prebuilt "Continue"/"Recently Added" rows. Merged in `rebuild`
     /// with the already-loaded pages so the top rows are complete immediately and
     /// never get shorter while loading.
