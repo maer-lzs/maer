@@ -64,6 +64,13 @@ struct SubsonicSourceView: View {
                                           id: "subsonic-url",
                                           service: .subsonic,
                                           asksBeforeCleartext: true)
+                // Another address stays a draft until the person signs in.
+                if SourcePageWrite.isDraft(field: serverURL, stored: AppStorageKeys.subsonicServerURLValue) {
+                    Text("Not saved yet.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("subsonic-draft-note")
+                }
                 CredentialField.username("Username", text: $username,
                                          id: "subsonic-username")
                 Picker("Sign in with", selection: $signInChoice) {
@@ -178,7 +185,7 @@ struct SubsonicSourceView: View {
                 Button {
                     signInAsking { testConnection() }
                 } label: {
-                    Label("Test connection", systemImage: "bolt.horizontal")
+                    Label(LocalizedStringKey(SourcePageWrite.buttonTitle(draft: hasDraft)), systemImage: "bolt.horizontal")
                 }
                 .disabled(isTesting || !SourceReadiness.fieldsFilled(address: serverURL, username: username))
                 .accessibilityIdentifier("subsonic-test-connection")
@@ -208,12 +215,18 @@ struct SubsonicSourceView: View {
         .navigationTitle("Music Server")
         .navigationBarTitleDisplayMode(.inline)
         .bottomBarClearance()
-        // Save on leaving so nothing is lost.
-        .onDisappear { save(committed: true) }
+        // Leaving stores the fields of the stored account; another address
+        // or user stays a draft.
+        .onDisappear { saveKeepingDraft() }
         // The mask always prefills the LAST stored state. A kicked-out
         // session costs at most the password re-entry. Also refills fields the
         // early @State init may have read empty.
         .onAppear {
+            // A draft left on the page comes back into its fields.
+            if let draft = SourceDraft.load(service: Self.draftService) {
+                serverURL = draft.address
+                username = draft.user
+            }
             if serverURL.isEmpty { serverURL = AppStorageKeys.subsonicServerURLValue }
             if username.isEmpty { username = AppStorageKeys.subsonicUsernameValue }
             if password.isEmpty { password = Self.storedPassword() }
@@ -231,8 +244,13 @@ struct SubsonicSourceView: View {
         }
     }
 
+    /// Signs in with a draft (stores it, and the switch of server goes with
+    /// it); without one it only asks the server with what is stored.
     private func testConnection() {
-        save(committed: true)
+        if hasDraft {
+            save(committed: true)
+            SourceDraft.clear(service: Self.draftService)
+        }
         if sayNotStored() { return }
         isTesting = true
         Task {
@@ -251,7 +269,7 @@ struct SubsonicSourceView: View {
     /// The library refresh as a VISIBLE sync (parity with the other
     /// sources). Lands in Settings → Sync → Sync History.
     private func syncNow() {
-        save(committed: true)
+        saveKeepingDraft()
         if sayNotStored() { return }
         isTesting = true
         Task {
@@ -386,8 +404,31 @@ struct SubsonicSourceView: View {
         return (password, apiKey, dropped)
     }
 
-    /// `committed`: the person is done with the fields (a test, a sync, the
-    /// libraries, leaving the page). A switch moved while an address is half
+    static let draftService = "subsonic"
+
+    /// Another address or user than the stored one stands in the fields.
+    private var hasDraft: Bool {
+        !SourcePageWrite.savesOnLeaving(addressField: serverURL, userField: username,
+                                        storedAddress: AppStorageKeys.subsonicServerURLValue,
+                                        storedUser: AppStorageKeys.subsonicUsernameValue)
+    }
+
+    /// What leaving, a sync and the libraries store: the fields only for
+    /// the stored account. Another address or user is kept as a draft under
+    /// its own key and stores nothing, so no switch of server happens on the
+    /// way out; the switches of the page are written all the same.
+    private func saveKeepingDraft() {
+        if hasDraft {
+            SourceDraft.save(SourceDraft.Draft(address: serverURL, user: username), service: Self.draftService)
+            save(committed: false)
+        } else {
+            SourceDraft.clear(service: Self.draftService)
+            save(committed: true)
+        }
+    }
+
+    /// `committed`: the person is done with the fields (signing in, or the
+    /// stored account on leaving, a sync, the libraries). A switch moved while an address is half
     /// typed stores no address, user or password: asked with the half typed
     /// field, the rule of a switch forgot the password and the rows.
     private func save(committed: Bool) {
@@ -435,11 +476,11 @@ struct SubsonicSourceView: View {
         if dropped { setStatus(ErrorSentence.encryptionDropped, isError: true) }
     }
 
-    /// Fetch the server's libraries. Saving first is not tidiness: the client
-    /// is built from the STORED credentials, so a freshly typed address would
-    /// otherwise be asked with the old one.
+    /// Fetch the server's libraries. The client is built from the STORED
+    /// credentials: a new password of the stored account is stored first,
+    /// another address stays a draft and the stored server is asked.
     private func loadLibraries() async {
-        save(committed: true)
+        saveKeepingDraft()
         let before = assignment
         // A failure keeps the list shown and says so in the status line,
         // like the test and the sync.

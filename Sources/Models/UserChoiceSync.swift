@@ -386,6 +386,9 @@ nonisolated enum UserChoiceCatalog {
         "localPosition.": .machine,
         "flushedPosition.": .machine,
         "jumpRing.": .machine,
+        // A typed address and user not signed in yet (SourceDraft), like the
+        // stored address and user of a source: stays on this device.
+        "sourceDraft.": .machine,
     ]
 
     /// The travelling static SCALARS (element-wise families are handled by

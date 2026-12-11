@@ -18,6 +18,17 @@ password when the server offers no key. API keys and tokens (Subsonic,
 Audiobookshelf, Pinchflat) are no longer marked as passwords, so
 password managers no longer offer to save them; Mär keeps them itself.
 
+**A typed server address is kept until you sign in.** On the Subsonic,
+Jellyfin and gpodder pages, another address or user name you type stays
+a draft: leaving the page saves none of it, a line under the address
+says "Not saved yet.", and the draft is in the fields again when you
+come back, also after a restart. The button then says "Sign In" and
+switches to the new server; without a draft, "Test connection" only
+checks the stored account and saves nothing. Sync Now and loading the
+libraries use the stored account. Before, leaving the page with a half
+typed address switched the server and forgot the sign-in and what the
+old server had sent. A draft never holds a password.
+
 **Shuffling a small Jamendo genre plays something.** The random start
 stays within the tracks the genre holds once Jamendo has named their
 number; before, a genre with fewer than 600 tracks often drew past its

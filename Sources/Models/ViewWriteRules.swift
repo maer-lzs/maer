@@ -23,6 +23,56 @@ nonisolated enum SourcePageWrite {
     static func switchToWrite(readAtOpen: Bool, onPage: Bool) -> Bool? {
         onPage == readAtOpen ? nil : onPage
     }
+
+    /// Whether leaving the page stores the fields: only for the stored
+    /// address and user, where a new password or key is no switch. Another
+    /// address or user is a draft, and leaving stores none of it. An empty
+    /// field keeps the stored value, so it is no switch either.
+    static func savesOnLeaving(addressField: String, userField: String,
+                               storedAddress: String, storedUser: String) -> Bool {
+        !isDraft(field: addressField, stored: storedAddress) && !isDraft(field: userField, stored: storedUser)
+    }
+
+    /// A field holds a draft when it is filled and says other than the
+    /// stored value, spaces aside.
+    static func isDraft(field: String, stored: String) -> Bool {
+        let typed = field.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !typed.isEmpty && typed != stored.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The button stores and signs in while a draft stands; otherwise it
+    /// only asks the server with what is stored.
+    static func buttonTitle(draft: Bool) -> String {
+        draft ? "Sign In" : "Test connection"
+    }
+}
+
+/// The address and user a person typed on a source page and did not sign in
+/// with yet.
+nonisolated enum SourceDraft {
+    struct Draft: Equatable, Sendable {
+        var address: String
+        var user: String
+    }
+
+    /// Its own key beside the stored address: the stored account stays as
+    /// it is until the person signs in. Never a password.
+    static func key(service: String) -> String { "sourceDraft.\(service)" }
+
+    static func save(_ draft: Draft, service: String, defaults: UserDefaults = AppStorageKeys.store) {
+        defaults.set([draft.address, draft.user], forKey: key(service: service))
+    }
+
+    static func load(service: String, defaults: UserDefaults = AppStorageKeys.store) -> Draft? {
+        guard let pair = defaults.stringArray(forKey: key(service: service)), pair.count == 2 else { return nil }
+        return Draft(address: pair[0], user: pair[1])
+    }
+
+    /// Gone once the address is stored, or once the fields say the stored
+    /// account again.
+    static func clear(service: String, defaults: UserDefaults = AppStorageKeys.store) {
+        defaults.removeObject(forKey: key(service: service))
+    }
 }
 
 /// Whether the answer to a question still belongs to what is asked now:
