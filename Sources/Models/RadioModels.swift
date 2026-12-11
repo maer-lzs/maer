@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 
 /// Internet radio. The Foundation-only core (MaerCore rule: no UI
 /// imports; Android groundwork). A station is LIVE audio: no duration, no
@@ -442,12 +443,17 @@ nonisolated enum RadioStore {
     private static func save(_ stations: [RadioStation], _ key: String, defaults: UserDefaults) {
         CorruptStore.setAsideUnreadable([RadioStation].self, defaultsKey: key, defaults: defaults,
                                         label: "RADIO \(key)")
-        if let data = try? JSONEncoder().encode(stations) {
-            defaults.set(data, forKey: key)
-            // Every list of stations is written here: one announcement for
-            // the surfaces that show them (the car's radio tab and Start).
-            NotificationCenter.default.post(name: .radioStationsChanged, object: nil)
+        let data: Data
+        do {
+            data = try JSONEncoder().encode(stations)
+        } catch {
+            Logger.library.error("RADIO station list not saved, it does not encode: \(FailureReason.of(error), privacy: .public)")
+            return
         }
+        defaults.set(data, forKey: key)
+        // Every list of stations is written here: one announcement for
+        // the surfaces that show them (the car's radio tab and Start).
+        NotificationCenter.default.post(name: .radioStationsChanged, object: nil)
     }
 
     static func favorites(defaults: UserDefaults = .standard) -> [RadioStation] {
