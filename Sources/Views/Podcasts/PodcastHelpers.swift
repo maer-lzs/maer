@@ -442,7 +442,8 @@ enum PodcastAutoDownload {
                 guard PodcastAutoDownloadRules.takes(hasPhase: dm.downloadPhase(itemId: item.id) != nil,
                                                      partial: dm.hasPartialDownload(itemId: item.id),
                                                      begunByRun: begunByRun,
-                                                     pausedByHand: DownloadManager.pausedByHand.contains(item.id)) else {
+                                                     pausedByHand: DownloadManager.pausedByHand.contains(item.id),
+                                                     failedByHand: DownloadManager.failedByHand.contains(item.id)) else {
                     Logger.library.notice("AUTODOWNLOAD left to the download by hand: \(item.id, privacy: .public)")
                     continue
                 }
@@ -456,7 +457,8 @@ enum PodcastAutoDownload {
                     guard PodcastAutoDownloadRules.takes(hasPhase: dm.downloadPhase(itemId: item.id) != nil,
                                                          partial: dm.hasPartialDownload(itemId: item.id),
                                                          begunByRun: begunByRun,
-                                                         pausedByHand: DownloadManager.pausedByHand.contains(item.id)) else {
+                                                         pausedByHand: DownloadManager.pausedByHand.contains(item.id),
+                                                         failedByHand: DownloadManager.failedByHand.contains(item.id)) else {
                         Logger.library.notice("AUTODOWNLOAD left to the download by hand: \(item.id, privacy: .public)")
                         continue
                     }

@@ -209,6 +209,7 @@ nonisolated enum UserChoiceCatalog {
         // The downloads paused by hand on THIS device: a pause is about this
         // device's download and must not stop another device's own.
         "downloadsPausedByHand": .machine,
+        "downloadsFailedByHand": .machine,
         // Downloading audiobooks while you listen stays on the device that
         // downloads, as the podcast downloads for all shows do; what it
         // downloaded itself is that device's own record.
