@@ -172,7 +172,7 @@ struct SyncContractFenceTests {
         let noise = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/Noise")
         #expect(try Self.digest(ofFileAt: noise.appendingPathComponent("noise-nkhfs.json"))
                 == (try Self.hybridVectorsDigest(in: noise)),
-                "die Hybrid-Vektoren haben sich geaendert. Sie sind wortgetreu von zwei fremden Umsetzungen kopiert, eine Aenderung ist also entweder eine neue Herkunft in BEIDEN Repos oder ein Fehler")
+                "the hybrid vectors changed. They are copied word for word from two foreign implementations, so a change is either a new origin in BOTH repos or a mistake")
     }
 
     /// A shape with a reason, and the reason is the front server.

@@ -583,5 +583,27 @@ struct CloudKitChoiceCarrierTests {
         await self.carrier(zone, defaults).refresh(by: "restart")
         #expect(zone.modifies == sent, "the queue was not empty after the send")
     }
+
+    @Test("a newer write of another device still drops a queued removal, also on a pull from the start")
+    func aNewerForeignWriteDropsAQueuedRemoval() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let carrier = carrier(zone, defaults)
+        zone.foreignWrite(choice("sort.books", "title", 1000))
+        zone.foreignWrite(choice("sort.podcasts", "newest", 1000))
+        await carrier.refresh(by: "start")
+        zone.refuseEveryModify = .transport("refused")
+        carrier.storeBlob(podcastsOnly)
+        await carrier.refresh(by: "settle")
+        // Another device sets the choice anew while this one's token runs out.
+        zone.foreignWrite(choice("sort.books", "series", 5000))
+        zone.expireTokenOnce = true
+        await carrier.refresh(by: "tick")
+        zone.refuseEveryModify = nil
+        await carrier.refresh(by: "send")
+        #expect(zone.record(forKey: "sort.books") == choice("sort.books", "series", 5000), "the older removal deleted the newer write")
+        #expect(entries(carrier.loadBlob())["sort.books"]?.value == .string("series"))
+    }
 }
 #endif

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**A choice you removed stays removed after iCloud reads everything
+again.** When iCloud could not take a change for a while and then had
+to read all your settings from the start, Mär showed the old value of a
+setting you had just changed, and a setting you had removed came back
+and was never removed from iCloud. Now what this device still has to
+send stays as you left it, for settings, playlists, listening positions
+and statistics, and goes out once iCloud takes it.
+
 **Signing out of iCloud stops a sync that is still loading.** When you
 sign out or switch the iCloud account while Mär is reading changes
 from iCloud, it now stops after the page it is waiting for and does

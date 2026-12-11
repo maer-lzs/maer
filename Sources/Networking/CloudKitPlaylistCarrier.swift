@@ -271,8 +271,8 @@ final class CloudKitPlaylistCarrier: PlaylistCarrier {
         }
         guard case .whole(let fromStart) = end else { return }
         if fromStart {
-            // What this device still has to send keeps what the image held.
-            let image = CloudZoneImage.rebuilt(whole: whole, held: mirror, pending: Set(queue.keys))
+            // What this device still has to send stands as queued.
+            let image = CloudZoneImage.rebuilt(whole: whole, queued: queue, removed: [])
             deleted += mirror.keys.filter { image[$0] == nil }.count
             mirror = image
         }

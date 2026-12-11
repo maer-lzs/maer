@@ -295,12 +295,11 @@ final class CloudKitStandCarrier: StandCarrier {
             token = page.token
             more = page.moreComing
         }
-        if var whole = fromStart {
-            // What this device still has to send stays in the image.
-            for (id, entry) in queue { whole[id] = entry }
-            for id in queuedRemovals { whole[id] = nil }
-            deleted += mirror.keys.filter { whole[$0] == nil }.count
-            mirror = whole
+        if let whole = fromStart {
+            // What this device still has to send stands as queued.
+            let image = CloudZoneImage.rebuilt(whole: whole, queued: queue, removed: queuedRemovals)
+            deleted += mirror.keys.filter { image[$0] == nil }.count
+            mirror = image
         }
         // The fold is done only when the cloud has taken all of it: while
         // anything is still queued (a schema not yet in production, a

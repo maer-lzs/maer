@@ -161,21 +161,18 @@ final class CloudZoneRound<Record: Equatable & Sendable> {
     }
 }
 
-/// The image after a pull from the start: what the pull brought, and for
-/// what the device still has to send, what the image held before. Such a
-/// pull names no deletions, so a record deleted meanwhile is simply not
-/// in it and leaves the image.
+/// The image after a pull from the start, one rule for every cloud
+/// carrier: what the pull brought, with what this device still has to send
+/// laid over it. A queued value stands as queued, a queued removal stays
+/// out. Such a pull names no deletions, so a record deleted meanwhile is
+/// simply not in it and leaves the image. What is queued stays queued and
+/// goes out on the next send; the image only no longer shows the past.
 nonisolated enum CloudZoneImage {
-    static func rebuilt<Value>(whole: [String: Value], held: [String: Value],
-                               pending: Set<String>) -> [String: Value] {
-        var out = whole
-        for key in pending { out[key] = held[key] }
-        return out
-    }
-
-    /// Red stub: the pull alone, what waits is not laid over it yet.
     static func rebuilt<Value>(whole: [String: Value], queued: [String: Value],
                                removed: Set<String>) -> [String: Value] {
-        whole
+        var out = whole
+        for (key, value) in queued { out[key] = value }
+        for key in removed { out[key] = nil }
+        return out
     }
 }

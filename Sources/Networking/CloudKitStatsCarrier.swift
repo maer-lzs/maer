@@ -293,11 +293,11 @@ final class CloudKitStatsCarrier: StatsCarrier {
             token = page.token
             more = page.moreComing
         }
-        if var whole = fromStart {
-            // The own record that waits keeps what the image held.
-            if let queued { whole[queued.deviceId] = mirror[queued.deviceId] }
-            deleted += mirror.keys.filter { whole[$0] == nil }.count
-            mirror = whole
+        if let whole = fromStart {
+            // The own record that waits stands as queued.
+            let image = CloudZoneImage.rebuilt(whole: whole, queued: queued.map { [$0.deviceId: $0] } ?? [:], removed: [])
+            deleted += mirror.keys.filter { image[$0] == nil }.count
+            mirror = image
         }
         persist()
         Logger.library.notice("STATS cloud fetch changed=\(changed) deleted=\(deleted) ms=\(Int(Date().timeIntervalSince(started) * 1000)) by=\(caller, privacy: .public)")

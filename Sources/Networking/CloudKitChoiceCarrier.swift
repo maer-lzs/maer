@@ -351,9 +351,12 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
             // asks no further one and stores no token.
             guard !stopped else { return }
             for record in page.changed {
+                // Only a record that differs from the held one was written
+                // anew: a pull from the start lists every record again,
+                // and that is no news for a removal on its way out.
+                if mirror[record.key] != record { removals.remove(record.key) }
                 mirror[record.key] = record
                 fromStart?[record.key] = record
-                removals.remove(record.key)
                 changed += 1
                 if record.tombstone { tombstones += 1 }
             }
@@ -369,11 +372,11 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
             token = page.token
             more = page.moreComing
         }
-        if var whole = fromStart {
-            // What this device still has to send keeps what the image held.
-            for key in Set(queue.keys).union(removals) { whole[key] = mirror[key] }
-            deleted += mirror.keys.filter { whole[$0] == nil }.count
-            mirror = whole
+        if let whole = fromStart {
+            // What this device still has to send stands as queued.
+            let image = CloudZoneImage.rebuilt(whole: whole, queued: queue, removed: removals)
+            deleted += mirror.keys.filter { image[$0] == nil }.count
+            mirror = image
         }
         if !migrated, queue.isEmpty, removals.isEmpty {
             migrated = true
