@@ -238,6 +238,10 @@ final class LibraryViewModel: ObservableObject {
     /// The rows were read once in this run: before, the stock on the
     /// device is unknown, not empty (`LibraryCompleteness.emptyAnswerHolds`).
     private var rowsReadAtStart = false
+    /// The library the books shown belong to: the selected one when the
+    /// rows are read at the start, then the one whose answer was taken
+    /// over. An empty answer is held only over books of the same library.
+    private var stockLibrary: String?
     /// The rows' one write chain (`RowChain`): what they hold as far as
     /// this run knows, the mark of a start read that failed as a whole, and
     /// the serial writes. Over rows the start could not read, a write reads
@@ -999,7 +1003,14 @@ final class LibraryViewModel: ObservableObject {
         Self.lastKnownLibraryId = id
         // What the device held before this load, taken before a page
         // rebuilds it; nil while the rows were not read whole.
-        let heldBefore: Int? = rowsReadAtStart && !rowChain.startIncomplete ? cachedItems.count : nil
+        // Books of another library are no stock of this one: its empty
+        // answer is taken as it is, as before the rule (a switch to a
+        // library that is really empty shows it empty).
+        let heldBefore: Int? = if let stockLibrary, stockLibrary != id {
+            0
+        } else {
+            rowsReadAtStart && !rowChain.startIncomplete ? cachedItems.count : nil
+        }
         async let progressTask = provider.fetchAllProgress()
         // Prebuilt "Continue"/"Recently Added" rows from the server (one small
         // request). So the top rows are complete IMMEDIATELY, regardless of
@@ -1039,6 +1050,7 @@ final class LibraryViewModel: ObservableObject {
         func takeOverAnswer() {
             librarySeed = answeredSeed
             libraryId = id
+            stockLibrary = id
             isShowingOfflineCache = false
         }
         var accumulated = first.items
@@ -1838,6 +1850,7 @@ final class LibraryViewModel: ObservableObject {
             // Rows that did not decode make the rows unknown, never fresh.
             rowChain.started(rows: cache, skipped: skipped)
             rowsReadAtStart = true
+            stockLibrary = AppStorageKeys.string(AppStorageKeys.selectedLibraryId)
             return cache
         } catch {
             rowChain.startReadFailedAsAWhole(reason: String(describing: error))
