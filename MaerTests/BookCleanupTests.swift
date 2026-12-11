@@ -165,5 +165,89 @@ struct BookCleanupTests {
         #expect(ListeningStore.backup(bookA) == nil, "one library no longer cleans a book that left")
         #expect(d.object(forKey: AppStorageKeys.playbackRate(bookA)) == nil)
     }
+
+    @Test("through the load path: an answer of total 0 after five books keeps the grid, the rows on disk, the stand and the speed, and the two start rows; a list of four still cleans the one that left")
+    @MainActor
+    func anEmptyAnswerAfterBooksKeepsEverything() async throws {
+        let keys = [AppStorageKeys.selectedLibraryId, AppStorageKeys.absSignedInServer, AppStorageKeys.absLastFullLoadServer,
+                    AppStorageKeys.absMoreThanOneServer]
+        let saved = keys.map { ($0, AppStorageKeys.object($0)) }
+        defer { for (key, value) in saved { AppStorageKeys.set(value, for: key) } }
+        let ownersFile = ItemOwnerShelf.app?.file
+        let savedOwners = ownersFile.flatMap { try? Data(contentsOf: $0) }
+        defer {
+            if let ownersFile {
+                if let savedOwners { try? savedOwners.write(to: ownersFile, options: .atomic) } else { try? FileManager.default.removeItem(at: ownersFile) }
+            }
+        }
+        // One server with one library, loaded fully before: the cleanup would run.
+        AppStorageKeys.set("https://one.example", for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set("https://one.example", for: AppStorageKeys.absLastFullLoadServer)
+        AppStorageKeys.set(nil, for: AppStorageKeys.absMoreThanOneServer)
+        AppStorageKeys.set("mock-lib", for: AppStorageKeys.selectedLibraryId)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("maer-empty-answer-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path)
+
+        let ids = (0..<5).map { "empty-\($0)-\(UUID().uuidString)" }
+        let started = ids[0]
+        let d = UserDefaults.standard
+        defer {
+            for id in ids {
+                ListeningStore.forgetBackups(where: { $0 == id })
+                d.removeObject(forKey: AppStorageKeys.playbackRate(id))
+            }
+        }
+        func book(_ id: String, added: Double) -> Maer.LibraryItem {
+            Maer.LibraryItem(id: id, media: LibraryItemMedia(
+                metadata: LibraryItemMetadata(title: id, authorName: nil, narratorName: nil,
+                                              seriesName: nil, genres: nil, publishedYear: nil, description: nil),
+                duration: 100, chapters: nil, tracks: nil), addedAt: added)
+        }
+        let five = ids.enumerated().map { book($0.element, added: Double(1000 + $0.offset)) }
+        let provider = MockProvider()
+        provider.items = five
+        provider.progress = [started: BookProgress(fraction: 0.4, isFinished: false, lastUpdate: Date().timeIntervalSince1970 * 1000)]
+        let model = LibraryViewModel(provider: provider, database: database)
+        // The start read of the rows: an empty table, read whole.
+        await model.showCachedLibraryIfAvailable()
+        await model.loadLibrary()
+        await model.keySweep?.value
+        await model._testAwaitCacheWrite()
+        ListeningStore.store(started, entry: [321, Date().timeIntervalSince1970 * 1000])
+        d.set(1.5, forKey: AppStorageKeys.playbackRate(started))
+        func shown() -> Set<String> { Set(model.entries.map(\.id)).intersection(ids) }
+        func onDisk() async throws -> Set<String> {
+            let rows = try await LibraryRowStore(connection: try database.connection())
+            return Set(try await rows.loadAllCounted().cache?.items.map(\.id) ?? []).intersection(ids)
+        }
+        let keptBefore = try await onDisk()
+        #expect(shown().count == 5 && keptBefore.count == 5, "the precondition: five books shown and kept")
+        #expect(model.continueListening.contains { $0.id == started }, "the precondition: the started book continues")
+
+        // The server answers total 0.
+        provider.items = []
+        await model.loadLibrary()
+        let swept = model.keySweep != nil
+        await model.keySweep?.value
+        await model._testAwaitCacheWrite()
+        #expect(shown().count == 5, "the grid emptied on an empty answer")
+        let keptAfter = try await onDisk()
+        #expect(keptAfter.count == 5, "the empty answer was kept as the offline copy")
+        #expect(!swept, "the empty answer set off the cleanup")
+        #expect(ListeningStore.backup(started)?.first == 321, "the empty answer removed the stand")
+        #expect(d.object(forKey: AppStorageKeys.playbackRate(started)) as? Double == 1.5, "the empty answer removed the speed")
+        #expect(model.continueListening.contains { $0.id == started }, "Continue emptied with the empty seed")
+        #expect(Set(model.recentlyAdded.map(\.id)).intersection(ids).count == 5, "Recently Added emptied with the empty seed")
+
+        // The other way: a list of four after five is whole and cleans the one that left.
+        provider.items = Array(five.dropFirst())
+        await model.loadLibrary()
+        await model.keySweep?.value
+        await model._testAwaitCacheWrite()
+        #expect(shown() == Set(ids.dropFirst()), "a list of four was not shown")
+        #expect(ListeningStore.backup(started) == nil, "a list without the book kept its stand")
+    }
 }
 #endif
