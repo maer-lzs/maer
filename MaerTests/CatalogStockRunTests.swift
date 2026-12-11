@@ -91,7 +91,7 @@ struct CatalogStockRunTests {
         let service = try Self.source("Sources/ViewModels/CatalogStockService.swift")
         #expect(service.contains("if let kept, !CatalogStockRules.needsRun(kept, isDump: archiveQuery == nil) {"))
         #expect(service.contains("guard let archiveQuery else { states[surface] = .ready(kept.entries.count) return }"))
-        #expect(service.components(separatedBy: "CatalogStockFetch.gutenbergStock(").count - 1 == 1,
+        #expect(service.components(separatedBy: "fetch.gutenbergStock(").count - 1 == 1,
                 "the dump is fetched in exactly one place, the whole fetch")
     }
 
@@ -150,7 +150,7 @@ struct CatalogStockRunTests {
         let service = try Self.source("Sources/ViewModels/CatalogStockService.swift")
         // One way since the dump stopped running daily: the whole fetch,
         // which the first run and the thirty-day run both take.
-        #expect(service.components(separatedBy: "CatalogStockFetch.gutenbergStock(partial: partial)").count - 1 == 1,
+        #expect(service.components(separatedBy: "fetch.gutenbergStock(partial: partial)").count - 1 == 1,
                 "the whole fetch continues what was reached")
         #expect(service.contains("Logger.library.notice(\"STOCK \\(surface, privacy: .public) run cancelled"),
                 "a cancelled run says so in the log")

@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import Synchronization
 @testable import Maer
 
 /// A failed update of a catalogue stock waits before it asks again: 15 min,
@@ -60,19 +61,6 @@ struct CatalogStockRetryTests {
         #expect(CatalogStockService.shownAfterFailure(keptCount: 3) == .ready(3))
     }
 
-    @Test("the gap sets the state a failure sets, and fetches nothing", .needsTheSources)
-    func theGapSetsTheState() throws {
-        let text = try service()
-        let ensure = try body(of: "    func ensureStock(surface: String, archiveQuery: String?) async {", in: text)
-        let gate = try #require(ensure.range(of: "if wait > 0 {"), "no gap in ensureStock")
-        let rest = ensure[gate.upperBound...]
-        let leave = try #require(rest.range(of: "return"), "the gap does not return")
-        let branch = rest[..<leave.lowerBound]
-        #expect(branch.contains("states[surface] = Self.shownAfterFailure(keptCount: kept(surface)?.stock.entries.count)"),
-                "the gap leaves the surface without a state")
-        #expect(!branch.contains("refresh(") && !branch.contains("firstFetch("), "the gap fetches")
-    }
-
     @Test("the gap outlasts a restart: written, read again, the same; an unreadable entry is no failure")
     func theGapOutlastsARestart() throws {
         let suite = "CatalogStockRetryTests-\(UUID().uuidString)"
@@ -98,26 +86,14 @@ struct CatalogStockRetryTests {
         return text[at.lowerBound...].prefix(length)
     }
 
-    @Test("every run asks the gap before it fetches", .needsTheSources)
-    func theServiceAsksBeforeItFetches() throws {
-        let text = try service()
-        // The top-up on cellular and the resumed popularity stand before the
-        // fetch, so the stretch read is longer than the default.
-        let ensure = try body(of: "    func ensureStock(surface: String, archiveQuery: String?) async {", in: text, length: 6_000)
-        let asks = try #require(ensure.range(of: "CatalogStockRetry.load(surface: surface)"), "ensureStock does not read the gap")
-        let fetch = try #require(ensure.range(of: "try await self.refresh(kept"))
-        #expect(asks.lowerBound < fetch.lowerBound, "the gap is read after the fetch")
-    }
-
     /// The case that asked without a gap: a kept stock. The branch for it
     /// returns early, so the failure must be noted before it.
-    @Test("a failed update with a kept stock is noted, and the line names the count and the next try", .needsTheSources)
+    @Test("the line of a failed update names the count and the next try", .needsTheSources)
     func aFailureWithAKeptStockIsNoted() throws {
         let text = try service()
         let report = try body(of: "    private func report(_ error: Error, surface: String) {", in: text, length: 2_400)
-        let keptBranch = try #require(report.range(of: "if let kept = store.load(surface: surface)"))
-        let beforeKept = report[..<keptBranch.lowerBound]
-        #expect(beforeKept.contains(".failed(at:"), "a failure with a kept stock is not noted")
+        // That the failure is noted, also with a kept stock, the witnesses
+        // over the seam below drive; a log line is read here.
         #expect(report.contains("failures=") && report.contains("next="), "the line names neither the count nor the next try")
     }
 
@@ -136,6 +112,83 @@ struct CatalogStockRetryTests {
         if let notes = report.range(of: ".failed(at:") { #expect(cancel.lowerBound < notes.lowerBound) }
         #expect(report.contains("states[surface] = .failed"), "a surface without a stock still fails with its sentence")
         #expect(report.contains("states[surface] = .ready(kept.entries.count)"), "a surface with a stock still shows it")
+    }
+
+    // MARK: - Driven over the seam
+
+    /// A network that fails every fetch and counts them.
+    final class FailingFetch: CatalogStockFetching {
+        private let count = Mutex(0)
+        var calls: Int { count.withLock { $0 } }
+        private func fail() throws -> Never {
+            count.withLock { $0 += 1 }
+            throw URLError(.cannotConnectToHost)
+        }
+        func transferMegabytes(surface: String) -> Int? { nil }
+        func archiveSlice(query: String, cursor: String?) async throws -> CatalogStockFetch.Slice { try fail() }
+        func archiveSince(query: String, watermark: String) async throws -> CatalogStockFetch.Slice { try fail() }
+        func gutenbergStock(partial: CatalogStockFetch.DumpPartial) async throws -> [CatalogStockEntry] { try fail() }
+        func gutenbergPopularityPage(_ page: Int) async throws -> (counts: [String: Int], hasMore: Bool) { try fail() }
+    }
+
+    /// The clock of the service, moved by the witness.
+    final class Clock { var now = Date(timeIntervalSince1970: 1_800_000_000) }
+
+    /// A service over the failing network, on Wi-Fi, with its own record
+    /// of the gap and its own surface; the stock file goes afterwards.
+    @MainActor
+    private func driven(keptStock: Bool,
+                        _ body: (CatalogStockService, FailingFetch, Clock, String, UserDefaults) async -> Void) async throws {
+        let surface = "seam-\(UUID().uuidString)"
+        let suite = "CatalogStockSeam-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: CatalogStockStore.fileURL(surface: surface))
+        }
+        if keptStock {
+            let entry = CatalogStockEntry(id: "a", title: "a", creator: nil, subjects: ["fiction"],
+                                          downloads: 1, licenseurl: nil, year: nil)
+            #expect(CatalogStockStore.shared.save(CatalogStock(surface: surface, takenAt: 1, entries: [entry])))
+        }
+        let fetch = FailingFetch()
+        let clock = Clock()
+        let service = CatalogStockService(fetch: fetch, onWiFi: { true }, retryDefaults: defaults, now: { clock.now })
+        await body(service, fetch, clock, surface, defaults)
+    }
+
+    @Test("with a kept stock a failed update shows the stock, notes the gap, and an occasion in the gap fetches nothing") @MainActor
+    func aKeptStockInTheGap() async throws {
+        try await driven(keptStock: true) { service, fetch, _, surface, defaults in
+            await service.ensureStock(surface: surface, archiveQuery: "collection:test")
+            #expect(fetch.calls == 1, "the precondition: the update was asked")
+            #expect(CatalogStockRetry.load(surface: surface, defaults: defaults).failures == 1, "the failure with a kept stock is not noted")
+            #expect(service.state(surface) == .ready(1), "a failed update hides the kept stock")
+            await service.ensureStock(surface: surface, archiveQuery: "collection:test")
+            #expect(fetch.calls == 1, "an occasion in the gap fetched")
+            #expect(service.state(surface) == .ready(1), "the gap leaves the surface without the kept stock")
+        }
+    }
+
+    @Test("without a stock a failed first fetch says it, and an occasion in the gap fetches nothing") @MainActor
+    func noStockInTheGap() async throws {
+        try await driven(keptStock: false) { service, fetch, _, surface, _ in
+            await service.ensureStock(surface: surface, archiveQuery: "collection:test")
+            #expect(service.state(surface) == .failed)
+            await service.ensureStock(surface: surface, archiveQuery: "collection:test")
+            #expect(fetch.calls == 1, "an occasion in the gap fetched")
+            #expect(service.state(surface) == .failed, "the gap leaves the surface without the sentence")
+        }
+    }
+
+    @Test("after the gap the next occasion asks once") @MainActor
+    func afterTheGapItAsksOnce() async throws {
+        try await driven(keptStock: true) { service, fetch, clock, surface, _ in
+            await service.ensureStock(surface: surface, archiveQuery: "collection:test")
+            clock.now = clock.now.addingTimeInterval(CatalogStockRetry.gap(afterFailures: 1) + 1)
+            await service.ensureStock(surface: surface, archiveQuery: "collection:test")
+            #expect(fetch.calls == 2, "after the gap: \(fetch.calls) fetches")
+        }
     }
 }
 #endif
