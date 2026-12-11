@@ -311,6 +311,8 @@ final class MaerPlaylists: ObservableObject {
         case notQueueable
         /// A routine holds one rule per show (`RoutineRule.clashes`).
         case showHasRule
+        /// The list is gone, deleted here or on another device meanwhile.
+        case listGone
     }
 
     /// `knownTitle` comes from the SURFACE that added the entry. It had
