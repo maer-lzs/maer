@@ -46,10 +46,12 @@ struct SilentErrorPathTests {
 
     @Test("each named try? says what failed or carries its reason", .needsTheSources)
     func theNamedTriesSpeak() throws {
-        for (file, count) in Self.after.sorted(by: { $0.key < $1.key }) {
-            let found = HTTPDoorFenceTests.unreasonedTryLines(in: try source(file))
-            #expect(found == count, "\(file): \(found) try? without a word or a reason, \(count) stay")
+        var found: [String: Int] = [:]
+        for file in Self.after.keys {
+            found[file] = HTTPDoorFenceTests.unreasonedTryLines(in: try source(file))
         }
+        let drift = found.filter { Self.after[$0.key] != $0.value }.sorted { $0.key < $1.key }
+        #expect(found == Self.after, "try? without a word or a reason, against the count that stays: \(drift)")
     }
 
     /// The stretch of `text` from `start` to the first `end` after it.
