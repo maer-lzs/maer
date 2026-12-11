@@ -766,10 +766,19 @@ nonisolated struct PodcastQueueSnapshot: Codable {
 
     func save() {
         guard let url = Self.url else { return }
+        // The step that failed, in fixed words: the widget has no FailureReason,
+        // and the stock of free descriptions holds only the two lines above.
+        let data: Data
         do {
-            try JSONEncoder().encode(self).write(to: url, options: .atomic)
+            data = try JSONEncoder().encode(self)
         } catch {
-            WidgetLog.logger.error("WIDGET queue snapshot not saved: \(String(describing: type(of: error)), privacy: .public)")
+            WidgetLog.logger.error("WIDGET queue snapshot not saved: it does not encode")
+            return
+        }
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            WidgetLog.logger.error("WIDGET queue snapshot not saved: the file does not write")
         }
     }
 }
