@@ -1619,7 +1619,8 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// server, short enough that a family never waits for long.
     nonisolated static let idFormWaitLimit: Double = 120
 
-    /// The key of the server set up here (host and path), or nil without one
+    /// The key of the server set up here (host, a port that is not its
+    /// scheme's default, and path: `SubsonicClient.serverKey`), or nil without one
     /// the client could take.
     nonisolated static var configuredServerKey: String? {
         storedServerAddress.map(SubsonicClient.serverKey(for:))

@@ -13,7 +13,7 @@ import OSLog
 struct JellyfinSourceView: View {
     @State private var serverURL = AppStorageKeys.jellyfinServerURLValue
     @State private var username = AppStorageKeys.jellyfinUsernameValue
-    @State private var password = Self.storedPassword()
+    @State private var password = Self.secret.field
     @State private var enabled = AppStorageKeys.jellyfinEnabledValue
 
     @State private var isTesting = false
@@ -154,7 +154,7 @@ struct JellyfinSourceView: View {
             }
             if serverURL.isEmpty { serverURL = AppStorageKeys.jellyfinServerURLValue }
             if username.isEmpty { username = AppStorageKeys.jellyfinUsernameValue }
-            if password.isEmpty { password = Self.storedPassword() }
+            if password.isEmpty { password = Self.secret.field }
             sayNotStored()
         }
         .cleartextSignInQuestion(isPresented: $askingCleartext, address: serverURL) {
@@ -197,11 +197,8 @@ struct JellyfinSourceView: View {
         }
     }
 
-    /// The stored password into the field the person edits: a secure field
-    /// edits a string. The one place the view takes the secret out.
-    private static func storedPassword() -> String {
-        AppStorageKeys.jellyfinStoredPassword?.reveal() ?? ""
-    }
+    /// The secret of this form and the keychain's word on it (`FormSecret`).
+    private static let secret = FormSecret.jellyfin
 
     static let draftService = "jellyfin"
 
@@ -325,8 +322,7 @@ struct JellyfinSourceView: View {
     /// said it, and then a button does not go on to the server.
     @discardableResult
     private func sayNotStored() -> Bool {
-        let keys = [KeychainKey.jellyfinPassword, KeychainKey.jellyfinToken]
-        guard let sentence = KeychainStore.notStoredSentence(forKeys: keys) else { return false }
+        guard let sentence = Self.secret.notStoredSentence else { return false }
         setStatus(sentence, isError: true)
         return true
     }

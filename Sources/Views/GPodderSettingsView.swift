@@ -12,7 +12,7 @@ import SwiftUI
 struct GPodderSettingsView: View {
     @State private var serverURL = AppStorageKeys.gpodderServerURLValue
     @State private var username = AppStorageKeys.gpodderUsernameValue
-    @State private var password = Self.storedPassword()
+    @State private var password = Self.secret.field
     @State private var enabled = AppStorageKeys.gpodderEnabledValue
     /// The switch as the page last read or wrote it: leaving writes it only
     /// when it changed on the page.
@@ -191,7 +191,7 @@ struct GPodderSettingsView: View {
             }
             if serverURL.isEmpty { serverURL = AppStorageKeys.gpodderServerURLValue }
             if username.isEmpty { username = AppStorageKeys.gpodderUsernameValue }
-            if password.isEmpty { password = Self.storedPassword() }
+            if password.isEmpty { password = Self.secret.field }
             sayNotStored()
         }
         .cleartextSignInQuestion(isPresented: $askingCleartext, address: serverURL) {
@@ -239,11 +239,8 @@ struct GPodderSettingsView: View {
         }
     }
 
-    /// The stored password into the field the person edits: a secure field
-    /// edits a string. The one place the view takes the secret out.
-    private static func storedPassword() -> String {
-        AppStorageKeys.gpodderStoredPassword?.reveal() ?? ""
-    }
+    /// The secret of this form and the keychain's word on it (`FormSecret`).
+    private static let secret = FormSecret.gpodder
 
     /// Continuing with this account, its question hung on the button as
     /// the question of disconnecting is: on the form, iOS showed it at the
@@ -372,7 +369,7 @@ struct GPodderSettingsView: View {
     /// button does not go on to the server with no password.
     @discardableResult
     private func sayNotStored() -> Bool {
-        guard let sentence = KeychainStore.notStoredSentence(forKeys: [KeychainKey.gpodderPassword]) else { return false }
+        guard let sentence = Self.secret.notStoredSentence else { return false }
         setStatus(sentence, isError: true)
         return true
     }

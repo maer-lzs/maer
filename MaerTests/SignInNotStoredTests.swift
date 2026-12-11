@@ -140,13 +140,15 @@ struct SignInNotStoredTests {
 
     @Test("the forms say the sentence after a save and when they open; the page of Mär Sync too", .needsTheSources)
     func theFormsSayIt() throws {
-        for (file, setter) in [("Sources/Views/GPodderSettingsView.swift", "AppStorageKeys.setGpodderPassword(password)"),
-                               ("Sources/Views/SubsonicSourceView.swift", "AppStorageKeys.setSubsonicPassword(password)"),
-                               ("Sources/Views/JellyfinSourceView.swift", "AppStorageKeys.setJellyfinPassword(password)"),
-                               ("Sources/Views/PodcastSourceView.swift", "PinchflatClient.setServer(url:")] {
+        // The three forms ask the sentence of their FormSecret, Pinchflat
+        // of the keychain with its keys.
+        for (file, setter, asks) in [("Sources/Views/GPodderSettingsView.swift", "AppStorageKeys.setGpodderPassword(password)", "Self.secret.notStoredSentence"),
+                                     ("Sources/Views/SubsonicSourceView.swift", "AppStorageKeys.setSubsonicPassword(password)", "Self.secret.notStoredSentence"),
+                                     ("Sources/Views/JellyfinSourceView.swift", "AppStorageKeys.setJellyfinPassword(password)", "Self.secret.notStoredSentence"),
+                                     ("Sources/Views/PodcastSourceView.swift", "PinchflatClient.setServer(url:", "KeychainStore.notStoredSentence(forKeys:")] {
             let text = try SourceTree.text(SourceTree.root.appendingPathComponent(file))
             #expect(text.contains("if !\(setter)") || text.contains("= \(setter)"), "\(file) discards its save")
-            #expect(text.contains("KeychainStore.notStoredSentence(forKeys:"), "\(file) does not say the sentence")
+            #expect(text.contains(asks), "\(file) does not say the sentence")
         }
         let page = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/MaerSyncSettingsView.swift"))
         #expect(page.contains("if !MaerSyncSignIn.store(access, owner: account)"), "the page says Signed in for a token not kept")
