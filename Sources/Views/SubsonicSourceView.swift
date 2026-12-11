@@ -12,7 +12,7 @@ import SwiftUI
 struct SubsonicSourceView: View {
     @State private var serverURL = AppStorageKeys.subsonicServerURLValue
     @State private var username = AppStorageKeys.subsonicUsernameValue
-    @State private var password = Self.storedPassword()
+    @State private var password = Self.secret.field
     @State private var enabled = AppStorageKeys.subsonicEnabledValue
     /// The switch as the page read it: only a change on the page is written.
     @State private var enabledAtOpen = AppStorageKeys.subsonicEnabledValue
@@ -229,7 +229,7 @@ struct SubsonicSourceView: View {
             }
             if serverURL.isEmpty { serverURL = AppStorageKeys.subsonicServerURLValue }
             if username.isEmpty { username = AppStorageKeys.subsonicUsernameValue }
-            if password.isEmpty { password = Self.storedPassword() }
+            if password.isEmpty { password = Self.secret.field }
             if apiKey.isEmpty {
                 apiKey = Self.storedApiKey()
                 apiKeyAtOpen = apiKey
@@ -279,11 +279,8 @@ struct SubsonicSourceView: View {
         }
     }
 
-    /// The stored password into the field the person edits: a secure field
-    /// edits a string. The one place the view takes the secret out.
-    private static func storedPassword() -> String {
-        AppStorageKeys.subsonicStoredPassword?.reveal() ?? ""
-    }
+    /// The secret of this form and the keychain's word on it (`FormSecret`).
+    private static let secret = FormSecret.subsonic
 
     /// The key a typed address keeps its sign-in under, by the client's rule.
     private static func signInServer(_ address: String) -> String? {
@@ -521,7 +518,7 @@ struct SubsonicSourceView: View {
     /// button does not go on to the server with no password.
     @discardableResult
     private func sayNotStored() -> Bool {
-        guard let sentence = KeychainStore.notStoredSentence(forKeys: [KeychainKey.subsonicPassword]) else { return false }
+        guard let sentence = Self.secret.notStoredSentence else { return false }
         setStatus(sentence, isError: true)
         return true
     }

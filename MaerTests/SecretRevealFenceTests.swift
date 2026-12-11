@@ -115,13 +115,12 @@ struct SecretRevealFenceTests {
         "DeviceLinkCodeStore.swift": (1, "the code of the device link, checked and handed on"),
         "FeedAuthBlock.swift": (2, "the password of a private feed into the sealed block and into its keychain line"),
         "FeedKeyStore.swift": (1, "the key of the feed block, decoded from base64"),
+        "FormSecret.swift": (1, "the stored password of the forms of Subsonic, Jellyfin and gPodder into the field the person edits"),
         "GPodderClient.swift": (1, "the gpodder password in the Basic header of every request"),
-        "GPodderSettingsView.swift": (1, "the stored gpodder password into the field the person edits"),
         "JellyfinClient.swift": (4, "the Jellyfin token in the header and in the media addresses, the password in the sign-in body, the Quick Connect secret in its request"),
         "JellyfinProvider.swift": (1, "the Jellyfin token into the keychain after a sign-in"),
         "PodcastDirectory.swift": (1, "the PodcastIndex secret into the SHA1 signature of a request; only the hash travels"),
         "PodcastSourceView.swift": (1, "the stored PodcastIndex secret into the field the person edits"),
-        "JellyfinSourceView.swift": (1, "the stored Jellyfin password into the field the person edits"),
         "MaerSyncClient.swift": (2, "the Mär Sync token in its Bearer header, and the body of the sign-in and of a password change"),
         "MaerSyncSignIn.swift": (1, "the Mär Sync token into the keychain after a sign-in"),
         "OutwardServerTag.swift": (1, "the salt of the outward ids, decoded from base64"),
@@ -130,7 +129,7 @@ struct SecretRevealFenceTests {
         "ServiceKeyPin.swift": (1, "the pinned key of the service"),
         "SubsonicApiKeyMove.swift": (2, "the step of the update reads the password field and the key field once, to move the key between them"),
         "SubsonicClient.swift": (1, "the Subsonic secrets: the password into the token, or the key of every request"),
-        "SubsonicSourceView.swift": (2, "the stored Subsonic password and the stored API key into the fields the person edits"),
+        "SubsonicSourceView.swift": (1, "the stored Subsonic API key into the field the person edits"),
         "SyncHistoryStore.swift": (1, "the id of the device in the sync history"),
     ]
 

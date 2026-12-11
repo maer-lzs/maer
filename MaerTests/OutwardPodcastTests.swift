@@ -97,7 +97,8 @@ struct OutwardPodcastTests {
     func noEntityWithoutTheOutwardRule() throws {
         let text = try FetchAnswerTests.squeezedSource("Sources/AppShortcuts.swift")
         for needle in ["var outwardId: String { OutwardEpisodeId.of(itemId) }",
-                       "showTitle: OutwardShowTitle.of(title: show.title, feedURL: show.feedURL)",
+                       "let showTitle = OutwardShowTitle.of(title: show.title, feedURL: show.feedURL)",
+                       "showTitle: showTitle,",
                        "PodcastShowEntity(id: $0.id, title: OutwardShowTitle.of(title: $0.title, feedURL: $0.feedURL))",
                        "id = offer.outwardId",
                        "case .episode(let episode): .episode(episode.id)",

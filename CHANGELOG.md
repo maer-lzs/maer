@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A Subsonic API key the keychain did not keep now says so.** The
+Subsonic form says „The sign-in could not be stored in the keychain.“
+with the keychain's code also when the API key was refused, not only the
+password; before, a refused key was silent.
+
 **Signing out of iCloud stops a sync that is still loading.** When you
 sign out or switch the iCloud account while Mär is reading changes
 from iCloud, it now stops after the page it is waiting for and does

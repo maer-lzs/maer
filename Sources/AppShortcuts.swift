@@ -358,12 +358,14 @@ nonisolated struct EpisodeOffer: Equatable, Sendable {
     /// The episodes of `shows` that are on offer, newest first per show.
     static func episodes(from shows: [PodcastShow]) -> [EpisodeOffer] {
         shows.flatMap { show in
-            show.episodes
+            // The title belongs to the show: worked out once for its episodes.
+            let showTitle = OutwardShowTitle.of(title: show.title, feedURL: show.feedURL)
+            return show.episodes
                 .filter(isOffered)
                 .sorted { $0.pubDate > $1.pubDate }
                 .map { episode in
                     EpisodeOffer(itemId: episode.guid, title: episode.title, showId: show.id,
-                                 showTitle: OutwardShowTitle.of(title: show.title, feedURL: show.feedURL),
+                                 showTitle: showTitle,
                                  released: episode.pubDate > 0 ? Date(timeIntervalSince1970: episode.pubDate / 1000) : nil,
                                  duration: episode.duration > 0 ? episode.duration : nil)
                 }
