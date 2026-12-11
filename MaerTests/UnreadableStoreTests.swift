@@ -132,7 +132,7 @@ struct UnreadableStoreTests {
     /// empty value, per file; the stock is the count. Each one either has
     /// its write behind `CorruptStore.setAsideUnreadable` (`guardedWriters`) or
     /// stands for a reason:
-    /// * `Artwork+Memo.swift`, `ResolutionCacheStore.swift` (2): caches,
+    /// * `Artwork+Memo.swift`, `ResolutionCacheStore.swift` (1): caches,
     ///   rebuilt from the network.
     /// * `StandCarrier.swift` (1, `StandMirrorStore`: the list of removals)
     ///   and `CarrierRows.swift` (1, the blobs of the mirrors, read once at
