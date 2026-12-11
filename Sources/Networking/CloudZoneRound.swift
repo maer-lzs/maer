@@ -172,4 +172,10 @@ nonisolated enum CloudZoneImage {
         for key in pending { out[key] = held[key] }
         return out
     }
+
+    /// Red stub: the pull alone, what waits is not laid over it yet.
+    static func rebuilt<Value>(whole: [String: Value], queued: [String: Value],
+                               removed: Set<String>) -> [String: Value] {
+        whole
+    }
 }

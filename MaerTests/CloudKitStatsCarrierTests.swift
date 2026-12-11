@@ -254,5 +254,24 @@ struct CloudKitStatsCarrierTests {
         #expect(carrier.pots()["dev-gone"] == nil, "a deleted record stayed in the image for good")
         #expect(carrier.pots()["dev-stays"] == stayingPot)
     }
+
+    // MARK: - What waits outlasts a pull from the start
+
+    @Test("a queued own record stays new in the image after a pull from the start")
+    func aQueuedValueStaysNewAfterAPullFromTheStart() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let (carrier, _) = carrier(zone: zone, defaults: defaults)
+        let older = ListeningStatsData(secondsPerDay: ["2026-09-08": 30], secondsPerItem: ["radio:c": 3])
+        zone.foreignWrite(CloudStatsRecord(deviceId: "dev-a", payload: try MaerSyncStatsWire.encode(older), t: 1))
+        await carrier.refresh(by: "start")
+        zone.refuseEveryModify = .transport("refused")
+        carrier.publish(pot, deviceId: "dev-a", by: "witness")
+        await carrier.refresh(by: "settle")
+        zone.expireTokenOnce = true
+        await carrier.refresh(by: "tick")
+        #expect(carrier.pots()["dev-a"] == pot, "the image showed the old value of the queued record")
+    }
 }
 #endif
