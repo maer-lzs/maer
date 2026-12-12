@@ -77,9 +77,11 @@ struct SignOutQueuedWriteTests {
             FakeTransport.key(MaerSyncSession.standsKind, "")]).body)["rss:a:1"] != nil,
                 "the precondition: the write landed in A's pot")
 
-        await rig.session.refresh(by: "witness")
-        await settle { rig.session.refreshSettled }
+        // B writes before any fetch of B: a version taken on the way would
+        // be the one it sends. A fetch would replace it and hide it.
+        await settle { false }
         rig.session.enqueue(upserts: ["rss:b:1": [5, 9_000]], removing: [], by: "witness")
+        await settle { (try? rig.transport.stands()["rss:b:1"]) != nil }
         await rig.session.refresh(by: "witness")
         await settle { rig.session.refreshSettled }
         #expect(rig.session.stands["rss:a:1"] == nil, "A's stand stands in B's mirror")
