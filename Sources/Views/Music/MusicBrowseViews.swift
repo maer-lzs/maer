@@ -336,18 +336,27 @@ struct MusicPlaylistsView: View {
     @Environment(\.itemRouter) private var router
     let playlists: [MusicPlaylist]
     @ObservedObject var playerCoordinator: PlayerCoordinator
+    /// The Mär lists of the music place: a list made or deleted elsewhere
+    /// shows here at once.
+    @ObservedObject private var maerPlaylists = MaerPlaylists.shared
 
     var body: some View {
-        List(playlists) { playlist in
-            NavigationLink(value: MusicRoute.album(playlistLibraryItem(playlist))) {
+        // The server's lists and the Mär lists of the music place in one
+        // list, as the row on the music page shows them and the tile counts
+        // them; a Mär list carries its capsule, a server list its server's
+        // name while two music servers are active.
+        List(SharedRows.musicPlaylists(server: playlists, router: router)) { source in
+            NavigationLink(value: source.detailRoute) {
                 HStack {
-                    Text(playlist.name ?? String(localized: "Playlist"))
-                    if let source = router.sourceLabel(playlist.itemId) {
-                        OriginCapsule(compact: true, text: source, systemImage: nil)
+                    Text(source.title)
+                    if let capsule = source.placeCapsule {
+                        OriginCapsule(compact: true, text: capsule, systemImage: nil)
                     }
                     Spacer()
-                    if let count = playlist.songCount {
-                        Text("\(count)").foregroundStyle(.secondary)
+                    // A count the server did not state stays away instead
+                    // of reading as an empty list.
+                    if source.songCount > 0 {
+                        Text("\(source.songCount)").foregroundStyle(.secondary)
                     }
                 }
             }
