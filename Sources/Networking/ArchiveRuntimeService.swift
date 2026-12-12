@@ -15,8 +15,7 @@ import OSLog
 /// from that very search). The LibriVox API has no lookup by
 /// `url_iarchive`, so matching would mean guessing via author/title.
 /// Accuracy checked against LibriVox's own `totaltimesecs`: 15731 s vs.
-/// 15733 s on a 4:22 h book. One roundtrip per gap, lazily, cached. The
-/// `FeedArtworkService` pattern, sharing its cache mechanism.
+/// 15733 s on a 4:22 h book. One roundtrip per gap, lazily, cached.
 ///
 /// An answer is kept for good, the "none" included: an item's files do
 /// not change, and a tile asked again every week is a request the service

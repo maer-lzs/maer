@@ -34,8 +34,8 @@ nonisolated enum PocketCastsAPI {
         var playingStatus: Int
         var playedUpTo: Double
         var duration: Double?
-        /// Pocket Casts' archive: the episode was put away. Decided: an
-        /// archived episode counts as finished, heard or not.
+        /// Pocket Casts' archive: the episode was put away. An archived
+        /// episode counts as finished, heard or not.
         var isDeleted: Bool = false
 
         var finished: Bool { isDeleted || playingStatus == statusCompleted }

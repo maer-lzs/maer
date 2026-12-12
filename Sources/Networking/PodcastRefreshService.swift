@@ -125,9 +125,9 @@ enum PodcastRefreshService {
         return Seen(newest: newest, guids: Set(fields["guids"] as? [String] ?? []))
     }
 
-    /// Detect new episodes against the last-seen state (per feed) and. If
-    /// enabled & allowed. Notify. First contact only sets the baseline (no spam
-    /// about already-present episodes).
+    /// Detects new episodes against the last-seen state per feed and, when
+    /// notifications are on and allowed, notifies. First contact only sets
+    /// the baseline (no notice about episodes already there).
     private static func notifyNewEpisodes(_ shows: [PodcastShow]) async {
         var lastSeen = (AppStorageKeys.dictionary(lastSeenKey) as? [String: Any]) ?? [:]
         let globalOn = AppStorageKeys.podcastNewEpisodeNotificationsEnabled

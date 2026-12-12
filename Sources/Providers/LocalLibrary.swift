@@ -132,10 +132,9 @@ final class LocalLibrary: ObservableObject {
 
     // MARK: - Import
 
-    /// Copies selected audio files into the container and creates ONE entry
-    /// (several files = one multi-file audiobook, alphabetically sorted).
-    /// Metadata comes from the first file.
-    /// Copies the chosen audio files into one new entry. Returns how many of
+    /// Copies the chosen audio files into the container as ONE new entry
+    /// (several files = one multi-file audiobook, alphabetically sorted);
+    /// metadata comes from the first file. Returns how many of
     /// them could NOT be taken over, so the page can say so; each failure
     /// also leaves a log line with its reason and the file's extension, never
     /// its name (a file name can be private).

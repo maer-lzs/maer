@@ -7,7 +7,7 @@ import Foundation
 import Combine
 import OSLog
 
-/// X²·3: the public-broadcast row loads LIVE. The positive-list rule
+/// The public-broadcast row loads LIVE. The positive-list rule
 /// (`OERRCuration`) applied to the Apple directory via the existing search
 /// client, one query per active language in its broadcasters' storefronts.
 /// The hand-curated `HoerspielCuration` OERR entries are the SEED and the

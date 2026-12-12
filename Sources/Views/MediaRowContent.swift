@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-/// Shared layout for a media list row. Used by podcast episode rows and the
-/// downloaded-audiobook rows so both surfaces read identically:
+/// Shared layout for a media list row, used by the rows of episodes,
+/// downloaded audiobooks, the queue, search and radio, so they read alike:
 /// a 64pt cover with optional offline/downloaded badges, and a text column
 /// (eyebrow · title · optional progress bar · meta line). The trailing control
 /// cluster stays at each call site (its actions differ per medium).

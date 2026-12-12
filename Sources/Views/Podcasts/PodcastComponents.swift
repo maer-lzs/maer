@@ -136,7 +136,7 @@ struct PodcastFeaturedCard: View {
     /// the continue row its own page (`CatalogFacts.page`).
     @ViewBuilder
     private var infoPill: some View {
-        // Shared anatomy (5219a7). One Details pill for every card family.
+        // One Details pill for every card family, in the shared anatomy.
         if let page = catalogFacts.page(of: item.id) {
             CardDetailPill(value: page)
         } else {
@@ -264,11 +264,9 @@ struct ShowTile: View {
 /// (info / download / play) are always separate and work in every mode.
 enum PodcastRowTap { case play, detail, none }
 
-/// Rich episode row: cover, show + title, date/remaining time, progress, and a
-/// trailing cluster of consistent gray controls (info · download · play/pause).
 /// The origin capsule. A GENERIC video SF symbol plus the platform name as
 /// a descriptive provenance line, never a trademark glyph. The word is the
-/// carrier; the symbol is Beiwerk with a fallback ladder (film → tv →
+/// carrier; the symbol is an addition with a fallback ladder (film → tv →
 /// word-only). Carried by `PodcastShow.origin` only,
 /// never a URL heuristic. Placed on surfaces OUTSIDE the group row (latest
 /// episodes, downloads, search, show page). Inside the group the heading
@@ -325,6 +323,8 @@ struct PodcastEpisodeFacts: Equatable {
     }
 }
 
+/// Rich episode row: cover, show + title, date/remaining time, progress, and a
+/// trailing cluster of consistent gray controls (info · download · play/pause).
 struct PodcastEpisodeRow: View {
     @Environment(\.itemRouter) private var router
     let item: LibraryItem
@@ -756,7 +756,7 @@ struct PodcastSubscribeButton: View {
 struct RecommendationTile: View {
     let result: PodcastSearchResult
     var subtitle: String? = nil
-    /// X²·1: the CC capsule of a curated independent feed. Only where the
+    /// The CC capsule of a curated independent feed. Only where the
     /// FEED states the licence (rides MediaTile's badge mechanics).
     var badgeText: String? = nil
     /// nil = the tile FILLS its containerRelativeFrame slot

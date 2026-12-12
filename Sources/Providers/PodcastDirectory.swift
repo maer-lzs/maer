@@ -124,7 +124,7 @@ struct ITunesDirectory: PodcastDirectory {
         try await search(term, country: nil)
     }
 
-    /// X²·3: the OERR live rule searches per broadcaster STOREFRONT. An
+    /// The OERR live rule searches per broadcaster STOREFRONT. An
     /// explicit country overrides the suggestion-language default.
     func search(_ term: String, country: String?) async throws -> [PodcastSearchResult] {
         // The no-request gate sits AT the URL builders, not only at

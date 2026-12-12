@@ -351,11 +351,9 @@ final class MaerPlaylists: ObservableObject {
     }
 
     /// A title is only worth persisting when it NAMES the entry: never the
-    /// raw id, never the unknown-placeholder. A placeholder written into
-    /// SYNCED data would poison every device's rows (the fence the old
-    /// comment asked for, now one testable place).
-    /// A title is only worth persisting when it NAMES the entry. The rule
-    /// lives at the seam (`SyncCarried.usableTitle`); this is its name here.
+    /// raw id, never the unknown placeholder, which written into synced
+    /// data would stand on every device. The rule lives at the seam
+    /// (`SyncCarried.usableTitle`); this is its name here.
     static func usableTitle(_ candidate: String?, for itemId: String) -> String? {
         SyncCarried.usableTitle(candidate, for: itemId)
     }

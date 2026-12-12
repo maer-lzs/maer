@@ -265,7 +265,7 @@ final class CarrierRows<Value: Codable & Equatable & Sendable> {
     }
 
     /// Hands the defaults to the clearing off the main thread. `@unchecked Sendable`
-    /// (Rule 5 exception) unchecked because `UserDefaults` is a reference type the SDK
+    /// is unchecked because `UserDefaults` is a reference type the SDK
     /// does not mark Sendable, but Apple documents it as safe to use from any
     /// thread, and the clearing only removes and sets keys.
     private nonisolated struct DefaultsHandoff: @unchecked Sendable { let defaults: UserDefaults }

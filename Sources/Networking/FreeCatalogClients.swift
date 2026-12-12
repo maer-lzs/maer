@@ -706,7 +706,7 @@ nonisolated enum CatalogShelfSource {
                 of: Result<(books: [GutenbergClient.Book], total: Int?), Error>.self) { group in
                 for topic in topics {
                     group.addTask {
-                        // Shelves show EVERY language (decided): no path may
+                        // Shelves show EVERY language: no path may
                         // empty for language reasons what the stock path
                         // shows. The languages parameter stays out here.
                         do {
@@ -741,7 +741,7 @@ nonisolated enum CatalogShelfSource {
             for hit in hits where !hit.books.isEmpty {
                 for book in hit.books where seen.insert(book.id).inserted { books.append(book) }
             }
-            // Every shelf carries a number now (decided): the honest one
+            // Every shelf carries a number: the honest one
             // is the STOCK's matching count, available for any topic
             // count since the one normalisation. Without a kept stock the
             // old rule holds (exactly ONE topic, else no number: a sum

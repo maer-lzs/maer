@@ -122,7 +122,8 @@ final class PodcastRecommendationsStore: ObservableObject {
         round += 1
     }
 
-    /// Only load if empty or older than 6 h. Best effort (error → silent).
+    /// Only load if empty or older than 6 h. Best effort: a failed search
+    /// leaves the rows as they were.
     func refreshIfNeeded() async {
         guard !isLoading else { return }
         if !results.isEmpty, let at = loadedAt, Date().timeIntervalSince(at) < 6 * 3600 { return }

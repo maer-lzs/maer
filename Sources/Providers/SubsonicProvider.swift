@@ -77,8 +77,8 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             .keys.sorted().joined(separator: "+")
     }
     /// Password login + own search; content is streamed from a server and can be
-    /// downloaded for offline. No server-side progress sync (music needs none;
-    /// "played" is handled via scrobble at the track level).
+    /// downloaded for offline. Marks stay with the server: "played" is a
+    /// scrobble per track, the position of a playlist or album a bookmark.
     var keepsMarksOnDevice: Bool { false }
     var capabilities: ProviderCapabilities { [.passwordLogin, .remoteSearch, .downloadable] }
     var streamAuthHeaders: [String: String] { [:] }
@@ -1322,10 +1322,10 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
 
     // MARK: - Progress (scrobble + playlist continue-listening via bookmarks)
 
-    /// Package 3: continue-listening for PLAYLISTS. Server bookmarks are the
-    /// source of truth (cross-device); on any failure/empty we fall back to the
-    /// local per-second position backups. Albums are intentionally out of scope
-    /// (the architecture works for them identically. Same `sub:` mechanics).
+    /// Continue-listening for PLAYLISTS. Server bookmarks are the source of
+    /// truth (cross-device); on any failure or none, the local per-second
+    /// position backups answer. Albums write bookmarks too
+    /// (`updateProgress`), this read answers playlists only.
     func fetchAllProgress() async throws -> [String: BookProgress] {
         #if DEBUG
         // The mixed-continue journey needs a seeded music entry.

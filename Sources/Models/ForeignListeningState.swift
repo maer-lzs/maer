@@ -85,7 +85,7 @@ nonisolated struct ForeignLibrary: Sendable, Equatable {
 /// The conflict rule between a foreign state and what this device knows,
 /// the same for every source.
 ///
-/// Three stages, decided:
+/// Three stages:
 /// (a) both sides carry a real moment: the NEWER wins, whatever its
 ///     position;
 /// (b) the source carries no moment: it may only FILL where nothing is

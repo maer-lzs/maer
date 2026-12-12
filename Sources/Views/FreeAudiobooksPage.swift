@@ -31,7 +31,7 @@ nonisolated enum FreeAudiobooksRoute: Hashable {
     /// read from the item's own collections (`ArchiveItemForm`). Tap stays
     /// NACHSCHLAGEN; the page replaces the detail sheet for this class only.
     case series(itemId: String)
-    /// X²·3: the OERR sub-page. One tile row per COUNTRY (empty countries
+    /// The OERR sub-page. One tile row per COUNTRY (empty countries
     /// do not appear).
     case oerrCountries
     /// The ONE book detail page for a catalog title. Carries the id only:
@@ -65,7 +65,7 @@ struct FreeAudiobooksPage: View {
     /// its core. Embedded, the host provides scroll and title, and there is
     /// exactly ONE version of the sections (parameterised, not copied).
     var embedded = false
-    /// X²·3: re-render when the live OERR entries land (calm-gated).
+    /// Re-render when the live OERR entries land (calm-gated).
     @ObservedObject private var oerrStore = OERRLiveStore.shared
     @Environment(\.pushFreeAudiobooksRoute) private var pushFreeAudiobooksRoute
     @Environment(\.catalogFacts) private var catalogFacts
@@ -92,7 +92,7 @@ struct FreeAudiobooksPage: View {
     @State private var chartResults: [PodcastSearchResult] = []
     @State private var chartsLoading = false
     @State private var chartsFailed = false
-    /// X²·5: the second chart row. Apple's book category (genre 1482;
+    /// The second chart row. Apple's book category (genre 1482;
     /// readings and literature adaptations live there). Loads once, not
     /// chip-driven.
 
@@ -203,7 +203,7 @@ struct FreeAudiobooksPage: View {
         if !feeds.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 if source == .oerr {
-                    // X²·3: the rule-curated row grows past the preview. The
+                    // The rule-curated row grows past the preview. The
                     // counted chevron opens the BY-COUNTRY sub-page.
                     RowHeading(title: "", verbatimTitle: source.title,
                                total: feeds.count,
@@ -222,7 +222,7 @@ struct FreeAudiobooksPage: View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(feeds) { entry in
-                    // X²·1: form meta line + CC capsule only where the feed
+                    // Form meta line + CC capsule only where the feed
                     // states it.
                     RecommendationTile(result: PodcastSearchResult(
                         title: entry.title, author: entry.author,
@@ -411,7 +411,7 @@ struct FreeAudiobooksPage: View {
     }
 }
 
-/// X²·3: the public-broadcast sub-page, one tile row per COUNTRY (the
+/// The public-broadcast sub-page, one tile row per COUNTRY (the
 /// scaffolding blueprint with the country as the axis; empty countries do
 /// not appear. DIE REGEL). Entries come from the same live store the
 /// preview row reads.

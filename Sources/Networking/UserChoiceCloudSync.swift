@@ -519,7 +519,7 @@ final class UserChoiceCloudSync {
     /// The choices of the new owner replace the ones here, without a note:
     /// every key of the family leaves, the rest of the owner is written (none:
     /// every choice at its default). The address of the sync service just
-    /// signed in stays known (plan `e9d802f5`), no other of the holder's.
+    /// signed in stays known, no other of the holder's.
     private func replaceChoices(with incoming: Resting?) throws {
         let service = serviceAddress()
         var restored: [(String, Any)] = []

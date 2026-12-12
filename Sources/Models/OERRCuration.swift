@@ -5,7 +5,7 @@
 
 import Foundation
 
-/// X²·3: the public-broadcast RULE curation. A POSITIVE list of
+/// The public-broadcast RULE curation. A POSITIVE list of
 /// broadcasters as data (the only list form; the criterion is neutral:
 /// editorially independent public-service broadcasters with open full feeds;
 /// curated list). Applied LIVE to the Apple directory (search + charts via

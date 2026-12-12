@@ -74,16 +74,11 @@ struct CatalogMixTile: View {
 }
 
 extension CatalogMix {
-    /// The ONE computation of the mixed audiobooks-&-radio-plays row, shared
-    /// by the podcast tab and Start: curated radio-play feeds (static,
-    /// instant) + the catalog title rows from the
-    /// calm-gated store, fairly interleaved, capped by RowPreview.
-    @MainActor
     /// What the LAST session showed, recorded once per session for
     /// the malus. Only a FULL row is recorded. The first calls of a session
     /// run on still-empty catalog lanes, and recording that half-row would
     /// hand next session's malus a half-truth.
-    // Project default is MainActor. No explicit attribute needed here.
+    @MainActor
     private static var recordedThisSession = false
 
     /// The tiles ONE surface shows. The same tile row used to stand on three

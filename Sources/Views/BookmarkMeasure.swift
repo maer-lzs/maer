@@ -250,7 +250,7 @@ enum BookmarkMeasure {
                     Section { Text(verbatim: line).font(.caption.monospaced()) }
                 }
             }
-            .navigationTitle(Text(verbatim: "E1-Messung"))
+            .navigationTitle(Text(verbatim: "Bookmark measurement"))
             .onAppear { place = store.place }
             // Leaving the page ends the probe and lets go of the access.
             .onDisappear { store.stopPlayback(); playing = false }

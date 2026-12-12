@@ -5,7 +5,7 @@
 
 import Foundation
 
-/// The number on a show tile, app-wide. Decided: all unplayed episodes,
+/// The number on a show tile, app-wide: all unplayed episodes,
 /// as Apple Podcasts and Pocket Casts count; the older rule "unplayed
 /// and newer than the last one played" stays as the second choice, and
 /// off is the third. One choice for every show; the per-show inbox mode

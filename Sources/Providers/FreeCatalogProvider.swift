@@ -722,7 +722,7 @@ final class FreeCatalogProvider: AudioProvider {
 
     /// Carries a stored album position over to the song it falls into. Runs
     /// once per release, changes nothing else, and never invents an entry.
-    /// A release counts as done once it was decided: no position to carry,
+    /// A release counts as done once its outcome is known: no position to carry,
     /// or the detail answered. A failed detail marks nothing, so the next
     /// open asks again; marked on a failure, one network error kept the
     /// song from ever getting its position. `fetch`: the detail, a witness

@@ -2254,7 +2254,7 @@ final class PodcastSubscriptions: ObservableObject {
             let plan = applyForeignStates(own.map { library.states[$0] }, titleStates: library.states,
                                           steps: [.guid, .enclosure, .link], onlyFeedKey: key,
                                           tally: &run.tally)
-            // Decided: every state of this show the plan placed, or reduced
+            // Every state of this show the plan placed, or reduced
             // onto a placed one. Only what found nothing waits for the end.
             for index in own where !plan.unmatched.contains(library.states[index]) {
                 run.decided.insert(index)
@@ -3243,9 +3243,10 @@ nonisolated final class RSSFeedParser: NSObject, XMLParserDelegate {
         return resolved.absoluteString
     }
 
-    // RFC822-Datum → ms epoch (Fallback: 0). The wild also ships the
-    // weekday-less form and zone NAMES (EST/GMT). One formatter chain,
-    // built once (DateFormatter creation is expensive).
+    // RFC 822 date → ms epoch (0 when nothing reads it). Feeds also ship
+    // the weekday-less form and zone NAMES (EST/GMT). One formatter chain,
+    // built once (DateFormatter creation is expensive); the ISO 8601
+    // fallback builds its formatter per call.
     //
     // The seconds are OPTIONAL in RFC 822, and feeds ship both. A date the
     // chain cannot read falls back to 0, and a zero date is not a cosmetic

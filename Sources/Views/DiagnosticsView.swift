@@ -66,7 +66,7 @@ struct DiagnosticsView: View {
             #if DEBUG
             // The bookmark measurement for linked folders; debug builds only.
             Section {
-                NavigationLink { BookmarkMeasure.Page() } label: { Text(verbatim: "E1-Messung (Lesezeichen)") }
+                NavigationLink { BookmarkMeasure.Page() } label: { Text(verbatim: "Bookmark measurement") }
             }
             ColourPreviewSection()
             #endif

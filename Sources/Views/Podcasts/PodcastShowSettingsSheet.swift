@@ -279,7 +279,7 @@ struct PodcastShowSettingsSheet: View {
             }
             .onAppear { reloadFromStore() }
             // Another device changed one of this show's values: the sheet
-            // shows the stored state, also while it is open (decided).
+            // shows the stored state, also while it is open.
             .onReceive(NotificationCenter.default.publisher(for: .userChoicesAdopted)) { note in
                 guard PodcastShowPreferences.adoptionTouches(PodcastShowPreferences.adoptedKeys(note.userInfo),
                                                              showId: showId) else { return }

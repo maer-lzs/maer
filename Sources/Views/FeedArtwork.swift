@@ -17,7 +17,8 @@ struct FeedArtwork: View {
     let feedURL: String
     var placeholderSystemImage: String = "mic"
 
-    /// nil = not resolved yet, .some(nil) = the feed states no image.
+    /// nil = not resolved yet, .some(nil) = no image: the feed states none,
+    /// or the service did not answer (`FeedArtworkService.artworkURL`).
     @State private var resolved: URL??
 
     var body: some View {

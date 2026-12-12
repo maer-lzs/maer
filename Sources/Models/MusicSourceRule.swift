@@ -32,8 +32,8 @@ nonisolated enum MusicSourceRule {
         return owner(itemId) == chosen
     }
 
-    /// Who serves the music LISTS: one server, or both at once (decided:
-    /// both music servers appear on every music surface together).
+    /// Who serves the music LISTS: one server, or both at once (both music
+    /// servers appear on every music surface together).
     enum Serving: Equatable, Sendable {
         case one(Server)
         case both

@@ -103,7 +103,7 @@ struct RadioArtwork: View {
             gatedFavicon = .some(preferred)
             badgeFavicon = nil   // the full image replaces the badge
         } else if gatedFavicon == nil {
-            gatedFavicon = .some(nil)   // decided: placeholder (badge may stay)
+            gatedFavicon = .some(nil)   // the placeholder (the badge may stay)
         }
     }
 
@@ -137,9 +137,9 @@ struct RadioArtwork: View {
         return value
     }
 
-    /// Load order per the user's decision: **Wikidata P154 is the PRIMARY
-    /// source on every surface**, the station favicon (and the chain's touch
-    /// icon) are the fallback. Measured on the case that decided it: the
+    /// Load order: **Wikidata P154 is the PRIMARY source on every
+    /// surface**, the station favicon (and the chain's touch icon) are the
+    /// fallback. Measured: the
     /// DLF-Kultur favicon is a ~1.8 KB wordmark and answers unreliably, the
     /// P154 delivery is a vector render (960×110, crisp at every tile size).
     /// The pixel gate cannot see legibility, so the source ORDER carries it.

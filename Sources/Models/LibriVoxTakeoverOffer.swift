@@ -7,8 +7,7 @@
 import Foundation
 
 /// What the catalog detail page may offer for taking a LibriVox book into
-/// the library. Nothing is offered that cannot be delivered (the product
-/// rule of 17.08.): without the book in the catalog there is nothing to import and
+/// the library. Nothing is offered that cannot be delivered: without the book in the catalog there is nothing to import and
 /// nothing to subscribe, and a menu without an entry is no offer either.
 nonisolated enum LibriVoxTakeoverOffer {
     struct Offers: Equatable {

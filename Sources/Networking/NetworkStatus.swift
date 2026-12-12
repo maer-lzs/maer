@@ -42,7 +42,7 @@ enum NetworkStatus {
     /// Detects pure network unreachability (no net, timeout, DNS failure …).
     /// As opposed to real errors like 401 or a broken server format, which must
     /// NOT be mistaken for "offline". The set lives in `NetworkReach` (Models),
-    /// so player, library and the error sentence share one definition.
+    /// which the error sentence asks too.
     static func isOfflineError(_ error: Error) -> Bool {
         NetworkReach.isOffline(error as NSError)
     }

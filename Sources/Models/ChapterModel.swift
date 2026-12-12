@@ -166,10 +166,6 @@ nonisolated enum ChapterModel {
         }
     }
 
-    /// Single-file m4b with partial chapters: keep the real chapters, then cover
-    /// the un-chaptered tail with jump marks every 15 minutes, named by their
-    /// start time ("from 3:15", "from 3:30" …). Better than one "remaining"
-    /// lump of 5 to 6 h when coverage stops early.
     /// Step width of the jump marks. 15 minutes.
     static let step = 900.0
 
@@ -188,10 +184,14 @@ nonisolated enum ChapterModel {
         return max(step, span / Double(markLimit))
     }
 
+    /// Single-file m4b with partial chapters: keep the real chapters, then cover
+    /// the un-chaptered tail with jump marks every 15 minutes, named by their
+    /// start time ("from 3:15", "from 3:30" …). Better than one "remaining"
+    /// lump of 5 to 6 h when coverage stops early. A title without chapters
+    /// gets marks only when it is longer than two steps.
     static func withTimeMarks(_ valid: [ABSChapter], duration: Double) -> [ABSChapter] {
-        // This covers a PARTIAL chapter list, as the name and the doc
-        // above say. With NO chapters at all there is nothing to complete.
-        // And inventing one mark for a whole single-file item produced the
+        // Without chapters, a title of at most two steps gets no marks:
+        // inventing one mark for a whole single-file item produced the
         // catalogue defect: a track kept the start wording and looked
         // frozen, because that ONE invented chapter spans the entire piece
         // and is named after second zero. Without a

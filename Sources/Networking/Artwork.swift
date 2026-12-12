@@ -18,7 +18,7 @@ import OSLog
 @MainActor
 enum Artwork {
     /// One answer of the picture question: the display image and the pot
-    /// it came from (the tile marker names it: memo, thumb, full, net, net2).
+    /// it came from (the tile marker names it: memo, thumb, full, kept, net, net2).
     struct Answer {
         let image: UIImage
         let pot: String

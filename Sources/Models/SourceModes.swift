@@ -5,9 +5,8 @@
 
 import Foundation
 
-/// What a source is used FOR. the user's rule: "everything that can do several
-/// things should be able to do them at the same time. People set up ONE
-/// server and want to be done, not ten."
+/// What a source is used FOR. A source that can do several things does
+/// them at the same time: one server set up serves every use it offers.
 ///
 /// Until now a Subsonic server was one thing OR the other, stored as a single
 /// content type. Two capabilities need two answers. And the old single answer

@@ -2213,7 +2213,7 @@ extension ProjectFileIntegrityTests {
     /// in 36 files. The stock is the count; a line rewritten lowers it.
     /// BESTAND OHNE EINZELGRUENDE: one sentence covers every entry, each is
     /// the count that stood on the day of measuring, none chosen on its own.
-    nonisolated static let historyShorthandStock: [String: Int] = ["FreeAudiobooksPage.swift": 6, "HoerspielCuration.swift": 5, "PodcastNavigation.swift": 3, "PodcastWorkOrder.swift": 3, "FreeCatalogClients.swift": 2, "FreeCatalogSources.swift": 2, "MusicLibraryPages.swift": 2, "PlayerView.swift": 2, "BookDetailScreen.swift": 1, "MusicNavigation.swift": 1, "MusicView.swift": 1, "OERRCuration.swift": 1, "OERRLiveStore.swift": 1, "PodcastComponents.swift": 1, "PodcastDirectory.swift": 1, "PodcastSections.swift": 1, "PodcastShowSettingsSheet.swift": 1, "PodcastsView.swift": 1, "UserChoiceSync.swift": 1]
+    nonisolated static let historyShorthandStock: [String: Int] = ["PodcastWorkOrder.swift": 3, "MusicLibraryPages.swift": 2, "PlayerView.swift": 2, "PodcastNavigation.swift": 2, "MusicNavigation.swift": 1, "MusicView.swift": 1, "PodcastSections.swift": 1, "PodcastsView.swift": 1]
 
     @Test("History shorthands of older runs in comments are counted per file, the count is the stock", .needsTheSources)
     func historyShorthandsAreCounted() throws {

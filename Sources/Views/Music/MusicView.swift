@@ -31,7 +31,6 @@ struct MusicView: View {
     /// Which presentation hierarchy the row cards ask (root, here).
     @Environment(\.playlistHost) private var playlistHost
 
-    /// Playlists newest-changed first (default sort).
     /// Row flip re-renders the browse deck live.
     @AppStorage(AppStorageKeys.jamendoRowVisible) private var jamendoRowIsVisible = true
     /// Same store rows as Home. No second fetch.

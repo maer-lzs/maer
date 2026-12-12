@@ -17,7 +17,7 @@ import Foundation
 nonisolated enum CatalogSource: String, CaseIterable, Identifiable, Sendable {
     // Feed-based (action: subscribe). Rows of MediaRowContent.
     case oerr
-    /// X²·1: the FUSED independent row (formerly escapeArtists + usIndies).
+    /// The FUSED independent row (formerly escapeArtists + usIndies).
     /// Anthologies, series and readings, English AND German (the language
     /// bracket was dropped; language logic mixes).
     case independents
@@ -65,7 +65,7 @@ nonisolated enum CatalogSource: String, CaseIterable, Identifiable, Sendable {
     var title: String {
         switch self {
         case .oerr:          String(localized: "Public Broadcast Radio Plays")
-        // X²·1/X²·2: ONE fused row; the language bracket fell (German
+        // ONE fused row; the language bracket fell (German
         // community entries joined, the preview mixes active languages).
         case .independents:  String(localized: "Independent Stories & Anthologies")
         case .oldTimeRadio:  "Old Time Radio"

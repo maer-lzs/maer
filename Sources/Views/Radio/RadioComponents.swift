@@ -262,8 +262,8 @@ enum RadioPlay {
 }
 
 /// The shared horizontal station-card row (title + RadioStationCard carousel).
-/// Used by the radio tab's sections AND the Home "Radio" section. One row
-/// component, no copies.
+/// Used by the radio tab's sections and the station page's similar
+/// stations. One row component, no copies.
 struct RadioCardRow: View {
     let title: String
     let stations: [RadioStation]
@@ -503,9 +503,7 @@ private struct RadioCardNowPlayingLeaf: View {
         // measured, a reserved space and a line of real glyphs differ by 2 pt,
         // and that is enough to push a whole row down when a station starts.
         //
-        // the user named the mechanism more precisely than the symptom: "we
-        // GET NEW INFO at the moment we click." The content arrives seconds
-        // after the tap, so the geometry must already be final before it does.
+        // The content arrives seconds after the tap, so the geometry must already be final before it does.
         Line(text: text, host: host, isRunning: isRunning, ink: ink)
             // The measurement needs to know whether the line it is about ever
             // ARRIVED. A case that cannot observe the mechanism must say so
@@ -571,12 +569,12 @@ private struct RadioCardNowPlayingLeaf: View {
     }
 }
 
-/// The card row for the Zuletzt class. RadioView and Home share it.
+/// The card row of recently heard stations and of My Stations on the radio tab.
 ///
 /// The same row now also carries "My Stations", with the star glyph
 /// and the listening time. NOT a second card class: the form already carried
-/// the pill and the line machinery this row needs, and the user's rule is that
-/// the FORM carries the behaviour. A card is an offer to continue, a tile is
+/// the pill and the line machinery this row needs, and the FORM carries the
+/// behaviour. A card is an offer to continue, a tile is
 /// an entry in a choice.
 struct RadioFeaturedCardRow: View {
     let title: String
@@ -596,11 +594,10 @@ struct RadioFeaturedCardRow: View {
             if let destination {
                 // The chevron is ALWAYS on for this row. The
                 // counted variant hides it when total == shown, and with two
-                // cards that suppressed the whole full page on the user's device.
+                // cards that suppressed the whole full page.
                 // This page is not "see more": it is where the two sources
-                // divide again and where an excluded favorite REAPPEARS. His
-                // rule is hard now: every starred favorite is reachable in at
-                // most two taps. Without the entry the excluded one is not
+                // divide again and where an excluded favorite REAPPEARS:
+                // every starred favorite is reachable in at most two taps. Without the entry the excluded one is not
                 // relocated, it is GONE. `.entry`: the chevron is earned by
                 // the target's existence, not by a count.
                 RowHeading<RadioRoute>.entry(verbatim: title, destination: destination)

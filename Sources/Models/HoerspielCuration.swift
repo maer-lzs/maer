@@ -14,11 +14,11 @@ import Foundation
 /// feeds (Kakadu, Figarino, SRF Kids, Ohrenbär) stay out deliberately. The
 /// curation is adult radio drama.
 nonisolated enum HoerspielCuration {
-    /// X²·1: which curated row an entry belongs to. Explicit data instead of
+    /// Which curated row an entry belongs to. Explicit data instead of
     /// the old author/language heuristics.
     enum Group { case oerr, independent }
 
-    /// X²·1: the FORM meta line of an independent tile. Anthology (magazine
+    /// The FORM meta line of an independent tile. Anthology (magazine
     /// collections), series (one continuing story) or reading (recited text).
     enum Form {
         case anthology, series, reading
@@ -40,7 +40,7 @@ nonisolated enum HoerspielCuration {
         /// Old-Time-Radio shelf). nil = German-language, always shown.
         var language: String? = nil
         var group: Group = .oerr
-        /// X²·3: the country axis of the OERR sub-page (nil for independents).
+        /// The country axis of the OERR sub-page (nil for independents).
         var country: OERRCuration.Country? = nil
         /// Artwork the DIRECTORY already delivered
         /// (`artworkUrl600`). The hand-curated seed leaves this nil. Those
@@ -97,7 +97,7 @@ nonisolated enum HoerspielCuration {
         Entry(title: "Schreckmümpfeli", author: "SRF",
               feedURL: "https://www.srf.ch/feed/podcast/sd/46500e89-d57c-4684-aefb-2e5cb1adbca0.xml",
               country: .switzerland),
-        // X²·1 (08.08., Fusion): ONE independent row. Anthologies, series
+        // ONE independent row. Anthologies, series
         // and readings; the form is a data field, the meta line shows it.
         // Every entry live-verified (items count + enclosure spot check 200);
         // the eleven X²-candidates ALL passed (incl. Old Gods. The freemium
@@ -154,7 +154,7 @@ nonisolated enum HoerspielCuration {
         Entry(title: "The White Vault", author: "Fool and Scholar Productions",
               feedURL: "https://feeds.megaphone.fm/SBP7754210900", language: "en",
               group: .independent, form: .series),
-        // X²·1 enrichment (08.08., all measured):
+        // Enrichment, all measured:
         Entry(title: "The Drabblecast", author: "Norm Sherman",
               feedURL: "https://www.drabblecast.org/feed/podcast-m4a/", language: "en",
               group: .independent, form: .anthology),

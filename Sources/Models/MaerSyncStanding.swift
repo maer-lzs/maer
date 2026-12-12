@@ -31,7 +31,7 @@ nonisolated enum MaerSyncStanding: Equatable {
     /// session stops on that until somebody signs in again, and the token
     /// is still in the keychain, so "signed in" read off the keychain was
     /// true while nothing travelled. The one dead end a device cannot
-    /// leave on its own, and until 17.09.2026 the page did not show it.
+    /// leave on its own; the page shows it.
     case tokenRefused
     /// **The service is older than this app**. The rounds stopped
     /// instead of retrying on every occasion; the remedy is on the service,

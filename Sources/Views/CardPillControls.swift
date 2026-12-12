@@ -55,7 +55,7 @@ struct CardDetailPill<Value: Hashable>: View {
     }
 }
 
-/// 5219a7: the card's bottom-RIGHT corner button in the EXACT
+/// The card's bottom-RIGHT corner button in the EXACT
 /// `CardDownloadBadge` capsule anatomy (hidden-X metric line, capsule fill,
 /// 44-pt hit frame). An action button variant for cards whose corner is not
 /// a download (playlist shuffle). One anatomy, two behaviours.

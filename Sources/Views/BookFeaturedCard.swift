@@ -126,7 +126,7 @@ struct BookFeaturedCard: View {
     }
 
     /// The card itself is tap-to-play; the pill therefore does NOT play again but
-    /// opens the detail page (info). Shared anatomy (5219a7).
+    /// opens the detail page (info), in the shared pill anatomy.
     private var infoPill: some View {
         CardDetailPill(value: entry.id)
     }

@@ -60,8 +60,6 @@ struct PodcastSourceView: View {
     /// The switch of the server the mirror writes to (`AppStorageKeys.absPrivateFeeds`).
     @State private var privateFeedsOn = false
 
-    /// The premium feed being edited (credentials sheet).
-
     var body: some View {
         List {
             Section {

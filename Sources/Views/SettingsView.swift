@@ -647,8 +647,7 @@ struct SettingsView: View {
                 Label("Mär Sync", systemImage: "server.rack")
             }
             .accessibilityIdentifier("maer-sync-page")
-            // The ONE switch covers every way across devices (decided: one
-            // switch for travelling). Which way carries is visible: with the
+            // The ONE switch covers every way across devices. Which way carries is visible: with the
             // Mär sync service set up, iCloud has its own row, off and
             // locked.
             let iCloud = ICloudSwitch.state(serviceConfigured: maerSyncConfigured)

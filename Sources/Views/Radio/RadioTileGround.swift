@@ -6,14 +6,13 @@
 import UIKit
 import SwiftUI
 
-/// The ground behind a logo on a radio TILE. "etwas weniger farbig",
-/// deliberately not fully neutral.
+/// The ground behind a logo on a radio TILE: a neutral scale.
 ///
 /// A logo is a mark with its own colours; a saturated ground competes with it
 /// and in the worst case collides (the red SWR3 wordmark on a lilac tile was
 /// the visible case; the blue DLF wordmark on DLF-blue the reported one). The
-/// ground's job is CONTRAST, not company. The hue stays as the station
-/// identity, its saturation is capped, and the cap is ONE named constant.
+/// ground's job is CONTRAST, not company. Its saturation is capped, and the
+/// cap is ONE named constant.
 ///
 /// Cards deliberately keep the old cover-colour mix: only tiles calm down.
 nonisolated enum RadioTileGround {
@@ -75,7 +74,7 @@ nonisolated enum RadioTileGround {
     /// mean. The gradient attaches at the logo's lower edge, and a mean can
     /// never join it (bigFM: black edge onto beige mean; WDR: white onto
     /// blue). **Seamless attachment has priority over counter-brightness**.
-    /// His call, and it solves the original dark-on-dark case with it, since
+    /// It also solves the original dark-on-dark case, since
     /// the edge IS the contact surface. Title legibility follows the GROUND's
     /// luminance instead (white text on dark grounds, dark text on light).
     ///

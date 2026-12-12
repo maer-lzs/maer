@@ -315,10 +315,6 @@ struct MaerSyncSettingsView: View {
         }
     }
 
-    /// The event: the service at this address offers a key this device does
-    /// not hold. Both fingerprints stand there to be compared, and the two
-    /// honest reasons for a change stand beside the one dishonest one; the
-    /// person accepts or keeps, and nothing is sent until they do.
     @ViewBuilder
     /// The password in force, then the new one typed twice. The first field
     /// is the form's password field, moved here while the section is open;
@@ -352,6 +348,10 @@ struct MaerSyncSettingsView: View {
         }
     }
 
+    /// The service at this address offers a key this device does not hold.
+    /// Both fingerprints stand there to be compared, and the two honest
+    /// reasons for a change stand beside the one dishonest one; the person
+    /// accepts or keeps, and nothing is sent until they do.
     private func keyChangeSection(_ change: KeyChange) -> some View {
         Section {
             HintLine(systemImage: "exclamationmark.triangle") {

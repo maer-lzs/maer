@@ -53,10 +53,10 @@ nonisolated enum UserChoiceCatalog {
         "premiumMarkedFeeds": .travels,
         "blockedFeedKeys": .travels,
         // The register of server ADDRESSES that once worked: address,
-        // service and date, never a credential (decided). The second device
+        // service and date, never a credential. The second device
         // offers them under its address fields and signs in itself.
         "knownServers": .travels,
-        // The podcast subscriptions, one statement per feed. Decided: a
+        // The podcast subscriptions, one statement per feed. A
         // device without a podcast server follows the account's list; a
         // device with a server keeps the server as its truth and never
         // applies these, but still notes its own changes for the others.

@@ -120,7 +120,8 @@ nonisolated enum ErrorSentence {
 /// The network codes that mean "no way to the server" (no net, timeout, DNS
 /// failure), as opposed to real errors like 401 or a broken server format.
 /// Here in Models so the sentence above can ask it; `NetworkStatus` asks the
-/// same set, so player, library and sentence share one definition.
+/// same set for the library. The player's notice keeps a set of its own
+/// (`PlaybackNotice`).
 nonisolated enum NetworkReach {
     static let offlineCodes: Set<Int> = [
         NSURLErrorNotConnectedToInternet,
