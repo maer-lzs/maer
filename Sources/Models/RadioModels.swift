@@ -1448,10 +1448,11 @@ nonisolated enum RadioCatalog {
 }
 
 /// What the radio tab says when the catalog did not answer: online it is
-/// the source, said as every catalog says it; offline the failed view
-/// keeps its own sentence about the connection.
+/// the source, said as every catalog says it, with the code the catalog or
+/// the system reported; offline the failed view keeps its own sentence
+/// about the connection.
 nonisolated enum RadioFailureLine {
-    static func sentence(online: Bool, code: Int? = nil) -> String? {
-        online ? String(localized: "The source did not answer.") : nil
+    static func sentence(online: Bool, code: Int?) -> String? {
+        online ? ErrorSentence.with(String(localized: "The source did not answer."), code: code) : nil
     }
 }

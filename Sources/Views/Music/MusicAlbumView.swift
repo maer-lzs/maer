@@ -221,8 +221,10 @@ struct MusicAlbumView: View {
                     }
                 case .transport(let reason):
                     // The reason in plain words (`FreeCatalog.failureReason`),
-                    // its measured code in the log. The title already says it
-                    // failed; the sentence says only why.
+                    // with the code the source reported; the measured form in
+                    // the log. The title already says it failed; the sentence
+                    // says only why. An empty reason has no error behind it
+                    // (a question that ended unasked), so no code either.
                     LoadFailedView(form: .page(title: Text("Couldn't load tracks"), systemImage: "music.note"),
                                    sentence: reason.isEmpty ? Text("The source did not answer.") : Text(verbatim: reason)) {
                         Task { await loadDetail() }

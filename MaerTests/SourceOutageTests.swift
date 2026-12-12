@@ -238,8 +238,8 @@ struct SourceOutageTests {
 
     @Test("every server failed: online the source's sentence, offline the network's")
     func radioSentence() {
-        #expect(RadioFailureLine.sentence(online: true) == String(localized: "The source did not answer."))
-        #expect(RadioFailureLine.sentence(online: false) == nil, "offline the failed view keeps its own sentence")
+        #expect(RadioFailureLine.sentence(online: true, code: nil) == String(localized: "The source did not answer."))
+        #expect(RadioFailureLine.sentence(online: false, code: nil) == nil, "offline the failed view keeps its own sentence")
     }
 
     @Test("rows that stand after a failed run get a line; it goes when a run answers; an answered run never shows it")

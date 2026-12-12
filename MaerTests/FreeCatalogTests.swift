@@ -1010,11 +1010,13 @@ struct CatalogGenreAxisTests {
         #expect(FreeCatalog.logReason(decode) == "decode (HTTP 200): <html><head>challenge")
         #expect(FreeCatalog.logReason(FreeCatalog.CatalogDecodeError(status: nil, answerPrefix: "x"))
                 == "decode (HTTP ?): x")
-        // The page reads a sentence that the catalog already has, without a code.
+        // The page reads a sentence that the catalog already has, with the
+        // code the server or the system reported, never the log's form.
         let unreachable = String(localized: "The source did not answer.")
-        #expect(FreeCatalog.failureReason(APIError.http(500, ""), online: true) == unreachable)
+        #expect(FreeCatalog.failureReason(APIError.http(500, ""), online: true) == unreachable + " (500)")
         #expect(FreeCatalog.failureReason(APIError.http(404, ""), online: true) == String(localized: "No longer available at the source"))
-        #expect(FreeCatalog.failureReason(URLError(.badServerResponse), online: true) == unreachable)
+        #expect(FreeCatalog.failureReason(URLError(.badServerResponse), online: true)
+                == unreachable + " (\(URLError.Code.badServerResponse.rawValue))")
         #expect(FreeCatalog.failureReason(decode, online: true) == String(localized: "The server response could not be read."))
         for error: Error in [APIError.http(429, "slow down"), URLError(.timedOut), URLError(.notConnectedToInternet), decode] {
             for online in [true, false] {

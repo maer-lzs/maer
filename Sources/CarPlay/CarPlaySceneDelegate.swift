@@ -771,6 +771,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let answer = await recentAlbums()
         let recent = answer.value ?? []
         let recentFailed = answer.failed
+        let recentCode = answer.code
         var played: [LibraryItem] = []
         for entry in SharedRows.musicRecentlyPlayed(serverRecent: recent)
         where played.count < CarPlayLayout.sectionLimit {
@@ -783,9 +784,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         var sections: [CPListSection] = []
         // The tab's order: the playlists on top, then what was heard.
         var listsFailed = false
+        var listsCode: Int?
         if CarPlayLayout.coversCarryNames {
             let lists = await keptPlaylists()
             listsFailed = lists.failed
+            listsCode = lists.code
             let cards = await playlistTiles(SharedRows.musicPlaylists(server: lists.value ?? []))
             if !cards.isEmpty {
                 sections.append(CPListSection(items: [
@@ -798,7 +801,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                                           played.prefix(CarPlayLayout.sectionLimit)))
         }
         if CarPlayLayout.emptyNote(failed: recentFailed || listsFailed) == .noAnswer {
-            sections.append(CPListSection(items: [noAnswerRow()]))
+            sections.append(CPListSection(items: [noAnswerRow(code: recentCode ?? listsCode)]))
         }
         return sections + pageSections(for: .music)
     }
@@ -904,7 +907,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 }
                 return row
             }
-        pushRows(String(localized: "Playlists"), Array(rows), failed: answer.failed, empty: .playlists)
+        pushRows(String(localized: "Playlists"), Array(rows), failed: answer.failed, code: answer.code, empty: .playlists)
     }
 
     /// A device list's entries; a tap plays the entry, as on its page.
@@ -936,7 +939,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
             rows.append(row)
         }
-        pushRows(String(localized: "Albums"), rows, failed: answer.failed, empty: .albums)
+        pushRows(String(localized: "Albums"), rows, failed: answer.failed, code: answer.code, empty: .albums)
     }
 
     /// An album's or a server list's songs; a tap plays from that song, as
@@ -960,7 +963,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
             return row
         }
-        pushRows(item.title, Array(rows), failed: answer.failed, empty: .albumTracks)
+        pushRows(item.title, Array(rows), failed: answer.failed, code: answer.code, empty: .albumTracks)
     }
 
     /// The artists; an artist opens its albums, an album plays.
@@ -979,13 +982,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                     let albums = await FetchAnswer.of("carplay artist albums", logger: .music) {
                         try await music.artistAlbums(artistId: artist.id)
                     }
-                    await self?.pushList(artist.name ?? "", albums.value ?? [], failed: albums.failed, empty: .artistAlbums)
+                    await self?.pushList(artist.name ?? "", albums.value ?? [], failed: albums.failed, code: albums.code, empty: .artistAlbums)
                     completion()
                 }
             }
             return row
         }
-        pushRows(String(localized: "Artists"), Array(rows), failed: answer.failed, empty: .artists)
+        pushRows(String(localized: "Artists"), Array(rows), failed: answer.failed, code: answer.code, empty: .artists)
     }
 
     // MARK: - Radio
@@ -1091,7 +1094,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// (`CarPlayRebuild.lateAnswerShows`). `askedTop` is the screen the page
     /// was asked from when the caller waited before; by default the screen
     /// on top now.
-    private func pushList(_ title: String, _ items: [LibraryItem], failed: Bool = false,
+    private func pushList(_ title: String, _ items: [LibraryItem], failed: Bool = false, code: Int? = nil,
                           empty page: CarPlayLayout.Page, askedTop: ObjectIdentifier?? = nil) async {
         let asked = CarPlayRebuild.LateAsk(top: askedTop ?? topTemplateId())
         var rows: [CPListItem] = []
@@ -1104,7 +1107,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             return
         }
         for (item, cover) in zip(shown, covers) { rows.append(playableItem(item, cover: cover)) }
-        pushRows(title, rows, failed: failed, empty: page)
+        pushRows(title, rows, failed: failed, code: code, empty: page)
     }
 
     /// The template on top of the car's stack, by its identity.
@@ -1115,22 +1118,27 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// A page of rows. A fetch that failed says so: alone on a page without
     /// rows, as a last line below rows from elsewhere. A page that only
     /// holds nothing says the sentence of its kind (`CarPlayLayout.emptyTitle`).
-    private func pushRows(_ title: String, _ rows: [CPListItem], failed: Bool, empty page: CarPlayLayout.Page) {
+    private func pushRows(_ title: String, _ rows: [CPListItem], failed: Bool, code: Int? = nil,
+                          empty page: CarPlayLayout.Page) {
         let note = CarPlayLayout.emptyNote(failed: failed)
-        let shown = note == .noAnswer && !rows.isEmpty ? rows + [noAnswerRow()] : rows
+        let shown = note == .noAnswer && !rows.isEmpty ? rows + [noAnswerRow(code: code)] : rows
         let template = CPListTemplate(title: title, sections: shown.isEmpty ? [] : [CPListSection(items: shown)])
         switch note {
-        case .noAnswer: template.emptyViewTitleVariants = [Self.noAnswer]
+        case .noAnswer: template.emptyViewTitleVariants = [Self.noAnswer(code: code)]
         case .nothing: template.emptyViewTitleVariants = CarPlayLayout.emptyTitle(page).map { [$0] } ?? []
         }
         push(template)
     }
 
-    private static var noAnswer: String { String(localized: "The source did not answer.") }
+    /// The sentence of a fetch that failed, with the code its server or the
+    /// system reported.
+    private static func noAnswer(code: Int?) -> String {
+        ErrorSentence.with(String(localized: "The source did not answer."), code: code)
+    }
 
     /// The line of a fetch that failed, among rows; it does nothing on a tap.
-    private func noAnswerRow() -> CPListItem {
-        let row = CPListItem(text: Self.noAnswer, detailText: nil)
+    private func noAnswerRow(code: Int?) -> CPListItem {
+        let row = CPListItem(text: Self.noAnswer(code: code), detailText: nil)
         row.isEnabled = false
         return row
     }

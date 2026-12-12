@@ -38,7 +38,7 @@ nonisolated enum FetchAnswer<Value: Sendable>: Sendable {
 
     /// The answer a thrown error stands for.
     static func from(_ error: Error) -> FetchAnswer<Value> {
-        error.isCancellation ? .cancelled : .failed(reason: FailureReason.of(error))
+        error.isCancellation ? .cancelled : .failed(reason: FailureReason.of(error), code: ErrorSentence.code(of: error))
     }
 
     /// The error a failed answer throws on to a caller that books failures
@@ -71,7 +71,8 @@ nonisolated enum FetchAnswer<Value: Sendable>: Sendable {
     /// The number a failure reported; nil for a value, a cancellation, or
     /// a failure without one.
     var code: Int? {
-        nil
+        if case .failed(_, let code) = self { return code }
+        return nil
     }
 
     /// One answer for a list that is several fetches put together (a chart

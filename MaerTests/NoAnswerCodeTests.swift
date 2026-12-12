@@ -55,14 +55,16 @@ struct NoAnswerCodeTests {
     func carPlaySaysTheCode() throws {
         let text = try FetchAnswerTests.squeezedSource("Sources/CarPlay/CarPlaySceneDelegate.swift")
         #expect(text.contains("ErrorSentence.with(String(localized: \"The source did not answer.\"), code: code)"))
-        #expect(text.components(separatedBy: "failed: answer.failed,").count - 1 == 0,
+        #expect(text.components(separatedBy: "failed: answer.failed, empty:").count - 1 == 0,
                 "a page of CarPlay says a failure without its code")
     }
 
     @Test("the radio tab hands the code of its failed load to the line", .needsTheSources)
     func theRadioTabHandsTheCode() throws {
         let text = try FetchAnswerTests.squeezedSource("Sources/Views/Radio/RadioView.swift")
-        #expect(text.contains("RadioFailureLine.sentence(online: isOnline, code: discoveryFailureCode)"))
+        #expect(text.contains("RadioFailureLine.sentence(online: isOnline, code: code)"))
+        #expect(text.components(separatedBy: "code: discoveryFailureCode)").count - 1 == 2,
+                "the stale line and the failed page say the code of the failed run")
     }
 }
 #endif
