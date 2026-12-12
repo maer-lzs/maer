@@ -97,13 +97,9 @@ struct BookmarksSheet: View {
         }
     }
 
-    /// Chapter name (if any) is the most useful default title.
+    /// The chapter the player names at that time, else the time.
     private func defaultTitle(for time: Double) -> String {
-        if let chapter = viewModel.chapters.last(where: { time >= $0.start }),
-           !chapter.title.isEmpty {
-            return chapter.title
-        }
-        return formatted(time)
+        BookmarkTitle.suggested(at: time, chapters: viewModel.chapters)
     }
 
     private func formatted(_ seconds: Double) -> String {
