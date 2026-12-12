@@ -115,9 +115,18 @@ nonisolated enum SyncHistory {
     }
 
     /// The name a pass of the progress queue stands under in the history,
-    /// for the key of the server it reached.
+    /// for the key of the server it reached: Audiobookshelf for its books
+    /// and podcasts, a music server by the name it reported, else its
+    /// product. Nil for every key behind which no server stands (titles of
+    /// this device, feeds, catalogs, radio): such a pass reached no one,
+    /// and it has no line.
     static func progressSourceName(key: String, musicName: String?) -> String? {
-        "Audiobookshelf"
+        switch key {
+        case "abs", "abspod": return "Audiobookshelf"
+        case "jf": return musicName ?? MusicSourceName.name(providerId: "jf", reportedType: nil)
+        case "sub": return musicName ?? MusicSourceName.name(providerId: "sub", reportedType: nil)
+        default: return nil
+        }
     }
 
     private static func shownIfAddress(_ part: String) -> String {
@@ -133,6 +142,7 @@ nonisolated enum SyncHistory {
         error: String? = nil,
         guardNote: String? = nil,
         removedFeeds: [String]? = nil,
+        source: String? = nil,
         deviceId: String,
         id: UUID = UUID(),
         startedAt: Date = Date()
@@ -142,7 +152,8 @@ nonisolated enum SyncHistory {
             duration: max(0, duration), service: service, direction: direction,
             counters: counters.filter { $0.value != 0 },
             error: error, guardNote: guardNote,
-            removedFeeds: (removedFeeds?.isEmpty ?? true) ? nil : removedFeeds)
+            removedFeeds: (removedFeeds?.isEmpty ?? true) ? nil : removedFeeds,
+            source: source)
     }
 
     /// Ring buffer: newest first, capped at `limit`.
@@ -167,7 +178,8 @@ extension SyncHistoryEntry {
                   error: try values.decodeIfPresent(String.self, forKey: .error),
                   guardNote: try values.decodeIfPresent(String.self, forKey: .guardNote),
                   removedFeeds: try values.decodeIfPresent([String].self, forKey: .removedFeeds)?
-                      .map(SyncHistory.redactedFeedLine))
+                      .map(SyncHistory.redactedFeedLine),
+                  source: try values.decodeIfPresent(String.self, forKey: .source))
     }
 }
 

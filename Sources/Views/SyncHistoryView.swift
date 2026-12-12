@@ -70,7 +70,9 @@ struct SyncHistoryView: View {
     private func row(_ entry: SyncHistoryEntry) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Label(serviceLabel(entry.service), systemImage: serviceIcon(entry.service))
+                // The source a run reached where the service alone does not
+                // say it (the progress queue serves several servers).
+                Label(entry.source ?? serviceLabel(entry.service), systemImage: serviceIcon(entry.service))
                     .font(.subheadline.weight(.medium))
                 Spacer()
                 Text(entry.startedAt.formatted(.relative(presentation: .named)))

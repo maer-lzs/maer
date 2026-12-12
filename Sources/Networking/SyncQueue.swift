@@ -515,7 +515,10 @@ final class SyncQueue {
         let pending = loadAll()
         guard !pending.isEmpty else { return }
         let flushStarted = Date()
-        var sent = 0
+        // Per owning server: what went out, and the name a music server
+        // reported for itself. The history names each server it reached.
+        var sentPerTarget: [String: Int] = [:]
+        var musicNames: [String: String] = [:]
 
         // The server state per OWNING server, fetched at most once each, and
         // only for servers that actually have an entry waiting. It used to be
@@ -537,6 +540,7 @@ final class SyncQueue {
             }
             guard let target = targetFor(itemId) else { continue }
             if serverProgressPerTarget[target.key] == nil, !unreachable.contains(target.key) {
+                musicNames[target.key] = (target.client as? any MusicProvider)?.sourceNames[target.key]
                 do {
                     serverProgressPerTarget[target.key] = try await target.client.fetchAllProgress()
                 } catch {
@@ -592,7 +596,7 @@ final class SyncQueue {
                     isFinished: update.isFinished
                 )
                 await remove(itemId: itemId, ifStill: update)
-                sent += 1
+                sentPerTarget[target.key, default: 0] += 1
             } catch {
                 // A title the host says is not there gets the same answer
                 // every time: the entry leaves instead of being sent on every
@@ -616,14 +620,21 @@ final class SyncQueue {
             Logger.library.notice("SYNCQUEUE pass reached no server, not in the history")
             return
         }
-        // The flush reached the server (the fetch succeeded): a write is a
-        // ring entry, a clean pass only the service's stamp, so ABS progress
-        // sync is visible in the history either way.
-        SyncHistoryStore.shared.record(SyncHistory.entry(
-            service: .absProgress, direction: .up,
-            counters: [.init(key: .positionsUp, value: sent)],
-            duration: Date().timeIntervalSince(flushStarted),
-            deviceId: SyncHistoryStore.entryDeviceId, startedAt: flushStarted), moved: sent > 0)
+        // The flush reached a server (its fetch succeeded): a write is a ring
+        // entry, a clean pass only the service's stamp, so the progress sync
+        // is visible in the history either way. One line per server reached,
+        // under that server's name; a key behind which no server stands
+        // (titles of this device, feeds) has none.
+        for key in serverProgressPerTarget.keys.sorted() {
+            guard let name = SyncHistory.progressSourceName(key: key, musicName: musicNames[key]) else { continue }
+            let sent = sentPerTarget[key] ?? 0
+            SyncHistoryStore.shared.record(SyncHistory.entry(
+                service: .absProgress, direction: .up,
+                counters: [.init(key: .positionsUp, value: sent)],
+                duration: Date().timeIntervalSince(flushStarted),
+                source: name,
+                deviceId: SyncHistoryStore.entryDeviceId, startedAt: flushStarted), moved: sent > 0)
+        }
     }
 
     /// Whether a pass of the queue reached a server: at least one server
