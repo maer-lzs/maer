@@ -55,5 +55,13 @@ struct VisibleUnificationFenceTests {
         }
         #expect(found.isEmpty, "a working line built beside the one: \(found)")
     }
+
+    @Test("the three source forms test their connection by one rule and end on one footer, gpodder with the local network button", .needsTheSources)
+    func oneSourceFormBackbone() throws {
+        let files = ["Sources/Views/JellyfinSourceView.swift", "Sources/Views/GPodderSettingsView.swift", "Sources/Views/SubsonicSourceView.swift"]
+        let count = try files.map { try Self.code($0).components(separatedBy: "setStatus(err ?? String(localized: \"Connected.\"), isError: err != nil)").count - 1 }.reduce(0, +)
+        #expect(count == 0, "a connection test beside the one rule")
+        #expect(try Self.code("Sources/Views/GPodderSettingsView.swift").contains("SourceStatusFooter("))
+    }
 }
 #endif
