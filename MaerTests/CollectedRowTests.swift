@@ -29,4 +29,26 @@ struct ApiKeyDraftTests {
         #expect(leaves(key: ""))
     }
 }
+/// A LibriVox book offers the libraries of a signed-in audiobook server;
+/// without one nothing is asked and no failure is said.
+struct LibriVoxTargetsTests {
+    private let books = ABSLibrary(id: "b", name: "Books", mediaType: "book")
+    private let shows = ABSLibrary(id: "p", name: "Podcasts", mediaType: "podcast")
+
+    @Test("no signed-in server: no target and no failure, whatever came back")
+    func noServer() {
+        #expect(LibriVoxTargets.of(serverAvailable: false, fetched: nil)?.isEmpty == true)
+        #expect(LibriVoxTargets.of(serverAvailable: false, fetched: [books])?.isEmpty == true)
+    }
+
+    @Test("a signed-in server that did not answer: a failure, not none")
+    func noAnswer() {
+        #expect(LibriVoxTargets.of(serverAvailable: true, fetched: nil) == nil)
+    }
+
+    @Test("a signed-in server's answer: its book libraries")
+    func anAnswer() {
+        #expect(LibriVoxTargets.of(serverAvailable: true, fetched: [books, shows])?.map(\.id) == ["b"])
+    }
+}
 #endif

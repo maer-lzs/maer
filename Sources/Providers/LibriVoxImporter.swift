@@ -99,9 +99,11 @@ final class LibriVoxImporter: ObservableObject {
     /// nil when the list could not be fetched, which is no "none": the
     /// offer to the server said nothing and went away before.
     static func audiobookLibraries() async -> [ABSLibrary]? {
-        let libs = try? await AppSession.shared.provider.fetchLibraries()
-        guard case .listed = ServerLibraryAnswer.of(fetched: libs?.map(\.id)), let libs else { return nil }
-        return libs.filter { ($0.mediaType ?? "book") == "book" }
+        // Without a signed-in server the placeholder address is not asked.
+        let provider = AppSession.shared.provider
+        let available = provider.isAvailable
+        let libs = available ? (try? await provider.fetchLibraries()) : nil
+        return LibriVoxTargets.of(serverAvailable: available, fetched: libs)
     }
 
     func cancel() {

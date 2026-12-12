@@ -64,6 +64,18 @@ nonisolated enum ServerLibraryAnswer: Equatable {
     }
 }
 
+/// The libraries a LibriVox book can be taken into. Without a signed-in
+/// audiobook server there is none to ask: no target, and no failure to
+/// say. With one, an unanswered list is a failure (nil), not "none"; an
+/// answer keeps its book libraries. Pure.
+nonisolated enum LibriVoxTargets {
+    static func of(serverAvailable: Bool, fetched: [ABSLibrary]?) -> [ABSLibrary]? {
+        guard serverAvailable else { return [] }
+        guard case .listed = ServerLibraryAnswer.of(fetched: fetched?.map(\.id)), let fetched else { return nil }
+        return fetched.filter { ($0.mediaType ?? "book") == "book" }
+    }
+}
+
 /// What the home screen's quick action does when the app leaves. Pure.
 nonisolated enum QuickActionRule {
     enum Step: Equatable { case set, keep, clear }
