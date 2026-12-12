@@ -173,6 +173,9 @@ final class KeyValuePlaylistCarrier: PlaylistCarrier {
     /// this device, the service writes an empty name, CloudKit leaves it
     /// out. Optional fields are written only when they exist, so a device
     /// from before reads the shape unchanged.
+    /// The keys of a list this build writes and reads.
+    nonisolated static let knownKeys: Set<String> = []
+
     nonisolated static func payload(of entry: MaerPlaylistMerge.Entry, device: String?) -> [String: Any] {
         var payload: [String: Any] = ["name": entry.name, "updatedAt": entry.updatedAt,
                                       "items": entry.itemIds, "titles": entry.titles,

@@ -68,6 +68,9 @@ nonisolated enum MaerPlaylistMerge {
         /// The device that wrote this version, by name, for a rescue copy
         /// that has to say where it came from. Optional on the wire.
         var device: String?
+        /// Fields a later build wrote that this one does not know. Never a
+        /// difference: they travel with the list, they do not change it.
+        var passedFields = PassedFields()
 
         init(name: String, updatedAt: Double, itemIds: [String],
              titles: [String: String] = [:], nameUpdatedAt: Double? = nil,

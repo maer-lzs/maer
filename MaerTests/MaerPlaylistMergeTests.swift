@@ -227,7 +227,7 @@ struct MaerPlaylistMergeTests {
     @Test("every stored field except the device name is a difference, and the list of fields is complete")
     func differsSeesEveryFieldButTheDevice() {
         let stored = Set(Mirror(reflecting: Self.full).children.compactMap(\.label))
-        #expect(stored == MaerPlaylistMerge.comparedFields.union(["device"]),
+        #expect(stored == MaerPlaylistMerge.comparedFields.union(["device", "passedFields"]),
                 "a stored field of Entry is missing from comparedFields: \(stored)")
         var changes: [String: MaerPlaylistMerge.Entry] = [:]
         var e = Self.full; e.name = "Andere"; changes["name"] = e
