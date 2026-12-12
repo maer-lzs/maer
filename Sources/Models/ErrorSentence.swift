@@ -51,9 +51,10 @@ nonisolated extension ErrorSentence {
         String(localized: "This address is not encrypted, so the stored sign-in was removed. Enter the password again to sign in over it.")
     }
 
-    /// The sentence of an export whose file could not be written.
+    /// The sentence of an export whose file could not be written, with the
+    /// number the system reported (a full disk is 640).
     static func exportFailed(_ error: Error) -> String {
-        ""
+        with(String(localized: "Export failed."), code: code(of: error))
     }
 
     /// The same at a sign-in, which stopped before its password travelled.

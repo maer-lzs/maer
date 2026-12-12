@@ -125,6 +125,14 @@ struct PodcastSourceView: View {
                 Text("Listening states travel with their shows; a plain OPML reader ignores them.")
             }
         }
+        // An export whose file could not be written says so, with its code;
+        // before, the tap did nothing.
+        .alert(Text("Export OPML"), isPresented: Binding(get: { opmlExportError != nil },
+                                                         set: { if !$0 { opmlExportError = nil } })) {
+            Button("OK", role: .cancel) { opmlExportError = nil }
+        } message: {
+            Text(verbatim: opmlExportError ?? "")
+        }
         .sheet(isPresented: Binding(get: { opmlShareURL != nil },
                                     set: { shown in
                                         // The share closed: the file goes, it may carry the access of a private feed.
@@ -727,6 +735,7 @@ struct PodcastSourceView: View {
             opmlShareURL = url
         } catch {
             Logger.rss.error("OPML export failed: \(String(describing: error), privacy: .public)")
+            opmlExportError = ErrorSentence.exportFailed(error)
         }
     }
 
@@ -761,6 +770,8 @@ struct PodcastSourceView: View {
     @State private var opmlShowCount = 0
     @State private var opmlStateCount = 0
     @State private var opmlPremiumHintShown = false
+    /// The sentence of an export whose file could not be written.
+    @State private var opmlExportError: String?
 
     @ViewBuilder
     private var importSection: some View {
