@@ -19,12 +19,13 @@ struct SilentPathsTwoTests {
         try SourceTree.text(SourceTree.root.appendingPathComponent(path))
     }
 
-    @Test("an unreadable favorite from another device carries the reason it counts as removed", .needsTheSources)
+    @Test("an unreadable favorite from another device stays and says so", .needsTheSources)
     func theUnreadableFavoriteHasItsReason() throws {
         let text = try Self.raw("Sources/Networking/UserChoiceCloudSync.swift")
         let start = try #require(text.range(of: "if key.hasPrefix(UserChoiceCatalog.favoritePrefix) {"))
         let body = text[start.upperBound...].prefix(500)
-        #expect(body.contains("// bearable, because an unreadable statement counts as a tombstone"))
+        // Unreadable is never empty: the favourite is kept, the line names it.
+        #expect(body.contains("case .unreadable:") && body.contains("statement unreadable, kept"))
     }
 
     @Test("an answer of the cover lookup that does not read says so", .needsTheSources)
