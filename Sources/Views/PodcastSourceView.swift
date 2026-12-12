@@ -653,9 +653,14 @@ struct PodcastSourceView: View {
                     if let login = FeedLoginOnAdd.toStore(user: feedUser.trimmingCharacters(in: .whitespaces),
                                                           password: feedPassword, providerLogin: provider,
                                                           typed: { (user: $0, password: $1) }) {
-                        PodcastFeedAuth.set(feedKey: feedKey,
-                                            user: login.user,
-                                            password: login.password)
+                        // A login the keychain did not take is said, and the
+                        // feed is not added without it, as in the editor.
+                        guard PodcastFeedAuth.set(feedKey: feedKey,
+                                                  user: login.user,
+                                                  password: login.password) else {
+                            urlError = PodcastFeedAuth.notStoredSentence(feedKey: feedKey)
+                            return
+                        }
                         wrote = true
                     }
                     let undo: FeedLoginOnAdd.Undo<(user: String, password: String)>
