@@ -479,7 +479,14 @@ final class MaerPlaylists: ObservableObject {
 
     func rename(playlistId: String, to name: String) {
         guard let index = playlists.firstIndex(where: { $0.id == playlistId }) else { return }
-        playlists[index].name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A list without a name cannot be told apart from the others: the
+        // old name stays.
+        guard !trimmed.isEmpty else {
+            Logger.library.notice("PLAYLIST rename to a blank name refused, the name stays")
+            return
+        }
+        playlists[index].name = trimmed
         // Naming a rescue copy is the user adopting it. From here on it is an
         // ordinary list and travels with the others.
         playlists[index].isRescue = false

@@ -10,8 +10,8 @@ import Testing
 
 /// Adding several entries at once says when nothing went in: every entry
 /// already there, only an endless stream, or a list that is gone. The
-/// single add names a gone list too. Nothing on the sheet changes until
-/// the word on its sentences.
+/// single add names a gone list too. The sheet reads these outcomes as an
+/// add (`PlaylistPresenter.sheetOutcome`).
 @MainActor
 struct PlaylistSilentAddTests {
     private func fresh() -> MaerPlaylists {

@@ -666,8 +666,11 @@ nonisolated enum RadioStore {
     static func saveDiscovery(popular: [RadioStation], regional: [RadioStation],
                               day: Int, defaults: UserDefaults = .standard) {
         let cache = DiscoveryCache(popular: popular, regional: regional, day: day)
-        if let data = try? JSONEncoder().encode(cache) {
-            defaults.set(data, forKey: discoveryCacheKey)
+        do {
+            defaults.set(try JSONEncoder().encode(cache), forKey: discoveryCacheKey)
+        } catch {
+            // The rows of the last cache stay; the next answered run writes again.
+            Logger.library.error("RADIO discovery cache not saved, it does not encode: \(FailureReason.of(error), privacy: .public)")
         }
     }
 
@@ -687,7 +690,12 @@ nonisolated enum RadioStore {
     private static func savePlayCounts(_ counts: [String: Int], defaults: UserDefaults) {
         CorruptStore.setAsideUnreadable([String: Int].self, defaultsKey: playCountsKey, defaults: defaults,
                                         label: "RADIO play counts")
-        if let data = try? JSONEncoder().encode(counts) { defaults.set(data, forKey: playCountsKey) }
+        do {
+            defaults.set(try JSONEncoder().encode(counts), forKey: playCountsKey)
+        } catch {
+            // The counts of the last save stay; this play is not counted.
+            Logger.library.error("RADIO play counts not saved, they do not encode: \(FailureReason.of(error), privacy: .public)")
+        }
     }
 
     /// Count one play of `station` and keep its record resolvable. Bounded: when

@@ -111,8 +111,8 @@ final class PlaylistPresenter: ObservableObject {
                      listId: String, listName: String) async {
         let expanded = await Self.expandedForDevice(ids, titles: titles)
         let outcome = lists.add(itemIds: expanded.ids, to: listId, knownTitles: expanded.titles)
-        // The sheet reads the outcomes that add nothing as before, until the
-        // word on its sentences.
+        // The sheet reads the outcomes that add nothing as an add
+        // (`sheetOutcome`).
         let shown = Self.sheetOutcome(outcome)
         message = Self.text(for: shown, listName: listName)
         offeringDirection = RoutinePlayback.offerDirection(for: expanded.ids)
@@ -276,9 +276,8 @@ final class PlaylistPresenter: ObservableObject {
         return (ids, titles)
     }
 
-    /// What the sheet makes of a bulk add's outcome. Until the word on
-    /// whether the sheet says that nothing was added, the outcomes that
-    /// add nothing read as they did before: as an add.
+    /// What the sheet makes of a bulk add's outcome: the outcomes that add
+    /// nothing read as an add.
     static func sheetOutcome(_ outcome: MaerPlaylists.AddOutcome) -> MaerPlaylists.AddOutcome {
         switch outcome {
         case .alreadyThere, .notQueueable, .listGone: return .added
@@ -299,7 +298,7 @@ final class PlaylistPresenter: ObservableObject {
             // playlists had a compartment of their own.
             return String(localized: "Your playlists are full (\(limit) entries). They share the iCloud space with your podcast progress. Remove something first.")
         case .notQueueable:  return String(localized: "This cannot be added to a playlist.")
-        // Today's sentence until the word on its own one.
+        // A list that is gone says the sentence of an entry no list takes.
         case .listGone:      return String(localized: "This cannot be added to a playlist.")
         case .showHasRule:   return String(localized: "“\(listName)” already has a rule for this show. Remove it first to choose another.")
         }

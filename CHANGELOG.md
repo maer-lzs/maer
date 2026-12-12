@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**A playlist keeps its name when the new one is empty.** Renaming a
+playlist on this device to a name of only spaces left it without a name;
+now the old name stays.
+
 **A playlist change or a favorite the server refused says the server's
 code.** When renaming or deleting a playlist, removing a song from it or
 setting a favorite did not go through, the message „The source did not
