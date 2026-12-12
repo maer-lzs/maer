@@ -282,9 +282,14 @@ struct CustomHeadersFenceTests {
         where SyncContractFenceTests.stripped(text).contains("AccessGuard.sentence(after:") {
             askers.insert(file)
         }
-        #expect(askers == ["AuthViewModel.swift", "SubsonicSourceView.swift", "JellyfinSourceView.swift",
-                           "GPodderSettingsView.swift", "PodcastSourceView.swift", "MaerSyncSettingsView.swift"],
+        #expect(askers == ["AuthViewModel.swift", "SourceConnectionTest.swift", "PodcastSourceView.swift",
+                           "MaerSyncSettingsView.swift"],
                 "the askers: \(askers.sorted())")
+        // The Subsonic, Jellyfin and gpodder sheets ask through the one test of a source form.
+        for form in ["SubsonicSourceView.swift", "JellyfinSourceView.swift", "GPodderSettingsView.swift"] {
+            let code = ProjectFileIntegrityTests.sourceTexts().first { $0.name == form }?.text ?? ""
+            #expect(SyncContractFenceTests.stripped(code).contains("SourceConnectionTest.run("), "\(form) does not ask the one test")
+        }
     }
 }
 #endif

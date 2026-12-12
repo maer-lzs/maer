@@ -45,10 +45,16 @@ struct LocalNetworkAccessTests {
         let guardCode = SyncContractFenceTests.stripped(try String(
             contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/AccessGuard.swift"), encoding: .utf8))
         #expect(guardCode.contains("LocalNetworkAccess.isDenied("), "the forms' one sentence does not ask the rule")
-        for form in ["Sources/Views/SetupView.swift", "Sources/Views/SubsonicSourceView.swift", "Sources/Views/JellyfinSourceView.swift"] {
+        for form in ["Sources/Views/SetupView.swift", "Sources/Views/SourceStatusFooter.swift"] {
             let code = SyncContractFenceTests.stripped(try String(
                 contentsOf: SourceTree.root.appendingPathComponent(form), encoding: .utf8))
             #expect(code.contains("LocalNetworkSettingsButton("), "\(form) offers no way to the settings")
+        }
+        // The source forms end on the one footer, which carries the button.
+        for form in ["Sources/Views/SubsonicSourceView.swift", "Sources/Views/JellyfinSourceView.swift", "Sources/Views/GPodderSettingsView.swift"] {
+            let code = SyncContractFenceTests.stripped(try String(
+                contentsOf: SourceTree.root.appendingPathComponent(form), encoding: .utf8))
+            #expect(code.contains("SourceStatusFooter("), "\(form) does not end on the one footer")
         }
     }
 }

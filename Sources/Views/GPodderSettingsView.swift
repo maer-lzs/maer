@@ -118,14 +118,7 @@ struct GPodderSettingsView: View {
                 }
                 .disabled(isSyncing || !enabled || serverURL.isEmpty)
 
-                if isTesting || isSyncing {
-                    WorkingLine("Working…")
-                }
-                if let statusMessage {
-                    Text(statusMessage)
-                        .font(.footnote)
-                        .foregroundStyle(statusIsError ? .red : .secondary)
-                }
+                SourceStatusFooter(isWorking: isTesting || isSyncing, message: statusMessage, isError: statusIsError)
             }
 
             // Persisted last-sync outcome. Survives an app restart, and
@@ -210,14 +203,11 @@ struct GPodderSettingsView: View {
         if sayNotStored() { return }
         isTesting = true
         Task {
-            // A press gets the answer of now, even during the
-            // rest after a refused connection.
-            var err = await LookupOccasion.deliberate { await GPodderSync.shared.testConnection() }
-            // Only a WORKING address is remembered: the stored
-            // one the test asked, not what the field holds now.
-            if err == nil { KnownServers.remember(AppStorageKeys.gpodderServerURLValue, service: .gpodder) }
-            if let failure = err { err = await AccessGuard.sentence(after: failure, address: serverURL) }
-            setStatus(err ?? String(localized: "Connected."), isError: err != nil)
+            let answer = await SourceConnectionTest.run(
+                service: .gpodder, storedAddress: AppStorageKeys.gpodderServerURLValue, fieldAddress: serverURL) {
+                await GPodderSync.shared.testConnection()
+            }
+            setStatus(answer.message, isError: answer.isError)
             isTesting = false
         }
     }

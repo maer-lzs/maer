@@ -113,15 +113,7 @@ struct JellyfinSourceView: View {
                 }
                 .disabled(isTesting || !SourceReadiness.fieldsFilled(address: serverURL, username: username))
 
-                if isTesting {
-                    WorkingLine("Working…")
-                }
-                if let statusMessage {
-                    Text(statusMessage)
-                        .font(.footnote)
-                        .foregroundStyle(statusIsError ? .red : .secondary)
-                    LocalNetworkSettingsButton(message: statusMessage)
-                }
+                SourceStatusFooter(isWorking: isTesting, message: statusMessage, isError: statusIsError)
             }
         }
         .navigationTitle("Jellyfin")
@@ -173,15 +165,13 @@ struct JellyfinSourceView: View {
         if sayNotStored() { return }
         isTesting = true
         Task {
-            // A press gets the answer of now, even during the
-            // rest after a refused connection.
-            var err = await LookupOccasion.deliberate { await JellyfinProvider.shared.testConnection() }
-            // Only a WORKING address is remembered.
-            if err == nil { KnownServers.remember(serverURL, service: .jellyfin) }
-            if let failure = err { err = await AccessGuard.sentence(after: failure, address: serverURL) }
-            setStatus(err ?? String(localized: "Connected."), isError: err != nil)
+            let answer = await SourceConnectionTest.run(
+                service: .jellyfin, storedAddress: AppStorageKeys.jellyfinServerURLValue, fieldAddress: serverURL) {
+                await JellyfinProvider.shared.testConnection()
+            }
+            setStatus(answer.message, isError: answer.isError)
             // The sign-in of the test stores its token.
-            if err == nil { sayNotStored() }
+            if !answer.isError { sayNotStored() }
             isTesting = false
         }
     }

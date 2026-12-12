@@ -1,0 +1,24 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+import Foundation
+
+/// The connection test of a source form, the same for Jellyfin, gpodder
+/// and Subsonic: asked as a press of the person (the answer of now, even
+/// during the rest after a refused connection), a working address
+/// remembered, a failure said in the sentence of what stands in the way.
+@MainActor
+enum SourceConnectionTest {
+    /// `storedAddress` is the one the test asked, remembered when it worked;
+    /// `fieldAddress` is the one typed, asked about what stands in front.
+    static func run(service: KnownServer.Service, storedAddress: String, fieldAddress: String,
+                    defaults: UserDefaults = .standard,
+                    test: () async -> String?) async -> (message: String, isError: Bool) {
+        var err = await LookupOccasion.deliberate { await test() }
+        if err == nil { KnownServers.remember(storedAddress, service: service, defaults: defaults) }
+        if let failure = err { err = await AccessGuard.sentence(after: failure, address: fieldAddress) }
+        return (err ?? String(localized: "Connected."), err != nil)
+    }
+}

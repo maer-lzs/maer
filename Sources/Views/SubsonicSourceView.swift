@@ -199,17 +199,8 @@ struct SubsonicSourceView: View {
                 }
                 .disabled(isTesting || !SourceReadiness.fieldsFilled(address: serverURL, username: username))
 
-                if isTesting {
-                    WorkingLine("Working…")
-                }
-                if let statusMessage {
-                    Text(statusMessage)
-                        .font(.footnote)
-                        .foregroundStyle(statusIsError ? .red : .secondary)
-                        // The outcome as a handle, for the server journeys; the colour alone is no handle.
-                        .accessibilityIdentifier(statusIsError ? "subsonic-status-error" : "subsonic-status-ok")
-                    LocalNetworkSettingsButton(message: statusMessage)
-                }
+                SourceStatusFooter(isWorking: isTesting, message: statusMessage, isError: statusIsError,
+                                   accessibilityPrefix: "subsonic")
             }
         }
         .navigationTitle("Music Server")
@@ -254,14 +245,11 @@ struct SubsonicSourceView: View {
         if sayNotStored() { return }
         isTesting = true
         Task {
-            // A press gets the answer of now, even during the
-            // rest after a refused connection.
-            var err = await LookupOccasion.deliberate { await SubsonicProvider.shared.testConnection() }
-            // Only a WORKING address is remembered: the stored
-            // one the test asked, not what the field holds now.
-            if err == nil { KnownServers.remember(AppStorageKeys.subsonicServerURLValue, service: .subsonic) }
-            if let failure = err { err = await AccessGuard.sentence(after: failure, address: serverURL) }
-            setStatus(err ?? String(localized: "Connected."), isError: err != nil)
+            let answer = await SourceConnectionTest.run(
+                service: .subsonic, storedAddress: AppStorageKeys.subsonicServerURLValue, fieldAddress: serverURL) {
+                await SubsonicProvider.shared.testConnection()
+            }
+            setStatus(answer.message, isError: answer.isError)
             isTesting = false
         }
     }
