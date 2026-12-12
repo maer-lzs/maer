@@ -336,9 +336,6 @@ struct MusicPlaylistsView: View {
     @Environment(\.itemRouter) private var router
     let playlists: [MusicPlaylist]
     @ObservedObject var playerCoordinator: PlayerCoordinator
-    /// The Mär lists of the music place: a list made or deleted elsewhere
-    /// shows here at once.
-    @ObservedObject private var maerPlaylists = MaerPlaylists.shared
 
     var body: some View {
         // The server's lists and the Mär lists of the music place in one

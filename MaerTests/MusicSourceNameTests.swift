@@ -100,7 +100,9 @@ struct MusicSourceNameTests {
             ("MusicSongRow", "Sources/Views/Music/MusicLibraryPages.swift", "router.sourceLabel(entry.item.id)"),
             ("MaerPlaylistPage", "Sources/Views/Music/MusicLibraryPages.swift", "router.sourceLabel(id)"),
             ("MusicArtistsView", "Sources/Views/Music/MusicBrowseViews.swift", "router.sourceLabel(artist.itemId)"),
-            ("MusicPlaylistsView", "Sources/Views/Music/MusicBrowseViews.swift", "router.sourceLabel(playlist.itemId)"),
+            // The page asks through the one rule of the mixed lists, which asks
+            // the router per server list (`SharedRows.musicPlaylists`).
+            ("MusicPlaylistsView", "Sources/Views/Music/MusicBrowseViews.swift", "SharedRows.musicPlaylists(server: playlists, router: router)"),
             ("PlayQueueRow", "Sources/Views/PlayQueueRow.swift", "sourceCapsule: router.sourceLabel(item.id)"),
             ("SearchScreen", "Sources/Views/SearchScreen.swift", "sourceCapsule: router.sourceLabel(result.id)"),
             ("MusicAlbumView", "Sources/Views/Music/MusicAlbumView.swift", "router.sourceLabel(item.id)"),
