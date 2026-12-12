@@ -43,7 +43,9 @@ struct CollectedYellowTests {
     func syncReadsTheRule() throws {
         let text = try Self.code("Sources/Networking/UserChoiceCloudSync.swift")
         #expect(text.components(separatedBy: "StationStatement.read(").count - 1 == 2)
-        #expect(!text.contains("the other device writes it again"))
+        // The comment is read in the raw file: the squeezed text drops comments.
+        let raw = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/UserChoiceCloudSync.swift"))
+        #expect(!raw.contains("the other device writes it again"))
     }
 }
 #endif

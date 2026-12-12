@@ -167,6 +167,6 @@ nonisolated enum OERRCuration {
 
     /// The live row is loaded for this session once every search answered.
     static func liveRowIsLoaded(answers: Int, failures: Int) -> Bool {
-        answers > 0
+        answers > 0 && failures == 0
     }
 }

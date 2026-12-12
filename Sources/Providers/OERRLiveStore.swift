@@ -61,7 +61,8 @@ final class OERRLiveStore: ObservableObject {
                                                           "pt", "ja", "ko"])
             .filter { $0.group == .oerr }
         var merged = seed
-        var answered = false
+        var answers = 0
+        var failures = 0
         var seenFeeds = Set(seed.map { PodcastIdentity.normalizeFeedURL($0.feedURL) })
 
         // One query per active language, in each of its storefronts.
@@ -85,9 +86,10 @@ final class OERRLiveStore: ObservableObject {
                 let found: [PodcastSearchResult]
                 do {
                     found = try await ITunesDirectory().search(term, country: storefront)
-                    answered = true
+                    answers += 1
                 } catch {
                     Logger.rss.notice("OERR live search failed: \(FailureReason.of(error), privacy: .public)")
+                    failures += 1
                     found = []
                 }
                 for hit in found where seenHits.insert(hit.feedURL).inserted { hits.append(hit) }
@@ -110,9 +112,10 @@ final class OERRLiveStore: ObservableObject {
             }
             Logger.rss.notice("OERR live storefront=\(storefront, privacy: .public) terms=\(terms.count) hits=\(hits.count) accepted=\(accepted)")
         }
-        // Loaded once a search answered, also with nothing new: a row that
-        // asks again on every open is a request without an answer to gain.
-        loaded = answered
+        // Loaded once every search answered, also with nothing new: a row
+        // that asks again on every open is a request without an answer to
+        // gain. A failed search is no answer, the next open asks again.
+        loaded = OERRCuration.liveRowIsLoaded(answers: answers, failures: failures)
         let result = merged
         ScrollCalm.run { [weak self] in self?.entries = result }
     }

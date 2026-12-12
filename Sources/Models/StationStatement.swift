@@ -11,11 +11,12 @@ nonisolated enum StationStatement: Equatable {
     case tombstone
     case unreadable
 
+    /// No value is a tombstone. A value this build cannot read as a station
+    /// says nothing: the local list stays as it is.
     static func read(_ value: UserChoiceValue?) -> StationStatement {
-        if case .data(let data)? = value,
-           let station = try? JSONDecoder().decode(RadioStation.self, from: data) {
-            return .station(station)
-        }
-        return .tombstone
+        guard let value else { return .tombstone }
+        guard case .data(let data) = value,
+              let station = try? JSONDecoder().decode(RadioStation.self, from: data) else { return .unreadable }
+        return .station(station)
     }
 }
