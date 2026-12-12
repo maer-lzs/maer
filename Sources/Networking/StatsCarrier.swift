@@ -61,9 +61,8 @@ enum StatsCarriers {
     static func make(read: MaerSyncAccessRead = MaerSyncAccess.read()) -> any StatsCarrier {
         if read.servesFamilies { return MaerSyncStatsCarrier(session: MaerSyncCarriers.session) }
         let keyValue = KeyValueStatsCarrier()
-        #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.environment["MAER_LIVE_KVS"] != "1" { return keyValue }
-        #endif
+        // The one door: in a simulator DEBUG build the shared store is in memory.
+        if !CloudKeyValue.isLive { return keyValue }
         return CloudKitStatsCarrier(database: CKStatsDatabase(), fallback: keyValue)
     }
 }
@@ -155,7 +154,7 @@ final class KeyValueStatsCarrier: StatsCarrier {
     /// `Notification` is not `Sendable`, and the code is all this needs.
     /// It goes through the ONE watch, like every observer of the store.
     @objc private nonisolated func cloudChanged(_ note: Notification) {
-        let reason = note.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
+        let reason = CloudQuotaWatch.reason(of: note)
         Task { @MainActor in
             CloudQuotaWatch.note(reason: reason)
             self.deliveredExternally = true

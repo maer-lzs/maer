@@ -53,9 +53,8 @@ enum PlaylistCarriers {
     static func make(read: MaerSyncAccessRead = MaerSyncAccess.read()) -> any PlaylistCarrier {
         if read.servesFamilies { return MaerSyncPlaylistCarrier(session: MaerSyncCarriers.session) }
         let keyValue = KeyValuePlaylistCarrier()
-        #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.environment["MAER_LIVE_KVS"] != "1" { return keyValue }
-        #endif
+        // The one door: in a simulator DEBUG build the shared store is in memory.
+        if !CloudKeyValue.isLive { return keyValue }
         return CloudKitPlaylistCarrier(database: CKPlaylistDatabase(), fallback: keyValue)
     }
 }
@@ -125,7 +124,7 @@ final class KeyValuePlaylistCarrier: PlaylistCarrier {
     /// The reason goes through the ONE watch. Every observer of this
     /// notification asks WHY, none re-implements the comparison.
     @objc private nonisolated func cloudChanged(_ note: Notification) {
-        let reason = note.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
+        let reason = CloudQuotaWatch.reason(of: note)
         Task { @MainActor in
             CloudQuotaWatch.note(reason: reason)
             self.onChange?()

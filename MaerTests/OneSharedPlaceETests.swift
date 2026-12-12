@@ -24,6 +24,15 @@ struct OneSharedPlaceETests {
         #expect(Self.count("NSUbiquitousKeyValueStoreChangeReasonKey") { $0.path.contains("/Sources/") } == 1)
     }
 
+    @Test("the reason of a change of the shared store")
+    func theChangeReason() {
+        let with = Notification(name: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: nil,
+                                userInfo: [NSUbiquitousKeyValueStoreChangeReasonKey: 2])
+        #expect(CloudQuotaWatch.reason(of: with) == 2)
+        let without = Notification(name: NSUbiquitousKeyValueStore.didChangeExternallyNotification)
+        #expect(CloudQuotaWatch.reason(of: without) == nil)
+    }
+
     @Test("gpodder retries by the shared policy", .needsTheSources)
     func oneRetryPolicy() throws {
         let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/GPodderClient.swift"))

@@ -221,13 +221,13 @@ final class GPodderClient {
         // that a 401 may mean "log in first" and retries after the login.
         do { (data, resp) = try await HTTP.data(for: req, lane: .cookies, retry: false) }
         catch {
-            // Retry transient network errors (timeout, connection dropped) with a
-            // short backoff before giving up. A brief server hiccup should not
-            // fail the whole reconcile. A real offline error is not retried.
-            if repeatable, attempt < maxRetries, Self.isTransientURLError(error) {
-                // Audit 01.08: propagate cancellation instead of swallowing it
-                // into another retry round (isCancellation convention).
-                try await Self.backoff(attempt)
+            // Transient network errors (timeout, connection dropped) are tried
+            // again by the shared policy: a brief server hiccup should not fail
+            // the whole reconcile. A real offline error is not retried, and a
+            // cancellation during the wait propagates.
+            if case .retry(let ms) = RequestRetryPolicy.decide(status: nil, urlErrorCode: (error as? URLError)?.code.rawValue,
+                                                               attempt: attempt, repeatable: repeatable) {
+                try await Self.pause(ms: ms)
                 return try await send(req, allowAuthRetry: allowAuthRetry, attempt: attempt + 1, repeatable: repeatable)
             }
             throw Self.doorFailure(error)
@@ -239,9 +239,12 @@ final class GPodderClient {
             try await login()
             return try await send(req, allowAuthRetry: false, attempt: attempt, repeatable: repeatable)
         }
-        // Retry transient server errors (rate limit / 5xx).
-        if repeatable, attempt < maxRetries, http.statusCode == 429 || (500..<600).contains(http.statusCode) {
-            try await Self.backoff(attempt)
+        // Transient server errors (rate limit, 5xx) by the shared policy; a
+        // 401 has had its login above and is final here.
+        if http.statusCode != 401,
+           case .retry(let ms) = RequestRetryPolicy.decide(status: http.statusCode, urlErrorCode: nil,
+                                                           attempt: attempt, repeatable: repeatable) {
+            try await Self.pause(ms: ms)
             return try await send(req, allowAuthRetry: allowAuthRetry, attempt: attempt + 1, repeatable: repeatable)
         }
         guard (200..<300).contains(http.statusCode) else {
@@ -256,14 +259,11 @@ final class GPodderClient {
         return data
     }
 
-    private let maxRetries = 2
-
-    private static func backoff(_ attempt: Int) async throws {
-        try await Task.sleep(nanoseconds: UInt64((0.4 * pow(2, Double(attempt))) * 1_000_000_000))
+    /// The wait of the shared policy before a retry.
+    private static func pause(ms: Int) async throws {
+        try await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
     }
 
-    /// Timeout / dropped connection / host unreachable are worth a retry; a clean
-    /// "offline" is not (it fails fast and the app shows its offline state).
     /// What a failure of the door becomes in this client: a cancellation, a
     /// host's rest (`EndedUnasked`) and a failed TLS stay what they are, so
     /// a cancelled round says nothing and a refused certificate is named;
@@ -281,11 +281,6 @@ final class GPodderClient {
         .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid, .clientCertificateRejected,
         .clientCertificateRequired,
     ]
-
-    private static func isTransientURLError(_ error: Error) -> Bool {
-        [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorCannotConnectToHost]
-            .contains((error as NSError).code)
-    }
 
     /// A user name or device id as ONE path segment, percent-encoded once:
     /// a slash inside it is encoded too, so it never splits the path.

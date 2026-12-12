@@ -126,7 +126,7 @@ final class KeyValueClaimCarrier: ClaimCarrier {
     }
 
     @objc private nonisolated func cloudChanged(_ note: Notification) {
-        let reason = note.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
+        let reason = CloudQuotaWatch.reason(of: note)
         Task { @MainActor in
             CloudQuotaWatch.note(reason: reason)
             self.onChange?()

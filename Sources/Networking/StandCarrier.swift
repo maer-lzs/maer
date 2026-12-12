@@ -83,9 +83,8 @@ enum StandCarriers {
     static func make(read: MaerSyncAccessRead = MaerSyncAccess.read()) -> any StandCarrier {
         if read.servesFamilies { return MaerSyncStandCarrier(session: MaerSyncCarriers.session) }
         let keyValue = KeyValueStandCarrier()
-        #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.environment["MAER_LIVE_KVS"] != "1" { return keyValue }
-        #endif
+        // The one door: in a simulator DEBUG build the shared store is in memory.
+        if !CloudKeyValue.isLive { return keyValue }
         return CloudKitStandCarrier(database: CKStandDatabase(), fallback: keyValue)
     }
 }
@@ -186,7 +185,7 @@ final class KeyValueStandCarrier: StandCarrier {
     /// The reason goes through the ONE watch. Every observer of this
     /// notification asks WHY, none re-implements the comparison.
     @objc private nonisolated func cloudChanged(_ note: Notification) {
-        let reason = note.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
+        let reason = CloudQuotaWatch.reason(of: note)
         Task { @MainActor in
             CloudQuotaWatch.note(reason: reason)
             self.onChange?()

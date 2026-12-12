@@ -48,10 +48,16 @@ final class CloudQuotaWatch {
             object: store as? NSUbiquitousKeyValueStore)
     }
 
+    /// The reason of a change of the shared store, read once for every
+    /// observer of its change notification.
+    nonisolated static func reason(of note: Notification) -> Int? {
+        note.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
+    }
+
     /// Only the REASON crosses the actor boundary, not the notification: a
     /// `Notification` is not `Sendable`, and the code is all this needs.
     @objc private nonisolated func cloudChanged(_ note: Notification) {
-        let reason = note.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
+        let reason = CloudQuotaWatch.reason(of: note)
         Task { @MainActor in Self.note(reason: reason) }
     }
 
