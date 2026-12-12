@@ -42,7 +42,10 @@ struct BookmarkTitleTests {
 
     @Test("past the last chapter's end: the time")
     func pastTheEnd() {
-        #expect(BookmarkTitle.suggested(at: 400, chapters: chapters) == ClockText.position(400))
+        // The last chapter has a name here: past its end the time stands,
+        // not the name.
+        let named = Array(chapters.prefix(2))
+        #expect(BookmarkTitle.suggested(at: 400, chapters: named) == ClockText.position(400))
     }
 
     @Test("a chapter without a name: the time")

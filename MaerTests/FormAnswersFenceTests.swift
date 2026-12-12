@@ -30,7 +30,7 @@ struct FormAnswersFenceTests {
     @Test("drive mode names its buttons for VoiceOver, as the player does", .needsTheSources)
     func driveModeIsLabelled() throws {
         let drive = try Self.code("Sources/Views/DriveModeView.swift")
-        #expect(drive.contains(#".accessibilityLabel(Text(vm.isPlaying ? "Pause" : "Play"))"#), "play and pause")
+        #expect(drive.contains(#".accessibilityLabel(vm.isPlaying ? Text("Pause") : Text("Play"))"#), "play and pause")
         #expect(drive.contains(#"Text("Skip forward \("#) && drive.contains(#"Text("Skip back \("#), "the skips")
         #expect(drive.contains(#".accessibilityLabel(Text("Close"))"#), "the close button")
     }
