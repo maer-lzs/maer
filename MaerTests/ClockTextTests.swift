@@ -13,7 +13,7 @@ import Testing
 struct ClockTextTests {
     @Test("a time is written in one place", .needsTheSources)
     func oneFormInOnePlace() throws {
-        let excluded: Set<String> = ["ClockText.swift", "PlaylistPresentation.swift", "DriveModeView.swift"]
+        let excluded: Set<String> = ["ClockText.swift", "DriveModeView.swift"]
         var found: [String: Int] = [:]
         for (name, text) in ProjectFileIntegrityTests.sourceTexts() where !excluded.contains(name) {
             let count = ["String(format: \"%d:%02d", "\"%02d:%02d\"", ".hourMinuteSecond"]

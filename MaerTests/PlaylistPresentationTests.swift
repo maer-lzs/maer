@@ -35,9 +35,9 @@ struct PlaylistPresentationTests {
                 "the artwork asks the one rule")
     }
 
-    @Test("duration text: H:MM at an hour or more, else M:SS")
+    @Test("duration text: the one form of a time, H:MM:SS at an hour or more, else M:SS")
     func duration() {
-        #expect(PlaylistPresentation.durationText(seconds: 4320) == "1:12")   // 1h12m
+        #expect(PlaylistPresentation.durationText(seconds: 4320) == "1:12:00")   // 1h12m
         #expect(PlaylistPresentation.durationText(seconds: 600) == "10:00")
         #expect(PlaylistPresentation.durationText(seconds: 225) == "3:45")
         #expect(PlaylistPresentation.durationText(seconds: 0) == "0:00")

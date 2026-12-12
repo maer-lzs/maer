@@ -1,0 +1,89 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import Foundation
+import Testing
+@testable import Maer
+
+/// The collected findings of one row: each surface reads its one rule.
+struct CollectedRowFenceTests {
+    private static func code(_ path: String) throws -> String {
+        try FetchAnswerTests.squeezedSource(path)
+    }
+
+    private static func raw(_ path: String) throws -> String {
+        try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8)
+    }
+
+    @Test("a statement about one kind is a ChoiceStatement; no second type says the same", .needsTheSources)
+    func oneStatementType() {
+        let found = ProjectFileIntegrityTests.sourceTexts().filter { $0.1.contains("VariantStatement") }.map { $0.name }
+        #expect(found.isEmpty, "a twin of ChoiceStatement: \(found)")
+    }
+
+    @Test("the reason at the encode of a playlist entry names what can fail", .needsTheSources)
+    func encodeReasonIsTrue() throws {
+        let text = try Self.raw("Sources/Networking/CloudKitPlaylistCarrier.swift")
+        #expect(!text.contains("a dictionary of plist values always encodes"))
+        #expect(text.contains("NaN"))
+    }
+
+    @Test("a line that says the app is at work is the one line, wherever a spinner stands before a sentence", .needsTheSources)
+    func everyWorkingLineIsTheOne() throws {
+        // A spinner directly before a sentence, with its modifiers, in any
+        // spelling: the class, not one way of writing it.
+        let pattern = try NSRegularExpression(
+            pattern: #"ProgressView\(\)(\s*\.[A-Za-z]+\([^()]*(\([^()]*\))?[^()]*\))*\s*;?\s*(if [^{]*\{\s*)?Text\("#)
+        // The one line itself, and the player's cover: white on the dark
+        // veil over the picture, where grey would not read.
+        let allowed: [String: Int] = ["WorkingLine.swift": 1, "PlayerView.swift": 1]
+        var found: [String: Int] = [:]
+        for (name, text) in ProjectFileIntegrityTests.sourceTexts() {
+            let squeezed = FetchAnswerTests.squeezed(text)
+            let count = pattern.numberOfMatches(in: squeezed, range: NSRange(squeezed.startIndex..., in: squeezed))
+            if count > 0 { found[name] = count }
+        }
+        #expect(found == allowed, "a working line built beside the one: \(found)")
+    }
+
+    @Test("both tabs head their downloads with the row heading to the page of all; none expands in place", .needsTheSources)
+    func downloadsAlike() throws {
+        for path in ["Sources/Views/PodcastsView.swift", "Sources/Views/LibraryView.swift"] {
+            let page = try Self.code(path)
+            #expect(page.contains(#"RowHeading(title: "Downloads list""#), "\(path)")
+            #expect(!page.contains("downloadedExpanded"), "\(path)")
+        }
+    }
+
+    @Test("every written feed login is checked; only a removal stays unread", .needsTheSources)
+    func feedLoginWritesAreChecked() throws {
+        var unread: [String] = []
+        for (name, text) in ProjectFileIntegrityTests.sourceTexts() {
+            let squeezed = FetchAnswerTests.squeezed(text)
+            var rest = squeezed[...]
+            while let hit = rest.range(of: "PodcastFeedAuth.set(") {
+                let before = squeezed[..<hit.lowerBound].suffix(8)
+                let call = squeezed[hit.lowerBound...].prefix(160)
+                let removal = call.contains(#"user: "", password: """#)
+                let read = ["guard ", "if ", "if !", "= ", "return "].contains { before.hasSuffix($0) }
+                if !removal && !read { unread.append(name) }
+                rest = squeezed[hit.upperBound...]
+            }
+        }
+        #expect(unread.isEmpty, "a feed login written without reading whether it landed: \(unread)")
+    }
+
+    @Test("a new API key is a draft like a new password", .needsTheSources)
+    func apiKeyIsADraft() throws {
+        #expect(try Self.code("Sources/Views/SubsonicSourceView.swift").contains("keyField: apiKey"))
+    }
+
+    @Test("without a signed-in audiobook server no library is asked, and no failure is said", .needsTheSources)
+    func librivoxAsksOnlyASignedInServer() throws {
+        #expect(try Self.code("Sources/Providers/LibriVoxImporter.swift").contains("LibriVoxTargets.of("))
+    }
+}
+#endif
