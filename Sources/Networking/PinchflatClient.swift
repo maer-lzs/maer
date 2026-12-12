@@ -240,7 +240,7 @@ enum PinchflatSync {
                     // A login the keychain did not take is no failure of the
                     // mirror: it is logged, and the next mirror writes again.
                     if !PodcastFeedAuth.set(feedKey: key, user: login.user, password: login.password) {
-                        Logger.rss.error("PINCHFLAT feed login not stored host=\(PodcastIdentity.feedHost(feedURL), privacy: .public)")
+                        Logger.rss.error("PINCHFLAT feed login not stored f=\(PodcastIdentity.shownFeedAddress(feedURL), privacy: .public)")
                     }
                 }
             }
