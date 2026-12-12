@@ -4,6 +4,16 @@
 
 **A favourite or own station from another device that this version cannot read now stays instead of disappearing.**
 
+**A recently heard station and the chosen stream of a station stay too.**
+When another device said something about them that this version cannot
+read, the station left „Listen Again“ and the stream choice was
+cleared; now both stay as they are here.
+
+**A playlist keeps what a newer version of Mär added to it.** When a
+device with an older version wrote a playlist back through iCloud, a
+field only the newer version knows was lost; now it travels on
+unchanged.
+
 **A playlist keeps its name when the new one is empty.** Renaming a
 playlist on this device to a name of only spaces left it without a name;
 now the old name stays.
