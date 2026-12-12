@@ -330,18 +330,11 @@ struct PodcastEpisodeDetailView: View {
         .accessibilityLabel(gesture.marksPlayed ? Text("Mark as Played") : Text("Mark as Unplayed"))
     }
 
+    /// The explicit letter stands in the page's own badges, so the line
+    /// leaves it out.
     private var metaText: String {
-        var parts: [String] = []
-        let date = relativeDateText(item)
-        if !date.isEmpty { parts.append(date) }
-        switch state {
-        case .played:
-            parts.append(String(localized: "Played"))
-        case .inProgress(_, let remaining):
-            parts.append(DurationText.remaining(seconds: remaining))
-        case .unplayed:
-            if let duration = item.media?.duration, duration > 0 { parts.append(durationText(item)) }
-        }
-        return parts.joined(separator: " · ")
+        let length = (item.media?.duration ?? 0) > 0 ? durationText(item) : ""
+        return EpisodeMetaLine.text(date: relativeDateText(item), state: state, length: length,
+                                    marksExplicit: false, isTextOnly: isTextOnly)
     }
 }

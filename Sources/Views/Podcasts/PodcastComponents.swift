@@ -502,31 +502,14 @@ struct PodcastEpisodeRow: View {
         )
     }
 
-    /// "2 days ago · 45 min", "2 days ago · 12 min left" or "Played".
     private func metaText(state: EpisodePlayState) -> String {
-        var parts: [String] = []
-        // The explicit mark leads the line (`PodcastExplicit`).
-        if facts.marksExplicit {
-            parts.append(PodcastExplicit.letter)
-        }
-        let date = relativeDateText(item)
-        if !date.isEmpty { parts.append(date) }
-        // Mark the text-only row instead of showing play/duration meta.
-        if isTextOnly {
-            parts.append(String(localized: "Text only"))
-            return parts.joined(separator: " · ")
-        }
-        switch state {
-        case .played:
-            parts.append(String(localized: "Played"))
-        case .inProgress(_, let remaining):
-            parts.append(DurationText.remaining(seconds: remaining))
-        case .unplayed:
-            if let duration = item.media?.duration, duration > 0 {
-                parts.append(durationText(item))
-            }
-        }
-        return parts.joined(separator: " · ")
+        EpisodeMetaLine.text(date: relativeDateText(item), state: state, length: shownLength,
+                             marksExplicit: facts.marksExplicit, isTextOnly: isTextOnly)
+    }
+
+    private var shownLength: String {
+        guard let duration = item.media?.duration, duration > 0 else { return "" }
+        return durationText(item)
     }
 }
 
