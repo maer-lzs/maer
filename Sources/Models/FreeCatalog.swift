@@ -862,20 +862,6 @@ nonisolated enum FreeCatalog {
         RoundRobin.merge(lists, limit: limit, key: key)
     }
 
-    /// Pull the `itunes:image` href out of a book RSS WITHOUT a
-    /// full feed parse (one tag scan; the hi-res cover behind it is a real
-    /// archive.org scan, ~100 KB, reached via redirect. URLSession follows).
-    static func extractItunesImage(_ rssData: Data) -> String? {
-        guard let text = String(data: rssData, encoding: .utf8) else { return nil }
-        guard let tagRange = text.range(of: "<itunes:image") else { return nil }
-        let after = text[tagRange.upperBound...]
-        guard let hrefRange = after.range(of: "href=\"") else { return nil }
-        let start = after[hrefRange.upperBound...]
-        guard let end = start.firstIndex(of: "\"") else { return nil }
-        let url = String(start[..<end])
-        return url.hasPrefix("http") ? url : nil
-    }
-
     /// Known artifact classes the downloads sort washes up.
     /// Cover-art dumps, m4b/complete-collection bundles, thumbs, test items.
     /// Deny patterns match identifier OR title (folded); list extendable.

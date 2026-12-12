@@ -98,12 +98,13 @@ struct FreeCatalogTests {
         <itunes:image href="https://www.archive.org/download/x/cover.jpg" />
         </channel></rss>
         """
-        #expect(FreeCatalog.extractItunesImage(Data(rss.utf8))
-                == "https://www.archive.org/download/x/cover.jpg")
+        #expect(FeedArtworkLookup.channelImageURL(fromHead: rss)
+                == URL(string: "https://www.archive.org/download/x/cover.jpg"))
         // Missing tag, malformed href, non-http scheme → nil (thumb stays).
-        #expect(FreeCatalog.extractItunesImage(Data("<rss></rss>".utf8)) == nil)
-        #expect(FreeCatalog.extractItunesImage(Data("<itunes:image nohref='x'/>".utf8)) == nil)
-        #expect(FreeCatalog.extractItunesImage(Data("<itunes:image href=\"ftp://x\"/>".utf8)) == nil)
+        #expect(FeedArtworkLookup.channelImageURL(fromHead: "<rss></rss>") == nil)
+        #expect(FeedArtworkLookup.channelImageURL(fromHead: "<itunes:image nohref='x'/>") == nil)
+        #expect(FeedArtworkLookup.channelImageURL(fromHead: "<itunes:image href=\"ftp://x\"/>") == nil)
+        #expect(FeedArtworkLookup.channelImageURL(fromHead: "<itunes:image href='https://a/c.jpg'/>") == URL(string: "https://a/c.jpg"))
     }
 
     @Test("artifact deny — meta items drop, real books pass")

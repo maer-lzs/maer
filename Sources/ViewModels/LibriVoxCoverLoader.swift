@@ -30,7 +30,9 @@ enum LibriVoxCoverLoader {
         }
         do {
             let data = try await clients.librivox.rssFeed(url)
-            let found = FreeCatalog.extractItunesImage(data).flatMap { URL(string: $0) }
+            // The book's own image by the podcast rule: the channel's, never
+            // an episode's (the hi-res cover is a real archive.org scan).
+            let found = String(data: data, encoding: .utf8).flatMap { FeedArtworkLookup.channelImageURL(fromHead: $0) }
             resolved[itemId] = found
             return found
         } catch {
