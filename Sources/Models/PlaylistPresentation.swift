@@ -87,12 +87,12 @@ nonisolated enum PlaylistPresentation {
         }
     }
 
-    /// Total playlist duration → "1:12" (H:MM) when at least an hour, else
-    /// "3:45" (M:SS). Used in the metadata pill "18 Titel · 1:12".
+    /// Total playlist duration in the one form of a time: "1:12:00" from an
+    /// hour, "3:45" below. Used in the metadata pill "18 tracks · 1:12:00".
+    /// An empty list still says "0:00", where a length alone says nothing.
     static func durationText(seconds: Int) -> String {
-        let s = max(seconds, 0)
-        let h = s / 3600, m = (s % 3600) / 60, sec = s % 60
-        return h > 0 ? String(format: "%d:%02d", h, m) : String(format: "%d:%02d", m, sec)
+        let text = ClockText.length(Double(max(seconds, 0)))
+        return text.isEmpty ? ClockText.position(0) : text
     }
 
     /// The running time a server states for a playlist, in whole seconds;
