@@ -879,10 +879,12 @@ final class UserChoiceCloudSync {
         }
         if key.hasPrefix(UserChoiceCatalog.variantPrefix) {
             let variantKey = String(key.dropFirst(UserChoiceCatalog.variantPrefix.count))
-            if case .string(let url)? = entry.value {
-                RadioStore.setSelectedVariantAdopted(key: variantKey, streamURL: url, defaults: defaults)
-            } else {
-                RadioStore.setSelectedVariantAdopted(key: variantKey, streamURL: nil, defaults: defaults)
+            switch VariantStatement.read(entry) {
+            case .stream(let url): RadioStore.setSelectedVariantAdopted(key: variantKey, streamURL: url, defaults: defaults)
+            case .tombstone: RadioStore.setSelectedVariantAdopted(key: variantKey, streamURL: nil, defaults: defaults)
+            case .unreadable:
+                // Unreadable is never empty: the chosen stream stays as it is here.
+                Logger.library.error("CHOICE chosen stream statement unreadable, kept key=\(key, privacy: .public)")
             }
             return true
         }
@@ -1153,17 +1155,21 @@ final class UserChoiceCloudSync {
 
     /// The last-heard ring from the blob: both devices' plays, newest
     /// first, capped like the local ring, removals gone.
+    /// A statement this build cannot read keeps the station heard here.
     private func rebuildRecentStations(blob: [String: Any]) {
-        var elements: [(station: RadioStation, t: Double)] = []
-        for (key, raw) in blob where key.hasPrefix(UserChoiceCatalog.recentStationPrefix) {
-            guard let entry = UserChoiceEntry.from(plist: raw),
-                  case .data(let data)? = entry.value,
-                  // bearable, because a blob entry that is no station is skipped
-                  let station = try? JSONDecoder().decode(RadioStation.self, from: data) else { continue }
-            elements.append((station, entry.t))
+        let prefix = UserChoiceCatalog.recentStationPrefix
+        let statements = blob.compactMap { key, raw -> (id: String, entry: UserChoiceEntry?)? in
+            guard key.hasPrefix(prefix) else { return nil }
+            return (String(key.dropFirst(prefix.count)), UserChoiceEntry.from(plist: raw))
         }
-        let merged = UserChoiceMerge.mergedRecents(elements: elements,
-                                                   localOrder: RadioStore.recents(defaults: defaults).map(\.id),
+        let local = RadioStore.recents(defaults: defaults)
+        let read = UserChoiceMerge.recentElements(statements: statements, local: local,
+                                                  localTimesMs: RadioStore.recentTimes(defaults: defaults).mapValues { $0 * 1000 })
+        for key in read.unreadable.map({ prefix + $0 }) {
+            Logger.library.error("CHOICE recent station statement unreadable, kept key=\(key, privacy: .public)")
+        }
+        let merged = UserChoiceMerge.mergedRecents(elements: read.elements,
+                                                   localOrder: local.map(\.id),
                                                    cap: RadioStore.recentsCap)
         RadioStore.replaceRecents(merged.map(\.station),
                                   times: Dictionary(merged.map { ($0.station.id, $0.t / 1000) },

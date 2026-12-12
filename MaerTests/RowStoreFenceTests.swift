@@ -35,7 +35,7 @@ struct RowStoreFenceTests {
     /// `SQLiteConnection(` and `MaerDatabase.shared` outside Storage. The
     /// app's two lifecycle hooks (background, termination) ask the database
     /// for its checkpoint through one door (`settleRows`); they hold no rows.
-    // BESTAND OHNE EINZELGRUENDE: the reason applies collectively and stands above (the one
+    // STOCK WITHOUT SINGLE REASONS: the reason applies collectively and stands above (the one
     // door of the app's two lifecycle hooks that ask the database for its
     // checkpoint).
     nonisolated static let connectionStock: [String: Int] = [
@@ -55,7 +55,7 @@ struct RowStoreFenceTests {
     /// the alias is a site. The totals read their two tables one by one, so
     /// a table that cannot be read leaves the other standing; that is where
     /// their stock grew.
-    // BESTAND OHNE EINZELGRUENDE: the reason applies collectively and stands above (the
+    // STOCK WITHOUT SINGLE REASONS: the reason applies collectively and stands above (the
     // stores from before the seam).
     nonisolated static let keyedRowStoreStock: [String: Int] = [
         "ListeningStats.swift": 13

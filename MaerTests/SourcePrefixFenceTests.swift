@@ -20,7 +20,7 @@ struct SourcePrefixFenceTests {
 
     /// Files that build an id in a namespace with the prefix as a literal
     /// (`"rss:\(feed):\(guid)"`) or name it in a table, counted by the
-    /// literal reader since 12.12.2026. BESTAND OHNE EINZELGRUENDE: building
+    /// literal reader since 12.12.2026. STOCK WITHOUT SINGLE REASONS: building
     /// an id belongs to `ItemNamespace` as its spelling does; each entry
     /// goes when its builder moves there. The stock only shrinks.
     nonisolated static let literalStock: [String: Int] = [

@@ -42,7 +42,7 @@ import Foundation
 /// drift. The marker is no excuse, it is the visible
 /// choice; without it nobody has merely never noticed.
 struct StockReasonFenceTests {
-    static let marker = "BESTAND OHNE EINZELGRUENDE:"
+    static let marker = "STOCK WITHOUT SINGLE REASONS:"
 
     /// A file stock is a `static let` collection that maps file names to
     /// a NUMBER, that is to an allowed amount. Three kinds drop

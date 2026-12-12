@@ -177,9 +177,11 @@ final class KeyValuePlaylistCarrier: PlaylistCarrier {
     /// this device, the service writes an empty name, CloudKit leaves it
     /// out. Optional fields are written only when they exist, so a device
     /// from before reads the shape unchanged.
-    /// `passing` writes the fields a later build wrote back as they came:
-    /// the key-value blob and CloudKit have no format that would keep them,
-    /// the service has (an older format does not overwrite a newer one).
+    /// `passing` names the wire that writes back the fields a later build
+    /// wrote, each as it came and only when the wire can carry it: the
+    /// key-value blob and CloudKit have no format that would keep them, the
+    /// service has (an older format does not overwrite a newer one), so it
+    /// passes none.
     nonisolated static func payload(of entry: MaerPlaylistMerge.Entry, device: String?,
                                     passing: PassedFields.Wire? = .keyValue) -> [String: Any] {
         var payload: [String: Any] = ["name": entry.name, "updatedAt": entry.updatedAt,

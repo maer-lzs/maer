@@ -56,7 +56,7 @@ struct SettingsDoorFenceTests {
     /// 129 in 34 files; the stock is the count. Each is the store a witness
     /// replaces and the app passes by; the class is named here so a new one
     /// is seen, and it falls as stores move behind the door.
-    /// BESTAND OHNE EINZELGRUENDE: one reason covers every entry, the seam
+    /// STOCK WITHOUT SINGLE REASONS: one reason covers every entry, the seam
     /// of a store that is not behind the door yet.
     nonisolated static let seamStock: [String: Int] = ["RadioModels.swift": 30, "PodcastSubscriptions.swift": 12, "PodcastHelpers.swift": 10, "ForeignMarks.swift": 8, "BrowsedEpisodes.swift": 5, "KnownServers.swift": 5, "PodcastFeedAuth.swift": 5, "ContinueHidden.swift": 4, "FeedAdoptionPending.swift": 4, "FeedRefusal.swift": 4, "RecentSearches.swift": 4, "AppRows.swift": 3, "DeadCatalogItems.swift": 3, "FreeCatalogClients.swift": 3, "PlayedTail.swift": 3, "PodcastShowMode.swift": 3, "PlaylistPlays.swift": 2, "ContinueSources.swift": 2, "CorruptStore.swift": 2, "ExternalSources.swift": 2, "NavidromeRekeyRun.swift": 2, "RadioGenreSources.swift": 2, "RadioLogoService.swift": 2, "ResolutionCacheStore.swift": 2, "AccessFollowers.swift": 1, "ArchiveMetadataLoader.swift": 1, "BookmarkMeasure.swift": 1, "DerivedStores.swift": 1, "FreeCatalogLoader.swift": 1, "MaerSyncSignIn.swift": 1, "PodcastCloudSync.swift": 1, "PodcastComponents.swift": 1, "PodcastServerSave.swift": 1, "PodcastShowSettingsSheet.swift": 1, "UserChoiceCloudSync.swift": 1]
 

@@ -145,7 +145,7 @@ struct DetailHeaderTests {
     /// the Jamendo page; the archive music file: an area and the shellac
     /// page; the catalogue file: a source page and a release; the book and
     /// the station page: their share menu).
-    /// BESTAND OHNE EINZELGRUENDE: an inventory compared for equality, one
+    /// STOCK WITHOUT SINGLE REASONS: an inventory compared for equality, one
     /// reason for every entry (the page's one menu). Every view file that
     /// builds a menu is read, so a page that gains one joins the inventory.
     static let pagesWithActions: [String: Int] = [

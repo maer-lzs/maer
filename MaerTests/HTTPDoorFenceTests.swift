@@ -100,7 +100,7 @@ struct HTTPDoorFenceTests {
 
     /// The stock of `try?` without a reason in Networking and Providers,
     /// measured; it is the count, a file below it is red as much as above.
-    // BESTAND OHNE EINZELGRUENDE: a pure inventory over 30 files, equal to the
+    // STOCK WITHOUT SINGLE REASONS: a pure inventory over 30 files, equal to the
     // count. Why a single `try?` is bearable belongs at the spot itself,
     // by the inventory convention.
     nonisolated static let tryStock: [String: Int] = ["DownloadManager.swift": 15, "SubsonicProvider.swift": 12, "ImageCache.swift": 16, "JellyfinProvider.swift": 11, "LocalLibrary.swift": 13, "LibriVoxImporter.swift": 7, "JellyfinClient.swift": 5, "MaerPlaylists.swift": 6, "PodcastRecommendationsStore.swift": 2, "GPodderClient.swift": 4, "GPodderSync.swift": 2, "UserChoiceCloudSync.swift": 1,"CatalogStockStore.swift": 3, "PodcastSubscriptions.swift": 3, "ResolutionCacheStore.swift": 2, "APIClient.swift": 1, "ArtistPortraitService.swift": 2, "FreeCatalogClients.swift": 2, "SubsonicClient.swift": 2, "DeadCatalogItems.swift": 1, "PinchflatClient.swift": 1,"PodcastServerSave.swift": 1, "PodcastTranscript.swift": 1, "Retry.swift": 1, "SourceBudget.swift": 1]
@@ -137,7 +137,7 @@ struct HTTPDoorFenceTests {
     /// the surfaces that showed a failure as empty were healed. It is the
     /// count; a new swallowed error in a view carries its reason at the line
     /// or is not written, and a healed one is written back.
-    // BESTAND OHNE EINZELGRUENDE: a pure inventory over 20 files, equal to the
+    // STOCK WITHOUT SINGLE REASONS: a pure inventory over 20 files, equal to the
     // count; the reason of a single `try?` belongs at the spot itself.
     nonisolated static let viewTryStock: [String: Int] = ["Lyrics.swift": 4, "MusicViewModel.swift": 1, "AddToPlaylistSheet.swift": 4, "BookmarkMeasure.swift": 3, "BottomBarState.swift": 3, "LibraryView.swift": 1, "PodcastsView.swift": 2, "DriveMode.swift": 1, "FreeAudiobooksPage.swift": 1, "MusicBrowseViews.swift": 1, "MusicView.swift": 1, "NavigationBarNudge.swift": 1, "PodcastShowView.swift": 1, "PodcastSourceView.swift": 1]
 

@@ -53,7 +53,7 @@ struct ModelsLayerFenceTests {
     /// top of an upper layer, measured 09.10.2026: 116 lines in 20 files.
     /// Nothing moves for it; a file may only fall, and a fall lowers its
     /// number here, so the stock never holds room for a new grip.
-    /// BESTAND OHNE EINZELGRUENDE: one sentence covers every entry, each is
+    /// STOCK WITHOUT SINGLE REASONS: one sentence covers every entry, each is
     /// the count of grips that stood on the day of measuring, kept as it is
     /// by decision, none chosen on its own.
     nonisolated static let upwardStock: [String: Int] = [

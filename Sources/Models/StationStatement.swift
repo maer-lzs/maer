@@ -27,8 +27,12 @@ nonisolated enum VariantStatement: Equatable {
     case tombstone
     case unreadable
 
+    /// No value is a tombstone. A value of another kind, or one this build
+    /// cannot read, says nothing: the choice here stays as it is.
     static func read(_ entry: UserChoiceEntry) -> VariantStatement {
-        guard case .string(let url)? = entry.value else { return .tombstone }
+        if entry.unknownKind { return .unreadable }
+        guard let value = entry.value else { return .tombstone }
+        guard case .string(let url) = value else { return .unreadable }
         return .stream(url)
     }
 }

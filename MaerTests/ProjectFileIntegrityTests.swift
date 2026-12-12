@@ -2074,7 +2074,7 @@ extension ProjectFileIntegrityTests {
     /// The comment lines of the test targets that carry such a word, per
     /// file, measured when the fence widened to them. A file may only fall,
     /// and a fall lowers its number here.
-    /// BESTAND OHNE EINZELGRUENDE: one sentence covers every entry, each is
+    /// STOCK WITHOUT SINGLE REASONS: one sentence covers every entry, each is
     /// the count that stood on the day of measuring, none chosen on its own.
     nonisolated static let testDecisionStock: [String: Int] = [
         "MediaDownloadOfferTests.swift": 1,
@@ -2213,7 +2213,7 @@ extension ProjectFileIntegrityTests {
     /// The comment lines in the sources that carry such a shorthand, per
     /// file, measured 11.10.2026 when the fence learned the forms: 80 lines
     /// in 36 files. The stock is the count; a line rewritten lowers it.
-    /// BESTAND OHNE EINZELGRUENDE: one sentence covers every entry, each is
+    /// STOCK WITHOUT SINGLE REASONS: one sentence covers every entry, each is
     /// the count that stood on the day of measuring, none chosen on its own.
     nonisolated static let historyShorthandStock: [String: Int] = ["PodcastWorkOrder.swift": 3, "MusicLibraryPages.swift": 2, "PlayerView.swift": 2, "PodcastNavigation.swift": 2, "MusicNavigation.swift": 1, "MusicView.swift": 1, "PodcastSections.swift": 1, "PodcastsView.swift": 1]
 

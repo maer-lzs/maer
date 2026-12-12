@@ -316,7 +316,6 @@ nonisolated enum UserChoiceCatalog {
         "pinchflatMirroredFeedKeys": .machine,
         "radioRegionQueryNames": .machine,
         "radioNationalCountryCode": .machine,
-        "radioNationalCountryName": .machine,
         "catalogMixLastShown": .machine,
         // Travels, element-wise: one statement per station heard, the play
         // moment as its time, a removal as its tombstone.
@@ -787,16 +786,32 @@ nonisolated enum UserChoiceMerge {
     /// A tie in time keeps the LOCAL order (a ring imported into the blob
     /// at once carries one stamp for every station), the id decides only
     /// between stations this device never held. Same shape as the searches.
-    /// The last-heard statements of the blob as stations with their time.
+    /// The last-heard statements of the blob as stations with their time,
+    /// read by the station rule: a station with the statement's time, a
+    /// tombstone gone. A statement this build cannot read (no entry, a kind
+    /// it does not know, a value that is no station) says nothing: the
+    /// station heard here stays with its own time, 0 when it has none; one
+    /// never heard here cannot be shown. `unreadable` names them all.
     static func recentElements(statements: [(id: String, entry: UserChoiceEntry?)],
                                local: [RadioStation], localTimesMs: [String: Double])
         -> (elements: [(station: RadioStation, t: Double)], unreadable: [String]) {
         var elements: [(station: RadioStation, t: Double)] = []
+        var unreadable: [String] = []
         for statement in statements {
-            guard let entry = statement.entry, case .station(let station) = StationStatement.read(entry.value) else { continue }
-            elements.append((station, entry.t))
+            let read: StationStatement = statement.entry.map { $0.unknownKind ? .unreadable : StationStatement.read($0.value) } ?? .unreadable
+            switch read {
+            case .station(let station):
+                elements.append((station, statement.entry?.t ?? 0))
+            case .tombstone:
+                continue
+            case .unreadable:
+                unreadable.append(statement.id)
+                if let here = local.first(where: { $0.id == statement.id }) {
+                    elements.append((here, localTimesMs[statement.id] ?? 0))
+                }
+            }
         }
-        return (elements, [])
+        return (elements, unreadable)
     }
 
     static func mergedRecents(elements: [(station: RadioStation, t: Double)],

@@ -42,20 +42,20 @@ struct ConcurrencyFenceTests {
         return count
     }
 
-    // BESTAND OHNE EINZELGRUENDE: the reason is AT THE SITE ("unchecked because") and is enforced
+    // STOCK WITHOUT SINGLE REASONS: the reason is AT THE SITE ("unchecked because") and is enforced
     // by the case below; a copy here would be a second place to drift.
     nonisolated static let uncheckedStock: [String: Int] = ["PlayerViewModel.swift": 1, "CarrierRows.swift": 1]
-    // BESTAND OHNE EINZELGRUENDE: the reason is AT THE SITE ("queue because") and is enforced by
+    // STOCK WITHOUT SINGLE REASONS: the reason is AT THE SITE ("queue because") and is enforced by
     // the case below; a copy here would be a second place to drift.
     nonisolated static let queueStock: [String: Int] = ["PlayerViewModel.swift": 1, "PlayerViewModel+NowPlaying.swift": 1, "NetworkStatus.swift": 1, "NetworkMonitor.swift": 1]
-    // BESTAND OHNE EINZELGRUENDE: the reason is AT THE SITE ("detached because") and is enforced by
+    // STOCK WITHOUT SINGLE REASONS: the reason is AT THE SITE ("detached because") and is enforced by
     // the case below.
     nonisolated static let detachedStock: [String: Int] = ["AppShortcuts.swift": 2, "ImageCache.swift": 5, "LibraryViewModel.swift": 2, "DownloadManager.swift": 1, "PodcastImport.swift": 2, "Lyrics.swift": 2, "GPodderSync.swift": 2, "SubsonicClient.swift": 1, "SearchDoor.swift": 1, "RadioDiagnostics.swift": 1, "ProviderSearch.swift": 1, "PodcastSections.swift": 1, "LocalProvider.swift": 1, "ListeningStats.swift": 1, "LibriVoxImporter.swift": 1, "JellyfinClient.swift": 1, "APIClient.swift": 1, "ListenHistory.swift": 2]
-    // BESTAND OHNE EINZELGRUENDE: the reason is AT THE SITE ("unsafe because") and is enforced by
+    // STOCK WITHOUT SINGLE REASONS: the reason is AT THE SITE ("unsafe because") and is enforced by
     // the case below; measured on 27.09.2026, 18 sites in 8 files, since
     // `ServerTimestamp` 15 in 6, since the per-stock listener 13 in 6.
     nonisolated static let unsafeStock: [String: Int] = ["PlayerViewModel.swift": 5, "ListeningStore.swift": 2, "FileDownloader.swift": 3, "ForeignMarks.swift": 1, "PodcastRefreshService.swift": 1, "SQLiteConnection.swift": 1]
-    // BESTAND OHNE EINZELGRUENDE: a plain inventory of the ticks, waits and polls across 30
+    // STOCK WITHOUT SINGLE REASONS: a plain inventory of the ticks, waits and polls across 30
     // files; there is no marker at the site here, and 30 copied
     // sentences would be 30 places to drift. Raised once, on 04.12.2026, by
     // one: `PlayerViewModel+Sync.swift` waits between the further tries of
@@ -122,7 +122,7 @@ struct ConcurrencyFenceTests {
         #expect(unreasoned.isEmpty, "a stand-in in the tests says not why it is unchecked: \(unreasoned.sorted())")
     }
 
-    // BESTAND OHNE EINZELGRUENDE: the reason is AT THE SITE ("unchecked because") and is enforced
+    // STOCK WITHOUT SINGLE REASONS: the reason is AT THE SITE ("unchecked because") and is enforced
     // by the case below, as for the app.
     nonisolated static let toolsUncheckedStock: [String: Int] = ["Probes.swift": 1]
 

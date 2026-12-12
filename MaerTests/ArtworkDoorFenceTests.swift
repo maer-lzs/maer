@@ -40,7 +40,7 @@ struct ArtworkDoorFenceTests {
     }
 
     /// The homes and their stock on the day of the fence.
-    // BESTAND OHNE EINZELGRUENDE: the three entries have the same reason, they ARE the
+    // STOCK WITHOUT SINGLE REASONS: the three entries have the same reason, they ARE the
     // homes of the door. One sentence per line would be the same sentence three times.
     // ImageCache 15: its three fetches take the bytes from `Artwork.bytes`, the
     // one way a cover arrives, which also draws the drawn covers; it makes a

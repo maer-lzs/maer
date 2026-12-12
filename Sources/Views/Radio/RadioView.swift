@@ -249,7 +249,7 @@ struct RadioView: View {
                 RadioCountryPickerList { code, name in
                     showCountryPicker = false
                     switch countryPickerTarget {
-                    case .national: chooseNationalCountry(code: code, name: name)
+                    case .national: chooseNationalCountry(code: code)
                     case .region: chooseCountry(code: code, name: name)
                     }
                 }
@@ -568,14 +568,11 @@ struct RadioView: View {
         }
     }
 
-    /// Region choice: persist display name + ALL merged raw names (the query
-    /// runs against every variant) + the implied country (cascade step b).
-    /// The NATIONAL choice. Writes only its own keys, the region row
+    /// The NATIONAL choice. Writes only its own key, the region row
     /// stays untouched (that is the whole point of the decoupling).
-    private func chooseNationalCountry(code: String, name: String) {
+    private func chooseNationalCountry(code: String) {
         nationalCountryCode = code
         AppStorageKeys.set(code, for: AppStorageKeys.radioNationalCountryCode)
-        AppStorageKeys.set(name, for: AppStorageKeys.radioNationalCountryName)
         Task { await loadDiscovery(force: true) }
     }
 
