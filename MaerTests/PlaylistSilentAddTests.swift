@@ -10,8 +10,7 @@ import Testing
 
 /// Adding several entries at once says when nothing went in: every entry
 /// already there, only an endless stream, or a list that is gone. The
-/// single add names a gone list too. The sheet reads these outcomes as an
-/// add (`PlaylistPresenter.sheetOutcome`).
+/// single add names a gone list too. The sheet says each outcome as it is.
 @MainActor
 struct PlaylistSilentAddTests {
     private func fresh() -> MaerPlaylists {
@@ -76,20 +75,13 @@ struct PlaylistSilentAddTests {
         #expect(body.contains("Logger.library.notice(\"PLAYLIST bulk add"), "the bulk adds nothing without a line")
     }
 
-    @Test("the single way says the sentence of before for every outcome, and the sheet reads the new bulk outcomes as before")
-    func nothingVisibleChanges() {
+    @Test("every outcome that adds nothing has its sentence")
+    func everyOutcomeSpeaks() {
         let name = "List"
         #expect(PlaylistPresenter.text(for: .added, listName: name) == nil)
         #expect(PlaylistPresenter.text(for: .alreadyThere, listName: name) == String(localized: "Already in “\(name)”."))
         #expect(PlaylistPresenter.text(for: .notQueueable, listName: name) == String(localized: "This cannot be added to a playlist."))
-        #expect(PlaylistPresenter.text(for: .listGone, listName: name) == String(localized: "This cannot be added to a playlist."))
         #expect(PlaylistPresenter.text(for: .showHasRule, listName: name) == String(localized: "“\(name)” already has a rule for this show. Remove it first to choose another."))
-        for outcome in [MaerPlaylists.AddOutcome.alreadyThere, .notQueueable, .listGone] {
-            #expect(PlaylistPresenter.sheetOutcome(outcome) == .added)
-        }
-        for outcome in [MaerPlaylists.AddOutcome.added, .limitReached(limit: 5), .showHasRule] {
-            #expect(PlaylistPresenter.sheetOutcome(outcome) == outcome)
-        }
     }
 }
 #endif

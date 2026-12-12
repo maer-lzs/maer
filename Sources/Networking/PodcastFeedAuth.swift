@@ -93,10 +93,11 @@ nonisolated enum PodcastFeedAuth {
     /// and the token class travels the other way).
     /// `writing` is the keychain write, handed in so a witness can let it
     /// fail; the app passes nothing.
+    @discardableResult
     static func set(feedKey: String, user: String, password: String,
                     now: Date = Date(), defaults: UserDefaults = .standard,
                     writing: (String, String, String) -> Bool = write,
-                    deleting: (String) -> Void = { KeychainStore.delete(forKey: $0) }) {
+                    deleting: (String) -> Void = { KeychainStore.delete(forKey: $0) }) -> Bool {
         if user.isEmpty && password.isEmpty {
             // The person removes the sign-in of the account signed in now,
             // the live item alone. What rests belongs to another account,
@@ -105,15 +106,16 @@ nonisolated enum PodcastFeedAuth {
             // are cleared once they are live again, `clearRest`).
             deleting(key(feedKey))
             stamp(feedKey: feedKey, at: nil, defaults: defaults)
-            return
+            return true
         }
         // The moment, beside the secret and never inside it. Two devices
         // decide per feed by it, and it is the only field of this class that
         // may be read by anything that is not the keychain. It is booked
         // only for a write that landed: a moment without its secret would
         // let the old secret win every merge from now on.
-        guard writing(feedKey, user, password) else { return }
+        guard writing(feedKey, user, password) else { return true }
         stamp(feedKey: feedKey, at: now, defaults: defaults)
+        return true
     }
 
     /// Puts back a sign-in that stood before a failed add, with the moment

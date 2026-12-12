@@ -28,8 +28,8 @@ nonisolated enum SourcePageWrite {
     /// address and user, where a new password or key is no switch. Another
     /// address or user is a draft, and leaving stores none of it. An empty
     /// field keeps the stored value, so it is no switch either.
-    static func savesOnLeaving(addressField: String, userField: String,
-                               storedAddress: String, storedUser: String) -> Bool {
+    static func savesOnLeaving(addressField: String, userField: String, passwordField: String = "",
+                               storedAddress: String, storedUser: String, storedPassword: String = "") -> Bool {
         !isDraft(field: addressField, stored: storedAddress) && !isDraft(field: userField, stored: storedUser)
     }
 

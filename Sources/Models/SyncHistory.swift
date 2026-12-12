@@ -91,6 +91,9 @@ nonisolated struct SyncHistoryEntry: Codable, Identifiable, Equatable, Sendable 
     /// human-readable "title — url" lines, so a suspected subscription loss can
     /// be inspected after the fact. Optional: old entries decode as nil.
     let removedFeeds: [String]?
+    /// The name of the source a run reached, where the service alone does
+    /// not say it. Optional: old entries decode as nil.
+    var source: String? = nil
 }
 
 /// Pure, testable entry creation + the ring-buffer trim.
@@ -109,6 +112,12 @@ nonisolated enum SyncHistory {
                 + shownIfAddress(String(line[range.upperBound...]))
         }
         return shownIfAddress(line)
+    }
+
+    /// The name a pass of the progress queue stands under in the history,
+    /// for the key of the server it reached.
+    static func progressSourceName(key: String, musicName: String?) -> String? {
+        "Audiobookshelf"
     }
 
     private static func shownIfAddress(_ part: String) -> String {

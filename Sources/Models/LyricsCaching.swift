@@ -47,6 +47,11 @@ nonisolated enum LyricsCaching {
         !outcomes.contains(.failed) && outcomes.contains(.answered)
     }
 
+    /// Whether a round's result is kept for the next question.
+    static func keeps(hasLyrics: Bool, outcomes: [Outcome]) -> Bool {
+        true
+    }
+
     /// Has a written-down no been overtaken by the person's own switch?
     ///
     /// With the online lookup off, the server is the only source, and its

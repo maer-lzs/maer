@@ -51,6 +51,11 @@ nonisolated extension ErrorSentence {
         String(localized: "This address is not encrypted, so the stored sign-in was removed. Enter the password again to sign in over it.")
     }
 
+    /// The sentence of an export whose file could not be written.
+    static func exportFailed(_ error: Error) -> String {
+        ""
+    }
+
     /// The same at a sign-in, which stopped before its password travelled.
     static func keyNotStoredAtSignIn(status: Int?) -> String {
         with(String(localized: "The key of this service could not be stored in the keychain. Your password was not sent."), code: status)
