@@ -391,14 +391,14 @@ struct SubsonicSourceView: View {
 
     static let draftService = "subsonic"
 
-    /// Another address, user or password than the stored one stands in the
-    /// fields.
+    /// Another address, user, password or API key than the stored one
+    /// stands in the fields.
     private var hasDraft: Bool {
         !SourcePageWrite.savesOnLeaving(addressField: serverURL, userField: username,
-                                        passwordField: password,
+                                        passwordField: password, keyField: apiKey,
                                         storedAddress: AppStorageKeys.subsonicServerURLValue,
                                         storedUser: AppStorageKeys.subsonicUsernameValue,
-                                        storedPassword: Self.secret.field)
+                                        storedPassword: Self.secret.field, storedKey: apiKeyAtOpen)
     }
 
     /// What leaving, a sync and the libraries store: the fields only for

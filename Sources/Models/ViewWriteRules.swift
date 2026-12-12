@@ -28,11 +28,16 @@ nonisolated enum SourcePageWrite {
     /// address, user and password. Another address, user or password is a
     /// draft: leaving stores none of it, and the button signs in with what
     /// the form holds. An empty field keeps the stored value, so it is no
-    /// draft either. A password is compared as typed, spaces and all.
+    /// draft either. A password is compared as typed, spaces and all. An
+    /// API key is access like a password: a new one is a draft by the same
+    /// rule.
     static func savesOnLeaving(addressField: String, userField: String, passwordField: String = "",
-                               storedAddress: String, storedUser: String, storedPassword: String = "") -> Bool {
+                               keyField: String = "",
+                               storedAddress: String, storedUser: String, storedPassword: String = "",
+                               storedKey: String = "") -> Bool {
         !isDraft(field: addressField, stored: storedAddress) && !isDraft(field: userField, stored: storedUser)
             && (passwordField.isEmpty || passwordField == storedPassword)
+            && (keyField.isEmpty || keyField == storedKey)
     }
 
     /// A field holds a draft when it is filled and says other than the
