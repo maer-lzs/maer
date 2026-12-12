@@ -34,6 +34,9 @@ nonisolated enum LibraryListRoute: Hashable {
     case localFiles
     /// The books this person finished, newest first (`ListenHistoryScreen`).
     case history
+    /// Every downloaded book (`BookDownloadsPage`): the page the Downloads
+    /// heading of the books tab opens, as in podcasts.
+    case downloads
 
     /// The entries of the books tab's tile deck, in order. Genres stand
     /// in the search deck only; the history is the row at the end of the
@@ -62,6 +65,7 @@ nonisolated enum LibraryListRoute: Hashable {
         case .groups(let kind):  kind.title
         case .localFiles:        String(localized: "Local Files")
         case .history:           String(localized: "Listening History")
+        case .downloads:         String(localized: "Downloads list")
         }
     }
 
@@ -72,7 +76,7 @@ nonisolated enum LibraryListRoute: Hashable {
         case .groups(let kind): kind.systemImage
         case .localFiles: "folder"
         case .history: ListenHistory.systemImage
-        case .continueListening, .recentlyAdded, .allBooks, .author, .series, .genre: nil
+        case .continueListening, .recentlyAdded, .allBooks, .author, .series, .genre, .downloads: nil
         }
     }
 
@@ -82,7 +86,7 @@ nonisolated enum LibraryListRoute: Hashable {
         case .groups(let kind): "books-tab-\(kind.rawValue)"
         case .localFiles: "books-tab-local-files"
         case .history: "books-tab-history"
-        case .continueListening, .recentlyAdded, .allBooks, .author, .series, .genre: "books-tab-route"
+        case .continueListening, .recentlyAdded, .allBooks, .author, .series, .genre, .downloads: "books-tab-route"
         }
     }
 }

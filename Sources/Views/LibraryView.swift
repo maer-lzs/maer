@@ -167,7 +167,6 @@ struct LibraryView: View {
     // used to hold it only because the toolbar button sat here. Persistence and
     // the keys are unchanged, so the stored preference survives the move.
     /// Downloaded shelf expanded past its capped count.
-    @State private var downloadedExpanded = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     /// Tabs that have been shown at least once. They stay mounted (hidden)
     /// afterwards so their state/tasks survive switching. Never-visited tabs
@@ -439,6 +438,8 @@ struct LibraryView: View {
                     LocalFilesView()
                 case .history:
                     ListenHistoryScreen(family: .book)
+                case .downloads:
+                    BookDownloadsPage(viewModel: viewModel, playerCoordinator: playerCoordinator)
                 }
             }
             .navigationDestination(for: FreeAudiobooksRoute.self) { route in
@@ -1685,41 +1686,29 @@ struct LibraryView: View {
 
     // MARK: Downloaded (vertical list. Mirrors the podcast Downloaded pendant)
 
-    /// Same layout/behaviour as the podcast Downloaded list: a vertical, capped
-    /// (3 iPhone / 6 iPad) list of `BookDownloadRow`s (shared `MediaRowContent`),
-    /// tap opens the detail page, with a storage/size menu and Show All toggle.
+    /// Same form as the podcast Downloads list: a vertical list of
+    /// `BookDownloadRow`s capped at 3 (iPhone) or 6 (iPad), tap opens the
+    /// detail page. The heading leads to the page with all of them, the one
+    /// way to see more (no expanding in place).
     private var downloadedSection: some View {
         let entries = viewModel.downloadedEntries
         let limit = horizontalSizeClass == .regular ? 6 : 3
-        let shown = downloadedExpanded ? entries : Array(entries.prefix(limit))
+        let shown = Array(entries.prefix(limit))
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                // Deliberately NOT RowHeading: this heading shares a padded
-                // line with the size and the expand button. The component's
-                // own horizontal padding would double up here.
-                Text("Downloads list").font(.title3).bold()
-                // The size of exactly the titles this row shows. Mass deletion
-                // lives in the settings, per kind and once for everything; a
-                // single book is deleted from its context menu. The sizes
-                // come from the stock, never from the disk while rendering.
-                Text(ByteCountFormatter.string(
-                    fromByteCount: entries.reduce(0) { $0 + (downloadStock.sizeByItem[$1.id] ?? 0) },
-                    countStyle: .file))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                if entries.count > limit {
-                    Button {
-                        withAnimation(.snappy(duration: 0.2)) { downloadedExpanded.toggle() }
-                    } label: {
-                        Text(downloadedExpanded
-                             ? String(localized: "Show Less")
-                             : String(localized: "Show All (\(entries.count))"))
-                            .font(.subheadline)
-                    }
-                }
-            }
-            .padding(.horizontal)
+            RowHeading(title: "Downloads list",
+                       total: entries.count,
+                       shown: shown.count,
+                       destination: LibraryListRoute.downloads)
+            // The size of the downloaded books. Mass deletion lives in the
+            // settings, per kind and once for everything; a single book is
+            // deleted from its context menu. The sizes come from the stock,
+            // never from the disk while rendering.
+            Text(ByteCountFormatter.string(
+                fromByteCount: entries.reduce(0) { $0 + (downloadStock.sizeByItem[$1.id] ?? 0) },
+                countStyle: .file))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal)
             LazyVStack(spacing: 0) {
                 ForEach(shown) { entry in
                     BookDownloadRow(entry: entry, playerCoordinator: playerCoordinator,
@@ -2018,7 +2007,7 @@ struct LibraryView: View {
         // .allBooks renders AllBooksPage (grid follows the live sort state
         // itself), the groups, local files and history pages read on their
         // own. They never reach this list helper.
-        case .allBooks, .groups, .localFiles, .history: []
+        case .allBooks, .groups, .localFiles, .history, .downloads: []
         // The books of one author, of one series, of one genre: asked in
         // ONE place, next to the groups their page counts.
         case .author(let name): LibraryViewModel.books(of: .authors, named: name, in: viewModel.entries)
