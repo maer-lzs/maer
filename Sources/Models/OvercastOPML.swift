@@ -36,13 +36,9 @@ nonisolated enum OvercastOPML {
     /// and then the state has no moment and may only fill.
     static func momentMs(_ raw: String?) -> Double? {
         guard let raw = raw?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
-        // Whole milliseconds: the form carries no more, and a fraction
-        // from floating point must never decide who is newer.
-        let plain = ISO8601DateFormatter()
-        if let date = plain.date(from: raw) { return (date.timeIntervalSince1970 * 1000).rounded() }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: raw).map { ($0.timeIntervalSince1970 * 1000).rounded() }
+        // Whole milliseconds (`ServerTimestamp`): a fraction from floating
+        // point must never decide who is newer.
+        return ServerTimestamp.milliseconds(raw)
     }
 
     private final class Reader: NSObject, XMLParserDelegate {

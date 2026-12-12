@@ -34,6 +34,20 @@ nonisolated enum ServerTimestamp {
         return (date.timeIntervalSince1970 * 1000).rounded(.down)
     }
 
+    /// An ISO 8601 date as the servers send it, to whole seconds. The
+    /// fraction is dropped before the read: Navidrome sends nine digits
+    /// (`2025-03-26T22:26:49.315688846Z`), and a second is fine enough to
+    /// sort by and to ask what came since.
+    static func seconds(_ raw: String?) -> Double? {
+        guard var text = raw, !text.isEmpty else { return nil }
+        if let dot = text.firstIndex(of: ".") {
+            let rest = text[text.index(after: dot)...]
+            let zone = rest.firstIndex { !$0.isNumber } ?? rest.endIndex
+            text = String(text[..<dot]) + String(rest[zone...])
+        }
+        return milliseconds(text).map { ($0 / 1000).rounded(.down) }
+    }
+
     static func date(_ raw: String) -> Date? {
         milliseconds(raw).map { Date(timeIntervalSince1970: $0 / 1000) }
     }

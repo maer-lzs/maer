@@ -142,8 +142,8 @@ enum CatalogSourceLoader {
                             books += hit
                             if hit.isEmpty { break }
                         }
-                        if books.isEmpty, !codes.isEmpty {
-                            books = try await gutenberg.audiobooks([], 1)
+                        if let everyLanguage = try await gutenberg.unfilteredFirstPage(after: books, codes: codes) {
+                            books = everyLanguage
                         }
                         return books
                     }

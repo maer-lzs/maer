@@ -16,11 +16,7 @@ enum ContentToken {
     nonisolated static func of(_ elements: some Sequence<String>) -> UInt64 {
         var acc: UInt64 = 0
         for element in elements {
-            var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-            for byte in element.utf8 {
-                hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
-            }
-            acc ^= hash
+            acc ^= StableHash.fnv1a64(element)
         }
         return acc
     }

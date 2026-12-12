@@ -38,11 +38,6 @@ nonisolated enum PodcastNotes {
     /// FNV-1a over the UTF-8 bytes: the same text gives the same stamp in
     /// every run, unlike `Hasher`.
     static func stamp(_ text: String) -> Int {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in text.utf8 {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x0000_0100_0000_01B3
-        }
-        return Int(bitPattern: UInt(hash))
+        Int(bitPattern: UInt(StableHash.fnv1a64(text)))
     }
 }

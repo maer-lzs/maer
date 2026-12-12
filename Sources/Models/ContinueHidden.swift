@@ -18,11 +18,8 @@ import Foundation
 ///
 /// Foundation-only (the core layer stays free of UI), pure and testable.
 nonisolated enum ContinueHidden {
-    /// Timestamps arrive in seconds or milliseconds (ABS). Same normalisation
-    /// as everywhere else in the Continue derivation.
-    static func seconds(_ raw: Double) -> Double {
-        raw > 4_000_000_000 ? raw / 1000 : raw
-    }
+    /// Timestamps arrive in seconds or milliseconds (ABS): `EpochStamp`.
+    static func seconds(_ raw: Double) -> Double { EpochStamp.seconds(raw) }
 
     /// Hidden as long as no progress NEWER than the marker has arrived.
     static func isHidden(id: String, lastUpdate: Double, markers: [String: Double]) -> Bool {

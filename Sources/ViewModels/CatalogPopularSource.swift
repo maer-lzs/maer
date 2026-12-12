@@ -58,8 +58,9 @@ enum CatalogPopularSource {
                 if result.docs.count < rows { atEnd = true }
             case .gutenberg:
                 var books = try await clients.gutenberg.audiobooks(unfiltered ? [] : codes, page)
-                if books.isEmpty, page == 1, !codes.isEmpty, !unfiltered {
-                    books = try await clients.gutenberg.audiobooks([], 1)
+                if page == 1, !unfiltered,
+                   let everyLanguage = try await clients.gutenberg.unfilteredFirstPage(after: books, codes: codes) {
+                    books = everyLanguage
                     if !books.isEmpty { fallback = true }
                 }
                 fresh = CatalogShelfEntries.books(books)

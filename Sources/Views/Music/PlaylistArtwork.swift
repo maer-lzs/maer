@@ -96,10 +96,6 @@ struct PlaylistArtwork: View {
     /// that inherits MainActor is a Swift-6 error waiting for its first
     /// background caller.
     nonisolated static func color(for id: String) -> Color {
-        var seed: UInt64 = 1_469_598_103_934_665_603
-        for byte in id.utf8 { seed = (seed ^ UInt64(byte)) &* 1_099_511_628_211 }
-        var generator = RediscoverSections.SplitMix64(seed: seed)
-        let hue = Double(generator.next() % 360) / 360.0
-        return Color(hue: hue, saturation: 0.5, brightness: 0.55)
+        Color(hue: StableHash.hue(for: id), saturation: 0.5, brightness: 0.55)
     }
 }

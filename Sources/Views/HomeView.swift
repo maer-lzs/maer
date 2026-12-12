@@ -945,9 +945,7 @@ RowHeading(title: "Rediscover",
     private static let rediscoverPoolLimit = 24
 
     /// ABS timestamps are milliseconds since 1970. Normalize to seconds.
-    private static func seconds(_ ts: Double) -> Double {
-        ts > 4_000_000_000 ? ts / 1000 : ts
-    }
+    private static func seconds(_ ts: Double) -> Double { EpochStamp.seconds(ts) }
 }
 
 

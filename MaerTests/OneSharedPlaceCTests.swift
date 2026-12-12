@@ -39,6 +39,45 @@ struct OneSharedPlaceCTests {
         #expect(Self.count(["audiobooks([], 1)"]) == 1)
     }
 
+    @Test("FNV-1a from both bases, the hue of an id, the seeded shuffle")
+    func theStableHash() {
+        #expect(StableHash.fnv1a64("") == 0xcbf29ce484222325)
+        #expect(StableHash.fnv1a64("a") == 0xaf63dc4c8601ec8c)
+        #expect(StableHash.fnv1a64("", basis: StableHash.legacyBasis) == 0x14650fb0739d0383)
+        #expect(StableHash.fnv1a64("a", basis: StableHash.legacyBasis) == 0x44bd8ad473cd9906)
+        #expect(PodcastIdentity.stableHash("") == "14650fb0739d0383")
+        var once = RediscoverSections.SplitMix64(seed: 1)
+        var twice = RediscoverSections.SplitMix64(seed: 1)
+        let first = StableHash.seededShuffle(["a", "b", "c", "d"], using: &once)
+        #expect(first == StableHash.seededShuffle(["a", "b", "c", "d"], using: &twice))
+        #expect(Set(first) == ["a", "b", "c", "d"])
+        #expect(StableHash.seededShuffle(["x"], using: &once) == ["x"])
+        let hue = StableHash.hue(for: "pl1")
+        #expect(hue >= 0 && hue < 1 && hue == StableHash.hue(for: "pl1"))
+    }
+
+    @Test("a stamp in seconds or milliseconds by one threshold")
+    func theEpochStamp() {
+        #expect(EpochStamp.seconds(1_700_000_000_000) == 1_700_000_000)
+        #expect(EpochStamp.seconds(1_700_000_000) == 1_700_000_000)
+        #expect(EpochStamp.milliseconds(1_700_000_000) == 1_700_000_000_000)
+        #expect(EpochStamp.milliseconds(-5) == 0)
+    }
+
+    @Test("the first page in every language only when nothing came back in the chosen ones")
+    func theLanguageFallback() async throws {
+        let seam = GutenbergSeam(audiobooks: { languages, _ in languages.isEmpty ? [] : [] })
+        #expect(try await seam.unfilteredFirstPage(after: [], codes: ["de"]) != nil)
+        #expect(try await seam.unfilteredFirstPage(after: [], codes: []) == nil)
+    }
+
+    @Test("a server's timestamp to whole seconds")
+    func theServerSeconds() {
+        #expect(ServerTimestamp.seconds("2025-03-26T22:26:49.315688846Z") == 1_743_028_009)
+        #expect(ServerTimestamp.seconds(nil) == nil)
+        #expect(ServerTimestamp.seconds("2025-03-26 22:26:49Z") == nil)
+    }
+
     @Test("a server's timestamp is read by one parser", .needsTheSources)
     func oneTimestampParser() throws {
         #expect(!(try Self.text("Sources/Models/MusicModels.swift").contains("ISO8601DateFormatter()")))

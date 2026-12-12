@@ -21,10 +21,7 @@ nonisolated enum ListeningMoment {
     /// Stores stamp in milliseconds; a server or a seed may hand over
     /// seconds. A row ranking the two unnormalized puts every seconds
     /// entry last.
-    static func normalizedMs(_ moment: Double) -> Double {
-        guard moment > 0 else { return 0 }
-        return moment < 100_000_000_000 ? moment * 1000 : moment
-    }
+    static func normalizedMs(_ moment: Double) -> Double { EpochStamp.milliseconds(moment) }
 
     /// The moment of a title: the newer of the two stands, and `now` while
     /// it plays (here or on the other device).

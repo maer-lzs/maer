@@ -77,16 +77,8 @@ nonisolated enum CatalogMix {
             if previous.contains(tile.id) { seenLastRound.append(tile) }
             else { fresh.append(tile) }
         }
-        func seededShuffle(_ tiles: [Tile]) -> [Tile] {
-            var array = tiles
-            guard array.count > 1 else { return array }
-            for index in stride(from: array.count - 1, through: 1, by: -1) {
-                let swap = Int(generator.next() % UInt64(index + 1))
-                array.swapAt(index, swap)
-            }
-            return array
-        }
-        return seededShuffle(fresh) + seededShuffle(seenLastRound)
+        let first = StableHash.seededShuffle(fresh, using: &generator)
+        return first + StableHash.seededShuffle(seenLastRound, using: &generator)
     }
 
     /// WHICH surface is asking. The lanes belong to the surface, not to
@@ -128,12 +120,7 @@ nonisolated enum CatalogMix {
                         session: UInt64 = sessionSeed) -> [LibraryItem] {
         guard items.count > 1 else { return items }
         var generator = RediscoverSections.SplitMix64(seed: seed(for: surface, session: session))
-        var array = items
-        for index in stride(from: array.count - 1, through: 1, by: -1) {
-            let swap = Int(generator.next() % UInt64(index + 1))
-            array.swapAt(index, swap)
-        }
-        return array
+        return StableHash.seededShuffle(items, using: &generator)
     }
 
     /// The session's one seed. Drawn once per app start, so nothing re-sorts

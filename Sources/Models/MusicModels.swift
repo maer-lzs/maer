@@ -146,19 +146,9 @@ nonisolated enum SongOrder {
         }
     }
 
-    /// An ISO 8601 date as the servers send it, to whole seconds. The
-    /// fraction is dropped: Navidrome sends nine digits
-    /// (`2025-03-26T22:26:49.315688846Z`), which the formatter does not
-    /// read, and a second is fine enough to sort by.
-    static func seconds(_ iso: String?) -> Double? {
-        guard var text = iso, !text.isEmpty else { return nil }
-        if let dot = text.firstIndex(of: ".") {
-            let rest = text[text.index(after: dot)...]
-            let zone = rest.firstIndex { !$0.isNumber } ?? rest.endIndex
-            text = String(text[..<dot]) + String(rest[zone...])
-        }
-        return ISO8601DateFormatter().date(from: text)?.timeIntervalSince1970
-    }
+    /// An ISO 8601 date as the servers send it, to whole seconds
+    /// (`ServerTimestamp.seconds`).
+    static func seconds(_ iso: String?) -> Double? { ServerTimestamp.seconds(iso) }
 }
 
 

@@ -22,12 +22,7 @@ nonisolated struct MaerSyncIdentity: Equatable, Sendable {
     /// A short, stable name for keys on this device (FNV-1a over both
     /// parts). It never leaves the device and names no account in clear.
     var scope: String {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in Array("\(service)\n\(owner)".utf8) {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x0000_0100_0000_01b3
-        }
-        return String(hash, radix: 16)
+        String(StableHash.fnv1a64("\(service)\n\(owner)"), radix: 16)
     }
 
     /// The key a value of this identity is kept under.

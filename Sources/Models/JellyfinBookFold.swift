@@ -119,12 +119,7 @@ nonisolated enum JellyfinBookFold {
     /// FNV-1a over the tag's UTF-8, 64 bits as 16 hex digits. The same on
     /// every device, and nothing beyond Foundation.
     static func albumHash(_ album: String) -> String {
-        var hash: UInt64 = 0xcbf29ce484222325
-        for byte in album.utf8 {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x100000001b3
-        }
-        return String(format: "%016llx", hash)
+        String(format: "%016llx", StableHash.fnv1a64(album))
     }
 
     // MARK: - Order, names

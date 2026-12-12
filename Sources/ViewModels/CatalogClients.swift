@@ -54,6 +54,13 @@ nonisolated struct GutenbergSeam: Sendable {
 
     static let live = GutenbergSeam(
         audiobooks: { try await GutenbergClient.audiobooks(languages: $0, page: $1) })
+
+    /// The first page in every language, asked when nothing came back in
+    /// the chosen languages; nil when it is not asked.
+    func unfilteredFirstPage(after found: [GutenbergClient.Book], codes: [String]) async throws -> [GutenbergClient.Book]? {
+        guard found.isEmpty, !codes.isEmpty else { return nil }
+        return try await audiobooks([], 1)
+    }
 }
 
 nonisolated struct LibriVoxSeam: Sendable {

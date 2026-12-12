@@ -39,9 +39,7 @@ nonisolated enum PodcastIdentity {
     /// id and position key built from it would change, and every stored one
     /// would be orphaned. `PodcastSubscriptionsHashTests` holds two values.
     nonisolated static func stableHash(_ s: String) -> String {
-        var h: UInt64 = 1469598103934665603
-        for b in s.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }
-        return String(h, radix: 16)
+        String(StableHash.fnv1a64(s, basis: StableHash.legacyBasis), radix: 16)
     }
 
     /// Query parameters that carry feed IDENTITY. Two URLs differing in one of

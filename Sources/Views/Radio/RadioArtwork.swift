@@ -412,12 +412,7 @@ struct RadioArtwork: View {
     /// The station's identity hue. Shared by placeholder and tile ground.
     nonisolated static func hueValue(for id: String) -> Double { hue(for: id) }
 
-    nonisolated private static func hue(for id: String) -> Double {
-        var seed: UInt64 = 1_469_598_103_934_665_603
-        for byte in id.utf8 { seed = (seed ^ UInt64(byte)) &* 1_099_511_628_211 }
-        var generator = RediscoverSections.SplitMix64(seed: seed)
-        return Double(generator.next() % 360) / 360.0
-    }
+    nonisolated private static func hue(for id: String) -> Double { StableHash.hue(for: id) }
 
     /// The SAME placeholder design rendered as a UIImage for
     /// the lock screen / CarPlay now-playing artwork. One look everywhere.

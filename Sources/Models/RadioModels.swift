@@ -977,10 +977,7 @@ nonisolated enum RadioPopularTitle {
 nonisolated enum RadioRotation {
     /// yyyymmdd + country code → the day-stable seed.
     static func seed(day: Int, countryCode: String?) -> UInt64 {
-        var hash: UInt64 = 1_469_598_103_934_665_603
-        for byte in (countryCode ?? "").lowercased().utf8 {
-            hash = (hash ^ UInt64(byte)) &* 1_099_511_628_211
-        }
+        let hash = StableHash.fnv1a64((countryCode ?? "").lowercased(), basis: StableHash.legacyBasis)
         return UInt64(bitPattern: Int64(day)) &* 100_003 &+ hash
     }
 
