@@ -68,7 +68,7 @@ struct WholeNumberRestTests {
         for huge in [1e30, -1e30, Double.infinity, Double.nan] {
             #expect(ChapterModel.timeLabel(huge) == "0:00", "\(huge)")
             #expect(PlaylistPresentation.knownSeconds(huge) == nil, "\(huge)")
-            #expect(PlayerView.clock(huge) == "00:00", "\(huge)")
+            #expect(PlayerView.clock(huge) == "0:00", "\(huge)")
             #expect(DriveModeView.elapsedText(huge) == DriveModeView.elapsedText(0), "\(huge)")
             #expect(DriveModeView.remainingText(time: 0, duration: huge) == DriveModeView.remainingText(time: 0, duration: 0), "\(huge)")
             #expect(ProgressDiagnosis.whole(huge) == "?", "\(huge)")

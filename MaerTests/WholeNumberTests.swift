@@ -46,10 +46,10 @@ struct WholeNumberTests {
         #expect(LyricsService.durationItem(1e30) == nil, "keine Dauer, die das Geraet nicht zaehlt")
         #expect(LyricsService.durationItem(245.6)?.value == "245")
         #expect(LyricsService.durationItem(0) == nil)
-        #expect(PlayerView.clock(1e30) == "00:00")
-        #expect(PlayerView.clock(.infinity) == "00:00")
+        #expect(PlayerView.clock(1e30) == "0:00")
+        #expect(PlayerView.clock(.infinity) == "0:00")
         #expect(PlayerView.clock(3725) == "1:02:05")
-        #expect(PlayerView.clock(65) == "01:05")
+        #expect(PlayerView.clock(65) == "1:05")
     }
 
     @Test("no whole number from a server without the rule", .needsTheSources)
