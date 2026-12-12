@@ -46,10 +46,7 @@ struct EpisodeMappingFenceTests {
             let place = file.path.components(separatedBy: "/Sources/").last ?? file.lastPathComponent
             found += Array(repeating: place, count: count)
         }
-        // The second, an episode read from the feed (`feedEpisodePlayItem`),
-        // is a copy of the first and goes when it maps through it.
-        #expect(found == ["Models/PodcastEpisodeItem.swift", "Views/Podcasts/PodcastHelpers.swift"],
-                "Abbildungen Folge zu Eintrag: \(found)")
+        #expect(found == ["Models/PodcastEpisodeItem.swift"], "Abbildungen Folge zu Eintrag: \(found)")
     }
 }
 #endif

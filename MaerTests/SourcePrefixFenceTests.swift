@@ -26,7 +26,7 @@ struct SourcePrefixFenceTests {
     nonisolated static let literalStock: [String: Int] = [
         "AppShortcuts.swift": 1, "PodcastIdentity.swift": 2, "SharedLink.swift": 1,
         "SyncCarried.swift": 3, "UserChoiceSync.swift": 9, "APIClient.swift": 1, "CatalogStockFetch.swift": 2,
-        "PodcastCloudSync.swift": 3, "PlayerCoordinator.swift": 1, "PodcastHelpers.swift": 1,
+        "PodcastCloudSync.swift": 3, "PlayerCoordinator.swift": 1,
         "LocalFileRoot.swift": 1, "LocalLibrary.swift": 4,
     ]
     nonisolated static let prefixes = ["rss:", "abspod:", "sub:", "jf:", "radio:", "local:", "lva:", "lv:", "gut:", "jam:"]
