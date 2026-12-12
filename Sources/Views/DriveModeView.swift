@@ -221,6 +221,7 @@ struct DriveModeView: View {
                     .background(Color.white.opacity(0.12), in: Circle())
             }
             .accessibilityIdentifier("drive-play-pause")
+            .accessibilityLabel(vm.isPlaying ? Text("Pause") : Text("Play"))
             if liveItemId == nil { skipButton(vm, forward: true, scale: scale) }
         }
         .foregroundStyle(.white)
@@ -253,6 +254,9 @@ struct DriveModeView: View {
             .background(Color.white.opacity(0.08), in: Circle())
         }
         .accessibilityIdentifier(forward ? "drive-skip-forward" : "drive-skip-back")
+        // The player's words: the number follows the setting.
+        .accessibilityLabel(forward ? Text("Skip forward \(Int(vm.skipInterval)) seconds")
+                                    : Text("Skip back \(Int(vm.skipInterval)) seconds"))
     }
 
     /// Pure (tested): the numbered SF skip glyph, nil when SF has no symbol
@@ -370,5 +374,6 @@ struct DriveModeView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("drive-exit")
+        .accessibilityLabel(Text("Close"))
     }
 }

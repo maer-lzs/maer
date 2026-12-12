@@ -41,6 +41,7 @@ struct ShufflePlayButton: View {
             }
             .disabled(busy)
             .accessibilityIdentifier("shuffle-play")
+            .accessibilityLabel(Text("Shuffle"))
         case .menuItem:
             // The SAME action as a long-press menu entry (consistency slot).
             Button(action: trigger) {
