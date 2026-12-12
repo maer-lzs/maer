@@ -15,8 +15,9 @@ import OSLog
 nonisolated enum FetchAnswer<Value: Sendable>: Sendable {
     case value(Value)
     /// `reason` names the failure in the log (`FailureReason`), never as a
-    /// sentence on the surface.
-    case failed(reason: String)
+    /// sentence on the surface; `code` is the number the server or the
+    /// system reported (`ErrorSentence.code(of:)`), for the sentence.
+    case failed(reason: String, code: Int? = nil)
     case cancelled
 
     /// Runs `body` and books its end: a thrown error is a failure with its
@@ -28,7 +29,7 @@ nonisolated enum FetchAnswer<Value: Sendable>: Sendable {
             return .value(try await body())
         } catch {
             let answer = FetchAnswer<Value>.from(error)
-            if case .failed(let reason) = answer {
+            if case .failed(let reason, _) = answer {
                 logger.error("FETCH failed what=\(what, privacy: .public) reason=\(reason, privacy: .public)")
             }
             return answer
@@ -51,7 +52,7 @@ nonisolated enum FetchAnswer<Value: Sendable>: Sendable {
     func get() throws -> Value {
         switch self {
         case .value(let value): return value
-        case .failed(let reason): throw Failure(reason: reason)
+        case .failed(let reason, _): throw Failure(reason: reason)
         case .cancelled: throw CancellationError()
         }
     }
@@ -65,6 +66,12 @@ nonisolated enum FetchAnswer<Value: Sendable>: Sendable {
     var failed: Bool {
         if case .failed = self { return true }
         return false
+    }
+
+    /// The number a failure reported; nil for a value, a cancellation, or
+    /// a failure without one.
+    var code: Int? {
+        nil
     }
 
     /// One answer for a list that is several fetches put together (a chart

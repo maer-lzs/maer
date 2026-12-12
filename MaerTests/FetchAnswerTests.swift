@@ -22,7 +22,7 @@ struct FetchAnswerTests {
         #expect(!value.failed)
 
         let failed = await FetchAnswer<[Int]>.of("probe", logger: Self.logger) { throw URLError(.timedOut) }
-        guard case .failed(let reason) = failed else {
+        guard case .failed(let reason, _) = failed else {
             Issue.record("a thrown error is not a failure: \(failed)")
             return
         }

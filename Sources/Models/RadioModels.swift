@@ -1451,7 +1451,7 @@ nonisolated enum RadioCatalog {
 /// the source, said as every catalog says it; offline the failed view
 /// keeps its own sentence about the connection.
 nonisolated enum RadioFailureLine {
-    static func sentence(online: Bool) -> String? {
+    static func sentence(online: Bool, code: Int? = nil) -> String? {
         online ? String(localized: "The source did not answer.") : nil
     }
 }
