@@ -90,16 +90,17 @@ struct CollectedYellowTests {
 
     @Test("a chosen stream statement: a stream, a tombstone, or unreadable")
     func variantStatement() {
-        #expect(VariantStatement.read(Self.entry(.string("https://example.org/a"), t: 1)) == .stream("https://example.org/a"))
-        #expect(VariantStatement.read(Self.entry(nil, t: 1)) == .tombstone)
-        #expect(VariantStatement.read(Self.entry(.bool(true), t: 1)) == .unreadable)
-        #expect(VariantStatement.read(Self.entry(nil, t: 1, unknownKind: true)) == .unreadable)
+        let read = { ChoiceStatement<String>.read($0, \.text) }
+        #expect(read(Self.entry(.string("https://example.org/a"), t: 1)) == .value("https://example.org/a"))
+        #expect(read(Self.entry(nil, t: 1)) == .tombstone)
+        #expect(read(Self.entry(.bool(true), t: 1)) == .unreadable)
+        #expect(read(Self.entry(nil, t: 1, unknownKind: true)) == .unreadable)
     }
 
     @Test("the chosen stream reads its statement by the rule", .needsTheSources)
     func variantReadsTheRule() throws {
         let text = try Self.code("Sources/Networking/UserChoiceCloudSync.swift")
-        #expect(text.components(separatedBy: "VariantStatement.read(").count - 1 == 1)
+        #expect(text.contains(#"switch ChoiceStatement.read(entry, \.text) { case .value(let url): RadioStore.setSelectedVariantAdopted"#))
     }
 }
 #endif

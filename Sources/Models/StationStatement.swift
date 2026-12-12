@@ -21,22 +21,6 @@ nonisolated enum StationStatement: Equatable {
     }
 }
 
-/// What a synced statement about the chosen stream of a station says.
-nonisolated enum VariantStatement: Equatable {
-    case stream(String)
-    case tombstone
-    case unreadable
-
-    /// No value is a tombstone. A value of another kind, or one this build
-    /// cannot read, says nothing: the choice here stays as it is.
-    static func read(_ entry: UserChoiceEntry) -> VariantStatement {
-        if entry.unknownKind { return .unreadable }
-        guard let value = entry.value else { return .tombstone }
-        guard case .string(let url) = value else { return .unreadable }
-        return .stream(url)
-    }
-}
-
 /// What a synced statement of one kind says: its value, a tombstone, or
 /// nothing this build can read.
 nonisolated enum ChoiceStatement<Value: Equatable>: Equatable {

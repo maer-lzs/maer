@@ -149,7 +149,8 @@ struct OtherKindStatementTests {
     @Test("the three families and the count read their statement by the rule", .needsTheSources)
     func theFamiliesReadTheRule() throws {
         let sync = try FetchAnswerTests.squeezedSource("Sources/Networking/UserChoiceCloudSync.swift")
-        #expect(sync.components(separatedBy: "ChoiceStatement.read(").count - 1 == 3)
+        // Three families and the chosen stream of a station, a statement of one kind too.
+        #expect(sync.components(separatedBy: "ChoiceStatement.read(").count - 1 == 4)
         let merge = try FetchAnswerTests.squeezedSource("Sources/Models/UserChoiceSync.swift")
         #expect(merge.components(separatedBy: "ChoiceStatement.read(").count - 1 == 1)
     }

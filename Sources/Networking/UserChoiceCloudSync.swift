@@ -879,8 +879,9 @@ final class UserChoiceCloudSync {
         }
         if key.hasPrefix(UserChoiceCatalog.variantPrefix) {
             let variantKey = String(key.dropFirst(UserChoiceCatalog.variantPrefix.count))
-            switch VariantStatement.read(entry) {
-            case .stream(let url): RadioStore.setSelectedVariantAdopted(key: variantKey, streamURL: url, defaults: defaults)
+            // A chosen stream is a statement of one kind, text.
+            switch ChoiceStatement.read(entry, \.text) {
+            case .value(let url): RadioStore.setSelectedVariantAdopted(key: variantKey, streamURL: url, defaults: defaults)
             case .tombstone: RadioStore.setSelectedVariantAdopted(key: variantKey, streamURL: nil, defaults: defaults)
             case .unreadable:
                 // Unreadable is never empty: the chosen stream stays as it is here.
