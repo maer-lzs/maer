@@ -93,6 +93,8 @@ nonisolated enum PodcastFeedAuth {
     /// and the token class travels the other way).
     /// `writing` is the keychain write, handed in so a witness can let it
     /// fail; the app passes nothing.
+    /// Answers whether the sign-in landed: a removal always does, a write
+    /// only when the keychain took it.
     @discardableResult
     static func set(feedKey: String, user: String, password: String,
                     now: Date = Date(), defaults: UserDefaults = .standard,
@@ -113,9 +115,15 @@ nonisolated enum PodcastFeedAuth {
         // may be read by anything that is not the keychain. It is booked
         // only for a write that landed: a moment without its secret would
         // let the old secret win every merge from now on.
-        guard writing(feedKey, user, password) else { return true }
+        guard writing(feedKey, user, password) else { return false }
         stamp(feedKey: feedKey, at: now, defaults: defaults)
         return true
+    }
+
+    /// The sentence of a sign-in of this feed the keychain did not take,
+    /// with the status of its last failed write.
+    static func notStoredSentence(feedKey: String) -> String {
+        ErrorSentence.notStored(status: KeychainStore.failedStatus(forKey: key(feedKey)))
     }
 
     /// Puts back a sign-in that stood before a failed add, with the moment

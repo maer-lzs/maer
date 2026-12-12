@@ -998,6 +998,8 @@ struct PremiumFeedEditor: View {
 
     @State private var user = ""
     @State private var password = ""
+    /// The sentence of a sign-in the keychain did not take.
+    @State private var saveError: String?
 
     private var feedKey: String { PodcastIdentity.feedKey(show.feedURL) }
 
@@ -1023,9 +1025,16 @@ struct PremiumFeedEditor: View {
                     .autocorrectionDisabled()
                 SecureField("Password", text: $password)
                 Button("Save") {
-                    PodcastFeedAuth.set(feedKey: feedKey,
-                                        user: user.trimmingCharacters(in: .whitespaces),
-                                        password: password)
+                    // A sign-in the keychain did not take is said here, and
+                    // the sheet stays open for another try: closed, the feed
+                    // stayed without it and nobody knew until no episodes came.
+                    guard PodcastFeedAuth.set(feedKey: feedKey,
+                                              user: user.trimmingCharacters(in: .whitespaces),
+                                              password: password) else {
+                        saveError = PodcastFeedAuth.notStoredSentence(feedKey: feedKey)
+                        return
+                    }
+                    saveError = nil
                     // A feed the account brought that waited for this login
                     // gets its one fresh attempt (no-op for every other feed).
                     PodcastSubscriptions.shared.retryAdoption(feedKey: feedKey)
@@ -1033,6 +1042,12 @@ struct PremiumFeedEditor: View {
                 }
                 .accessibilityIdentifier("premium-feed-save")
                 .disabled(user.isEmpty && password.isEmpty)
+                if let saveError {
+                    Text(saveError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("premium-feed-save-error")
+                }
                 // A sign-in that cannot be read now can still be removed.
                 if PodcastFeedAuth.signInHeld(feedKey: feedKey) != false {
                     Button("Remove Login", role: .destructive) {
