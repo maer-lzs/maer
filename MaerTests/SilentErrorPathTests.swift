@@ -77,11 +77,9 @@ struct SilentErrorPathTests {
         let save = try source("Sources/Networking/PodcastServerSave.swift")
         #expect(try stretch(save, from: "for _ in 0..<12 {", to: "\n    }\n").contains("Logger.library.notice(\"PODCAST server save"),
                 "the handover ends after twelve tries without a word")
-        let radio = try source("Sources/Views/Radio/RadioView.swift")
-        #expect(try stretch(radio, from: "RadioCoreResolve.lookupQueries(missName, countryCode: countryCode)", to: "continue").contains("Logger."),
-                "the lookup of a missing station swallows its cause")
-        let genre = try source("Sources/Views/Radio/RadioGenreView.swift")
-        #expect(try stretch(genre, from: "RadioCoreResolve.lookupQueries(missName, countryCode: nil)", to: "continue").contains("Logger."),
+        // The lookups of the national and the world core run in one place.
+        let core = try source("Sources/Models/RadioCoreResolve.swift")
+        #expect(try stretch(core, from: "lookupQueries(missName, countryCode: countryCode)", to: "continue").contains("Logger."),
                 "the lookup of a missing station swallows its cause")
     }
 }

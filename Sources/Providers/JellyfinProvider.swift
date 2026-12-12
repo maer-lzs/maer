@@ -971,26 +971,12 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
 
     // MARK: - Favorites
 
-    func isStarred(itemId: String) async -> Bool {
-        guard let albumId = Self.id(itemId, kind: "album") else { return false }
-        if favoriteAlbumIds == nil, let client {
-            // A failed fetch leaves the set unknown, and the next call asks
-            // again; before, it became an empty set that counted as loaded.
-            do {
-                favoriteAlbumIds = Set(try await client.favoriteAlbums().map(\.id))
-            } catch {
-                Logger.music.notice("JELLYFIN favorite albums not read, asked again next time: \(FailureReason.of(error), privacy: .public)")
-            }
-        }
-        return favoriteAlbumIds?.contains(albumId) ?? false
-    }
+    func isStarred(itemId: String) async -> Bool { await albumIsFavourite(itemId: itemId) }
 
     /// Sets the album's favorite state on the server; the cached set follows
-    /// only what the server took.
+    /// only what the server took (`AlbumFavourites`).
     func setStar(itemId: String, starred: Bool) async throws {
-        guard let client, let albumId = Self.id(itemId, kind: "album") else { throw JellyfinClient.JellyfinError.network }
-        try await client.setFavorite(itemId: albumId, on: starred)
-        if starred { favoriteAlbumIds?.insert(albumId) } else { favoriteAlbumIds?.remove(albumId) }
+        try await setAlbumFavourite(itemId: itemId, on: starred)
     }
 
     // MARK: - Progress (scrobble; playlist continue = local backups only)
@@ -1338,4 +1324,22 @@ extension JellyfinProvider: SearchableProvider {
                 isPlayableNow: DownloadManager.shared.isDownloaded(itemId: item.id))
         }
     }
+}
+
+extension JellyfinProvider: AlbumFavourites {
+    var albumFavouriteSet: Set<String>? {
+        get { favoriteAlbumIds }
+        set { favoriteAlbumIds = newValue }
+    }
+    var albumFavouriteLogName: String { "JELLYFIN favorite" }
+    func albumFavouriteId(of itemId: String) -> String? { Self.id(itemId, kind: "album") }
+    func fetchAlbumFavourites() async throws -> Set<String>? {
+        guard let client else { return nil }
+        return Set(try await client.favoriteAlbums().map(\.id))
+    }
+    func sendAlbumFavourite(albumId: String, on: Bool) async throws {
+        guard let client else { throw albumFavouriteUnavailable }
+        try await client.setFavorite(itemId: albumId, on: on)
+    }
+    var albumFavouriteUnavailable: Error { JellyfinClient.JellyfinError.network }
 }

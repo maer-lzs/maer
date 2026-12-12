@@ -66,7 +66,8 @@ struct CleartextDoorTests {
                 }
             }
         }
-        #expect(building >= 6, "the fence read too few builders: \(building)")
+        // Five since the cover and the author image share one token address.
+        #expect(building >= 5, "the fence read too few builders: \(building)")
         #expect(silent.isEmpty, "an address with the sign-in is built without asking: \(silent)")
     }
 

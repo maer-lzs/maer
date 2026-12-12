@@ -107,13 +107,9 @@ enum PodcastSections {
     nonisolated static func state(guid: String, duration: Double,
                                   snapshot: StateSnapshot) -> EpisodePlayState {
         let ids = snapshot.equivalents[guid] ?? [guid]
-        var bestGuid: String?
-        var bestTs = -1.0
-        for id in ids {
-            if let arr = snapshot.positions[id], arr[1] > bestTs {
-                bestTs = arr[1]; bestGuid = id
-            }
-        }
+        let newest = ProgressMark.newestStand(among: ids) { snapshot.positions[$0] }
+        let bestGuid = newest?.id
+        let bestTs = newest?.at ?? -1
         if let absId = ids.first(where: ItemNamespace.isABSPodcast),
            let bp = snapshot.serverProgress[absId], (bp.lastUpdate) > bestTs {
             return ProgressMark.serverState(isFinished: bp.isFinished, fraction: bp.fraction, duration: duration,

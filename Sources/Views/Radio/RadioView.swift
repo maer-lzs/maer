@@ -847,32 +847,8 @@ struct RadioView: View {
     /// Then the honest quote goes to the log, misses are never silent.
     private static func resolveCore(_ core: [String], pool: [RadioStation],
                                     countryCode: String) async -> [RadioStation] {
-        var resolution = RadioCoreResolve.resolve(core: core, pool: pool, countryCode: countryCode)
-        // Lookups only for misses within the row-relevant head of the core.
-        // A rank-90 miss changes nothing visible and costs a request.
-        let relevant = resolution.misses.filter { core.firstIndex(of: $0).map { $0 < 20 } ?? false }
-        var lookedUp: [RadioStation] = []
-        for missName in relevant.prefix(6) {
-            for query in RadioCoreResolve.lookupQueries(missName, countryCode: countryCode).prefix(3) {
-                let found: [RadioStation]
-                do {
-                    found = try await RadioBrowserClient.search(name: query, limit: 10)
-                } catch {
-                    Logger.library.notice("RADIO lookup of a missing station failed: \(FailureReason.of(error), privacy: .public)")
-                    continue
-                }
-                let candidates = RadioMapping.keepingCountry(countryCode, in: found)
-                let probe = RadioCoreResolve.resolve(core: [missName], pool: candidates,
-                                                     countryCode: countryCode)
-                if !probe.stations.isEmpty {
-                    lookedUp += candidates
-                    break
-                }
-            }
-        }
-        if !lookedUp.isEmpty {
-            resolution = RadioCoreResolve.resolve(core: core, pool: pool + lookedUp,
-                                                  countryCode: countryCode)
+        let resolution = await RadioCoreResolve.resolveWithLookups(core: core, pool: pool, countryCode: countryCode) {
+            try await RadioBrowserClient.search(name: $0, limit: 10)
         }
         RadioProvider.shared.remember(resolution.stations)
         let renames = resolution.mapping.map { "\($0.core)→\($0.matched)" }.joined(separator: " · ")

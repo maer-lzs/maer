@@ -1133,27 +1133,12 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     // MARK: - Favorites (star)
 
     /// Whether an album item is starred; loads the starred set once and caches it.
-    func isStarred(itemId: String) async -> Bool {
-        guard let albumId = Self.id(itemId, kind: "album") else { return false }
-        if starredAlbumIds == nil, let client {
-            // A failed fetch leaves the set unknown, and the next call asks
-            // again; before, it became an empty set that counted as loaded,
-            // and every page said "not starred" until the next start.
-            do {
-                starredAlbumIds = Set(try await client.starredAlbums(musicFolderIds: folderScope(for: .music)).map(\.id))
-            } catch {
-                Logger.music.notice("SUBSONIC starred albums not read, asked again next time: \(FailureReason.of(error), privacy: .public)")
-            }
-        }
-        return starredAlbumIds?.contains(albumId) ?? false
-    }
+    func isStarred(itemId: String) async -> Bool { await albumIsFavourite(itemId: itemId) }
 
     /// Sets the album's starred state on the server; the cached set follows
-    /// only what the server took.
+    /// only what the server took (`AlbumFavourites`).
     func setStar(itemId: String, starred: Bool) async throws {
-        guard let client, let albumId = Self.id(itemId, kind: "album") else { throw SubsonicClient.SubsonicError.network }
-        try await client.star(id: albumId, starred: starred)
-        if starred { starredAlbumIds?.insert(albumId) } else { starredAlbumIds?.remove(albumId) }
+        try await setAlbumFavourite(itemId: itemId, on: starred)
     }
 
 
@@ -1760,4 +1745,22 @@ extension SubsonicProvider: SearchableProvider {
                 isPlayableNow: DownloadManager.shared.isDownloaded(itemId: item.id))
         }
     }
+}
+
+extension SubsonicProvider: AlbumFavourites {
+    var albumFavouriteSet: Set<String>? {
+        get { starredAlbumIds }
+        set { starredAlbumIds = newValue }
+    }
+    var albumFavouriteLogName: String { "SUBSONIC starred" }
+    func albumFavouriteId(of itemId: String) -> String? { Self.id(itemId, kind: "album") }
+    func fetchAlbumFavourites() async throws -> Set<String>? {
+        guard let client else { return nil }
+        return Set(try await client.starredAlbums(musicFolderIds: folderScope(for: .music)).map(\.id))
+    }
+    func sendAlbumFavourite(albumId: String, on: Bool) async throws {
+        guard let client else { throw albumFavouriteUnavailable }
+        try await client.star(id: albumId, starred: on)
+    }
+    var albumFavouriteUnavailable: Error { SubsonicClient.SubsonicError.network }
 }

@@ -148,6 +148,17 @@ nonisolated enum ProgressMark {
         return stored[1]
     }
 
+    /// The id among bridge ids whose stored entry is the newest, with its
+    /// moment; an entry without a moment is skipped. The first id wins a tie.
+    static func newestStand(among ids: [String], entry: (String) -> [Double]?) -> (id: String, at: Double)? {
+        var best: (id: String, at: Double)?
+        for id in ids {
+            guard let at = timestamp(entry(id)) else { continue }
+            if at > (best?.at ?? -1) { best = (id, at) }
+        }
+        return best
+    }
+
     /// The duration that applied when the entry was written. If it carries one.
     static func markedDuration(_ stored: [Double]) -> Double? {
         stored.count >= 3 && stored[2] > 0 ? stored[2] : nil

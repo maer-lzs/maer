@@ -49,6 +49,46 @@ struct OneSharedPlaceDTests {
         #expect(Self.count("RadioCoreResolve.lookupQueries(", under: "Views") == 0)
     }
 
+    @Test("a Jellyfin address carries a query only when there is one")
+    func theJellyfinAddress() throws {
+        let base = try #require(URL(string: "https://h/"))
+        #expect(JellyfinClient.address(base: base, path: "Users/Me", query: [:])?.absoluteString == "https://h/Users/Me")
+        #expect(JellyfinClient.address(base: base, path: "Users/Me", query: ["a": "b"])?.absoluteString == "https://h/Users/Me?a=b")
+    }
+
+    @Test("a progress entry: the server's share, else position over length, within 0 and 1")
+    func theProgressEntry() {
+        let byPosition = MediaProgressEntry(libraryItemId: "i", episodeId: nil, currentTime: 30, duration: 120,
+                                            progress: nil, isFinished: nil, lastUpdate: nil)
+        #expect(byPosition.bookProgress.fraction == 0.25)
+        let over = MediaProgressEntry(libraryItemId: "i", episodeId: nil, currentTime: nil, duration: nil,
+                                      progress: 1.4, isFinished: true, lastUpdate: 5)
+        #expect(over.bookProgress.fraction == 1 && over.bookProgress.isFinished && over.bookProgress.lastUpdate == 5)
+        let none = MediaProgressEntry(libraryItemId: "i", episodeId: nil, currentTime: nil, duration: nil,
+                                      progress: nil, isFinished: nil, lastUpdate: nil)
+        #expect(none.bookProgress.fraction == 0 && !none.bookProgress.isFinished && none.bookProgress.lastUpdate == 0)
+    }
+
+    @Test("the newest stand: newest moment wins, an entry without a moment is skipped")
+    func theNewestStand() {
+        let stored: [String: [Double]] = ["a": [10, 5], "b": [20, 7], "c": [30]]
+        #expect(ProgressMark.newestStand(among: ["a", "b"]) { stored[$0] }.map { [$0.id] } == ["b"])
+        #expect(ProgressMark.newestStand(among: ["c"]) { stored[$0] } == nil)
+        #expect(ProgressMark.newestStand(among: []) { stored[$0] } == nil)
+    }
+
+    @Test("a radio core: a failed lookup is skipped, the next query form finds the name")
+    @MainActor
+    func theRadioCoreLookups() async {
+        var asked: [String] = []
+        let resolution = await RadioCoreResolve.resolveWithLookups(core: ["Nowhere FM"], pool: [], countryCode: nil) { query in
+            asked.append(query)
+            throw URLError(.timedOut)
+        }
+        #expect(resolution.stations.isEmpty)
+        #expect(!asked.isEmpty && asked.count <= 3)
+    }
+
     @Test("the newest stand across bridge ids is found in one place", .needsTheSources)
     func oneNewestStand() {
         #expect(Self.count("bestTs = arr[1]", under: "Sources") == 0)

@@ -341,19 +341,30 @@ final class JellyfinClient {
         }
     }
 
-    /// Authorized GET returning a decoded value; one silent re-auth on 401
-    /// (a revoked token must not strand the source until re-entry).
-    private func get<T: Decodable & Sendable>(_ path: String, _ query: [String: String] = [:],
-                                   as type: T.Type) async throws -> T {
+    /// The address of a request: the path below the server, the query only
+    /// when there is one.
+    nonisolated static func address(base: URL, path: String, query: [String: String]) -> URL? {
+        var comps = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)
+        comps?.setQuery(query.isEmpty ? nil : query.map { URLQueryItem(name: $0.key, value: $0.value) })
+        return comps?.url
+    }
+
+    /// An authorized request with one silent re-auth on 401 (a revoked
+    /// token must not strand the source until re-entry); the body of an
+    /// answer in 200...299, else the failure of its status.
+    private func authorized(method: String?, path: String, query: [String: String],
+                            body: Data?, repeatable: Bool) async throws -> Data {
         var (token, _) = try await ensureAuth()
         for attempt in 0..<2 {
-            var comps = URLComponents(url: try base().appendingPathComponent(path),
-                                      resolvingAgainstBaseURL: false)
-            comps?.setQuery(query.map { URLQueryItem(name: $0.key, value: $0.value) })
-            guard let url = comps?.url else { throw JellyfinError.badURL }
+            guard let url = Self.address(base: try base(), path: path, query: query) else { throw JellyfinError.badURL }
             var request = URLRequest(url: url)
+            if let method { request.httpMethod = method }
             request.setValue(authorizationHeader(token: token), forHTTPHeaderField: "Authorization")
-            let (data, http) = try await fetch(request)
+            if let body {
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = body
+            }
+            let (data, http) = try await fetch(request, repeatable: repeatable)
             if http?.statusCode == 401, attempt == 0 {
                 accessToken = nil
                 (token, _) = try await ensureAuth()
@@ -362,15 +373,22 @@ final class JellyfinClient {
             guard let status = http?.statusCode, (200...299).contains(status) else {
                 throw Self.failure(forStatus: http?.statusCode)
             }
-            // Decode off-main. Album catalogs are large (same pattern as the
-            // Subsonic client; the class is MainActor by project default).
-            // detached because the decode is CPU work and the client is MainActor by default
-            guard let decoded = try? await Task.detached(priority: .userInitiated, operation: {
-                try JSONDecoder().decode(T.self, from: data)
-            }).value else { throw JellyfinError.decoding }
-            return decoded
+            return data
         }
         throw JellyfinError.auth
+    }
+
+    /// Authorized GET returning a decoded value.
+    private func get<T: Decodable & Sendable>(_ path: String, _ query: [String: String] = [:],
+                                   as type: T.Type) async throws -> T {
+        let data = try await authorized(method: nil, path: path, query: query, body: nil, repeatable: true)
+        // Decode off-main. Album catalogs are large (same pattern as the
+        // Subsonic client; the class is MainActor by project default).
+        // detached because the decode is CPU work and the client is MainActor by default
+        guard let decoded = try? await Task.detached(priority: .userInitiated, operation: {
+            try JSONDecoder().decode(T.self, from: data)
+        }).value else { throw JellyfinError.decoding }
+        return decoded
     }
 
     /// A body with REAL JSON types.
@@ -399,31 +417,7 @@ final class JellyfinClient {
     private func postRaw(_ path: String, _ query: [String: String] = [:],
                          body: Data? = nil, method: String = "POST",
                          repeatable: Bool = true) async throws -> Data {
-        var (token, _) = try await ensureAuth()
-        for attempt in 0..<2 {
-            var comps = URLComponents(url: try base().appendingPathComponent(path),
-                                      resolvingAgainstBaseURL: false)
-            comps?.setQuery(query.isEmpty ? nil : query.map { URLQueryItem(name: $0.key, value: $0.value) })
-            guard let url = comps?.url else { throw JellyfinError.badURL }
-            var request = URLRequest(url: url)
-            request.httpMethod = method
-            request.setValue(authorizationHeader(token: token), forHTTPHeaderField: "Authorization")
-            if let body {
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.httpBody = body
-            }
-            let (data, http) = try await fetch(request, repeatable: repeatable)
-            if http?.statusCode == 401, attempt == 0 {
-                accessToken = nil
-                (token, _) = try await ensureAuth()
-                continue
-            }
-            guard let status = http?.statusCode, (200...299).contains(status) else {
-                throw Self.failure(forStatus: http?.statusCode)
-            }
-            return data
-        }
-        throw JellyfinError.auth
+        try await authorized(method: method, path: path, query: query, body: body, repeatable: repeatable)
     }
 
     // MARK: - Audiobooks (scope MEASURED, not assumed)

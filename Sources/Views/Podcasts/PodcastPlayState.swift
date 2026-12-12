@@ -115,14 +115,9 @@ func podcastPlayState(for item: LibraryItem, tail: Double? = nil) -> EpisodePlay
     let ids = ABSPodcastProvider.shared.equivalentIds(item.id)
 
     // Newest local state across all bridge ids.
-    var bestGuid: String?
-    var bestTs = -1.0
-    for id in ids {
-        if let arr = ListeningStore.backup(id),
-           arr.count >= 2, arr[1] > bestTs {
-            bestTs = arr[1]; bestGuid = id
-        }
-    }
+    let newest = ProgressMark.newestStand(among: ids) { ListeningStore.backup($0) }
+    let bestGuid = newest?.id
+    let bestTs = newest?.at ?? -1
 
     // Include the server state of the abspod: copy (newer timestamp wins).
     if let absId = ids.first(where: ItemNamespace.isABSPodcast) {

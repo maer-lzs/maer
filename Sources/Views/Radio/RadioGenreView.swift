@@ -256,28 +256,8 @@ struct RadioGenreView: View {
     /// vote floor on purpose; the list IS the decision to show them.
     private static func resolveWorldCore(pool: [RadioStation]) async -> [RadioStation] {
         let core = RadioWorldServices.services
-        var resolution = RadioCoreResolve.resolve(core: core, pool: pool, countryCode: nil)
-        var lookedUp: [RadioStation] = []
-        for missName in resolution.misses.prefix(6) {
-            for query in RadioCoreResolve.lookupQueries(missName, countryCode: nil).prefix(3) {
-                let found: [RadioStation]
-                do {
-                    found = try await RadioBrowserClient.search(name: query, limit: 10)
-                } catch {
-                    Logger.library.notice("RADIO lookup of a missing station failed: \(FailureReason.of(error), privacy: .public)")
-                    continue
-                }
-                let probe = RadioCoreResolve.resolve(core: [missName], pool: found,
-                                                     countryCode: nil)
-                if !probe.stations.isEmpty {
-                    lookedUp += found
-                    break
-                }
-            }
-        }
-        if !lookedUp.isEmpty {
-            resolution = RadioCoreResolve.resolve(core: core, pool: pool + lookedUp,
-                                                  countryCode: nil)
+        let resolution = await RadioCoreResolve.resolveWithLookups(core: core, pool: pool, countryCode: nil) {
+            try await RadioBrowserClient.search(name: $0, limit: 10)
         }
         // The renames are the runtime twin of the generator's run report:
         // a wrong seizure (the name-alike class) shows up HERE, because a

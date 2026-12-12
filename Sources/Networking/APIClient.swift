@@ -188,15 +188,19 @@ final class APIClient {
         // metadata; details/tracks are fetched per book anyway). Defensive
         // fallback to the full payload in case a server version ships a
         // minified shape our decoding chokes on.
+        try await fetchItems(libraryId: libraryId, query: []).results
+    }
+
+    /// The items of a library, minified first; the full payload when the
+    /// minified shape does not decode.
+    private func fetchItems(libraryId: String, query: [URLQueryItem]) async throws -> LibraryItemsResponse {
         do {
-            let data = try await get(
-                path: "api/libraries/\(libraryId)/items",
-                query: [URLQueryItem(name: "minified", value: "1")]
-            )
-            return try await decode(LibraryItemsResponse.self, from: data).results
+            let data = try await get(path: "api/libraries/\(libraryId)/items",
+                                     query: query + [URLQueryItem(name: "minified", value: "1")])
+            return try await decode(LibraryItemsResponse.self, from: data)
         } catch APIError.decoding {
-            let data = try await get(path: "api/libraries/\(libraryId)/items")
-            return try await decode(LibraryItemsResponse.self, from: data).results
+            let data = try await get(path: "api/libraries/\(libraryId)/items", query: query)
+            return try await decode(LibraryItemsResponse.self, from: data)
         }
     }
 
@@ -206,18 +210,10 @@ final class APIClient {
     /// everything is loaded.
     func fetchLibraryItemsPage(libraryId: String, limit: Int, page: Int) async throws
         -> (items: [LibraryItem], total: Int) {
-        func fetch(minified: Bool) async throws -> LibraryItemsResponse {
-            var query = [
-                URLQueryItem(name: "limit", value: String(limit)),
-                URLQueryItem(name: "page", value: String(page)),
-            ]
-            if minified { query.append(URLQueryItem(name: "minified", value: "1")) }
-            let data = try await get(path: "api/libraries/\(libraryId)/items", query: query)
-            return try await decode(LibraryItemsResponse.self, from: data)
-        }
-        let response: LibraryItemsResponse
-        do { response = try await fetch(minified: true) }
-        catch APIError.decoding { response = try await fetch(minified: false) }
+        let response = try await fetchItems(libraryId: libraryId, query: [
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "page", value: String(page)),
+        ])
         // A server that names no total is not one whose first page is all
         // of it: the load pages on until a page comes back short.
         return (response.results, response.total ?? LibraryCompleteness.unknownTotal)
@@ -261,20 +257,7 @@ final class APIClient {
         let me = try await decode(MeResponse.self, from: data)
         var map: [String: BookProgress] = [:]
         for entry in me.mediaProgress ?? [] {
-            let fraction: Double
-            if let p = entry.progress {
-                fraction = p
-            } else if let c = entry.currentTime, let d = entry.duration, d > 0 {
-                fraction = c / d
-            } else {
-                fraction = 0
-            }
-            map[entry.libraryItemId] = BookProgress(
-                fraction: min(max(fraction, 0), 1),
-                isFinished: entry.isFinished ?? false,
-                lastUpdate: entry.lastUpdate ?? 0,
-                currentTime: entry.currentTime
-            )
+            map[entry.libraryItemId] = entry.bookProgress
         }
         return map
     }
@@ -360,20 +343,7 @@ final class APIClient {
         var map: [String: BookProgress] = [:]
         for entry in me.mediaProgress ?? [] {
             guard let episodeId = entry.episodeId else { continue }
-            let fraction: Double
-            if let p = entry.progress {
-                fraction = p
-            } else if let c = entry.currentTime, let d = entry.duration, d > 0 {
-                fraction = c / d
-            } else {
-                fraction = 0
-            }
-            map["abspod:\(entry.libraryItemId):\(episodeId)"] = BookProgress(
-                fraction: min(max(fraction, 0), 1),
-                isFinished: entry.isFinished ?? false,
-                lastUpdate: entry.lastUpdate ?? 0,
-                currentTime: entry.currentTime
-            )
+            map["abspod:\(entry.libraryItemId):\(episodeId)"] = entry.bookProgress
         }
         return map
     }
@@ -504,13 +474,19 @@ final class APIClient {
     private func coverAddress(_ itemId: String, form: URLQueryItem) -> URL? {
         // The address carries the token: none to a public plain address
         // without the consent.
+        tokenAddress("api/items/\(itemId)/cover", extra: [form])
+    }
+
+    /// An address of the server that carries the token in its query (an
+    /// image the system loads without the header); none to a public plain
+    /// address without the consent.
+    private func tokenAddress(_ path: String, extra: [URLQueryItem]) -> URL? {
         guard CleartextConsent.mayReach(baseURL.absoluteString) else { return nil }
         guard var components = URLComponents(
-            url: baseURL.appendingPathComponent("api/items/\(itemId)/cover"),
+            url: baseURL.appendingPathComponent(path),
             resolvingAgainstBaseURL: false
         ) else { return nil }
-        var items = components.queryItems ?? []
-        items.append(form)
+        var items = (components.queryItems ?? []) + extra
         if let mediaTokenItem { items.append(mediaTokenItem) }
         components.setQuery(items)
         return components.url
@@ -520,15 +496,7 @@ final class APIClient {
     /// token-in-query auth as the covers, cached through the shared cover
     /// infrastructure (ImageCache), no cache path of its own.
     func authorImageURL(authorId: String) -> URL? {
-        guard CleartextConsent.mayReach(baseURL.absoluteString) else { return nil }
-        guard var components = URLComponents(
-            url: baseURL.appendingPathComponent("api/authors/\(authorId)/image"),
-            resolvingAgainstBaseURL: false
-        ) else { return nil }
-        var items = components.queryItems ?? []
-        if let mediaTokenItem { items.append(mediaTokenItem) }
-        components.setQuery(items)
-        return components.url
+        tokenAddress("api/authors/\(authorId)/image", extra: [])
     }
 
     /// Absolute URL for an audio track. The stream authenticates through the

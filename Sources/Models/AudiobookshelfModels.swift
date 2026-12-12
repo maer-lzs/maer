@@ -63,6 +63,23 @@ nonisolated struct MediaProgressEntry: Decodable {
     let lastUpdate: Double?
 }
 
+nonisolated extension MediaProgressEntry {
+    /// The entry as the app reads progress: the server's share, else the
+    /// position over the length, else none; always within 0 and 1.
+    var bookProgress: BookProgress {
+        let fraction: Double
+        if let progress {
+            fraction = progress
+        } else if let currentTime, let duration, duration > 0 {
+            fraction = currentTime / duration
+        } else {
+            fraction = 0
+        }
+        return BookProgress(fraction: min(max(fraction, 0), 1), isFinished: isFinished ?? false,
+                            lastUpdate: lastUpdate ?? 0, currentTime: currentTime)
+    }
+}
+
 /// Compact, view-friendly progress info for a book. Codable so it can be cached
 /// alongside the book list for offline access.
 nonisolated struct BookProgress: Equatable, Codable {

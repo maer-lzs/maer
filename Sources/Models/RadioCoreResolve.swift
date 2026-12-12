@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 
 /// Resolves the first-hand core-list NAMES (RadioListenerCores)
 /// against the live Radio-Browser catalog. Pure and fixture-tested. The
@@ -233,5 +234,39 @@ nonisolated enum RadioCoreResolve {
             }
         }
         return Resolution(stations: stations, misses: misses, mapping: mapping)
+    }
+}
+
+nonisolated extension RadioCoreResolve {
+    /// A core resolved against its pool, with bounded lookups for the
+    /// misses at its head: at most six misses among the first twenty names,
+    /// at most three query forms each, the first form that finds the name
+    /// wins. `search` asks the catalog; a failed search is said and skipped.
+    static func resolveWithLookups(core: [String], pool: [RadioStation], countryCode: String?,
+                                   search: (String) async throws -> [RadioStation]) async -> Resolution {
+        var resolution = resolve(core: core, pool: pool, countryCode: countryCode)
+        // A rank-90 miss changes nothing visible and costs a request.
+        let relevant = resolution.misses.filter { core.firstIndex(of: $0).map { $0 < 20 } ?? false }
+        var lookedUp: [RadioStation] = []
+        for missName in relevant.prefix(6) {
+            for query in lookupQueries(missName, countryCode: countryCode).prefix(3) {
+                let found: [RadioStation]
+                do {
+                    found = try await search(query)
+                } catch {
+                    Logger.library.notice("RADIO lookup of a missing station failed: \(FailureReason.of(error), privacy: .public)")
+                    continue
+                }
+                let candidates = countryCode.map { RadioMapping.keepingCountry($0, in: found) } ?? found
+                if !resolve(core: [missName], pool: candidates, countryCode: countryCode).stations.isEmpty {
+                    lookedUp += candidates
+                    break
+                }
+            }
+        }
+        if !lookedUp.isEmpty {
+            resolution = resolve(core: core, pool: pool + lookedUp, countryCode: countryCode)
+        }
+        return resolution
     }
 }
