@@ -229,7 +229,10 @@ struct DriveModeView: View {
     }
 
     private func skipButton(_ vm: PlayerViewModel, forward: Bool, scale: CGFloat) -> some View {
-        Button {
+        // The interval as whole seconds, once for the glyph's fallback and
+        // the label.
+        let seconds = Int(vm.skipInterval)
+        return Button {
             vm.skip(by: forward ? vm.skipInterval : -vm.skipInterval)
             controller.touched()
         } label: {
@@ -245,7 +248,7 @@ struct DriveModeView: View {
                     VStack(spacing: 2) {
                         Image(systemName: forward ? "goforward" : "gobackward")
                             .font(.system(size: 52 * scale, weight: .semibold))
-                        Text(verbatim: "\(Int(vm.skipInterval))")
+                        Text(verbatim: "\(seconds)")
                             .font(.headline.monospacedDigit())
                     }
                 }
@@ -255,8 +258,8 @@ struct DriveModeView: View {
         }
         .accessibilityIdentifier(forward ? "drive-skip-forward" : "drive-skip-back")
         // The player's words: the number follows the setting.
-        .accessibilityLabel(forward ? Text("Skip forward \(Int(vm.skipInterval)) seconds")
-                                    : Text("Skip back \(Int(vm.skipInterval)) seconds"))
+        .accessibilityLabel(forward ? Text("Skip forward \(seconds) seconds")
+                                    : Text("Skip back \(seconds) seconds"))
     }
 
     /// Pure (tested): the numbered SF skip glyph, nil when SF has no symbol
