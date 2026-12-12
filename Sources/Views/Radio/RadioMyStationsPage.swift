@@ -53,20 +53,10 @@ struct RadioMyStationsPage: View {
         // screen-filling cards are no overview. The cards stay reserved for
         // the tab's row; this page is the dividing-apart. Same build form and
         // metric as the browse rows, same tile behaviour (tap navigates,
-        // ▶ plays), star on the favorite tiles.
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.title3).bold().padding(.horizontal)
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 14) {
-                    ForEach(stations) { station in
-                        RadioStationCard(station: station,
-                                         playerCoordinator: playerCoordinator,
-                                         isFavorite: starred)
-                    }
-                }
-                .padding(.horizontal)
-            }
-        }
+        // ▶ plays), star on the favorite tiles. A star taken or given
+        // orders the page anew at once.
+        RadioCardRow(title: title, stations: stations, playerCoordinator: playerCoordinator,
+                     isFavorite: starred, capped: false, onFavoriteToggled: reload)
     }
 
     private func reload() {

@@ -274,25 +274,30 @@ enum RadioPlay {
 }
 
 /// The shared horizontal station-card row (title + RadioStationCard carousel).
-/// Used by the radio tab's sections and the station page's similar
-/// stations. One row component, no copies.
+/// Used by the radio tab's sections and browse rows, My Stations and the
+/// station page's similar stations. One row component, no copies.
 struct RadioCardRow: View {
-    let title: String
+    /// nil where a counted heading above carries the title.
+    let title: String?
     let stations: [RadioStation]
     /// Cell-cost sweep: plain reference. Actions only, no subscription.
     let playerCoordinator: PlayerCoordinator
+    /// Every card of the row carries the star (a row of favourites).
+    var isFavorite = false
+    /// A row on a tab is cut to its preview; a page shows all.
+    var capped = true
     var onFavoriteToggled: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.title3).bold().padding(.horizontal)
+            if let title { Text(title).font(.title3).bold().padding(.horizontal) }
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 14) {
                     // The radio card rows ran UNCAPPED. Part of why
                     // the cold start felt sluggish (every station a cell).
-                    ForEach(RowPreview.cut(stations)) { station in
+                    ForEach(capped ? RowPreview.cut(stations) : stations) { station in
                         RadioStationCard(station: station, playerCoordinator: playerCoordinator,
-                                         onFavoriteToggled: onFavoriteToggled)
+                                         isFavorite: isFavorite, onFavoriteToggled: onFavoriteToggled)
                     }
                 }
                 .padding(.horizontal)
