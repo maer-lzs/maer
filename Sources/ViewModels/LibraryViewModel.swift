@@ -70,6 +70,9 @@ nonisolated enum FilterOption: String, CaseIterable, Identifiable {
 nonisolated struct LibraryDiskCache: Codable {
     let items: [LibraryItem]
     let progress: [String: BookProgress]
+    /// The library the items belong to; nil when the rows do not say it
+    /// (rows written before they carried it), which is unknown, not another.
+    var libraryId: String? = nil
 }
 
 @MainActor

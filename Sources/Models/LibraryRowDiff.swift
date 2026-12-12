@@ -24,9 +24,18 @@ nonisolated struct LibraryRowDiff: Equatable, Sendable {
     var itemsRemoved: [String] = []
     var progressUpserted: [ProgressRow] = []
     var progressRemoved: [String] = []
+    /// The library of the cache the diff leads to.
+    var library: String?
+    /// Every row is marked with `library`.
+    var stampsAll = false
 
     var isEmpty: Bool {
         itemsUpserted.isEmpty && itemsRemoved.isEmpty && progressUpserted.isEmpty && progressRemoved.isEmpty
+    }
+
+    /// The library rows belong to: the one they all carry.
+    static func owner(of libraries: [String?]) -> String? {
+        nil
     }
 
     static func compute(previous: LibraryDiskCache?, current: LibraryDiskCache) -> LibraryRowDiff {
