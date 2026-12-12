@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+**A time looks the same everywhere.** The player, the mini player, the
+sleep timer, bookmarks and chapters write a time as 5:03 below an hour
+and 1:02:03 from an hour. Before, the player showed 05:03, bookmarks
+0:05:03 and live radio 65:03 after an hour.
+
+**Every catalog tile offers Play Next and Play Last.** A long press on a
+title on the audiobooks page, in the row of a source and in the mixed
+rows offers them too, as on the other catalog pages.
+
+**My Stations orders itself at once.** Taking the star from a station
+moves it to Most Played straight away, not only the next time the page
+opens.
+
+**The page of a text-only episode says Text only**, as its row does.
+
+**The downloads on the Podcasts tab no longer expand in place.** Their
+heading leads to the page with all of them.
+
+**gpodder offers the way to the local network settings**, as Jellyfin
+and Subsonic do, when iOS keeps Mär from a server at home. The line
+that says Mär is working is grey everywhere.
+
+**A LibriVox cover is read like a podcast cover.** A book no longer
+takes the picture of one of its chapters, and addresses in single
+quotes or with an escaped ampersand load.
+
+**Switching genres on the audiobooks page no longer flashes an error.**
+
 **A favourite or own station from another device that this version cannot read now stays instead of disappearing.**
 
 **A recently heard station and the chosen stream of a station stay too.**
