@@ -69,5 +69,11 @@ struct VisibleUnificationFenceTests {
         let count = ProjectFileIntegrityTests.sourceTexts().map { $0.text.components(separatedBy: "extractItunesImage").count - 1 }.reduce(0, +)
         #expect(count == 0, "a second reader of a feed's image")
     }
+
+    @Test("the charts of a genre chip are asked by one rule, where a cancel is no failure", .needsTheSources)
+    func oneChartPool() {
+        let count = ProjectFileIntegrityTests.sourceTexts(in: ["Sources/Views"]).map { $0.text.components(separatedBy: "topPodcasts(genreId:").count - 1 }.reduce(0, +)
+        #expect(count == 0, "a chart pool asked beside the one rule")
+    }
 }
 #endif
