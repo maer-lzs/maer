@@ -24,7 +24,7 @@ struct SourcePrefixFenceTests {
     /// an id belongs to `ItemNamespace` as its spelling does; each entry
     /// goes when its builder moves there. The stock only shrinks.
     nonisolated static let literalStock: [String: Int] = [
-        "AppShortcuts.swift": 1, "MediaFamily.swift": 2, "PodcastIdentity.swift": 2, "SharedLink.swift": 1,
+        "AppShortcuts.swift": 1, "PodcastIdentity.swift": 2, "SharedLink.swift": 1,
         "SyncCarried.swift": 3, "UserChoiceSync.swift": 9, "APIClient.swift": 1, "CatalogStockFetch.swift": 2,
         "PodcastCloudSync.swift": 3, "PlayerCoordinator.swift": 1, "PodcastHelpers.swift": 1,
         "LocalFileRoot.swift": 1, "LocalLibrary.swift": 4,
