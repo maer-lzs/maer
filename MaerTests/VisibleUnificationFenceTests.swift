@@ -31,5 +31,12 @@ struct VisibleUnificationFenceTests {
     func oneCatalogPaging() throws {
         #expect(!(try Self.code("Sources/Views/CatalogSourcePage.swift")).contains("languageFallback = unfiltered"))
     }
+
+    @Test("the radio tab and My Stations show their cards through the one row, and the page orders anew on a star", .needsTheSources)
+    func oneRadioCardRow() throws {
+        let files = ["Sources/Views/Radio/RadioView.swift", "Sources/Views/Radio/RadioMyStationsPage.swift"]
+        let count = try files.map { try Self.code($0).components(separatedBy: "RadioStationCard(").count - 1 }.reduce(0, +)
+        #expect(count == 0, "a station card built beside the row")
+    }
 }
 #endif
