@@ -33,13 +33,13 @@ nonisolated enum MediaFamily: String, CaseIterable, Sendable {
     /// fallback. See `of(_:)`.
     static func prefixes(for family: MediaFamily) -> [String] {
         switch family {
-        case .podcast: return ["rss:", "abspod:"]
-        case .music:   return ["sub:", "jf:"]
-        case .radio:   return ["radio:"]
+        case .podcast: return ItemNamespace.podcastNamespaces
+        case .music:   return ItemNamespace.musicServerNamespaces
+        case .radio:   return [ItemNamespace.radioNamespace]
         case .catalog: return [FreeCatalog.librivoxPrefix, FreeCatalog.archivePrefix,
                                FreeCatalog.jamendoPrefix, FreeCatalog.gutenbergPrefix,
                                MusopenCatalog.prefix]
-        case .book:    return ["local:"]
+        case .book:    return [ItemNamespace.localNamespace]
         case .unknown: return []
         }
     }

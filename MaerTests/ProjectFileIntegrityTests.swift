@@ -584,7 +584,9 @@ extension ProjectFileIntegrityTests {
     static func handRolledGPodderFilters(in text: String) -> [Int] {
         var offenders: [Int] = []
         var search = text.startIndex
-        while let hit = text.range(of: ".filter", range: search..<text.endIndex) {
+        let openers = [".filter", ".first(where:", ".contains(where:", ".compactMap", ".allSatisfy"]
+        while let hit = openers.compactMap({ text.range(of: $0, range: search..<text.endIndex) })
+                .min(by: { $0.lowerBound < $1.lowerBound }) {
             search = hit.upperBound
             let windowEnd = text.index(hit.upperBound, offsetBy: 240, limitedBy: text.endIndex) ?? text.endIndex
             let statement = text[hit.lowerBound..<windowEnd]

@@ -146,6 +146,14 @@ nonisolated enum ItemNamespace {
     /// both: a single song, and a download that holds songs.
     static let musicServerNamespaces = ["sub:", "jf:"]
 
+    /// The podcast namespaces: a feed's own episodes and the library
+    /// server's podcast episodes.
+    static let podcastNamespaces = ["rss:", "abspod:"]
+    /// The radio namespace.
+    static let radioNamespace = "radio:"
+    /// The namespace of the files imported on this device.
+    static let localNamespace = "local:"
+
     /// A single song of a music server (`sub:song:…`, `jf:song:…`).
     static func isServerSong(_ itemId: String) -> Bool {
         musicServerNamespaces.contains { itemId.hasPrefix($0 + "song:") }

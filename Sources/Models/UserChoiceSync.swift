@@ -18,7 +18,9 @@ nonisolated enum UserChoiceClass {
 }
 
 /// The classification catalog: every persisted key of the key-bearing files
-/// (`AppStorageKeys`, `RadioStore`, `RecentSearches`) with its sync class.
+/// (`AppStorageKeys`, `RadioStore`, `RecentSearches`) and of the types that
+/// hold a key under their own constant (`StockOwner`, `ArtworkMemoKey`,
+/// `GPodderSync`) with its sync class.
 /// Membership of the travelling family is a decision, not an inference.
 /// The `travels` rows mirror the decided inventory exactly.
 nonisolated enum UserChoiceCatalog {
@@ -276,6 +278,11 @@ nonisolated enum UserChoiceCatalog {
         "gpodderEpisodeSince": .machine,
         "gpodderLastEpisodePush": .machine,
         "gpodderLastSyncedFeeds": .machine,
+        // Keys a type holds under its own constant: the last gpodder report,
+        // the owner of the stock on this device, the memo of resolved covers.
+        "gpodderLastReport": .machine,
+        "maerSyncStockOwner": .machine,
+        ArtworkMemoKey.name: .machine,
         "gpodderPendingRemoveLocal": .machine,
         "gpodderPendingRemoveServer": .machine,
         "gpodderLeftOnServer": .machine,

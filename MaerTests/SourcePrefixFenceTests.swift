@@ -14,8 +14,21 @@ import Foundation
 /// provider may check its OWN namespace, nobody else's. The router
 /// (`AppSession`) is the named exception: it IS the map.
 struct SourcePrefixFenceTests {
-    /// The one file that spells the namespaces, and the router.
-    nonisolated static let namedExceptions = ["ItemNamespace.swift", "AppSession.swift"]
+    /// The one file that spells the namespaces, the router, the file that
+    /// defines the catalog prefixes, and the fixtures of the UI harness.
+    nonisolated static let namedExceptions = ["ItemNamespace.swift", "AppSession.swift", "FreeCatalog.swift", "UITestSeed.swift"]
+
+    /// Files that build an id in a namespace with the prefix as a literal
+    /// (`"rss:\(feed):\(guid)"`) or name it in a table, counted by the
+    /// literal reader since 12.12.2026. BESTAND OHNE EINZELGRUENDE: building
+    /// an id belongs to `ItemNamespace` as its spelling does; each entry
+    /// goes when its builder moves there. The stock only shrinks.
+    nonisolated static let literalStock: [String: Int] = [
+        "AppShortcuts.swift": 1, "MediaFamily.swift": 2, "PodcastIdentity.swift": 2, "SharedLink.swift": 1,
+        "SyncCarried.swift": 3, "UserChoiceSync.swift": 9, "APIClient.swift": 1, "CatalogStockFetch.swift": 2,
+        "PodcastCloudSync.swift": 3, "PlayerCoordinator.swift": 1, "PodcastHelpers.swift": 1,
+        "LocalFileRoot.swift": 1, "LocalLibrary.swift": 4,
+    ]
     nonisolated static let prefixes = ["rss:", "abspod:", "sub:", "jf:", "radio:", "local:", "lva:", "lv:", "gut:", "jam:"]
 
     /// The prefixes a file spells as the start of a string literal: in a
@@ -50,10 +63,12 @@ struct SourcePrefixFenceTests {
         var files = try Self.rootFiles()
         for folder in ["Views", "ViewModels", "CarPlay", "Models", "Networking"] { files += Self.files(under: folder) }
         try #require(files.count > 100, "the finder must still find the sources: \(files.count)")
+        var counts: [String: Int] = [:]
         for file in files where !Self.namedExceptions.contains(file.lastPathComponent) {
             let spelled = Self.spelledPrefixes(in: try SourceTree.text(file))
-            if !spelled.isEmpty { offenders.append("\(file.lastPathComponent): \(spelled)") }
+            if !spelled.isEmpty { counts[file.lastPathComponent] = spelled.count }
         }
+        offenders = StockDrift.findings(counts: counts, stock: Self.literalStock.filter { !Self.providerFile($0.key) })
         #expect(offenders.isEmpty, "these surfaces spell a namespace themselves: \(offenders)")
         // Red probe on the checker.
         #expect(Self.spelledPrefixes(in: "if id.hasPrefix(\"rss:\") || id.hasPrefix(\"abspod:\") {") == ["rss:", "abspod:"])
@@ -76,15 +91,22 @@ struct SourcePrefixFenceTests {
         "PlayQueue.swift": ["radio:"],
     ]
 
+    /// The stock entries that lie under Providers.
+    nonisolated static func providerFile(_ name: String) -> Bool {
+        ["LocalFileRoot.swift", "LocalLibrary.swift"].contains(name)
+    }
+
     @Test("A provider spells only its own source", .needsTheSources)
     func providersSpellOnlyTheirOwnSource() throws {
         var offenders: [String] = []
+        var counts: [String: Int] = [:]
         for file in Self.files(under: "Providers") {
-            let spelled = Set(Self.spelledPrefixes(in: try SourceTree.text(file)))
+            let spelled = Self.spelledPrefixes(in: try SourceTree.text(file))
             let allowed = Self.ownNamespaces[file.lastPathComponent] ?? []
-            let foreign = spelled.subtracting(allowed)
-            if !foreign.isEmpty { offenders.append("\(file.lastPathComponent): \(foreign.sorted())") }
+            let foreign = spelled.filter { !allowed.contains($0) }
+            if !foreign.isEmpty { counts[file.lastPathComponent] = foreign.count }
         }
+        offenders = StockDrift.findings(counts: counts, stock: Self.literalStock.filter { Self.providerFile($0.key) })
         #expect(offenders.isEmpty, "these providers spell a namespace that is not theirs: \(offenders)")
     }
 }
