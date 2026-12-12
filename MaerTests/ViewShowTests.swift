@@ -73,7 +73,10 @@ struct ViewShowTests {
     func aFailedListIsNoEmptyList() throws {
         #expect(ServerLibraryAnswer.of(fetched: nil) == .failed, "a failed fetch hides the offer to the server")
         #expect(ServerLibraryAnswer.of(fetched: []) == .listed([]))
-        #expect(try source("Sources/Providers/LibriVoxImporter.swift").contains("ServerLibraryAnswer.of("))
+        // The importer asks through the rule of its targets, and that rule
+        // reads the answer by this one.
+        #expect(try source("Sources/Providers/LibriVoxImporter.swift").contains("LibriVoxTargets.of("))
+        #expect(LibriVoxTargets.of(serverAvailable: true, fetched: nil) == nil, "a failed fetch is no empty list")
     }
 
     @Test("point 23: the quick action of the last title stays while the title does not resolve yet", .needsTheSources)
