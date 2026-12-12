@@ -433,7 +433,7 @@ final class UserChoiceCloudSync {
         blob[cloudKey] = UserChoiceEntry(value: value, t: now).plist
         // The cap must hold on the PUSH path too. A foregrounded device can
         // note hundreds of rates without ever reconciling in between.
-        if cloudKey.hasPrefix("playbackRate.") {
+        if cloudKey.hasPrefix(AppStorageKeys.playbackRatePrefix) {
             pruneOverflow(&blob)
         }
         saveBlob(blob)
@@ -1172,7 +1172,7 @@ final class UserChoiceCloudSync {
 
     private func pruneOverflow(_ blob: inout [String: Any]) {
         let rates = blob.compactMap { key, raw -> (String, Double)? in
-            guard key.hasPrefix("playbackRate."),
+            guard key.hasPrefix(AppStorageKeys.playbackRatePrefix),
                   let entry = UserChoiceEntry.from(plist: raw) else { return nil }
             return (key, entry.t)
         }

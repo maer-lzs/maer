@@ -26,7 +26,7 @@ nonisolated enum FeedAuthBlock {
         /// the keychain. Every write of the line takes it from here; a
         /// password set into a string by `\(…)` would write dots, and a read
         /// back of the same dots would not notice.
-        var keychainLine: String { user + "\n" + password.reveal() }
+        var keychainLine: String { CredentialLine.line(user: user, password: password.reveal()) }
     }
 
     /// A credential with the moment this side last wrote it. The moment is

@@ -43,7 +43,7 @@ struct MusicAlbumsPage: View {
     #endif
     @AppStorage(AppStorageKeys.musicSortOption) private var musicSort = MusicSortOption.nameAZ
 
-    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 16)]
+    private let columns = CoverGridLayout.columns
 
     @ViewBuilder private var musicSortMenu: some View { MusicSortMenu(musicSort: $musicSort) }
 
@@ -269,7 +269,7 @@ struct MusicDownloadedPage: View {
     private let downloadManager = DownloadManager.shared
     @ObservedObject private var downloadStock = DownloadManager.stock
 
-    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 16)]
+    private let columns = CoverGridLayout.columns
 
     private var items: [LibraryItem] {
         SharedRows.musicDownloads(downloadManager.downloadedItemIds, source: AppSession.shared.musicProvider(for:))
@@ -375,7 +375,7 @@ struct MusicGenreDetailPage: View {
     @State private var serverMissing = false
 
     private let songPageSize = 50
-    private let albumColumns = [GridItem(.adaptive(minimum: 108), spacing: 16)]
+    private let albumColumns = CoverGridLayout.columns
 
     var body: some View {
         MusicPageBody(state: .of(serverMissing: serverMissing, asked: runs.hasStarted, isEmpty: albums.isEmpty && songs.isEmpty,
@@ -488,7 +488,7 @@ struct MusicShelfPage: View {
     @State private var failure: String?
     @State private var serverMissing = false
 
-    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 16)]
+    private let columns = CoverGridLayout.columns
 
     private var title: LocalizedStringKey {
         shelf == .recent ? "Recently Played" : "Recently Added"
@@ -553,7 +553,7 @@ struct FreeJamendoPage: View {
     /// Genre shelves that could not be asked (shelf key → reason).
     @State private var shelfFailures: [String: String] = [:]
 
-    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 16)]
+    private let columns = CoverGridLayout.columns
 
     var body: some View {
         ScrollView {
@@ -685,7 +685,7 @@ struct JamendoShelfPage: View {
     /// The active choice of mood, tempo and instrumental.
     @State private var filter = JamendoFilter.none
 
-    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 16)]
+    private let columns = CoverGridLayout.columns
     private let pageSize = 40
 
     private var title: String {

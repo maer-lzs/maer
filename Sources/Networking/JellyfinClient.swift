@@ -336,7 +336,7 @@ final class JellyfinClient {
             return try await RequestRetryPolicy.fetch(request, repeatable: repeatable)
         } catch {
             // Convention: cancellation propagates untranslated.
-            if SubsonicClient.isCancellation(error) { throw error }
+            if error.isCancellation { throw error }
             throw JellyfinError.network
         }
     }

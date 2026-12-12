@@ -47,13 +47,7 @@ nonisolated enum RadioTileGround {
     /// every such logo "dark".
     static func luminance(of image: UIImage) -> Double {
         let side = 32
-        guard let cg = image.cgImage else { return 0.5 }
-        var pixels = [UInt8](repeating: 0, count: side * side * 4)
-        guard let context = CGContext(
-            data: &pixels, width: side, height: side, bitsPerComponent: 8,
-            bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0.5 }
-        context.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let pixels = samples(of: image, side: side) else { return 0.5 }
         var weighted = 0.0, alphaSum = 0.0
         for index in stride(from: 0, to: pixels.count, by: 4) {
             let alpha = Double(pixels[index + 3]) / 255
@@ -197,13 +191,7 @@ nonisolated enum RadioTileGround {
 
     static func bottomEdgeColor(of image: UIImage) -> Edge? {
         let side = 32
-        guard let cg = image.cgImage else { return nil }
-        var pixels = [UInt8](repeating: 0, count: side * side * 4)
-        guard let context = CGContext(
-            data: &pixels, width: side, height: side, bitsPerComponent: 8,
-            bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        context.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let pixels = samples(of: image, side: side) else { return nil }
         let band = max(1, Int(Double(side) * edgeStripShare))
         // CGContext draws bottom-up? No. With this setup row 0 is the TOP.
         // The bottom strip is the LAST rows; walk upwards band by band until

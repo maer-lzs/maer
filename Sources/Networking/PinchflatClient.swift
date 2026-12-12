@@ -58,7 +58,7 @@ enum PinchflatClient {
             kept = KeychainStore.save(routeToken, forKey: tokenKey(host)) && kept
         }
         if let user, let password, !user.isEmpty {
-            kept = KeychainStore.save("\(user)\n\(password)", forKey: loginKey(host)) && kept
+            kept = KeychainStore.save(CredentialLine.line(user: user, password: password), forKey: loginKey(host)) && kept
         }
         return kept
     }
@@ -81,9 +81,8 @@ enum PinchflatClient {
     }
 
     static func credentials(host: String) -> (user: String, password: String)? {
-        guard let raw = KeychainStore.load(forKey: loginKey(host))?.reveal(),
-              let sep = raw.firstIndex(of: "\n") else { return nil }
-        return (String(raw[..<sep]), String(raw[raw.index(after: sep)...]))
+        guard let raw = KeychainStore.load(forKey: loginKey(host))?.reveal() else { return nil }
+        return CredentialLine.split(raw)
     }
 
     static func routeToken(host: String) -> String? {

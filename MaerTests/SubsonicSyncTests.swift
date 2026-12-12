@@ -98,11 +98,11 @@ struct SubsonicSyncTests {
     // Cancellation is never translated into SubsonicError.network.
     @Test("isCancellation: task+URL cancellation true, transport errors false")
     func cancellationDetection() {
-        #expect(SubsonicClient.isCancellation(CancellationError()))
-        #expect(SubsonicClient.isCancellation(URLError(.cancelled)))
-        #expect(!SubsonicClient.isCancellation(URLError(.notConnectedToInternet)))
-        #expect(!SubsonicClient.isCancellation(URLError(.timedOut)))
-        #expect(!SubsonicClient.isCancellation(SubsonicClient.SubsonicError.network))
+        #expect((CancellationError() as Error).isCancellation)
+        #expect((URLError(.cancelled) as Error).isCancellation)
+        #expect(!(URLError(.notConnectedToInternet) as Error).isCancellation)
+        #expect(!(URLError(.timedOut) as Error).isCancellation)
+        #expect(!(SubsonicClient.SubsonicError.network as Error).isCancellation)
     }
 
     // Bookmark continue-scope. Playlists AND albums, in every

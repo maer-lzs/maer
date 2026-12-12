@@ -1264,7 +1264,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
                 // notes nothing, so the rest is asked on the next appearance;
                 // the log says why, a cancelled pass needs no line.
                 guard SubsonicClient.isServersAnswer(error) else {
-                    if !SubsonicClient.isCancellation(error) {
+                    if !error.isCancellation {
                         Logger.music.notice("COVER song cover pass ends reason=\(SubsonicClient.logName(error), privacy: .public)")
                     }
                     break

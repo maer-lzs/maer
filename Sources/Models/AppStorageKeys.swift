@@ -1136,7 +1136,9 @@ nonisolated enum AppStorageKeys {
         }
     }
 
-    static func playbackRate(_ itemId: String) -> String { "playbackRate.\(itemId)" }
+    /// The family of the playback rate per title.
+    static let playbackRatePrefix = "playbackRate."
+    static func playbackRate(_ itemId: String) -> String { playbackRatePrefix + itemId }
     static func localPosition(_ itemId: String) -> String { "localPosition.\(itemId)" }
     /// What THIS device last pushed successfully, and when.
     /// `[time, atMs]`. Its own key on purpose: `localPosition` is the crash
@@ -1263,7 +1265,7 @@ nonisolated enum AppStorageKeys {
     /// The same for the ids `gone` names: on a device that knew more than
     /// one server, the ids the loaded server owns and no longer lists.
     static func cleanupPerBookKeys(where gone: (String) -> Bool, in defaults: UserDefaults = .standard) {
-        for prefix in ["playbackRate.", PlayedTail.prefix] {
+        for prefix in [playbackRatePrefix, PlayedTail.prefix] {
             for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
                 if gone(String(key.dropFirst(prefix.count))) { defaults.removeObject(forKey: key) }
             }

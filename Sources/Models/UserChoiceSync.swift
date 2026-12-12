@@ -352,7 +352,7 @@ nonisolated enum UserChoiceCatalog {
 
     /// Dynamic key families (`<prefix><id>`) → class.
     static let prefixes: [String: UserChoiceClass] = [
-        "playbackRate.": .travels,
+        AppStorageKeys.playbackRatePrefix: .travels,
         "playedTail.": .travels,
         // The free feed of a paid show: an address, the same on every device.
         "podcastFreeTwin.": .travels,
@@ -437,7 +437,7 @@ nonisolated enum UserChoiceCatalog {
     ]
 
     static let travelingPrefixes: [String] = [
-        "playbackRate.", "podcastInboxMode.", "podcastUpNextAdd.", "podcastNotify.",
+        AppStorageKeys.playbackRatePrefix, "podcastInboxMode.", "podcastUpNextAdd.", "podcastNotify.",
         "podcastShowRate.", "podcastSort.", "podcastFilter.", "podcastAutoDownloadDirection.",
         "playedTail.", "podcastFreeTwin.",
         "folderStart.", "folderCount.", "folderOrder.",

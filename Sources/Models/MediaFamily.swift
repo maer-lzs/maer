@@ -53,9 +53,9 @@ nonisolated enum MediaFamily: String, CaseIterable, Sendable {
     /// Booksonic album can be a book, and which one only its download
     /// knows (`DownloadKind`).
     static let serverKinds: [String: [String: MediaFamily]] = [
-        "jf:": ["album": .music, "song": .music, "playlist": .music, "artist": .music,
+        ItemNamespace.jellyfinNamespace: ["album": .music, "song": .music, "playlist": .music, "artist": .music,
                 "book": .book, "books": .book],
-        "sub:": ["album": .music, "song": .music, "playlist": .music, "artist": .music],
+        ItemNamespace.subsonicNamespace: ["album": .music, "song": .music, "playlist": .music, "artist": .music],
     ]
 
     /// The ONE positive membership test of the BOOKS tab's library rows

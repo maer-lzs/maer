@@ -1032,3 +1032,20 @@ nonisolated struct GPodderRestLog: Equatable, Sendable {
         return true
     }
 }
+
+extension GPodderSync.Report {
+    /// The counts of a run in one line, or the line of a run with nothing
+    /// to do. Without the warning and the error: the persisted last run.
+    var countsLine: String {
+        var parts: [String] = []
+        if addedLocally > 0 { parts.append(String(localized: "\(addedLocally) added from server")) }
+        if pushedToServer > 0 { parts.append(String(localized: "\(pushedToServer) pushed to server")) }
+        if historyPulled > 0 { parts.append(String(localized: "\(historyPulled) positions received")) }
+        if historyPushed > 0 { parts.append(String(localized: "\(historyPushed) positions sent")) }
+        return parts.isEmpty ? String(localized: "Already in sync.") : parts.joined(separator: " · ")
+    }
+
+    /// The line of a run: its error, else the warning of the mass-delete
+    /// guard, else its counts.
+    var summaryLine: String { error ?? warning ?? countsLine }
+}

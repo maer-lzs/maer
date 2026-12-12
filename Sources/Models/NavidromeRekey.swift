@@ -78,7 +78,7 @@ nonisolated enum NavidromeRekey {
     // MARK: - The choices that travel
 
     /// The choice families whose key carries an item id after its prefix.
-    static let itemKeyedChoicePrefixes = ["playbackRate.", PlayedTail.prefix, UserChoiceCatalog.hiddenPrefix]
+    static let itemKeyedChoicePrefixes = [AppStorageKeys.playbackRatePrefix, PlayedTail.prefix, UserChoiceCatalog.hiddenPrefix]
     /// The choices whose value is an item id.
     static let itemValuedChoices: Set<String> = [AppStorageKeys.lastPlayedItemId]
 

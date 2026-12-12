@@ -10,6 +10,12 @@ import SwiftUI
 /// with only the column definition differing. One wrapper. The columns are
 /// passed through (they are deliberately per-surface, e.g. `.adaptive(min: 108)`
 /// vs a fixed count).
+/// The columns of a grid of covers on the catalog and music pages: as many
+/// tiles of at least 108 pt as fit, 16 pt apart.
+enum CoverGridLayout {
+    static let columns = [GridItem(.adaptive(minimum: 108), spacing: 16)]
+}
+
 struct CoverGrid<Content: View>: View {
     let columns: [GridItem]
     @ViewBuilder let content: () -> Content

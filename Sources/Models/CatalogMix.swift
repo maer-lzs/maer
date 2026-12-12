@@ -11,7 +11,7 @@ import Foundation
 ///
 /// Mix form of the archive rows: INTERLEAVED, not two blocks.
 /// Each source keeps its own order and the sources alternate (fair merge via
-/// `HomeSections.interleave`, the one merge implementation). Pure and tested:
+/// `RoundRobin.merge`, the one merge implementation). Pure and tested:
 /// a silent mixing mistake would starve a whole source from the row.
 nonisolated enum CatalogMix {
     /// One tile of a mixed row. Feed entries open the show preview

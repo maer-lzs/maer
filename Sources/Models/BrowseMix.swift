@@ -32,15 +32,7 @@ nonisolated enum BrowseMix {
     /// on. An empty share falls away by itself; a share switched off is
     /// handed in empty. The limit caps the row, the page holds the rest.
     static func interleave<T>(_ shares: [[T]], limit: Int) -> [T] {
-        var mixed: [T] = []
-        let longest = shares.map(\.count).max() ?? 0
-        for rank in 0..<longest {
-            for share in shares where rank < share.count {
-                guard mixed.count < limit else { return mixed }
-                mixed.append(share[rank])
-            }
-        }
-        return mixed
+        RoundRobin.merge(shares, limit: limit)
     }
 
     /// The double row's columns: two tiles each, filled top then bottom,

@@ -281,9 +281,6 @@ nonisolated enum ListeningStatsSync {
     /// store's own cap, so a station heard a lot is never evicted for one heard
     /// once. Ties resolve by id so the result is stable across devices.
     static func cappedItems(_ items: [String: Int], limit: Int) -> [String: Int] {
-        guard items.count > limit else { return items }
-        let kept = items.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
-            .prefix(limit)
-        return Dictionary(uniqueKeysWithValues: kept.map { ($0.key, $0.value) })
+        RankedKeys.top(items, limit: limit)
     }
 }

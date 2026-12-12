@@ -51,7 +51,7 @@ struct GutenbergMusicPage: View {
     @ObservedObject var stockService: CatalogStockService
     /// Art music (the classical page) or the rest (the music page).
     let classical: Bool
-    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 16)]
+    private let columns = CoverGridLayout.columns
 
     var body: some View {
         let items = stockService.stock(CatalogSource.gutenberg.rawValue)

@@ -841,9 +841,7 @@ final class ListeningStatsStore: ObservableObject {
     /// barely heard, before the limit, so it takes no place.
     func topItems(limit: Int, atLeast: Int = 0,
                   matching isIncluded: (String) -> Bool = { _ in true }) -> [(id: String, seconds: Int)] {
-        data.secondsPerItem
-            .filter { $0.value >= atLeast && isIncluded($0.key) }
-            .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+        RankedKeys.ranked(data.secondsPerItem.filter { $0.value >= atLeast && isIncluded($0.key) })
             .prefix(limit)
             .map { (id: $0.key, seconds: $0.value) }
     }

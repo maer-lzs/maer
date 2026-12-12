@@ -17,9 +17,7 @@ nonisolated enum PlaylistPlays {
     static func noting(_ id: String, atMs: Double, in moments: [String: Double]) -> [String: Double] {
         var next = moments
         next[id] = atMs
-        guard next.count > keep else { return next }
-        let kept = next.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(keep)
-        return Dictionary(uniqueKeysWithValues: kept.map { ($0.key, $0.value) })
+        return RankedKeys.top(next, limit: keep)
     }
 
     /// The stored value as moments. A form this build does not know, or a
@@ -49,9 +47,7 @@ nonisolated enum PlaylistPlays {
             guard case .double(let moment)? = element.entry.value, moment.isFinite, moment > 0 else { continue }
             moments[element.id] = max(moment, moments[element.id] ?? 0)
         }
-        guard moments.count > keep else { return moments }
-        let kept = moments.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(keep)
-        return Dictionary(uniqueKeysWithValues: kept.map { ($0.key, $0.value) })
+        return RankedKeys.top(moments, limit: keep)
     }
 }
 

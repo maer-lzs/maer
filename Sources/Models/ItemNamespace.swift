@@ -144,7 +144,9 @@ nonisolated enum ItemNamespace {
 
     /// The two music servers' namespaces, for the questions that go across
     /// both: a single song, and a download that holds songs.
-    static let musicServerNamespaces = ["sub:", "jf:"]
+    static let subsonicNamespace = "sub:"
+    static let jellyfinNamespace = "jf:"
+    static let musicServerNamespaces = [subsonicNamespace, jellyfinNamespace]
 
     /// The podcast namespaces: a feed's own episodes and the library
     /// server's podcast episodes.

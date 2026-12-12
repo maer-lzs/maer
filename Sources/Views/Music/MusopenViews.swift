@@ -157,7 +157,7 @@ struct MusopenPage: View {
     @State private var reading = MusopenPageReading()
     @State private var isLoading = false
 
-    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 16)]
+    private let columns = CoverGridLayout.columns
 
     private var items: [LibraryItem] { reading.items }
 

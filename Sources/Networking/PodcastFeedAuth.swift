@@ -76,8 +76,8 @@ nonisolated enum PodcastFeedAuth {
             return .absent
         case .value(let secret):
             let raw = secret.reveal()
-            guard let sep = raw.firstIndex(of: "\n") else { return .absent }
-            return .present(user: String(raw[..<sep]), password: String(raw[raw.index(after: sep)...]))
+            guard let pair = CredentialLine.split(raw) else { return .absent }
+            return .present(user: pair.user, password: pair.password)
         }
     }
 
@@ -150,9 +150,8 @@ nonisolated enum PodcastFeedAuth {
         var out: [String: FeedAuthBlock.Entry] = [:]
         for (account, raw) in items {
             let feedKey = String(account.dropFirst(prefix.count))
-            guard let sep = raw.firstIndex(of: "\n") else { continue }
-            let pair = FeedAuthBlock.Credentials(user: String(raw[..<sep]),
-                                                 password: Secret(String(raw[raw.index(after: sep)...])))
+            guard let split = CredentialLine.split(raw) else { continue }
+            let pair = FeedAuthBlock.Credentials(user: split.user, password: Secret(split.password))
             out[feedKey] = FeedAuthBlock.Entry(credentials: pair, at: stamps[feedKey] ?? 0)
         }
         return out
@@ -267,9 +266,8 @@ nonisolated enum PodcastFeedAuth {
                 out.missing.append(feedKey)
             case .value(let secret):
                 let raw = secret.reveal()
-                guard let sep = raw.firstIndex(of: "\n") else { out.missing.append(feedKey); continue }
-                out.credentials[feedKey] = FeedAuthBlock.Credentials(user: String(raw[..<sep]),
-                                                                     password: Secret(String(raw[raw.index(after: sep)...])))
+                guard let split = CredentialLine.split(raw) else { out.missing.append(feedKey); continue }
+                out.credentials[feedKey] = FeedAuthBlock.Credentials(user: split.user, password: Secret(split.password))
             }
         }
         return out
@@ -333,9 +331,9 @@ nonisolated enum PodcastFeedAuth {
         }
         var rewritten = 0, failed = 0
         for (account, raw) in entries {
-            guard let sep = raw.firstIndex(of: "\n") else { continue }
+            guard let split = CredentialLine.split(raw) else { continue }
             let feedKey = String(account.dropFirst(prefix.count))
-            if writing(feedKey, String(raw[..<sep]), String(raw[raw.index(after: sep)...])) { rewritten += 1 } else { failed += 1 }
+            if writing(feedKey, split.user, split.password) { rewritten += 1 } else { failed += 1 }
         }
         Logger.library.notice("FEEDAUTH rewrite by=\(caller, privacy: .public) apple=\(travelsOverApple()) rewritten=\(rewritten) failed=\(failed)")
         return (rewritten, failed)

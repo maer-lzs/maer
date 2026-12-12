@@ -137,16 +137,24 @@ extension PodcastPremiumMatch {
         let title: String
     }
 
+    /// Whether the same masked identity of a premium feed stands more than
+    /// once: token rotation twins the bootstrap migration did not collapse yet.
+    nonisolated static func hasUncollapsedRotationTwins(
+        shows: [(id: String, title: String, feedURL: String)],
+        isPremium: (String) -> Bool
+    ) -> Bool {
+        var seen = Set<String>()
+        for show in shows where isPremium(show.feedURL) {
+            if !seen.insert(PodcastIdentity.collapseKey(show.feedURL)).inserted { return true }
+        }
+        return false
+    }
+
     nonisolated static func twinState(
         shows: [(id: String, title: String, feedURL: String)],
         isPremium: (String) -> Bool
     ) -> TwinState {
-        var maskedSeen = Set<String>()
-        for show in shows where isPremium(show.feedURL) {
-            if !maskedSeen.insert(PodcastIdentity.collapseKey(show.feedURL)).inserted {
-                return .waitingForRotationMerge
-            }
-        }
+        if hasUncollapsedRotationTwins(shows: shows, isPremium: isPremium) { return .waitingForRotationMerge }
         return .pairs(twins(shows: shows, isPremium: isPremium)
             .map { Pair(freeId: $0.freeId, premiumId: $0.premiumId, title: $0.title) })
     }
@@ -159,12 +167,7 @@ extension PodcastPremiumMatch {
         // (token-rotation twins not yet collapsed by the bootstrap migration),
         // the repair offer is SUPPRESSED. Accepting it could migrate the
         // progress into the copy that will not survive the merge.
-        var maskedSeen = Set<String>()
-        for show in shows where isPremium(show.feedURL) {
-            if !maskedSeen.insert(PodcastIdentity.collapseKey(show.feedURL)).inserted {
-                return []
-            }
-        }
+        if hasUncollapsedRotationTwins(shows: shows, isPremium: isPremium) { return [] }
         // ONE offer per twin PAIR. Keyed by the free show, never
         // repeated per premium copy.
         var out: [(freeId: String, premiumId: String, title: String)] = []

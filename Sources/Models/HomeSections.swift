@@ -60,9 +60,7 @@ nonisolated enum HomeSections {
                 best[pair.id] = max(best[pair.id] ?? -.greatestFiniteMagnitude, pair.ts)
             }
         }
-        return best.sorted { lhs, rhs in
-            lhs.value != rhs.value ? lhs.value > rhs.value : lhs.key < rhs.key
-        }
+        return RankedKeys.ranked(best)
         .prefix(limit)
         .map(\.key)
     }
@@ -73,20 +71,8 @@ nonisolated enum HomeSections {
     /// timestamps take every slot ("Recently Added" showed only music). Used for
     /// "Recently Added" (books + albums).
     /// Generic: the catalog mix rows (podcast tab + start) interleave typed
-    /// tiles through the SAME merge. One implementation.
+    /// tiles through the same merge (`RoundRobin`).
     static func interleave<T>(_ sources: [[T]], limit: Int) -> [T] {
-        var result: [T] = []
-        var index = 0
-        var progressed = true
-        while progressed && result.count < limit {
-            progressed = false
-            for source in sources where index < source.count {
-                result.append(source[index])
-                progressed = true
-                if result.count >= limit { break }
-            }
-            index += 1
-        }
-        return result
+        RoundRobin.merge(sources, limit: limit)
     }
 }

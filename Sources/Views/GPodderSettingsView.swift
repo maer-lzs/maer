@@ -150,7 +150,7 @@ struct GPodderSettingsView: View {
                             .foregroundStyle(.red)
                             .font(.footnote)
                     }
-                    Text(countsSummary(stored.report))
+                    Text(stored.report.countsLine)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } header: {
@@ -355,7 +355,7 @@ struct GPodderSettingsView: View {
     /// this account.
     private func runRound() async {
         let r = await GPodderSync.shared.reconcile()
-        setStatus(syncSummary(r), isError: r.error != nil)
+        setStatus(r.summaryLine, isError: r.error != nil)
         storedReport = GPodderSync.shared.storedReport
     }
 
@@ -372,27 +372,5 @@ struct GPodderSettingsView: View {
         guard let sentence = Self.secret.notStoredSentence else { return false }
         setStatus(sentence, isError: true)
         return true
-    }
-
-    private func syncSummary(_ r: GPodderSync.Report) -> String {
-        if let error = r.error { return error }
-        // Surface the mass-delete guard prominently instead of "in sync".
-        if let warning = r.warning { return warning }
-        var parts: [String] = []
-        if r.addedLocally > 0 { parts.append(String(localized: "\(r.addedLocally) added from server")) }
-        if r.pushedToServer > 0 { parts.append(String(localized: "\(r.pushedToServer) pushed to server")) }
-        if r.historyPulled > 0 { parts.append(String(localized: "\(r.historyPulled) positions received")) }
-        if r.historyPushed > 0 { parts.append(String(localized: "\(r.historyPushed) positions sent")) }
-        return parts.isEmpty ? String(localized: "Already in sync.") : parts.joined(separator: " · ")
-    }
-
-    /// Counts only (no warning/error). For the persisted last-sync section.
-    private func countsSummary(_ r: GPodderSync.Report) -> String {
-        var parts: [String] = []
-        if r.addedLocally > 0 { parts.append(String(localized: "\(r.addedLocally) added from server")) }
-        if r.pushedToServer > 0 { parts.append(String(localized: "\(r.pushedToServer) pushed to server")) }
-        if r.historyPulled > 0 { parts.append(String(localized: "\(r.historyPulled) positions received")) }
-        if r.historyPushed > 0 { parts.append(String(localized: "\(r.historyPushed) positions sent")) }
-        return parts.isEmpty ? String(localized: "Already in sync.") : parts.joined(separator: " · ")
     }
 }

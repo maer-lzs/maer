@@ -339,12 +339,6 @@ struct SubsonicClient {
         requestURL(endpoint, params)
     }
 
-    /// Pure: is this a cancellation (task layer or URL layer)? Cancellations
-    /// propagate untranslated. Never mapped to `SubsonicError.network`.
-    nonisolated static func isCancellation(_ error: Error) -> Bool {
-        error is CancellationError || (error as? URLError)?.code == .cancelled
-    }
-
     /// Whether a failed question is the server's answer about what was
     /// asked: the thing is not there (HTTP 404 or 410, Subsonic's code 70)
     /// or the body nothing reads. A busy or failing server (429, 5xx), any
@@ -352,7 +346,7 @@ struct SubsonicClient {
     /// not carry the question, or a request this device does not send says
     /// nothing about it, so it is asked again later.
     nonisolated static func isServersAnswer(_ error: Error) -> Bool {
-        guard !isCancellation(error), let failure = error as? SubsonicError else { return false }
+        guard !error.isCancellation, let failure = error as? SubsonicError else { return false }
         switch failure {
         case .http(let code): return code == 404 || code == 410
         case .api(let code, _): return code == 70
@@ -434,7 +428,7 @@ struct SubsonicClient {
                 // Cancellation is never a domain error: a request torn down
                 // because the user scrolled away must not surface as a
                 // "network error" in the UI. Propagate it untranslated.
-                if Self.isCancellation(error) { throw error }
+                if error.isCancellation { throw error }
                 Self.noteAttemptEnded(server: signInServer)
                 throw SubsonicError.network
             }
@@ -538,7 +532,7 @@ struct SubsonicClient {
             let body = try JSONDecoder().decode(SubsonicEnvelope.self, from: data).subsonicResponse
             return SubsonicSignIn.offersKeySignIn(body.openSubsonicExtensions ?? [])
         } catch {
-            if Self.isCancellation(error) { throw error }
+            if error.isCancellation { throw error }
             Logger.music.notice("subsonic extensions unreadable for \(self.baseURL.host ?? "?", privacy: .public): \(FailureReason.of(error), privacy: .public)")
             return nil
         }

@@ -1008,6 +1008,9 @@ struct UserChoiceGateTests {
             if let literal { found.insert(literal) } else { unread.append("\(file) \(constant)") }
         }
         #expect(unread.isEmpty, "keys named by a constant the gate cannot read: \(unread.sorted())")
+        // A literal that ends in a dot names a family of keys, a prefix.
+        foundPrefixes.formUnion(found.filter { $0.hasSuffix(".") })
+        found = found.filter { !$0.hasSuffix(".") }
         let unclassified = found.filter { UserChoiceCatalog.statics[$0] == nil }
         #expect(unclassified.isEmpty, "keys without a declared sync class: \(unclassified.sorted())")
         let unclassifiedPrefixes = foundPrefixes.filter { UserChoiceCatalog.prefixes[$0] == nil }

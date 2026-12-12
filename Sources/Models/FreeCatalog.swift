@@ -858,24 +858,8 @@ nonisolated enum FreeCatalog {
     /// limit caps the row, duplicates (same identifier in two languages)
     /// drop on first come.
     static func interleaveByLanguage<T>(_ lists: [[T]], limit: Int,
-                                        key: (T) -> String) -> [T] {
-        var out: [T] = []
-        var seen = Set<String>()
-        var index = 0
-        while out.count < limit {
-            var progressed = false
-            for list in lists where index < list.count {
-                progressed = true
-                let candidate = list[index]
-                if seen.insert(key(candidate)).inserted {
-                    out.append(candidate)
-                    if out.count == limit { return out }
-                }
-            }
-            if !progressed { break }
-            index += 1
-        }
-        return out
+                                        key: @escaping (T) -> String) -> [T] {
+        RoundRobin.merge(lists, limit: limit, key: key)
     }
 
     /// Pull the `itunes:image` href out of a book RSS WITHOUT a

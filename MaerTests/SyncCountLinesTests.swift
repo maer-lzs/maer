@@ -25,9 +25,10 @@ struct SyncCountLinesTests {
                      "\"\\(counter.value) positions sent\"", "\"\\(counter.value) positions received\""] {
             #expect(history.contains(line), "the sync history lacks \(line)")
         }
-        let gpodder = try code("Sources/Views/GPodderSettingsView.swift")
-        #expect(gpodder.components(separatedBy: "\"\\(r.historyPulled) positions received\"").count - 1 == 2)
-        #expect(gpodder.components(separatedBy: "\"\\(r.historyPushed) positions sent\"").count - 1 == 2)
+        // The report builds its line once, beside the report (`countsLine`).
+        let gpodder = try code("Sources/Networking/GPodderSync.swift")
+        #expect(gpodder.components(separatedBy: "\"\\(historyPulled) positions received\"").count - 1 == 1)
+        #expect(gpodder.components(separatedBy: "\"\\(historyPushed) positions sent\"").count - 1 == 1)
     }
 
     @Test("the old keys are gone, the new ones carry a comment", .needsTheSources)

@@ -164,7 +164,7 @@ struct MusicArtistView: View {
     /// Rank column scales with Dynamic Type.
     @ScaledMetric(relativeTo: .subheadline) private var rankWidth: CGFloat = 22
 
-    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 16)]
+    private let columns = CoverGridLayout.columns
 
     var body: some View {
         // In a wide window the header stands beside the albums, divided at
@@ -339,7 +339,7 @@ struct MusicPlaylistsView: View {
 
     var body: some View {
         List(playlists) { playlist in
-            NavigationLink(value: MusicRoute.album(Self.item(for: playlist))) {
+            NavigationLink(value: MusicRoute.album(playlistLibraryItem(playlist))) {
                 HStack {
                     Text(playlist.name ?? String(localized: "Playlist"))
                     if let source = router.sourceLabel(playlist.itemId) {
@@ -356,23 +356,5 @@ struct MusicPlaylistsView: View {
         .navigationTitle("Playlists")
         .navigationBarTitleDisplayMode(.inline)
         .barAwareList()
-    }
-
-    /// A light library item pointing at the playlist; the detail view loads its
-    /// tracks via `fetchItemDetail`.
-    private static func item(for playlist: MusicPlaylist) -> LibraryItem {
-        LibraryItem(
-            id: playlist.itemId,
-            media: LibraryItemMedia(
-                metadata: LibraryItemMetadata(
-                    title: playlist.name, authorName: nil, narratorName: nil,
-                    seriesName: nil, genres: nil, publishedYear: nil, description: nil
-                ),
-                duration: playlist.duration,
-                chapters: nil,
-                tracks: nil
-            ),
-            addedAt: nil
-        )
     }
 }

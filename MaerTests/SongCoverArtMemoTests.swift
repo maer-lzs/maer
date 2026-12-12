@@ -86,7 +86,7 @@ struct SongCoverArtMemoTests {
         // the songs a device list holds that were met nowhere else.
         let learnSites = flat.components(separatedBy: "learnCovers(").count - 2
         #expect(learnSites == 7, "learnCovers call sites: \(learnSites)")
-        #expect(flat.contains(#"for songId in missing where !Task.isCancelled { do { if let song = try await client.song(id: songId) { songs.append(song) } else { silent.append(songId) } } catch { guard SubsonicClient.isServersAnswer(error) else { if !SubsonicClient.isCancellation(error) { Logger.music.notice("COVER song cover pass ends reason=\(SubsonicClient.logName(error), privacy: .public)") } break } silent.append(songId) } }"#),
+        #expect(flat.contains(#"for songId in missing where !Task.isCancelled { do { if let song = try await client.song(id: songId) { songs.append(song) } else { silent.append(songId) } } catch { guard SubsonicClient.isServersAnswer(error) else { if !error.isCancellation { Logger.music.notice("COVER song cover pass ends reason=\(SubsonicClient.logName(error), privacy: .public)") } break } silent.append(songId) } }"#),
                 "an answer without a song and the server's refusal note it; anything else ends the pass, and the log names why unless it was cancelled")
         #expect(!flat.contains("try? await client.song("))
         #expect(flat.contains("let missing = UnansweredSongs.toAsk(itemIds.compactMap { Self.id($0, kind: \"song\") }, known: { memo.coverArt(of: $0) != nil }, asking: songCoversAsking, unanswered: songCoversUnanswered, limit: Self.songCoverPassLimit)"),

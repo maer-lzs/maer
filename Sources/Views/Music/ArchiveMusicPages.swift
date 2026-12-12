@@ -32,7 +32,7 @@ struct ArchiveMusicPage: View {
     @ObservedObject private var stockService = CatalogStockService.shared
 
     private let pageSize = 30
-    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 16)]
+    private let columns = CoverGridLayout.columns
 
     var body: some View {
         Group {
@@ -356,7 +356,7 @@ struct ArchiveMusicShelfPage: View {
     @State private var loadFailed = false
     @State private var page = 1
 
-    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 16)]
+    private let columns = CoverGridLayout.columns
     private let pageSize = 30
 
     private var area: ArchiveMusicArea? {

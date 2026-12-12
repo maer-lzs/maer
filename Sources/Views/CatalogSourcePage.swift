@@ -54,7 +54,7 @@ struct CatalogSourcePage: View {
     @State private var decadeStock: [String: (items: [LibraryItem], total: Int?)] = [:]
 
     private let pageSize = 30
-    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 16)]
+    private let columns = CoverGridLayout.columns
 
     /// Chips only where the axis carries (measured per source). The genre
     /// scaffolding covers the measured sources. LibriVox, Gutenberg, IA
@@ -671,7 +671,7 @@ struct CatalogPopularPage: View {
     @State private var pageFailure: String?
 
     private let pageSize = 30
-    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 16)]
+    private let columns = CoverGridLayout.columns
 
     var body: some View {
         ScrollView {
@@ -757,7 +757,7 @@ struct CatalogShelfPage: View {
     @State private var reachedEnd = false
 
     private let pageSize = 30
-    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 16)]
+    private let columns = CoverGridLayout.columns
 
     private var title: String {
         shelfKey == CatalogGenreAxis.browseAllKey

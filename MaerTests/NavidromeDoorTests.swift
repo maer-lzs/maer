@@ -174,7 +174,6 @@ struct NavidromeDoorTests {
     nonisolated static let subSpellersWithReason: [String: String] = [
         "SubsonicProvider.swift": "the door: it takes a stored id apart",
         "ItemNamespace.swift": "the namespaces themselves",
-        "MediaFamily.swift": "which family a namespace serves",
         "AppSession.swift": "which provider an id goes to",
         "UserChoiceSync.swift": "the test harness's seed ids, kept out of the sync",
         "UITestSeed.swift": "the test harness's seed ids",
