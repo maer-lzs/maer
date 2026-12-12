@@ -279,7 +279,7 @@ private struct MiniPlayerLines: View {
             HStack(spacing: 4) {
                 if let sleep = viewModel.sleepTimerRemaining {
                     // Active sleep timer, visible without opening the player.
-                    Label(Self.shortTimer(sleep), systemImage: "moon.zzz.fill")
+                    Label(ClockText.position(sleep), systemImage: "moon.zzz.fill")
                         .labelStyle(.titleAndIcon)
                         // The bar's tint: the accent, or what plays (`SurfaceTint`).
                         .foregroundStyle(.tint)
@@ -311,7 +311,7 @@ private struct MiniPlayerLines: View {
                 if let icy = viewModel.icyNowPlaying?.title, !icy.isEmpty {
                     Text(verbatim: icy).lineLimit(1).truncationMode(.tail)
                 } else {
-                    Text(Self.shortTimer(clock.time))
+                    Text(ClockText.position(clock.time))
                         .monospacedDigit()
                 }
             }
@@ -324,10 +324,6 @@ private struct MiniPlayerLines: View {
         }
     }
 
-    private static func shortTimer(_ remaining: TimeInterval) -> String {
-        let whole = WholeNumber.of(remaining) ?? 0
-        return String(format: "%d:%02d", whole / 60, whole % 60)
-    }
 
     /// What is left of the span the full player's scrubber shows: the song
     /// for music, the whole title otherwise.
@@ -335,9 +331,9 @@ private struct MiniPlayerLines: View {
         DurationText.remaining(seconds: viewModel.playbackSpan.remaining(absolute: clock.time))
     }
 
-    /// The full player's clock, the one form of a time there (`PlayerView.clock`).
+    /// The full player's clock, the one form of a time (`ClockText`).
     private var timeText: String {
-        "\(PlayerView.clock(clock.time)) / \(PlayerView.clock(viewModel.duration))"
+        "\(ClockText.position(clock.time)) / \(ClockText.position(viewModel.duration))"
     }
 }
 

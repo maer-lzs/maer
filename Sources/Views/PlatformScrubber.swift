@@ -84,11 +84,9 @@ struct PlatformScrubber: View {
         .frame(height: Self.hitHeight)
     }
 
-    /// Spoken position: minutes and seconds, never a raw number.
+    /// Spoken position in the one form of a time, never a raw number.
     private var accessibilityValueText: String {
-        let seconds = WholeNumber.of(value.rounded()) ?? 0
-        let minutes = seconds / 60
-        return String(format: "%d:%02d", minutes, seconds % 60)
+        ClockText.position(value.rounded())
     }
 
     private func position(of x: CGFloat, width: CGFloat) -> Double {

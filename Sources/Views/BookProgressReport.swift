@@ -52,8 +52,8 @@ enum BookProgressReport {
             now: Date().timeIntervalSince1970,
             format: { Date(timeIntervalSince1970: $0).formatted(date: .abbreviated, time: .standard) },
             formatTime: { seconds in
-                guard let total = WholeNumber.of(seconds.rounded()) else { return "?" }
-                return String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
+                guard WholeNumber.of(seconds.rounded()) != nil else { return "?" }
+                return ClockText.position(seconds.rounded(), alwaysHours: true)
             })
     }
 }

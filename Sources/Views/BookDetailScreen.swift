@@ -1081,7 +1081,7 @@ private struct DetailChapterList: View {
                             .foregroundStyle(.primary)
                         // A jump mark names its start already.
                         if !ChapterModel.namesItsStart(chapter) {
-                            Text(ChapterModel.timeLabel(chapter.start))
+                            Text(ClockText.position(chapter.start))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }

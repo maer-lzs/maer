@@ -259,7 +259,7 @@ struct ChapterModelTests {
     func timeMarkLabelledByPosition() {
         let r = ChapterModel.resolved(chapters: [ch(0, 0, 100)], tracks: [trk(0, 0, 1000)], duration: 1000)
         #expect(r.isFallback == true)
-        // timeLabel(100) == "1:40". The time is format, not localized.
+        // ClockText.position(100) == "1:40". The time is format, not localized.
         #expect(r.chapters.last?.title.contains("1:40") == true)
     }
 
@@ -281,7 +281,7 @@ struct ChapterModelTests {
         let marks = Array(r.chapters.dropFirst(2))           // after the 2 real chapters
         #expect(marks.count >= 3)                            // 3000s / 900s ≈ 3–4 marks
         #expect(marks.first?.start == 600)                   // starts at the coverage end
-        #expect(marks.first?.title.contains("10:00") == true) // timeLabel(600) == "10:00"
+        #expect(marks.first?.title.contains("10:00") == true) // ClockText.position(600) == "10:00"
     }
 
     @Test("one selector label — tracks for music, parts for fallback, chapters otherwise")

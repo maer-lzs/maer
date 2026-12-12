@@ -77,8 +77,7 @@ struct SleepTimerMenu: View {
 
     private var label: String {
         guard let remaining = viewModel.sleepTimerRemaining else { return String(localized: "Sleep") }
-        let whole = WholeNumber.of(remaining) ?? 0
-        return String(format: "%02d:%02d", whole / 60, whole % 60)
+        return ClockText.position(remaining)
     }
 
     var body: some View {

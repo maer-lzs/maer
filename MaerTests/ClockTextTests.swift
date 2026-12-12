@@ -22,5 +22,24 @@ struct ClockTextTests {
         }
         #expect(found.isEmpty, "a time written beside the one form: \(found)")
     }
+
+    @Test("a position: m:ss below an hour, h:mm:ss from an hour, cut; anything else is the start")
+    func aPosition() {
+        #expect(ClockText.position(303) == "5:03")
+        #expect(ClockText.position(3723) == "1:02:03")
+        #expect(ClockText.position(59.9) == "0:59")
+        #expect(ClockText.position(-5) == "0:00")
+        #expect(ClockText.position(.nan) == "0:00")
+        #expect(ClockText.position(1e30) == "0:00")
+        #expect(ClockText.position(303, alwaysHours: true) == "0:05:03")
+    }
+
+    @Test("a length is rounded, an unknown one is empty")
+    func aLength() {
+        #expect(ClockText.length(224.6) == "3:45")
+        #expect(ClockText.length(4500) == "1:15:00")
+        #expect(ClockText.length(0) == "")
+        #expect(ClockText.length(.nan) == "")
+    }
 }
 #endif

@@ -216,19 +216,12 @@ nonisolated enum ChapterModel {
 
     /// The title of a jump mark, named by its start ("from 3:15").
     static func markTitle(_ start: Double) -> String {
-        String(localized: "from \(timeLabel(start))")
+        String(localized: "from \(ClockText.position(start))")
     }
 
     /// Whether a chapter's title already names its start (a jump mark): a
     /// chapter row then does not repeat the time under it.
     static func namesItsStart(_ chapter: ABSChapter) -> Bool {
         chapter.title == markTitle(chapter.start)
-    }
-
-    /// Compact h:mm:ss / m:ss label for a position in seconds.
-    static func timeLabel(_ seconds: Double) -> String {
-        // A time the device cannot count shows as the start.
-        let t = WholeNumber.of(max(0, seconds)) ?? 0; let h = t / 3600; let m = (t % 3600) / 60; let s = t % 60
-        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 }

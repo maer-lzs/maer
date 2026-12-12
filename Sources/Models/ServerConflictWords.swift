@@ -16,7 +16,7 @@ nonisolated struct ServerConflictWords: Equatable, Sendable {
     let setBack: String
 
     /// `clock` writes a time the way the player's clock does
-    /// (`PlayerView.clock`); the caller hands it in, so the rule stays pure.
+    /// (`ClockText.position`); the caller hands it in.
     static func of(saved: Double, current: Double, clock: (Double) -> String) -> ServerConflictWords {
         let savedText = clock(saved), currentText = clock(current)
         return ServerConflictWords(

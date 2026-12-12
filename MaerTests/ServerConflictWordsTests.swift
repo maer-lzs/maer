@@ -16,7 +16,7 @@ import Testing
 struct ServerConflictWordsTests {
     @Test("the words name both places in the player's clock form")
     func theWordsNameBothPlaces() {
-        let words = ServerConflictWords.of(saved: 5025, current: 754, clock: PlayerView.clock)
+        let words = ServerConflictWords.of(saved: 5025, current: 754, clock: { ClockText.position($0) })
         #expect(words.title == "Du warst schon weiter")
         #expect(words.message == "Gespeichert ist 1:23:45, das Gerät steht bei 12:34.")
         #expect(words.keep == "Bei 1:23:45 weiterhören")
@@ -108,7 +108,7 @@ struct ServerConflictWordsTests {
     @Test("the conflict's pill speaks the dialog's title")
     func thePillSpeaksTheTitle() {
         #expect(PlaybackNotice.conflict.label == "Du warst schon weiter")
-        #expect(PlaybackNotice.conflict.label == ServerConflictWords.of(saved: 1, current: 0, clock: PlayerView.clock).title)
+        #expect(PlaybackNotice.conflict.label == ServerConflictWords.of(saved: 1, current: 0, clock: { ClockText.position($0) }).title)
     }
 
     @Test("every write the plan holds back leaves a line without a value", .needsTheSources)

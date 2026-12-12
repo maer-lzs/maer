@@ -107,7 +107,7 @@ struct BookmarksSheet: View {
     }
 
     private func formatted(_ seconds: Double) -> String {
-        Duration.seconds(max(0, seconds)).formatted(.time(pattern: .hourMinuteSecond))
+        ClockText.position(seconds)
     }
 
     private func reload() async {
