@@ -9,6 +9,12 @@ When another device said something about them that this version cannot
 read, the station left „Listen Again“ and the stream choice was
 cleared; now both stay as they are here.
 
+**A known server, a podcast subscription and a hidden title stay too.**
+When another device said something about them that this version cannot
+read, the server was forgotten along with its headers, the podcast was
+unsubscribed and the title came back to Continue Listening; now all
+three stay as they are here.
+
 **A playlist keeps what a newer version of Mär added to it.** When a
 device with an older version wrote a playlist back through iCloud, a
 field only the newer version knows was lost; now it travels on
