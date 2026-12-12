@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+**A new Subsonic API key signs in with what you typed**, like a new
+password: the button reads Sign In, and leaving the page no longer saves
+the key unchecked.
+
+**A playlist's length reads as a time.** The pill under a playlist says
+1:12:00 for an hour and twelve minutes, the form of every other time in
+the app. Before it said 1:12, which read as one minute twelve.
+
+**Every line that says Mär is at work looks the same**: a spinner and a
+grey sentence, now also in the search, while more books load, while
+local files are imported, while a catalog page loads its parts, while a
+LibriVox book uploads and while a foreign import runs.
+
+**Downloaded books open on their own page.** The Downloads heading in
+Audiobooks leads to a page with all of them, as in Podcasts, instead of
+a Show All button that unfolded the list in place.
+
+**Adding a feed with a login says when the login could not be stored**
+in the keychain, with its code, and does not add the feed without it.
+
+**A LibriVox book no longer says the library could not be reached** on
+a device without an audiobook server. It only asks a server you are
+signed in to.
+
 **A new password signs in with what you typed.** On the gpodder,
 Jellyfin and Subsonic pages a changed password turns the button into
 Sign In, which saves and checks what the form holds. Before, Test
