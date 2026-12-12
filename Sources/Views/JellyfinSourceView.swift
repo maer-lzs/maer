@@ -192,11 +192,14 @@ struct JellyfinSourceView: View {
 
     static let draftService = "jellyfin"
 
-    /// Another address or user than the stored one stands in the fields.
+    /// Another address, user or password than the stored one stands in the
+    /// fields.
     private var hasDraft: Bool {
         !SourcePageWrite.savesOnLeaving(addressField: serverURL, userField: username,
+                                        passwordField: password,
                                         storedAddress: AppStorageKeys.jellyfinServerURLValue,
-                                        storedUser: AppStorageKeys.jellyfinUsernameValue)
+                                        storedUser: AppStorageKeys.jellyfinUsernameValue,
+                                        storedPassword: Self.secret.field)
     }
 
     /// What leaving, a sync and the switch store: the fields only for the

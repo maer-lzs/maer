@@ -281,11 +281,14 @@ struct GPodderSettingsView: View {
 
     static let draftService = "gpodder"
 
-    /// Another address or user than the stored one stands in the fields.
+    /// Another address, user or password than the stored one stands in the
+    /// fields.
     private var hasDraft: Bool {
         !SourcePageWrite.savesOnLeaving(addressField: serverURL, userField: username,
+                                        passwordField: password,
                                         storedAddress: AppStorageKeys.gpodderServerURLValue,
-                                        storedUser: AppStorageKeys.gpodderUsernameValue)
+                                        storedUser: AppStorageKeys.gpodderUsernameValue,
+                                        storedPassword: Self.secret.field)
     }
 
     /// What leaving, a sync and going on with the account store: the fields
