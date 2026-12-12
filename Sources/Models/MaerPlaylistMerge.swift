@@ -205,6 +205,9 @@ nonisolated enum MaerPlaylistMerge {
             .filter { ids.contains($0.key) }
         united.snapshots = newer.snapshots.merging(older.snapshots) { mine, _ in mine }
             .filter { ids.contains($0.key) }
+        // Fields a later build wrote travel on from either side; only a
+        // build that knows them decides over them.
+        united.passedFields = newer.passedFields.supplemented(by: older.passedFields)
         // The NAME merges by its own clock. A side without the clock counts
         // as zero and loses the tie, which keeps every pre-clock blob
         // behaving as before.

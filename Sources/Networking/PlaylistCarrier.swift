@@ -167,16 +167,21 @@ final class KeyValuePlaylistCarrier: PlaylistCarrier {
         _ = store.synchronize()
     }
 
+    /// The keys of a list this build writes and reads.
+    nonisolated static let knownKeys: Set<String> =
+        ["name", "updatedAt", "items", "titles", "snapshots", "device", "nameUpdatedAt", "removed", "added"]
+
     /// THE shape of one list on every wire (this blob, the service, the
     /// CloudKit record): one pair, so a field written is a field read. The
     /// device is the wire's own convention and comes in: the blob names
     /// this device, the service writes an empty name, CloudKit leaves it
     /// out. Optional fields are written only when they exist, so a device
     /// from before reads the shape unchanged.
-    /// The keys of a list this build writes and reads.
-    nonisolated static let knownKeys: Set<String> = []
-
-    nonisolated static func payload(of entry: MaerPlaylistMerge.Entry, device: String?) -> [String: Any] {
+    /// `passing` writes the fields a later build wrote back as they came:
+    /// the key-value blob and CloudKit have no format that would keep them,
+    /// the service has (an older format does not overwrite a newer one).
+    nonisolated static func payload(of entry: MaerPlaylistMerge.Entry, device: String?,
+                                    passing: Bool = true) -> [String: Any] {
         var payload: [String: Any] = ["name": entry.name, "updatedAt": entry.updatedAt,
                                       "items": entry.itemIds, "titles": entry.titles,
                                       "snapshots": blob(snapshots: entry.snapshots)]
@@ -184,11 +189,15 @@ final class KeyValuePlaylistCarrier: PlaylistCarrier {
         if let nameUpdatedAt = entry.nameUpdatedAt { payload["nameUpdatedAt"] = nameUpdatedAt }
         if !entry.removed.isEmpty { payload["removed"] = entry.removed }
         if !entry.added.isEmpty { payload["added"] = entry.added }
+        if passing {
+            for (key, value) in entry.passedFields.dictionary where !knownKeys.contains(key) { payload[key] = value }
+        }
         return payload
     }
 
-    /// The list back from that shape, tolerant: a field from later or
-    /// missing from before reads as none, an empty device name as none.
+    /// The list back from that shape, tolerant: a field missing from before
+    /// reads as none, a field from later is kept as passed, an empty device
+    /// name as none.
     /// nil when name, clock or items are missing.
     nonisolated static func entry(from raw: Any?) -> MaerPlaylistMerge.Entry? {
         guard let dict = raw as? [String: Any],
@@ -196,13 +205,15 @@ final class KeyValuePlaylistCarrier: PlaylistCarrier {
               let updatedAt = (dict["updatedAt"] as? NSNumber)?.doubleValue,
               let items = dict["items"] as? [String] else { return nil }
         let device = dict["device"] as? String
-        return .init(name: name, updatedAt: updatedAt, itemIds: items,
-                     titles: (dict["titles"] as? [String: String]) ?? [:],
-                     nameUpdatedAt: (dict["nameUpdatedAt"] as? NSNumber)?.doubleValue,
-                     snapshots: snapshots(fromBlob: dict["snapshots"]),
-                     removed: moments(fromBlob: dict["removed"]),
-                     added: moments(fromBlob: dict["added"]),
-                     device: (device?.isEmpty ?? true) ? nil : device)
+        var entry = MaerPlaylistMerge.Entry(name: name, updatedAt: updatedAt, itemIds: items,
+                                            titles: (dict["titles"] as? [String: String]) ?? [:],
+                                            nameUpdatedAt: (dict["nameUpdatedAt"] as? NSNumber)?.doubleValue,
+                                            snapshots: snapshots(fromBlob: dict["snapshots"]),
+                                            removed: moments(fromBlob: dict["removed"]),
+                                            added: moments(fromBlob: dict["added"]),
+                                            device: (device?.isEmpty ?? true) ? nil : device)
+        entry.passedFields = PassedFields(dict.filter { !knownKeys.contains($0.key) })
+        return entry
     }
 
     /// Entry id → moment, from the blob. Blobs from before carry none.

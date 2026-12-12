@@ -1941,7 +1941,9 @@ nonisolated enum MaerSyncPlaylistWire {
         var lists: [String: Any] = [:]
         for (id, entry) in snapshot.lists {
             // The service writes an empty name for a list without a device.
-            lists[id] = KeyValuePlaylistCarrier.payload(of: entry, device: entry.device ?? "")
+            // Nothing is passed over here: the format of the service keeps
+            // an older build from overwriting what a newer one wrote.
+            lists[id] = KeyValuePlaylistCarrier.payload(of: entry, device: entry.device ?? "", passing: false)
         }
         let object: [String: Any] = ["lists": lists, "tombstones": snapshot.tombstones]
         return try JSONBody.data(object, options: [.sortedKeys])
