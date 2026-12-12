@@ -57,7 +57,7 @@ struct OfflineDetailTests {
         #expect(odd != nil, "a real failure stays named")
         #expect(odd?.contains("OddFailure") == false)
         // A measured reason reaches the page as a sentence, its code the log.
-        #expect(FreeCatalog.failureReason(APIError.http(503, "down"), online: true) == String(localized: "The source did not answer."))
+        #expect(FreeCatalog.failureReason(APIError.http(503, "down"), online: true) == String(localized: "The source did not answer.") + " (503)")
         #expect(FreeCatalog.failureReason(CancellationError(), online: true) == nil)
     }
 

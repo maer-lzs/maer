@@ -178,7 +178,7 @@ final class GlobalSearchModel: ObservableObject {
                     .compactMap { provider.remember(popular: $0) }
                     .map { Self.bookResult($0, source: "Internet Archive") }))
             case .failed(let source, let answer):
-                if case .failed(let reason) = answer {
+                if case .failed(let reason, _) = answer {
                     Logger.library.error("FETCH failed what=catalog search source=\(source, privacy: .public) reason=\(reason, privacy: .public)")
                 }
                 answers.append(answer)

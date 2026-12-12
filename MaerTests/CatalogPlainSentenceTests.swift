@@ -54,7 +54,7 @@ struct CatalogPlainSentenceTests {
     ])
     func aTransportFailureIsWordedByTheReach(code: URLError.Code) async {
         let noNetwork = String(localized: "No internet connection. Please check your network and try again.")
-        #expect(FreeCatalog.failureReason(URLError(code), online: true) == String(localized: "The source did not answer."))
+        #expect(FreeCatalog.failureReason(URLError(code), online: true) == String(localized: "The source did not answer.") + " (\(code.rawValue))")
         #expect(FreeCatalog.failureReason(URLError(code), online: false) == noNetwork)
         // The door asks the reach itself.
         let offline = await Reachability.$assumed.withValue(false) {
@@ -79,7 +79,7 @@ struct CatalogPlainSentenceTests {
     func aThrottledSourceSaysItIsBusy() {
         let busy = String(localized: "The source is busy. Please try again later.")
         #expect(FreeCatalog.failureReason(APIError.http(429, "slow down"), online: true) == busy)
-        #expect(FreeCatalog.failureReason(APIError.http(503, ""), online: true) == String(localized: "The source did not answer."),
+        #expect(FreeCatalog.failureReason(APIError.http(503, ""), online: true) == String(localized: "The source did not answer.") + " (503)",
                 "only the pause is busy, a failing host is not")
     }
 

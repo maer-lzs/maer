@@ -6,6 +6,12 @@
 playlist on this device to a name of only spaces left it without a name;
 now the old name stays.
 
+**„The source did not answer.“ says the code everywhere.** The pages of
+the free catalogs and of music, CarPlay and the radio tab now end the
+sentence with the code the server or the system reported, in brackets,
+like the other error messages. The radio line of a region stays without
+one, because it stands for several lists at once.
+
 **A playlist change or a favorite the server refused says the server's
 code.** When renaming or deleting a playlist, removing a song from it or
 setting a favorite did not go through, the message „The source did not

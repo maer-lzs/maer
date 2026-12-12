@@ -139,7 +139,7 @@ struct HTTPDoorFenceTests {
     /// or is not written, and a healed one is written back.
     // BESTAND OHNE EINZELGRUENDE: a pure inventory over 20 files, equal to the
     // count; the reason of a single `try?` belongs at the spot itself.
-    nonisolated static let viewTryStock: [String: Int] = ["Lyrics.swift": 4, "MusicViewModel.swift": 1, "RadioView.swift": 2, "AddToPlaylistSheet.swift": 4, "BookmarkMeasure.swift": 3, "BottomBarState.swift": 3, "LibraryView.swift": 1, "PodcastsView.swift": 2, "DriveMode.swift": 1, "FreeAudiobooksPage.swift": 1, "MusicBrowseViews.swift": 1, "MusicView.swift": 1, "NavigationBarNudge.swift": 1, "PodcastShowView.swift": 1, "PodcastSourceView.swift": 1]
+    nonisolated static let viewTryStock: [String: Int] = ["Lyrics.swift": 4, "MusicViewModel.swift": 1, "AddToPlaylistSheet.swift": 4, "BookmarkMeasure.swift": 3, "BottomBarState.swift": 3, "LibraryView.swift": 1, "PodcastsView.swift": 2, "DriveMode.swift": 1, "FreeAudiobooksPage.swift": 1, "MusicBrowseViews.swift": 1, "MusicView.swift": 1, "NavigationBarNudge.swift": 1, "PodcastShowView.swift": 1, "PodcastSourceView.swift": 1]
 
     @Test("try? in the views carries a reason, or the stock shrinks", .needsTheSources)
     func viewTryCarriesAReasonOrShrinks() throws {

@@ -152,7 +152,7 @@ struct CarPlayLayoutTests {
         #expect(car.contains("let lastFailed = recentAnswer?.failed == true || playlistsAnswer?.failed == true"))
         #expect(!car.contains("}.value"), "a fetch drops its failure")
         #expect(car.contains("CarPlayLayout.emptyNote(failed: failed)"), "the page does not ask the rule")
-        #expect(car.contains("case .noAnswer: template.emptyViewTitleVariants = [Self.noAnswer]"),
+        #expect(car.contains("case .noAnswer: template.emptyViewTitleVariants = [Self.noAnswer(code: code)]"),
                 "a failed page does not say so")
     }
 

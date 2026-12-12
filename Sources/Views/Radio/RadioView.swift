@@ -38,6 +38,8 @@ struct RadioView: View {
     /// unconditionally. A failed first run counted as "loaded", and the
     /// empty text advised searching a catalog that had simply not arrived.
     @State private var discoveryFailed = false
+    /// The code the catalog or the system reported for the last failed run.
+    @State private var discoveryFailureCode: Int?
     /// The last run failed while its rows stand: a line says so above them.
     @State private var discoveryStale = false
     private let localeCode = RadioCatalog.deviceRegionCode()
@@ -132,7 +134,7 @@ struct RadioView: View {
             LazyVStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) {
                 if discoveryStale && hasAnyContent {
                     // The rows stand from before; the catalog did not answer.
-                    failedView(.line).padding(.horizontal)
+                    failedView(.line, code: discoveryFailureCode).padding(.horizontal)
                 }
                 // "My Stations" (favorites + most played) is the
                 // first row and a CARD; "Recently Played" sits right below it
@@ -207,7 +209,8 @@ struct RadioView: View {
                         // A failed load is not "no stations". The old advice
                         // ("search the catalog") pointed at a catalog that had
                         // simply not arrived.
-                        failedView(.page(title: Text("Radio"), systemImage: "dot.radiowaves.left.and.right"))
+                        failedView(.page(title: Text("Radio"), systemImage: "dot.radiowaves.left.and.right"),
+                                   code: discoveryFailureCode)
                             .padding(.top, 60)
                     } else if isOnline && !discoveryLoaded {
                         HStack { ProgressView(); Text("Loading…").foregroundStyle(.secondary) }
@@ -512,7 +515,9 @@ struct RadioView: View {
                         if !regionalFailed { ProgressView().controlSize(.small) }
                     }
                     if regionalFailed {
-                        failedView(.line)
+                        // No single code: the region asks every name variant
+                        // two lists, and the line stands for all of them.
+                        failedView(.line, code: nil)
                     }
                 }
                 .padding(.horizontal)
@@ -651,7 +656,7 @@ struct RadioView: View {
         let asked = discoveryKey
         async let topTask = Self.nationalPopular(nationalEffectiveCode)
         async let regionTask = Self.stateStations(chosenState, countryCode: regionEffectiveCode)
-        let (topResult, topFailed) = await topTask
+        let (topResult, topFailed, topCode) = await topTask
         let (regionFetched, regionFailed) = await regionTask
         // Only the answer to what is asked now lands: a run cancelled, or
         // overtaken by another country or region, writes no rows and no cache.
@@ -667,9 +672,11 @@ struct RadioView: View {
         switch step {
         case .failed:
             discoveryFailed = true
+            discoveryFailureCode = topCode
             Logger.library.error("RADIO discovery failed, retry offered, not counted as loaded")
             return
         case .keep:
+            discoveryFailureCode = topCode
             Logger.library.error("RADIO discovery failed, the standing rows and the cache stay, not counted as loaded")
             return
         case .replace:
@@ -752,15 +759,29 @@ struct RadioView: View {
 
     /// A failed load of the catalog: online the source did not answer,
     /// offline the view's own sentence about the connection.
-    private func failedView(_ form: LoadFailedView.Form) -> LoadFailedView {
+    private func failedView(_ form: LoadFailedView.Form, code: Int?) -> LoadFailedView {
         let retry: () -> Void = { Task { await loadDiscovery(force: true) } }
-        if let sentence = RadioFailureLine.sentence(online: isOnline) {
+        if let sentence = RadioFailureLine.sentence(online: isOnline, code: code) {
             return LoadFailedView(form: form, sentence: Text(sentence), retry: retry)
         }
         return LoadFailedView(form: form, retry: retry)
     }
 
-    private static func nationalPopular(_ countryCode: String?) async -> (stations: [RadioStation], failed: Bool) {
+    /// A list of the catalog, or the code its failure reported; a
+    /// cancellation reports none.
+    private static func listOrCode(_ body: () async throws -> [RadioStation]) async -> (list: [RadioStation]?, code: Int?) {
+        do {
+            let list = try await body()
+            return (list, nil)
+        } catch {
+            if !error.isCancellation {
+                Logger.library.notice("RADIO popular list failed: \(FailureReason.of(error), privacy: .public)")
+            }
+            return (nil, error.isCancellation ? nil : ErrorSentence.code(of: error))
+        }
+    }
+
+    private static func nationalPopular(_ countryCode: String?) async -> (stations: [RadioStation], failed: Bool, code: Int?) {
         guard let countryCode else {
             // WITHOUT a country the list is the WORLD top-votes.
             // Measured: US/FR/IR/RU/GB in the first 40, one German station.
@@ -773,15 +794,15 @@ struct RadioView: View {
             do {
                 let world = RadioMapping.dedupeForDisplay(try await RadioBrowserClient.popular())
                 Logger.library.notice("RADIO popular: NO country code — showing WORLD top-votes (\(world.count) stations)")
-                return (world, false)
+                return (world, false, nil)
             } catch {
                 // A cancelled run applies nothing: the run that asked checks
                 // for it after the await and returns before any row or the
                 // cache is written. Answered as an empty success, a cancel
                 // that slipped through replaced the popular row with none.
-                guard !error.isCancellation else { return ([], true) }
+                guard !error.isCancellation else { return ([], true, nil) }
                 Logger.library.error("RADIO world popular FAILED: \(String(describing: error), privacy: .public)")
-                return ([], true)
+                return ([], true, ErrorSentence.code(of: error))
             }
         }
         // A country with a first-hand listener core resolves it
@@ -791,16 +812,16 @@ struct RadioView: View {
         let poolLimit = core == nil ? 30 : 300
         // The two sources stay best-effort against each other. FAILED means
         // both threw, an empty but successful answer stays an answer.
-        async let votesList: [RadioStation]? = try? await RadioBrowserClient.byRegion(countryCode: countryCode, limit: poolLimit)
-        async let trendList: [RadioStation]? = try? await RadioBrowserClient.byRegionClicktrend(countryCode: countryCode, limit: 30)
-        let rawVotes = await votesList
-        let rawTrend = await trendList
+        async let votesList = listOrCode { try await RadioBrowserClient.byRegion(countryCode: countryCode, limit: poolLimit) }
+        async let trendList = listOrCode { try await RadioBrowserClient.byRegionClicktrend(countryCode: countryCode, limit: 30) }
+        let (rawVotes, votesCode) = await votesList
+        let (rawTrend, trendCode) = await trendList
         if rawVotes == nil && rawTrend == nil {
             // A run that was cancelled failed nothing: its caller applies no
             // answer after the await, and the line would name a failure.
-            if Task.isCancelled { return ([], true) }
+            if Task.isCancelled { return ([], true, nil) }
             Logger.library.error("RADIO national popular FAILED for \(countryCode, privacy: .public)")
-            return ([], true)
+            return ([], true, votesCode ?? trendCode)
         }
         // The country context travels WITH the lists. A station
         // carrying a DIFFERENT country's code has no business being the
@@ -812,12 +833,12 @@ struct RadioView: View {
         let seed = RadioRotation.seed(day: rotationDay(), countryCode: countryCode)
         guard let core else {
             return (RadioRotation.compose(
-                votes: votes, clicktrend: trend, seed: seed, limit: 12), false)
+                votes: votes, clicktrend: trend, seed: seed, limit: 12), false, nil)
         }
         let resolved = await resolveCore(core, pool: votes + trend, countryCode: countryCode)
         return (RadioRotation.composeWithCore(
             core: resolved, votes: votes, clicktrend: trend,
-            seed: seed, limit: 12), false)
+            seed: seed, limit: 12), false, nil)
     }
 
     /// Resolve a first-hand core against the fetched pool; names

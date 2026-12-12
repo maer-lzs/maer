@@ -711,10 +711,12 @@ nonisolated enum FreeCatalog {
         return nil
     }
 
-    /// The sentence a PAGE shows, in plain words: never a measured code
+    /// The sentence a PAGE shows, in plain words: never a measured form
     /// ("URLError -1009", "HTTP 429"), which goes to the log (`logReason`),
     /// and never a type name (a page once read "(SubsonicError)"). Only
-    /// sentences the catalog already has. Nil when nothing failed. Pages
+    /// sentences the catalog already has; the source that did not answer
+    /// ends with the code the server or the system reported, in brackets
+    /// (`ErrorSentence.with`). Nil when nothing failed. Pages
     /// reach it through `CatalogPageFailure`, which writes the log line.
     /// A transport failure is decided by the device's reach (`online`), not
     /// by its code: a timeout or an unknown host while the device is online
@@ -730,14 +732,14 @@ nonisolated enum FreeCatalog {
         if isGone(error), error is URLError { return gone }
         if error is URLError {
             return online
-                ? unreachable
+                ? ErrorSentence.with(unreachable, code: ErrorSentence.code(of: error))
                 : String(localized: "No internet connection. Please check your network and try again.")
         }
         if let code = httpStatus(error) {
             switch StatusMeaning.from(status: code) {
             case .notFound: return gone
             case .throttled: return String(localized: "The source is busy. Please try again later.")
-            case .signIn, .server: return unreachable
+            case .signIn, .server: return ErrorSentence.with(unreachable, code: code)
             }
         }
         if error is CatalogDecodeError { return String(localized: "The server response could not be read.") }

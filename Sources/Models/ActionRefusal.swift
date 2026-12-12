@@ -18,19 +18,11 @@ nonisolated struct ActionRefusal: Equatable, Sendable {
         ErrorSentence.with(String(localized: "The source did not answer."), code: code)
     }
 
-    /// Runs `body` through `FetchAnswer`, which logs the reason; a failure
-    /// is a refusal, a success or a cancellation is none.
+    /// Runs `body` through `FetchAnswer`, which logs the reason and keeps
+    /// the code; a failure is a refusal, a success or a cancellation is none.
     @MainActor static func of(_ what: String, logger: Logger,
                               _ body: () async throws -> Void) async -> ActionRefusal? {
-        var code: Int?
-        let done = await FetchAnswer<Void>.of(what, logger: logger) {
-            do {
-                try await body()
-            } catch {
-                code = ErrorSentence.code(of: error)
-                throw error
-            }
-        }
-        return done.failed ? ActionRefusal(code: code) : nil
+        let done = await FetchAnswer<Void>.of(what, logger: logger) { try await body() }
+        return done.failed ? ActionRefusal(code: done.code) : nil
     }
 }
