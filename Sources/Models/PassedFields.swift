@@ -17,7 +17,7 @@ nonisolated struct PassedFields: Sendable, Equatable {
     init(_ fields: [String: Any] = [:]) {
         let kept = fields.filter { JSONSerialization.isValidJSONObject([$0.key: $0.value]) }
         // bearable, because only values JSON accepts are left; a failure keeps no fields, as before this type
-        json = kept.isEmpty ? nil : try? JSONSerialization.data(withJSONObject: kept, options: [.sortedKeys])
+        json = kept.isEmpty ? nil : try? JSONBody.data(kept, options: [.sortedKeys])
     }
 
     var dictionary: [String: Any] {
