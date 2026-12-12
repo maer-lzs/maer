@@ -20,5 +20,16 @@ struct VisibleUnificationFenceTests {
         let text = try Self.code("Sources/Views/PodcastsView.swift")
         #expect(!text.contains("Show All (\\(downloaded.count))"))
     }
+    @Test("a catalog tile offers Play, Play Next and Play Last everywhere, from one tile", .needsTheSources)
+    func oneCatalogTile() throws {
+        let files = ["Sources/Views/CatalogSourcePage.swift", "Sources/Views/FreeAudiobooksPage.swift", "Sources/Views/CatalogMixRow.swift"]
+        let count = try files.map { try Self.code($0).components(separatedBy: "Label(\"Play\", systemImage: \"play.fill\")").count - 1 }.reduce(0, +)
+        #expect(count == 0, "a catalog tile builds its own menu")
+    }
+
+    @Test("the catalog pages page by one rule", .needsTheSources)
+    func oneCatalogPaging() throws {
+        #expect(!(try Self.code("Sources/Views/CatalogSourcePage.swift")).contains("languageFallback = unfiltered"))
+    }
 }
 #endif
