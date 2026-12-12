@@ -306,13 +306,9 @@ struct BrowsePage: View {
                 if let titles = await ShellacSection.rowTitles() { oldRecords = titles }
             }
         }
-        if sections.contains(.charts), charts.isEmpty, let chip = CatalogGenreAxis.hoerspielChips.first,
-           let genreId = chip.genreIds.first {
+        if sections.contains(.charts), charts.isEmpty, let chip = CatalogGenreAxis.hoerspielChips.first {
             steps.append {
-                let answer = await FetchAnswer.of("browse charts genre=\(genreId)", logger: .rss) {
-                    try await ITunesDirectory().topPodcasts(genreId: genreId)
-                }
-                if let pool = answer.value { charts = PodcastShowSources.excludingOwned(pool) }
+                if let pool = await CatalogGenreAxis.chartPool(for: chip).value { charts = pool }
             }
         }
         await BrowseLoad.together(steps)

@@ -1108,17 +1108,10 @@ struct RadioPlayChartsPage: View {
         #endif
         loading = true
         defer { loading = false }
-        let directory = ITunesDirectory()
         for chip in open {
-            var answers: [FetchAnswer<[PodcastSearchResult]>] = []
-            for genreId in chip.genreIds {
-                answers.append(await FetchAnswer.of("chart genre=\(genreId)", logger: .rss) {
-                    try await directory.topPodcasts(genreId: genreId)
-                })
-            }
-            switch FetchAnswer.joined(answers) {
+            switch await CatalogGenreAxis.chartPool(for: chip) {
             case .value(let pool):
-                byChip[chip.key] = PodcastShowSources.excludingOwned(pool)
+                byChip[chip.key] = pool
                 failedChips.remove(chip.key)
             case .failed:
                 failedChips.insert(chip.key)
@@ -1172,16 +1165,9 @@ struct ChartGenrePage: View {
         #endif
         loading = true
         defer { loading = false }
-        let directory = ITunesDirectory()
-        var answers: [FetchAnswer<[PodcastSearchResult]>] = []
-        for genreId in chip.genreIds {
-            answers.append(await FetchAnswer.of("chart genre=\(genreId)", logger: .rss) {
-                try await directory.topPodcasts(genreId: genreId)
-            })
-        }
-        switch FetchAnswer.joined(answers) {
+        switch await CatalogGenreAxis.chartPool(for: chip) {
         case .value(let pool):
-            results = PodcastShowSources.excludingOwned(pool)
+            results = pool
             failed = false
         case .failed:
             failed = true

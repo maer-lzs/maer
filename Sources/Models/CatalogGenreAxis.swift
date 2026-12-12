@@ -471,3 +471,23 @@ nonisolated enum CatalogGenreAxis {
         return decadeShelves.map(\.key).filter(hit.contains)
     }
 }
+
+extension CatalogGenreAxis {
+    /// The charts of a genre chip: every genre of the chip asked, the shows
+    /// this library follows left out. Joined by `FetchAnswer.joined`: what
+    /// answered, failed only when none answered, a cancel is no failure.
+    @MainActor
+    static func chartPool(for chip: Chip,
+                          fetch: (Int) async throws -> [PodcastSearchResult] = {
+                              try await ITunesDirectory().topPodcasts(genreId: $0)
+                          }) async -> FetchAnswer<[PodcastSearchResult]> {
+        var answers: [FetchAnswer<[PodcastSearchResult]>] = []
+        for genreId in chip.genreIds {
+            answers.append(await FetchAnswer.of("chart genre=\(genreId)", logger: .rss) { try await fetch(genreId) })
+        }
+        switch FetchAnswer.joined(answers) {
+        case .value(let pool): return .value(PodcastShowSources.excludingOwned(pool))
+        case let other: return other
+        }
+    }
+}

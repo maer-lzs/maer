@@ -375,18 +375,17 @@ struct FreeAudiobooksPage: View {
             chartsFailed = false
             return
         }
-        let directory = ITunesDirectory()
-        var pool: [PodcastSearchResult] = []
-        for genreId in chip.genreIds {
-            guard let hits = try? await directory.topPodcasts(genreId: genreId) else {
-                Logger.library.notice("FREECAT charts chip=\(chip.key, privacy: .public) genre=\(genreId) FAILED")
-                continue
-            }
-            pool += hits
-        }
-        chartsFailed = pool.isEmpty
         // Subscribed shows drop out. A catalog, not a second library view.
-        chartResults = PodcastShowSources.excludingOwned(pool)
+        // A cancel (a quick change of chip) is no failure and shows none.
+        switch await CatalogGenreAxis.chartPool(for: chip) {
+        case .value(let pool):
+            chartResults = pool
+        case .failed:
+            chartResults = []
+            chartsFailed = true
+        case .cancelled:
+            return
+        }
     }
 
     private func tile(_ item: LibraryItem, placeholder: String = "book.closed") -> some View {
