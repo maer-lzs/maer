@@ -79,3 +79,31 @@ enum CatalogPopularSource {
         return .loaded(items: fresh, unfiltered: fallback, atEnd: atEnd)
     }
 }
+
+/// Where a catalog page stands in its paging: what it shows, the next page
+/// to ask, whether the source has no more, whether the language filter
+/// gave way, and why the last ask failed. A failure is not the end and
+/// keeps what is shown; a cancel changes nothing.
+nonisolated struct CatalogPaging {
+    var items: [LibraryItem] = []
+    var page = 1
+    var reachedEnd = false
+    var languageFallback = false
+    var failure: String?
+
+    mutating func apply(_ answer: CatalogPopularSource.Answer) {
+        switch answer {
+        case .cancelled:
+            return
+        case .failed(let reason):
+            failure = reason
+        case .loaded(let fresh, let unfiltered, let atEnd):
+            languageFallback = unfiltered
+            failure = nil
+            var seen = Set(items.map(\.id))
+            items += fresh.filter { seen.insert($0.id).inserted }
+            page += 1
+            if atEnd || fresh.isEmpty { reachedEnd = true }
+        }
+    }
+}

@@ -52,21 +52,9 @@ struct CatalogMixTile: View {
                 subtitle: entry.form?.label)
                 .stackedKind(marksKind ? .podcasts : nil)
         case .item(let item):
-            FreeCatalogBookTile(
-                item: item,
-                placeholderSystemImage: "waveform.and.mic",
-                // OTR bundles push their show page (episode list);
-                // every other catalog item keeps the detail sheet.
-                onTap: {
-                    pushFreeAudiobooksRoute(catalogFacts.route(item.id))
-                }
-            )
-            .stackedKind(marksKind ? MediaFamily.kind(for: item.id, markedForm: ListeningStore.startedForm(item.id)) : nil)
-            .contextMenu {
-                Button {
-                    Task { await playerCoordinator.open(item: item) }
-                } label: { Label("Play", systemImage: "play.fill") }
-            }
+            CatalogItemTile(item: item, placeholderSystemImage: "waveform.and.mic",
+                            kind: marksKind ? MediaFamily.kind(for: item.id, markedForm: ListeningStore.startedForm(item.id)) : nil,
+                            playerCoordinator: playerCoordinator)
         }
     }
 }

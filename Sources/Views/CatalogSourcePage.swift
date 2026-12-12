@@ -27,12 +27,8 @@ struct CatalogSourcePage: View {
     @ObservedObject var playerCoordinator: PlayerCoordinator
     @ObservedObject private var store = FreeCatalogStore.shared
 
-    @State private var items: [LibraryItem] = []
-    @State private var page = 1
+    @State private var paging = CatalogPaging()
     @State private var isLoading = false
-    @State private var reachedEnd = false
-    /// Language-fallback as SESSION state (one truth, held here).
-    @State private var languageFallback = false
     /// What a shelf ACTUALLY has, asked at the source. Before this the
     /// page classified a randomly loaded pool itself, so "Horror" stood there
     /// with one tile while the source held 102. The surface answered
@@ -40,8 +36,6 @@ struct CatalogSourcePage: View {
     @State private var shelfStock: [String: (items: [LibraryItem], total: Int?)] = [:]
     @State private var shelvesLoaded = false
     @State private var shelvesLoading = false
-    /// Why paging stopped. A failure is not exhaustion and gets a way back.
-    @State private var pageFailure: String?
     /// Which shelves could not be ASKED. Kept apart from a source that has
     /// nothing here, which looks identical on the surface but is not.
     @State private var shelfFailures: [String: String] = [:]
@@ -152,10 +146,10 @@ struct CatalogSourcePage: View {
                 archiveQuery: ArchiveOrgClient.archiveBaseQuery(for: source))
             knownShelfKeys = CatalogShelfSource.knownShelfKeys(for: source)
             async let shelvesTask: Void = loadShelves(by: "open")
-            if items.isEmpty {
+            if paging.items.isEmpty {
                 // Seed from the overview's already-loaded preview so the page
                 // opens filled, then page onward from the network.
-                items = seedItems()
+                paging.items = seedItems()
                 await load()
             }
             await shelvesTask
@@ -266,7 +260,7 @@ struct CatalogSourcePage: View {
             previewStrip(preview)
         } else if isLoading {
             ProgressView().frame(maxWidth: .infinity).padding()
-        } else if pageFailure != nil {
+        } else if paging.failure != nil {
             LoadFailedView(form: .line, sentence: "Could not load more.") { Task { await load() } }
                 .padding()
         }
@@ -324,7 +318,7 @@ struct CatalogSourcePage: View {
     private var overviewRows: (byKey: [String: [LibraryItem]], rows: [[LibraryItem]],
                                emptied: Int, shorter: Int, refilled: Int) {
         var keys = [Self.popularRowKey]
-        var stocks = [items]
+        var stocks = [paging.items]
         if source == .librivox {
             keys.append(Self.newRowKey)
             stocks.append(store.sourceRows.librivoxNew)
@@ -595,20 +589,9 @@ struct CatalogSourcePage: View {
     }
 
     private func tile(_ item: LibraryItem) -> some View {
-        // NACHSCHLAGEN. Tap = detail, long-press = Play shortcut.
-        // OTR bundles push their show page (episode list).
-        FreeCatalogBookTile(
-            item: item,
-            placeholderSystemImage: source == .oldTimeRadio ? "waveform.and.mic" : "book.closed",
-            onTap: {
-                pushFreeAudiobooksRoute(catalogFacts.route(item.id))
-            }
-        )
-        .contextMenu {
-            Button {
-                Task { await playerCoordinator.open(item: item) }
-            } label: { Label("Play", systemImage: "play.fill") }
-        }
+        CatalogItemTile(item: item,
+                        placeholderSystemImage: source == .oldTimeRadio ? "waveform.and.mic" : "book.closed",
+                        playerCoordinator: playerCoordinator)
     }
 
     private func seedItems() -> [LibraryItem] {
@@ -625,27 +608,23 @@ struct CatalogSourcePage: View {
     /// chevron (`CatalogPopularSource`). Otherwise the row on top shows a
     /// different excerpt than the page behind it.
     private func load() async {
-        guard !source.isFeedBased, !isLoading, !reachedEnd else { return }
+        guard !source.isFeedBased, !isLoading, !paging.reachedEnd else { return }
         isLoading = true
         defer { isLoading = false }
         #if DEBUG
-        if UITestSeed.isActive { reachedEnd = true; return }
+        if UITestSeed.isActive { paging.reachedEnd = true; return }
         #endif
-        switch await CatalogPopularSource.page(
-            source: source, page: page, rows: pageSize, unfiltered: languageFallback) {
+        let asked = paging.page
+        let answer = await CatalogPopularSource.page(
+            source: source, page: asked, rows: pageSize, unfiltered: paging.languageFallback)
+        paging.apply(answer)
+        switch answer {
         case .cancelled:
             return
         case .failed(let reason):
-            pageFailure = reason
-            Logger.library.error("FREECAT page source=\(source.rawValue, privacy: .public) page=\(page) FAILED: \(reason, privacy: .public)")
-        case .loaded(let fresh, let unfiltered, let atEnd):
-            languageFallback = unfiltered
-            pageFailure = nil
-            var seen = Set(items.map(\.id))
-            items += fresh.filter { seen.insert($0.id).inserted }
-            page += 1
-            if atEnd || fresh.isEmpty { reachedEnd = true }
-            Logger.library.notice("FREECAT page source=\(source.rawValue, privacy: .public) page=\(page) items=\(items.count)")
+            Logger.library.error("FREECAT page source=\(source.rawValue, privacy: .public) page=\(asked) FAILED: \(reason, privacy: .public)")
+        case .loaded:
+            Logger.library.notice("FREECAT page source=\(source.rawValue, privacy: .public) page=\(paging.page) items=\(paging.items.count)")
         }
     }
 }
@@ -661,12 +640,8 @@ struct CatalogPopularPage: View {
     @ObservedObject private var store = FreeCatalogStore.shared
     @Environment(\.pushFreeAudiobooksRoute) private var pushFreeAudiobooksRoute
     @Environment(\.catalogFacts) private var catalogFacts
-    @State private var items: [LibraryItem] = []
-    @State private var page = 1
+    @State private var paging = CatalogPaging()
     @State private var isLoading = false
-    @State private var reachedEnd = false
-    @State private var languageFallback = false
-    @State private var pageFailure: String?
 
     private let pageSize = 30
     private let columns = CoverGridLayout.columns
@@ -674,28 +649,18 @@ struct CatalogPopularPage: View {
     var body: some View {
         ScrollView {
             CoverGrid(columns: columns) {
-                ForEach(items) { item in
-                    FreeCatalogBookTile(
-                        item: item,
-                        onTap: {
-                            pushFreeAudiobooksRoute(catalogFacts.route(item.id))
-                        })
-                    .contextMenu {
-                        Button {
-                            Task { await playerCoordinator.open(item: item) }
-                        } label: { Label("Play", systemImage: "play.fill") }
-                        CatalogQueueButtons(itemId: item.id, chain: playerCoordinator, title: item.title)
-                    }
-                    .onAppear {
-                        if item.id == items.last?.id { Task { await load() } }
-                    }
+                ForEach(paging.items) { item in
+                    CatalogItemTile(item: item, playerCoordinator: playerCoordinator)
+                        .onAppear {
+                            if item.id == paging.items.last?.id { Task { await load() } }
+                        }
                 }
             }
             .padding(.horizontal)
             .padding(.top, TabContentLayout.topInset)
             if isLoading {
                 ProgressView().frame(maxWidth: .infinity).padding()
-            } else if pageFailure != nil {
+            } else if paging.failure != nil {
                 // A failure is not exhaustion.
                 LoadFailedView(form: .line, sentence: "Could not load more.") { Task { await load() } }
                     .padding()
@@ -705,35 +670,26 @@ struct CatalogPopularPage: View {
         .navigationTitle(Text("Popular"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            if items.isEmpty {
-                items = CatalogPopularSource.seed(source: source, store: store)
+            if paging.items.isEmpty {
+                paging.items = CatalogPopularSource.seed(source: source, store: store)
                 await load()
             }
         }
     }
 
     private func load() async {
-        guard !isLoading, !reachedEnd else { return }
+        guard !isLoading, !paging.reachedEnd else { return }
         isLoading = true
         defer { isLoading = false }
         #if DEBUG
-        if UITestSeed.isActive { reachedEnd = true; return }
+        if UITestSeed.isActive { paging.reachedEnd = true; return }
         #endif
+        let asked = paging.page
         let answer = await CatalogPopularSource.page(
-            source: source, page: page, rows: pageSize, unfiltered: languageFallback)
-        switch answer {
-        case .failed(let reason):
-            pageFailure = reason
-            Logger.library.error("FREECAT popular source=\(source.rawValue, privacy: .public) page=\(page) FAILED: \(reason, privacy: .public)")
-        case .cancelled:
-            return
-        case .loaded(let fresh, let unfiltered, let atEnd):
-            languageFallback = unfiltered
-            pageFailure = nil
-            var seen = Set(items.map(\.id))
-            items += fresh.filter { seen.insert($0.id).inserted }
-            page += 1
-            if atEnd || fresh.isEmpty { reachedEnd = true }
+            source: source, page: asked, rows: pageSize, unfiltered: paging.languageFallback)
+        paging.apply(answer)
+        if case .failed(let reason) = answer {
+            Logger.library.error("FREECAT popular source=\(source.rawValue, privacy: .public) page=\(asked) FAILED: \(reason, privacy: .public)")
         }
     }
 }
@@ -769,19 +725,7 @@ struct CatalogShelfPage: View {
         ScrollView {
             CoverGrid(columns: columns) {
                 ForEach(items) { item in
-                    FreeCatalogBookTile(
-                        item: item,
-                        // OTR bundles in shelf grids push their show
-                        // page too. Same tap class everywhere.
-                        onTap: {
-                            pushFreeAudiobooksRoute(catalogFacts.route(item.id))
-                        })
-                    .contextMenu {
-                        Button {
-                            Task { await playerCoordinator.open(item: item) }
-                        } label: { Label("Play", systemImage: "play.fill") }
-                        CatalogQueueButtons(itemId: item.id, chain: playerCoordinator, title: item.title)
-                    }
+                    CatalogItemTile(item: item, playerCoordinator: playerCoordinator)
                     .onAppear {
                         if item.id == items.last?.id { Task { await loadMore() } }
                     }

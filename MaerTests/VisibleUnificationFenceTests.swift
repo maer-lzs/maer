@@ -20,6 +20,7 @@ struct VisibleUnificationFenceTests {
         let text = try Self.code("Sources/Views/PodcastsView.swift")
         #expect(!text.contains("Show All (\\(downloaded.count))"))
     }
+
     @Test("a catalog tile offers Play, Play Next and Play Last everywhere, from one tile", .needsTheSources)
     func oneCatalogTile() throws {
         let files = ["Sources/Views/CatalogSourcePage.swift", "Sources/Views/FreeAudiobooksPage.swift", "Sources/Views/CatalogMixRow.swift"]

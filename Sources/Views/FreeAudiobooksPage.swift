@@ -390,22 +390,7 @@ struct FreeAudiobooksPage: View {
     }
 
     private func tile(_ item: LibraryItem, placeholder: String = "book.closed") -> some View {
-        // NACHSCHLAGEN. Tap opens the detail (rights line + the
-        // prominent Play); long-press keeps Play as the shortcut.
-        // An OTR series bundle looks up its SHOW PAGE (episode
-        // list) instead of the sheet. Same tap class, richer answer.
-        FreeCatalogBookTile(
-            item: item,
-            placeholderSystemImage: placeholder,
-            onTap: {
-                pushFreeAudiobooksRoute(catalogFacts.route(item.id))
-            }
-        )
-        .contextMenu {
-            Button {
-                Task { await playerCoordinator.open(item: item) }
-            } label: { Label("Play", systemImage: "play.fill") }
-        }
+        CatalogItemTile(item: item, placeholderSystemImage: placeholder, playerCoordinator: playerCoordinator)
     }
 }
 
