@@ -70,6 +70,9 @@ struct MaerSyncCarrierTests {
         /// The next write lands at the service, but its answer is lost on
         /// the way back: the device learns nothing.
         var loseNextAnswer = false
+        /// Runs once after a write of this kind landed, before its answer
+        /// is handed back: the account changes while the answer is on its way.
+        var writeAnswerHeld: (kind: String, then: () async -> Void)?
 
         nonisolated static func key(_ kind: String, _ scope: String) -> String { "\(kind)|\(scope)" }
 
@@ -124,6 +127,10 @@ struct MaerSyncCarrierTests {
                 // The write landed; its answer never reaches the device.
                 loseNextAnswer = false
                 throw URLError(.networkConnectionLost)
+            }
+            if let held = writeAnswerHeld, held.kind == kind {
+                writeAnswerHeld = nil
+                await held.then()
             }
             return .written(etag: String(version))
         }
