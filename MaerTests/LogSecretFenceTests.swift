@@ -191,7 +191,6 @@ nonisolated enum LogSecretFence {
         "DeadCatalogItems.swift: identifier <- key(id)": (2, "the id of a catalog item"),
         "FeedAuthSync.swift: envelope <- FeedAuthRound.writes(hasFeed: feed != nil)": (2, "the state of the envelope, a word"),
         "FeedKeyStore.swift: saved <- KeychainStore.save(feed.base64EncodedString(), forKey: account,": (1, "the outcome of saving the feed key, not the key"),
-        "FreeAudiobooksPage.swift: chip.key": (1, "the name of a shelf"),
         "FreeCatalogLoader.swift: AppStorageKeys.jamendoActive": (1, "the name of a setting"),
         "FreeCatalogStore.swift: key.rawValue": (2, "the name of a storage key, not a value"),
         "HostCourtesy.swift: group <- states.sorted(by: { $0.key < $1.key }) where state.asked + state.held > 0 {": (1, "the name of a group of hosts"),

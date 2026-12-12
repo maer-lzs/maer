@@ -59,7 +59,7 @@ struct FetchAnswerTests {
     /// must not come back.
     nonisolated static let silentFetches: [(file: String, old: String)] = [
         ("Sources/Views/PodcastSourceView.swift", "try? await directory.search("),
-        ("Sources/Views/PodcastsView.swift", "try? await directory.topPodcasts("),
+        ("Sources/ViewModels/CatalogChartPool.swift", "try? await directory.topPodcasts("),
         ("Sources/Views/Music/MusicBrowseViews.swift", "try? await music.artistAlbums("),
         ("Sources/Views/Radio/RadioView.swift", "try? await RadioBrowserClient.states("),
         ("Sources/Views/Music/AddToPlaylistSheet.swift", "try? await AppSession.shared.musicProvider(serving: .one(server)).allPlaylists("),

@@ -14,10 +14,14 @@ enum SourceConnectionTest {
     /// `storedAddress` is the one the test asked, remembered when it worked;
     /// `fieldAddress` is the one typed, asked about what stands in front.
     static func run(service: KnownServer.Service, storedAddress: String, fieldAddress: String,
-                    defaults: UserDefaults = .standard,
+                    defaults: UserDefaults? = nil,
                     test: () async -> String?) async -> (message: String, isError: Bool) {
         var err = await LookupOccasion.deliberate { await test() }
-        if err == nil { KnownServers.remember(storedAddress, service: service, defaults: defaults) }
+        // A witness hands in its own store; the app remembers where the register lives.
+        if err == nil {
+            if let defaults { KnownServers.remember(storedAddress, service: service, defaults: defaults) }
+            else { KnownServers.remember(storedAddress, service: service) }
+        }
         if let failure = err { err = await AccessGuard.sentence(after: failure, address: fieldAddress) }
         return (err ?? String(localized: "Connected."), err != nil)
     }

@@ -32,7 +32,8 @@ struct MixedRowGlyphTests {
     static let marks: [String: (count: Int, reason: String)] = [
         "Sources/Views/MixedMediaPage.swift": (10, "Continue card 2, Recently Added tile 2, Listen Again page 4 (album, catalogue title, own list, station), the continue page's tile 2"),
         "Sources/Views/HomeView.swift": (7, "Listen Again row 4 (album, catalogue title, own list, station), Rediscover tile 3"),
-        "Sources/Views/CatalogMixRow.swift": (2, "feed and catalog tile, marked in the Browse row only"),
+        "Sources/Views/CatalogMixRow.swift": (1, "the feed tile, marked in the Browse row only"),
+        "Sources/Views/CatalogItemTile.swift": (1, "the catalog tile, marked where a mixed row hands its kind"),
         "Sources/Views/BrowseRow.swift": (2, "recommended show and free-music title, where the row mixes kinds; the catalog share marks through its tile"),
     ]
 

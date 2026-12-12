@@ -57,7 +57,7 @@ struct WholeNumberTests {
         let files = ["Sources/Models/AudiobookshelfModels.swift": "String(Int(d))",
                      "Sources/Views/Music/Lyrics.swift": "String(Int(duration))",
                      "Sources/Networking/ArchiveRuntimeService.swift": "String(Int($0))",
-                     "Sources/Views/PlayerView.swift": "let total = Int(seconds)"]
+                     "Sources/Models/ClockText.swift": "let total = Int(seconds)"]
         for (file, old) in files {
             let text = try FetchAnswerTests.squeezedSource(file)
             #expect(!text.contains(old), "\(file) rechnet ohne die Regel")

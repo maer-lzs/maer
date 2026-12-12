@@ -104,6 +104,8 @@ struct AppRowsCompletenessFenceTests {
     static let notRows: [Site: String] = [
         Site(owner: "PodcastsView", name: "body", anchor: "\"No podcasts yet\""):
             "the empty state's way to add a first show",
+        Site(owner: "RadioView", name: "browseCardScroller"):
+            "the cards under a counted heading drawn above them, by the rows that call it; no title of its own",
     ]
 
     /// What heads a row: the shared heading, a heading set by hand, and

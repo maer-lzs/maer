@@ -66,7 +66,7 @@ struct ServerConflictWordsTests {
     @Test("the dialog takes its words from the rule, only for its title; the old keys are gone", .needsTheSources)
     func theDialogTakesTheRule() throws {
         let player = try FetchAnswerTests.squeezedSource("Sources/Views/PlayerView.swift")
-        #expect(player.contains("ServerConflictWords.of(saved: conflict.serverTime, current: conflict.localTime, clock: Self.clock)"))
+        #expect(player.contains("ServerConflictWords.of(saved: conflict.serverTime, current: conflict.localTime, clock: { ClockText.position($0) })"))
         #expect(player.contains("viewModel.pendingServerConflict?.itemId == viewModel.item?.id"),
                 "the dialog shows a conflict of another title")
         #expect(!player.contains("\"Lower progress?\""))
