@@ -25,7 +25,9 @@ nonisolated enum ScrubberSpan: Equatable {
                    duration: Double) -> ScrubberSpan {
         let whole = ScrubberSpan.span(start: 0, end: max(duration, 1))
         guard isMusic, let start = chapterStart, let end = chapterEnd, end > start else { return whole }
-        return .span(start: start, end: min(end, max(duration, end)))
+        // A chapter that runs past the title's stated duration ends at the
+        // duration; without a duration past the start, the song keeps its end.
+        return .span(start: start, end: duration > start ? min(end, duration) : end)
     }
 
     var start: Double { if case .span(let start, _) = self { return start } else { return 0 } }
