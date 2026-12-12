@@ -178,10 +178,11 @@ final class LyricsService: ObservableObject {
             outcomes.append(.notAsked)
         }
 
-        memory[songId] = result
-        // A negative is written down only when a source really answered.
-        // Sixty days are too long a sentence for a refusal.
-        guard result != nil || LyricsCaching.mayRemember(outcomes) else { return result }
+        // A negative is kept only when a source really answered, in memory
+        // as on disk. Sixty days are too long a sentence for a refusal, and
+        // a round offline kept in memory held the lyrics away until the app
+        // started again.
+        if LyricsCaching.keeps(hasLyrics: result != nil, outcomes: outcomes) { memory[songId] = result } else { return result }
         let entry = CacheEntry(fetchedAt: Date().timeIntervalSince1970, lyrics: result, webAsked: webAsked)
         // detached because the cache write must finish once started
         Task.detached(priority: .utility) {

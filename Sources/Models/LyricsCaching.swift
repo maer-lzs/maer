@@ -47,9 +47,12 @@ nonisolated enum LyricsCaching {
         !outcomes.contains(.failed) && outcomes.contains(.answered)
     }
 
-    /// Whether a round's result is kept for the next question.
+    /// Whether a round's result is kept for the next question, in memory
+    /// and on disk: lyrics always, a no only by `mayRemember`. A round
+    /// that could not ask (offline, a refusal) keeps nothing, so the next
+    /// question, once the network is back, asks again.
     static func keeps(hasLyrics: Bool, outcomes: [Outcome]) -> Bool {
-        true
+        hasLyrics || mayRemember(outcomes)
     }
 
     /// Has a written-down no been overtaken by the person's own switch?
