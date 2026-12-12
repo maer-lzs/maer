@@ -199,7 +199,7 @@ struct ImportGuidePage: View {
                 .disabled(isReading)
                 .accessibilityIdentifier("import-guide-pick")
                 if isReading {
-                    HStack { ProgressView(); Text("Importing…").foregroundStyle(.secondary) }
+                    WorkingLine("Importing…")
                 }
             }
         case .signIn(let source):

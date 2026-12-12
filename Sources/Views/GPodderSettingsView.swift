@@ -119,7 +119,7 @@ struct GPodderSettingsView: View {
                 .disabled(isSyncing || !enabled || serverURL.isEmpty)
 
                 if isTesting || isSyncing {
-                    HStack { ProgressView(); Text("Working…").foregroundStyle(.secondary) }
+                    WorkingLine("Working…")
                 }
                 if let statusMessage {
                     Text(statusMessage)

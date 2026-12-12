@@ -795,7 +795,7 @@ struct RadioCountryPickerList: View {
                     Text("Could not load the country list. Check your connection and try again.")
                         .foregroundStyle(.secondary)
                 } else {
-                    HStack { ProgressView(); Text("Loading…").foregroundStyle(.secondary) }
+                    WorkingLine("Loading…")
                 }
             }
         }

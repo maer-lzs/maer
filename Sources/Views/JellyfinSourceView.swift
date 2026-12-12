@@ -114,7 +114,7 @@ struct JellyfinSourceView: View {
                 .disabled(isTesting || !SourceReadiness.fieldsFilled(address: serverURL, username: username))
 
                 if isTesting {
-                    HStack { ProgressView(); Text("Working…").foregroundStyle(.secondary) }
+                    WorkingLine("Working…")
                 }
                 if let statusMessage {
                     Text(statusMessage)

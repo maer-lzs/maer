@@ -213,7 +213,7 @@ struct RadioView: View {
                                    code: discoveryFailureCode)
                             .padding(.top, 60)
                     } else if isOnline && !discoveryLoaded {
-                        HStack { ProgressView(); Text("Loading…").foregroundStyle(.secondary) }
+                        WorkingLine("Loading…")
                             .frame(maxWidth: .infinity).padding(.top, 60)
                     } else {
                         emptyState

@@ -63,7 +63,7 @@ struct RadioGenreView: View {
                 if !isOnline {
                     offlineState
                 } else if loading && stations.isEmpty {
-                    HStack { ProgressView(); Text("Loading…").foregroundStyle(.secondary) }
+                    WorkingLine("Loading…")
                         .padding()
                 } else if loadFailed {
                     // Rule 3: a failed load is not "no stations".

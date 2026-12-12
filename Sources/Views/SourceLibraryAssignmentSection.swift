@@ -94,7 +94,7 @@ struct SourceLibraryAssignmentSection: View {
             .accessibilityIdentifier("subsonic-libraries-reload")
         }
         if isLoading {
-            HStack { ProgressView(); Text("Working…").foregroundStyle(.secondary) }
+            WorkingLine("Working…")
         }
     }
 

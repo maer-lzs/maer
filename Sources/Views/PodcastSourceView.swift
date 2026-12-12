@@ -222,7 +222,7 @@ struct PodcastSourceView: View {
     private var resultsSection: some View {
         Section {
             if isSearching {
-                HStack { ProgressView(); Text("Searching…").foregroundStyle(.secondary) }
+                WorkingLine("Searching…")
             } else if searchAnswer?.failed == true {
                 LoadFailedView(form: .row) {
                     let term = searchText.trimmingCharacters(in: .whitespaces)
@@ -803,7 +803,7 @@ struct PodcastSourceView: View {
             .disabled(isImporting)
             .accessibilityIdentifier("import-pocketcasts")
             if isImporting {
-                HStack { ProgressView(); Text("Importing…").foregroundStyle(.secondary) }
+                WorkingLine("Importing…")
             }
             // The guides are the ONE place that says how each app exports
             // and what comes along; the footer used to try in one sentence.
@@ -840,7 +840,7 @@ struct PodcastSourceView: View {
             .disabled(isSyncing)
             AppSwitch(isOn: privateFeedsBinding) { Text("Also transfer private feeds") }
             if isSyncing {
-                HStack { ProgressView(); Text("Syncing…").foregroundStyle(.secondary) }
+                WorkingLine("Syncing…")
             }
             if let syncMessage {
                 Text(syncMessage).font(.footnote).foregroundStyle(.secondary)

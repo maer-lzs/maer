@@ -249,7 +249,7 @@ struct MusicAlbumView: View {
                     }
                 }
             } else {
-                HStack { ProgressView(); Text("Loading…").foregroundStyle(.secondary) }
+                WorkingLine("Loading…")
             }
             // Album notes (best-effort from getAlbumInfo2). Expandable.
             if let albumNotes {

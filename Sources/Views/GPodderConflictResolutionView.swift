@@ -46,7 +46,7 @@ struct GPodderConflictResolutionView: View {
     var body: some View {
         Form {
             if loading {
-                Section { HStack { ProgressView(); Text("Loading subscriptions…") } }
+                Section { WorkingLine("Loading subscriptions…") }
             } else if let loadErrorText {
                 // The load-error branch must come BEFORE the no-conflict
                 // branch. A failed snapshot (server unreachable) used to fall

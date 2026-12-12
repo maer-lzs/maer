@@ -482,7 +482,7 @@ struct AddToPlaylistSheet: View {
                 if showsServer {
                     Section {
                         if loadingServer {
-                            HStack { ProgressView(); Text("Loading…").foregroundStyle(.secondary) }
+                            WorkingLine("Loading…")
                         } else if serverFailed {
                             LoadFailedView(form: .row, sentence: "Playlists could not be loaded.") {
                                 Task { await loadServer() }

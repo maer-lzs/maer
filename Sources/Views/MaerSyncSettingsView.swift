@@ -220,7 +220,7 @@ struct MaerSyncSettingsView: View {
                 }
 
                 if isWorking {
-                    HStack { ProgressView(); Text("Working…").foregroundStyle(.secondary) }
+                    WorkingLine("Working…")
                 }
                 if let statusMessage {
                     Text(statusMessage)

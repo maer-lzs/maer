@@ -196,9 +196,9 @@ struct ForeignImportSheet: View {
                 read()
             } label: {
                 if isReading, let readProgress {
-                    HStack { ProgressView(); Text("Reading \(readProgress.done) of \(readProgress.total)…") }
+                    WorkingLine("Reading \(readProgress.done) of \(readProgress.total)…")
                 } else if isReading {
-                    HStack { ProgressView(); Text("Signing in…") }
+                    WorkingLine("Signing in…")
                 } else {
                     Label("Sign in and read", systemImage: "arrow.down.circle")
                 }
