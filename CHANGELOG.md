@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**A library you switched to shows its own books after a restart.** When
+you chose another library and Mär ended before it had loaded the new
+one, the next start counted the books of the old library as the new
+one's, and a new library that is really empty kept showing them. The
+stored books now know their library.
+
 **A Subsonic API key the keychain did not keep now says so.** The
 Subsonic form says „The sign-in could not be stored in the keychain.“
 with the keychain's code also when the API key was refused, not only the

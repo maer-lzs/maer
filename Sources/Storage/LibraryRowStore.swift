@@ -12,7 +12,8 @@ import OSLog
 /// carries its record as JSON, like the podcast rows.
 actor LibraryRowStore {
     static let family = "library"
-    static let schemaVersion = 1
+    /// 2: the rows carry the library they belong to (`library_id`).
+    static let schemaVersion = 2
 
     private let connection: SQLiteConnection
 
@@ -22,7 +23,8 @@ actor LibraryRowStore {
             CREATE TABLE IF NOT EXISTS library_item (
                 id TEXT PRIMARY KEY,
                 position INTEGER NOT NULL,
-                payload BLOB NOT NULL
+                payload BLOB NOT NULL,
+                library_id TEXT
             )
             """)
         try await connection.execute("""
@@ -32,6 +34,12 @@ actor LibraryRowStore {
             )
             """)
         if try await connection.schemaVersion(of: Self.family) < Self.schemaVersion {
+            // Rows of the first schema get the column empty: their library
+            // is unknown until the next write marks them.
+            let columns = try await connection.query("PRAGMA table_info(library_item)").compactMap { $0["name"]?.string }
+            if !columns.contains("library_id") {
+                try await connection.execute("ALTER TABLE library_item ADD COLUMN library_id TEXT")
+            }
             try await connection.setSchemaVersion(Self.schemaVersion, of: Self.family)
         }
     }
@@ -71,13 +79,15 @@ actor LibraryRowStore {
         let decoder = JSONDecoder()
         var items: [LibraryItem] = []
         var progress: [String: BookProgress] = [:]
+        var libraries: [String?] = []
         var skipped = 0
-        for row in try await connection.query("SELECT payload FROM library_item ORDER BY position") {
+        for row in try await connection.query("SELECT payload, library_id FROM library_item ORDER BY position") {
             guard let data = row["payload"]?.data, let item = try? decoder.decode(LibraryItem.self, from: data) else {
                 skipped += 1
                 continue
             }
             items.append(item)
+            libraries.append(row["library_id"]?.string)
         }
         for row in try await connection.query("SELECT item_id, payload FROM book_progress") {
             guard let id = row["item_id"]?.string, let data = row["payload"]?.data,
@@ -91,7 +101,8 @@ actor LibraryRowStore {
             Logger.library.error("LIBROWS load: \(skipped) rows undecodable, skipped")
         }
         guard !items.isEmpty || !progress.isEmpty else { return (nil, skipped) }
-        return (LibraryDiskCache(items: items, progress: progress), skipped)
+        return (LibraryDiskCache(items: items, progress: progress,
+                                 libraryId: LibraryRowDiff.owner(of: libraries)), skipped)
     }
 
     /// Applies a diff in one transaction.
@@ -113,11 +124,16 @@ actor LibraryRowStore {
         for id in diff.progressRemoved {
             out.append(.init("DELETE FROM book_progress WHERE item_id = ?", [.text(id)]))
         }
+        let library: SQLiteValue = diff.library.map { .text($0) } ?? .null
         for row in diff.itemsUpserted {
             out.append(.init("""
-                INSERT INTO library_item (id, position, payload) VALUES (?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET position = excluded.position, payload = excluded.payload
-                """, [.text(row.item.id), .integer(Int64(row.position)), .blob(try encoder.encode(row.item))]))
+                INSERT INTO library_item (id, position, payload, library_id) VALUES (?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET position = excluded.position, payload = excluded.payload,
+                library_id = excluded.library_id
+                """, [.text(row.item.id), .integer(Int64(row.position)), .blob(try encoder.encode(row.item)), library]))
+        }
+        if diff.stampsAll {
+            out.append(.init("UPDATE library_item SET library_id = ?", [library]))
         }
         for row in diff.progressUpserted {
             out.append(.init("""
