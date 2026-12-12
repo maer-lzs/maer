@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import Foundation
+import Synchronization
 import Testing
 @testable import Maer
 
