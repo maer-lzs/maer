@@ -100,7 +100,7 @@ struct MusicView: View {
             // Pull-to-refresh also pulls fresh artwork: a server-side re-tag
             // keeps the cover id (and thus the URL key) unchanged, so without
             // invalidation the cache would keep serving the old cover.
-            for item in vm.albums + vm.newest + vm.frequent {
+            for item in vm.albums + vm.newest + vm.frequent + vm.recent {
                 if let url = router.coverURL(item.id) {
                     Artwork.invalidate(url)
                 }
