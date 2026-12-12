@@ -237,7 +237,7 @@ nonisolated enum LogSecretFence {
         "StandMirror.swift: removed <- unnamed > 0 ? 0 : try await store.remove(itemIds: held.subtracting(entries.keys))": (1, "a count"),
         "StatsCarrier.swift: key": (1, "the name of a storage key, not a value"),
         "SubsonicProvider.swift: AppStorageKeys.subsonicActive": (1, "the name of a setting"),
-        "UserChoiceCloudSync.swift: key": (7, "the name of a storage key, not a value; the lines of an unreadable statement name a favourite, an own station or a last-heard station by its station id, and a chosen stream by its variant key"),
+        "UserChoiceCloudSync.swift: key": (9, "the name of a storage key, not a value; the lines of an unreadable statement name a favourite, an own station or a last-heard station by its station id, a chosen stream by its variant key, a subscription by its feed key (a hash) and a hidden marker by its item id"),
         "UserChoiceCloudSync.swift: family <- UserChoiceCatalog.family(ofCloudKey: key) ?? \"none\"": (1, "the prefix of a family of choices, never what follows it (the line of a dropped seed named the whole key, a search term with it, until 07.12.2026)"),
         "UserChoiceCloudSync.swift: keys.joined(separator: \" \")": (1, "the names of storage keys, not values"),
     ]

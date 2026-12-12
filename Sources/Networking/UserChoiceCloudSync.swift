@@ -895,8 +895,14 @@ final class UserChoiceCloudSync {
         if key.hasPrefix(UserChoiceCatalog.hiddenPrefix) {
             let id = String(key.dropFirst(UserChoiceCatalog.hiddenPrefix.count))
             var markers = ContinueHiddenStore.markers(defaults: defaults)
-            if case .double(let marker)? = entry.value { markers[id] = marker }
-            else { markers.removeValue(forKey: id) }
+            switch ChoiceStatement.read(entry, \.number) {
+            case .value(let marker): markers[id] = marker
+            case .tombstone: markers.removeValue(forKey: id)
+            case .unreadable:
+                // Unreadable is never empty: the marker stays as it is here.
+                Logger.library.error("CHOICE hidden marker statement unreadable, kept key=\(key, privacy: .public)")
+                return true
+            }
             defaults.set(markers, forKey: AppStorageKeys.continueHiddenMarkers)
             hiddenTouched = true
             return true
@@ -923,7 +929,8 @@ final class UserChoiceCloudSync {
             // the device without a server reached this one and was ignored,
             // so gpodder kept the feed while the other device had left it.
             let feedKey = String(key.dropFirst(UserChoiceCatalog.subscriptionPrefix.count))
-            if case .string(let feedURL)? = entry.value {
+            switch ChoiceStatement.read(entry, \.text) {
+            case .value(let feedURL):
                 // Offered to the store, which follows the feed later in the
                 // background. NOT stamped here: a stamp means "this device
                 // holds that statement", and it does not until the feed
@@ -933,8 +940,12 @@ final class UserChoiceCloudSync {
                 // without a value.
                 pendingSubscriptionsAdded.append((feedURL, entry.t))
                 return false
+            case .tombstone:
+                pendingSubscriptionsRemoved.append(feedKey)
+            case .unreadable:
+                // Unreadable is never empty: the subscription stays as it is here.
+                Logger.library.error("CHOICE subscription statement unreadable, kept key=\(key, privacy: .public)")
             }
-            pendingSubscriptionsRemoved.append(feedKey)
             return true
         }
         if key.hasPrefix(UserChoiceCatalog.knownServerPrefix) {
@@ -945,15 +956,21 @@ final class UserChoiceCloudSync {
             guard let separator = id.firstIndex(of: "|"),
                   let service = KnownServer.Service(rawValue: String(id[..<separator])) else { return false }
             let url = String(id[id.index(after: separator)...])
-            if case .double(let at)? = entry.value {
+            switch ChoiceStatement.read(entry, \.number) {
+            case .value(let at):
                 KnownServers.remember(url, service: service, now: at, defaults: defaults)
-            } else {
+            case .tombstone:
                 // The one forget of a removal by hand: the server's headers
                 // leave the keychain with it, so none stays behind and the
                 // header table does not bring the server back.
                 // The tombstone takes the moment of the statement, as any
                 // arrival does: headers set again after it stay.
                 ServerHeaders.forget(KnownServer(url: url, service: service, lastSuccessAt: 0), defaults: defaults, at: entry.t)
+            case .unreadable:
+                // Unreadable is never empty: the server and its headers stay,
+                // credentials leave only by the person's hand. The line names
+                // the service, never the address.
+                Logger.library.error("CHOICE known server statement unreadable, kept service=\(service.rawValue, privacy: .public)")
             }
             return true
         }

@@ -44,10 +44,13 @@ nonisolated enum ChoiceStatement<Value: Equatable>: Equatable {
     case tombstone
     case unreadable
 
-    /// `kind` takes the value of the one kind the family holds.
+    /// `kind` takes the value of the one kind the family holds. No value is
+    /// a tombstone. A value of another kind, or an entry of a kind this build
+    /// does not know, says nothing: what is here stays as it is.
     static func read(_ entry: UserChoiceEntry, _ kind: (UserChoiceValue) -> Value?) -> ChoiceStatement {
-        // the old reading: anything that is not a value of the kind removes
-        guard let value = entry.value, let read = kind(value) else { return .tombstone }
+        if entry.unknownKind { return .unreadable }
+        guard let value = entry.value else { return .tombstone }
+        guard let read = kind(value) else { return .unreadable }
         return .value(read)
     }
 }

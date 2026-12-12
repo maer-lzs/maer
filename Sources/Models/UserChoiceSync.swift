@@ -706,10 +706,11 @@ nonisolated enum UserChoiceMerge {
         var removed = 0
         for (key, raw) in blob where key.hasPrefix(UserChoiceCatalog.subscriptionPrefix) {
             guard let entry = UserChoiceEntry.from(plist: raw), !entry.unknownKind else { continue }
-            if case .string? = entry.value {
-                subscribed[String(key.dropFirst(UserChoiceCatalog.subscriptionPrefix.count))] = entry
-            } else {
-                removed += 1
+            switch ChoiceStatement.read(entry, \.text) {
+            case .value: subscribed[String(key.dropFirst(UserChoiceCatalog.subscriptionPrefix.count))] = entry
+            case .tombstone: removed += 1
+            // Neither: a statement this build cannot read says nothing.
+            case .unreadable: continue
             }
         }
         var count = SubscriptionCount(local: local?.count, document: subscribed.count, removed: removed,
@@ -795,12 +796,6 @@ nonisolated enum UserChoiceMerge {
             .prefix(cap).map { $0 }
     }
 
-    /// The last-heard stations across the person's devices: every statement
-    /// with a station, newest play first (tombstones drop out), capped like
-    /// the local ring. Both devices compute the same list from the blob.
-    /// A tie in time keeps the LOCAL order (a ring imported into the blob
-    /// at once carries one stamp for every station), the id decides only
-    /// between stations this device never held. Same shape as the searches.
     /// The last-heard statements of the blob as stations with their time,
     /// read by the station rule: a station with the statement's time, a
     /// tombstone gone. A statement this build cannot read (no entry, a kind
@@ -829,6 +824,12 @@ nonisolated enum UserChoiceMerge {
         return (elements, unreadable)
     }
 
+    /// The last-heard stations across the person's devices: every statement
+    /// with a station, newest play first (tombstones drop out), capped like
+    /// the local ring. Both devices compute the same list from the blob.
+    /// A tie in time keeps the LOCAL order (a ring imported into the blob
+    /// at once carries one stamp for every station), the id decides only
+    /// between stations this device never held. Same shape as the searches.
     static func mergedRecents(elements: [(station: RadioStation, t: Double)],
                               localOrder: [String], cap: Int) -> [(station: RadioStation, t: Double)] {
         let localIndex = Dictionary(localOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
