@@ -2,6 +2,50 @@
 
 ## Unreleased
 
+**A new password signs in with what you typed.** On the gpodder,
+Jellyfin and Subsonic pages a changed password turns the button into
+Sign In, which saves and checks what the form holds. Before, Test
+connection still checked the old password, and leaving the page saved
+the new one unchecked.
+
+**The Playlists page in Music shows your Mär playlists too**, with
+their Mär capsule, beside the server's lists, as the tile counts them.
+
+**A failed OPML export says so**, with the code the system gave.
+Before, nothing happened.
+
+**A premium feed's sign-in that cannot be stored says so.** The sheet
+stays open with the sentence and its code, so you can try again at
+once. Before, it closed as if it had worked.
+
+**Adding to a playlist always says when nothing went in.** Several
+titles that are all in the list already, or only a radio stream, get
+the sentence one title gets. A playlist another device deleted is named:
+“Favourites” no longer exists.
+
+**The music bar ends where the song ends**, also when its chapter says
+it runs longer than the title.
+
+**A bookmark between two chapters is named by its time**, as the player
+names no chapter there.
+
+**Drive mode and the shuffle icon speak to VoiceOver**: Play, Pause,
+Skip back and Skip forward with the seconds of your setting, Close and
+Shuffle.
+
+**Lyrics that could not be fetched offline are fetched again** once the
+network is back, not only after the app starts again.
+
+**The play button on a station card is a button of its own.** VoiceOver
+reaches it beside the card; it looks the same.
+
+**The sync history names the server a position went to**: Jellyfin,
+your Subsonic server or Audiobookshelf. Titles on this device reach no
+server and get no line.
+
+**Pulling to refresh in Music renews the covers of Recently Played**
+too.
+
 **A time looks the same everywhere.** The player, the mini player, the
 sleep timer, bookmarks and chapters write a time as 5:03 below an hour
 and 1:02:03 from an hour. Before, the player showed 05:03, bookmarks
