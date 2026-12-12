@@ -53,8 +53,16 @@ actor RadioArtworkService {
             Logger.library.notice("RADIO cover lookup failed reason=\(FailureReason.of(error), privacy: .public)")
             return nil
         }
-        guard let decoded = try? JSONDecoder().decode(MBRecordingResponse.self, from: data),
-              let mbid = RadioArtworkLookup.firstReleaseMBID(decoded),
+        let decoded: MBRecordingResponse
+        do {
+            decoded = try JSONDecoder().decode(MBRecordingResponse.self, from: data)
+        } catch {
+            // An answer of another shape names no cover: booked as missing.
+            Logger.library.notice("RADIO cover answer does not read: \(FailureReason.of(error), privacy: .public)")
+            missing.insert(key)
+            return nil
+        }
+        guard let mbid = RadioArtworkLookup.firstReleaseMBID(decoded),
               let coverURL = CoverArtArchive.frontURL(mbid: mbid) else {
             missing.insert(key)
             return nil

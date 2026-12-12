@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
+import OSLog
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -67,7 +68,14 @@ struct LocalFilesView: View {
             allowedContentTypes: [.audio],
             allowsMultipleSelection: true
         ) { result in
-            guard case .success(let urls) = result, !urls.isEmpty else { return }
+            let urls: [URL]
+            switch result {
+            case .success(let picked): urls = picked
+            case .failure(let error):
+                Logger.library.error("LOCAL import picker failed: \(FailureReason.of(error), privacy: .public)")
+                return
+            }
+            guard !urls.isEmpty else { return }
             isImporting = true
             notTakenOver = 0
             Task {

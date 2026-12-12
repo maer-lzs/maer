@@ -236,11 +236,12 @@ final class PodcastRecommendationsStore: ObservableObject {
             Logger.rss.notice("RECO branch=pi langs=\(chosen.joined(separator: ","), privacy: .public) raw=\(topCats.prefix(4).joined(separator: "|"), privacy: .public) mapped=\(terms.joined(separator: "|"), privacy: .public) hits=\(categoryHits)")
             if categoryHits < Self.minCategoryHits {
                 // Honest fill-up, and the log says WHY it happened.
-                if let trend = try? await pi.trending(lang: lang, categories: []) {
-                    pool += trend
+                do {
+                    pool += try await pi.trending(lang: lang, categories: [])
                     Logger.rss.notice("RECO fill=generic reason=\(terms.isEmpty ? "no-mapped-categories" : "category-trending-thin", privacy: .public)")
-                } else {
+                } catch {
                     failedQueries += 1
+                    Logger.rss.error("RECO fill=generic failed: \(FailureReason.of(error), privacy: .public)")
                 }
             }
         } else if let it = directory as? ITunesDirectory {
@@ -266,11 +267,12 @@ final class PodcastRecommendationsStore: ObservableObject {
             if categoryHits < Self.minCategoryHits {
                 // No listening history (fresh install) ⇒ the generic chart is
                 // the HONEST answer, not a fallback for a broken query.
-                if let top = try? await it.topPodcasts() {
-                    pool += top
+                do {
+                    pool += try await it.topPodcasts()
                     Logger.rss.notice("RECO fill=generic reason=\(genreIds.isEmpty ? "no-mapped-categories" : "genre-charts-thin", privacy: .public)")
-                } else {
+                } catch {
                     failedQueries += 1
+                    Logger.rss.error("RECO fill=generic failed: \(FailureReason.of(error), privacy: .public)")
                 }
             }
         }

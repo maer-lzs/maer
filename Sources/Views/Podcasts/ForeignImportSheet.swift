@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
+import OSLog
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -76,7 +77,14 @@ struct ForeignImportEntries: ViewModifier {
 enum ForeignImportReading {
     static func read(_ result: Result<[URL], Error>, source: ForeignSource) async
         -> (pending: PendingForeignImport?, message: String?) {
-        guard case .success(let urls) = result, let url = urls.first else { return (nil, nil) }
+        let urls: [URL]
+        switch result {
+        case .success(let picked): urls = picked
+        case .failure(let error):
+            Logger.rss.error("IMPORT picker failed source=\(source.rawValue, privacy: .public): \(FailureReason.of(error), privacy: .public)")
+            return (nil, nil)
+        }
+        guard let url = urls.first else { return (nil, nil) }
         // File is outside the sandbox → request access explicitly.
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }

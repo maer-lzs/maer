@@ -851,6 +851,7 @@ final class UserChoiceCloudSync {
         if key.hasPrefix(UserChoiceCatalog.favoritePrefix) {
             let id = String(key.dropFirst(UserChoiceCatalog.favoritePrefix.count))
             if case .data(let data)? = entry.value,
+               // bearable, because an unreadable statement counts as a tombstone: the favorite goes here, the other device writes it again
                let station = try? JSONDecoder().decode(RadioStation.self, from: data) {
                 adoptedFavorites.append((station, entry.t))
             } else {
