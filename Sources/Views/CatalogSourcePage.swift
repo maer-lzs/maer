@@ -943,11 +943,7 @@ struct ArchiveSeriesPage: View {
                 if failed {
                     listProblem
                 } else {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text("Loading parts…")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
+                    WorkingLine("Loading parts…")
                     .padding(.horizontal)
                 }
             } else if failed {

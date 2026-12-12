@@ -289,16 +289,12 @@ struct ForeignImportSheet: View {
             Section {
                 // Which show of how many, then the matching of the rest: a
                 // long run shows that it moves, and where it stands.
-                HStack {
-                    ProgressView()
-                    if let progress, progress.matching {
-                        Text("Matching listening states…").foregroundStyle(.secondary)
-                    } else if let progress, progress.total > 0 {
-                        Text("Show \(progress.done) of \(progress.total)").foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    } else {
-                        Text("Importing…").foregroundStyle(.secondary)
-                    }
+                if let progress, progress.matching {
+                    WorkingLine("Matching listening states…")
+                } else if let progress, progress.total > 0 {
+                    WorkingLine("Show \(progress.done) of \(progress.total)")
+                } else {
+                    WorkingLine("Importing…")
                 }
                 .accessibilityIdentifier("foreign-import-progress")
             }

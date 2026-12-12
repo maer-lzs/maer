@@ -172,11 +172,7 @@ struct LibriVoxTakeoverSection: View {
                     .font(.caption)
             }
         case .uploading where importer.activeBookId == item.id:
-            VStack(spacing: 6) {
-                ProgressView()
-                Text("Uploading to your server…")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+            WorkingLine("Uploading to your server…")
         // Terminal states belong to THEIR book only. A foreign page falls
         // through to the menu below.
         case .done where importer.activeBookId == item.id:

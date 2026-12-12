@@ -31,10 +31,7 @@ struct LocalFilesView: View {
                 }
                 .disabled(isImporting)
                 if isImporting {
-                    HStack {
-                        ProgressView()
-                        Text("Importing…").foregroundStyle(.secondary)
-                    }
+                    WorkingLine("Importing…")
                 } else if notTakenOver > 0 {
                     Label("Files not taken over: \(notTakenOver)", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.secondary)

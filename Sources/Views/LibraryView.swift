@@ -1582,10 +1582,7 @@ struct LibraryView: View {
                     if viewModel.isLoadingMore {
                         // Progressive loading is still running. Subtle hint that
                         // more titles are on the way.
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("Loading more…").font(.footnote).foregroundStyle(.secondary)
-                        }
+                        WorkingLine("Loading more…")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                     }

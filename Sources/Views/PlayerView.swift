@@ -444,6 +444,8 @@ struct PlayerView: View {
             if viewModel.isBuffering {
                 ZStack {
                     Color.black.opacity(0.35)
+                    // Not the working line: white on the dark veil over the
+                    // cover, where its grey would not read.
                     VStack(spacing: 8) {
                         ProgressView().tint(.white)
                         Text("Loading…").font(.caption)

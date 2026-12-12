@@ -298,10 +298,7 @@ struct SearchScreen: View {
     }
 
     private var searchingFooter: some View {
-        HStack {
-            ProgressView()
-            Text("Searching…").foregroundStyle(.secondary)
-        }
+        WorkingLine("Searching…")
         .padding(.vertical, 16)
         .frame(maxWidth: .infinity)
     }
