@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+**A favourite or own station from another device that this version cannot read now stays instead of disappearing.**
+
 **A playlist keeps its name when the new one is empty.** Renaming a
 playlist on this device to a name of only spaces left it without a name;
 now the old name stays.
