@@ -61,7 +61,7 @@ nonisolated enum MaerPlaylistEntryWire {
     static func encode(_ entry: MaerPlaylistMerge.Entry) -> Data {
         // CloudKit leaves the device out when the list carries none.
         let dict = KeyValuePlaylistCarrier.payload(of: entry, device: entry.device, passing: .record)
-        // bearable, because a dictionary of plist values always encodes; a failure would be an empty body, which the tombstone branch knows anyway
+        // bearable, because the known fields are text and numbers and the record's passed fields are JSON already; only a number JSON cannot write (NaN, infinite) fails, and `snapshot(of:)` drops that empty body like an unreadable entry, so the list does not travel until it encodes again
         return (try? JSONBody.data(dict, options: [.sortedKeys])) ?? Data()
     }
 
