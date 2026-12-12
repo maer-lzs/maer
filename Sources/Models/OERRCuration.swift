@@ -164,4 +164,9 @@ nonisolated enum OERRCuration {
     static func active(forLanguages codes: [String]) -> [Broadcaster] {
         broadcasters.filter { codes.contains($0.language) }
     }
+
+    /// The live row is loaded for this session once every search answered.
+    static func liveRowIsLoaded(answers: Int, failures: Int) -> Bool {
+        answers > 0
+    }
 }

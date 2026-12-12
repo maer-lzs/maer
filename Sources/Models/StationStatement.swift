@@ -1,0 +1,21 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+import Foundation
+
+/// What a synced statement about a favourite or an own station says.
+nonisolated enum StationStatement: Equatable {
+    case station(RadioStation)
+    case tombstone
+    case unreadable
+
+    static func read(_ value: UserChoiceValue?) -> StationStatement {
+        if case .data(let data)? = value,
+           let station = try? JSONDecoder().decode(RadioStation.self, from: data) {
+            return .station(station)
+        }
+        return .tombstone
+    }
+}
