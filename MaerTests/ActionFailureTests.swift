@@ -41,12 +41,12 @@ struct ActionFailureTests {
         #expect(offenders.isEmpty, "an action swallows its failure again: \(offenders)")
         // The page closes only on a deleted list, and both surfaces say a refusal.
         let album = try Self.squeezed("Sources/Views/Music/MusicAlbumView.swift")
-        #expect(album.contains("if done.failed { actionFailed = true } else { dismissView() }"),
+        #expect(album.contains("if let refusal { actionRefusal = refusal } else { dismissView() }"),
                 "a refused delete closes the page as if the list were gone")
-        #expect(album.contains(".actionFailedAlert($actionFailed)"))
-        #expect(try Self.squeezed("Sources/Views/Music/PlaylistCard.swift").contains(".actionFailedAlert($actionFailed)"))
+        #expect(album.contains(".actionFailedAlert($actionRefusal)"))
+        #expect(try Self.squeezed("Sources/Views/Music/PlaylistCard.swift").contains(".actionFailedAlert($actionRefusal)"))
         // The heart turns back when the server did not take it.
-        #expect(album.contains("if done.failed { starred = !target actionFailed = true }"),
+        #expect(album.contains("}) { starred = !target actionRefusal = refusal }"),
                 "a refused favorite keeps the heart the server never had")
         // A press of "change password" gets the answer of now, like the others.
         let settings = try Self.squeezed("Sources/Views/MaerSyncSettingsView.swift")

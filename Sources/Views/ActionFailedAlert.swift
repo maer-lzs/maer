@@ -9,11 +9,14 @@ extension View {
     /// The one way an action of the person on a server says that it failed
     /// (rename, delete, remove from a playlist, favorite): the server did not
     /// take it, and nothing on the surface pretends it did. The action runs
-    /// through `FetchAnswer`, which writes the reason to the log; this says
-    /// the sentence.
-    func actionFailedAlert(_ isPresented: Binding<Bool>) -> some View {
-        alert(Text("The source did not answer."), isPresented: isPresented) {
-            Button("OK", role: .cancel) {}
+    /// through `ActionRefusal.of`, which writes the reason to the log; this
+    /// says the refusal's sentence with its code, and dismissing clears it.
+    func actionFailedAlert(_ refusal: Binding<ActionRefusal?>) -> some View {
+        alert(Text(verbatim: refusal.wrappedValue?.sentence ?? ""), isPresented: Binding(
+            get: { refusal.wrappedValue != nil },
+            set: { if !$0 { refusal.wrappedValue = nil } }
+        )) {
+            Button("OK", role: .cancel) { refusal.wrappedValue = nil }
         }
     }
 

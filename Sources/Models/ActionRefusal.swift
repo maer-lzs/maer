@@ -12,16 +12,25 @@ import OSLog
 nonisolated struct ActionRefusal: Equatable, Sendable {
     let code: Int?
 
-    /// The one sentence of a refused action.
+    /// The one sentence of a refused action, with its code where there
+    /// is one (`ErrorSentence.with`).
     var sentence: String {
-        String(localized: "The source did not answer.")
+        ErrorSentence.with(String(localized: "The source did not answer."), code: code)
     }
 
     /// Runs `body` through `FetchAnswer`, which logs the reason; a failure
     /// is a refusal, a success or a cancellation is none.
     @MainActor static func of(_ what: String, logger: Logger,
                               _ body: () async throws -> Void) async -> ActionRefusal? {
-        let done = await FetchAnswer<Void>.of(what, logger: logger) { try await body() }
-        return done.failed ? ActionRefusal(code: nil) : nil
+        var code: Int?
+        let done = await FetchAnswer<Void>.of(what, logger: logger) {
+            do {
+                try await body()
+            } catch {
+                code = ErrorSentence.code(of: error)
+                throw error
+            }
+        }
+        return done.failed ? ActionRefusal(code: code) : nil
     }
 }

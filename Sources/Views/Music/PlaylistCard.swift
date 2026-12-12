@@ -75,7 +75,7 @@ struct PlaylistCard: View {
     @State private var showRename = false
     @State private var renameText = ""
     @State private var showDeleteConfirm = false
-    @State private var actionFailed = false
+    @State private var actionRefusal: ActionRefusal?
     @State private var coverURLs: [URL] = []
     /// The playlist's most frequent artists as ONE truncating line
     /// (empty = no data → blank, height reserved so the card never jiggles).
@@ -245,8 +245,9 @@ struct PlaylistCard: View {
                 let name = renameText
                 Task {
                     guard let rename = source.rename else { return }
-                    let done = await FetchAnswer.of("playlist rename", logger: .music) { try await rename(name) }
-                    if done.failed { actionFailed = true }
+                    if let refusal = await ActionRefusal.of("playlist rename", logger: .music, { try await rename(name) }) {
+                        actionRefusal = refusal
+                    }
                 }
             }
             Button("Cancel", role: .cancel) {}
@@ -254,11 +255,12 @@ struct PlaylistCard: View {
         .asksBeforeDeletingPlaylist(isPresented: $showDeleteConfirm) {
             Task {
                 guard let delete = source.delete else { return }
-                let done = await FetchAnswer.of("playlist delete", logger: .music) { try await delete() }
-                if done.failed { actionFailed = true }
+                if let refusal = await ActionRefusal.of("playlist delete", logger: .music, { try await delete() }) {
+                    actionRefusal = refusal
+                }
             }
         }
-        .actionFailedAlert($actionFailed)
+        .actionFailedAlert($actionRefusal)
         .task(id: source.id + source.mosaicKey) {
             let loaded = await source.mosaic()
             coverURLs = loaded.covers

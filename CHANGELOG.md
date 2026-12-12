@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**A playlist change or a favorite the server refused says the server's
+code.** When renaming or deleting a playlist, removing a song from it or
+setting a favorite did not go through, the message „The source did not
+answer.“ now ends with the code the server or the system reported, in
+brackets, like the other error messages.
+
 **A Subsonic API key the keychain did not keep now says so.** The
 Subsonic form says „The sign-in could not be stored in the keychain.“
 with the keychain's code also when the API key was refused, not only the
