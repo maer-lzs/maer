@@ -54,7 +54,8 @@ struct LocalFilesView: View {
                         }
                     }
                     .onDelete { offsets in
-                        for index in offsets { library.delete(id: library.entries[index].id) }
+                        let ids = offsets.map { library.entries[$0].id }
+                        for id in ids { library.delete(id: id) }
                         onImported?()
                     }
                 }

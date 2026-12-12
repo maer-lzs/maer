@@ -56,7 +56,7 @@ enum PodcastAutoContinue {
     /// The finished episode is matched bridge-aware. A finished `rss:` playback
     /// must find its show even when the catalog lists the ABS variant
     /// (`abspod:` guids), otherwise step 1 (same show) would be skipped.
-    static func pick(
+    nonisolated static func pick(
         shows: [PodcastShow],
         finishedItemId: String,
         isPlayable: (String) -> Bool = { _ in true },

@@ -590,7 +590,8 @@ final class UserChoiceCloudSync {
     /// when it adopted nothing, and then nothing is said. Own stations
     /// adopted from another device count like every other list. Pure.
     nonisolated static func adoptedKeys(scalar: [String], favorites: Bool, searches: Bool, manualStations: Bool,
-                                        recents: Bool, plays: Bool, hidden: Bool, premium: Bool) -> [String] {
+                                        recents: Bool, plays: Bool, hidden: Bool, premium: Bool,
+                                        blocked: Bool = false) -> [String] {
         var keys = scalar
         if favorites { keys.append("radioFavorites") }
         if searches { keys.append("recentSearches") }
@@ -599,6 +600,7 @@ final class UserChoiceCloudSync {
         if plays { keys.append("playlistPlays") }
         if hidden { keys.append("continueHiddenMarkers") }
         if premium { keys.append("premiumClassification") }
+        if blocked { keys.append(AppStorageKeys.blockedFeedKeys) }
         return keys
     }
 
@@ -669,6 +671,7 @@ final class UserChoiceCloudSync {
         var recentsTouched = false
         var hiddenTouched = false
         var premiumTouched = false
+        var blockedTouched = false
         var playsTouched = false
         pendingSubscriptionsAdded = []
         pendingSubscriptionsRemoved = []
@@ -729,7 +732,8 @@ final class UserChoiceCloudSync {
                          manualStationsTouched: &manualStationsTouched,
                          recentsTouched: &recentsTouched,
                          hiddenTouched: &hiddenTouched,
-                         premiumTouched: &premiumTouched) {
+                         premiumTouched: &premiumTouched,
+                         blockedTouched: &blockedTouched) {
                     stamps[key] = cloudEntry.t
                     // A statement the document carries only under an older
                     // item id (folded above) gets its entry under this one.
@@ -807,7 +811,7 @@ final class UserChoiceCloudSync {
                                     favorites: !adoptedFavorites.isEmpty || !removedFavoriteIds.isEmpty,
                                     searches: searchesTouched, manualStations: manualStationsTouched,
                                     recents: recentsTouched, plays: playsTouched, hidden: hiddenTouched,
-                                    premium: premiumTouched)
+                                    premium: premiumTouched, blocked: blockedTouched)
         if !keys.isEmpty {
             if keys.contains(where: { $0 == PlayedTail.generalKey || $0.hasPrefix(PlayedTail.prefix) }) {
                 NotificationCenter.default.post(name: PlayedTail.didChange, object: nil)
@@ -841,7 +845,8 @@ final class UserChoiceCloudSync {
                        manualStationsTouched: inout Bool,
                        recentsTouched: inout Bool,
                        hiddenTouched: inout Bool,
-                       premiumTouched: inout Bool) -> Bool {
+                       premiumTouched: inout Bool,
+                       blockedTouched: inout Bool) -> Bool {
         // A leftover of the test harness never comes here: the round drops
         // it and writes its tombstone into its own document first.
         if key.hasPrefix(UserChoiceCatalog.recentStationPrefix) {
@@ -904,7 +909,7 @@ final class UserChoiceCloudSync {
             let feed = String(key.dropFirst(UserChoiceCatalog.feedBlockPrefix.count))
             adoptMembership(feed, present: entry.value != nil,
                             listKey: AppStorageKeys.blockedFeedKeys)
-            premiumTouched = true
+            blockedTouched = true
             return true
         }
         if key.hasPrefix(UserChoiceCatalog.subscriptionPrefix) {

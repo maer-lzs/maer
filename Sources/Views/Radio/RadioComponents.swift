@@ -396,7 +396,6 @@ struct RadioFeaturedCard: View {
                     // show. The raw first community tag is gone;
                     // a card without a known show carries just name + LIVE.
                     RadioCardNowPlayingLeaf(stationID: station.id,
-                                            host: .featuredCard,
                                             coordinator: playerCoordinator,
                                             listenedSeconds: listenedSeconds,
                                             ink: captionColor)
@@ -475,18 +474,14 @@ struct RadioFeaturedCard: View {
 /// tile ever opens a stream for it: the catalog has no now-playing, and
 /// twelve connections per row would be rude to the stations.
 private struct RadioCardNowPlayingLeaf: View {
-    /// ONE host left. The featured card. Tiles carry no
-    /// show line at all any more (the reserved-but-empty line per tile was
-    /// measured as part of the row-spacing excess), so the tile host fell out
-    /// WITH its callers rather than lingering as the switch nobody sets.
+    /// The leaf stands on the featured card only; tiles carry no show line
+    /// (the reserved-but-empty line per tile was measured as part of the
+    /// row-spacing excess).
     ///
     /// The card still RESERVES the line's height whatever its content: a card
     /// may never take its height from the playback state. That inequality is
     /// what a person sees as "the layout shifts when I press play".
-    enum Host { case featuredCard }
-
     let stationID: String
-    let host: Host
     /// The card itself keeps the coordinator as a plain reference (cell-cost
     /// rule). THIS leaf carries the only subscription, so the active flip
     /// and the title ticks re-render leaves, never cards.
@@ -504,7 +499,7 @@ private struct RadioCardNowPlayingLeaf: View {
         // and that is enough to push a whole row down when a station starts.
         //
         // The content arrives seconds after the tap, so the geometry must already be final before it does.
-        Line(text: text, host: host, isRunning: isRunning, ink: ink)
+        Line(text: text, isRunning: isRunning, ink: ink)
             // The measurement needs to know whether the line it is about ever
             // ARRIVED. A case that cannot observe the mechanism must say so
             // instead of passing quietly.
@@ -549,7 +544,6 @@ private struct RadioCardNowPlayingLeaf: View {
 
     private struct Line: View {
         let text: String
-        let host: Host
 
         let isRunning: Bool
         let ink: Color

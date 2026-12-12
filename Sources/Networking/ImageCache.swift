@@ -1608,9 +1608,13 @@ final class ImageCache {
             var evicted = 0
             if total > maxBytes {
                 for entry in kept.sorted(by: { $0.date < $1.date }) {
-                    try? fm.removeItem(at: entry.url)
-                    total -= entry.size
-                    evicted += 1
+                    do {
+                        try fm.removeItem(at: entry.url)
+                        total -= entry.size
+                        evicted += 1
+                    } catch {
+                        Logger.library.notice("COVERS sweep could not remove a file: \(FailureReason.of(error), privacy: .public)")
+                    }
                     if total <= maxBytes { break }
                 }
             }

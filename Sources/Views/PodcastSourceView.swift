@@ -363,7 +363,8 @@ struct PodcastSourceView: View {
                 // the show then stands in the tab (as the server copy) while
                 // the settings list says it is gone.
                 .onDelete { offsets in
-                    for index in offsets { podcastUnsubscribe(subs.shows[index]) }
+                    let picked = offsets.map { subs.shows[$0] }
+                    for show in picked { podcastUnsubscribe(show) }
                 }
             }
         }

@@ -21,7 +21,7 @@ enum PodcastEpisodeOrder {
         // parts of one work become a contiguous block, ascending inside,
         // positioned where the block's first part already stood. Below the
         // density threshold nothing moves at all.
-        return PodcastWorkOrder.ordered(chronological, newestFirst: newestFirst) { $0.title }
+        return PodcastWorkOrder.ordered(chronological) { $0.title }
     }
 
     /// The mode a show's stored sort is read in, as its page reads it: a

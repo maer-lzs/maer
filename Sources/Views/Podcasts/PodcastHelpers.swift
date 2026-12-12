@@ -491,7 +491,6 @@ enum PodcastAutoDownload {
         guard !owned.isEmpty else { return }
         let items: [PodcastAutoDownloadRules.Item] = owned.map { id in
             let stored = ListeningStore.backup(id)
-            let position = stored?.first ?? 0
             // The mark already carries the moment it was written (milliseconds).
             // No second bookkeeping for "finished when".
             let finishedAt = (ProgressMark.timestamp(stored) ?? 0) / 1000
@@ -499,7 +498,6 @@ enum PodcastAutoDownload {
             let finished = stored.map {
                 ProgressMark.isPlayed(stored: $0, currentDuration: duration, tail: PlayedTail.seconds(forItemId: id))
             } ?? false
-            _ = position
             return .init(id: id, isFinished: finished, finishedAt: finishedAt)
         }
         let expired = PodcastAutoDownloadRules.expired(items, ownedByAutomation: owned, now: now)

@@ -58,7 +58,6 @@ struct RadioView: View {
     @State private var showCountryPicker = false
     /// The NATIONAL row's own country. Independent of the region.
     @State private var nationalCountryCode: String? = AppStorageKeys.string(AppStorageKeys.radioNationalCountryCode)
-    @State private var nationalCountryName: String? = AppStorageKeys.string(AppStorageKeys.radioNationalCountryName)
     /// Which row a country choice applies to (the picker serves both).
     @State private var countryPickerTarget: CountryPickerTarget = .national
 
@@ -570,7 +569,6 @@ struct RadioView: View {
     /// stays untouched (that is the whole point of the decoupling).
     private func chooseNationalCountry(code: String, name: String) {
         nationalCountryCode = code
-        nationalCountryName = name
         AppStorageKeys.set(code, for: AppStorageKeys.radioNationalCountryCode)
         AppStorageKeys.set(name, for: AppStorageKeys.radioNationalCountryName)
         Task { await loadDiscovery(force: true) }

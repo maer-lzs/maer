@@ -782,7 +782,7 @@ struct PodcastWorkOrderTests {
         case "ordered":
             let titles = try #require(c.value("input").strings)
             let newestFirst = try #require(c.value("newestFirst").bool)
-            #expect(PodcastWorkOrder.ordered(titles, newestFirst: newestFirst) { $0 } == c["expect"]?.strings, "\(c.slug)")
+            #expect(PodcastWorkOrder.ordered(titles) { $0 } == c["expect"]?.strings, "\(c.slug)")
         case "density":
             let density = PodcastWorkOrder.partDensity(titles: try #require(c.value("input").strings))
             let side = density < PodcastWorkOrder.containerThreshold ? "below" : "above"

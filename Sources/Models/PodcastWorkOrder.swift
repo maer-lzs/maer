@@ -101,9 +101,9 @@ nonisolated enum PodcastWorkOrder {
     /// The list in work order: works stay CONTIGUOUS blocks, positioned by
     /// their newest part (so the overall chronology is untouched), parts
     /// ascending INSIDE the work. Single pieces keep their place entirely.
-    /// `items` must already be in the caller's chronological order.
-    static func ordered<T>(_ items: [T], newestFirst: Bool,
-                           title: (T) -> String) -> [T] {
+    /// `items` must already be in the caller's chronological order: the
+    /// caller's sort decides the chronology, the blocks follow it.
+    static func ordered<T>(_ items: [T], title: (T) -> String) -> [T] {
         guard partDensity(titles: items.map(title)) >= containerThreshold else { return items }
         var blockOrder: [String] = []          // stems in first-appearance order
         var blocks: [String: [(offset: Int, item: T)]] = [:]
@@ -135,7 +135,6 @@ nonisolated enum PodcastWorkOrder {
             }
             result.append(contentsOf: sorted.map(\.item))
         }
-        _ = newestFirst   // the caller's sort decides the chronology; blocks follow it
         return result
     }
 
