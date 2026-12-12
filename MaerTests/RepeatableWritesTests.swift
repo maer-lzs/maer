@@ -51,7 +51,7 @@ struct RepeatableWritesTests {
         #expect(abs.contains(#"json: episodes, repeatable: false)"#))
         let gpodder = try FetchAnswerTests.squeezedSource("Sources/Networking/GPodderClient.swift")
         #expect(gpodder.contains(#"method: "POST", body: body), repeatable: false)"#))
-        #expect(gpodder.contains("if repeatable, attempt < maxRetries, Self.isTransientURLError(error) {"))
+        #expect(gpodder.contains("RequestRetryPolicy.decide(") && gpodder.contains("attempt: attempt, repeatable: repeatable)"))
     }
 
     @Test("Remove by position only while the shown song is at every spot")
