@@ -38,5 +38,12 @@ struct VisibleUnificationFenceTests {
         let count = try files.map { try Self.code($0).components(separatedBy: "RadioStationCard(").count - 1 }.reduce(0, +)
         #expect(count == 0, "a station card built beside the row")
     }
+
+    @Test("an episode's line is built once, for the row and the page", .needsTheSources)
+    func oneEpisodeMetaLine() throws {
+        let files = ["Sources/Views/Podcasts/PodcastComponents.swift", "Sources/Views/Podcasts/PodcastEpisodeDetailView.swift"]
+        let count = try files.map { try Self.code($0).components(separatedBy: "parts.append(String(localized: \"Played\"))").count - 1 }.reduce(0, +)
+        #expect(count == 0, "an episode line built beside the one rule")
+    }
 }
 #endif
