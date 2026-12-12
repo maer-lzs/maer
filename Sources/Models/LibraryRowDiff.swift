@@ -24,13 +24,34 @@ nonisolated struct LibraryRowDiff: Equatable, Sendable {
     var itemsRemoved: [String] = []
     var progressUpserted: [ProgressRow] = []
     var progressRemoved: [String] = []
+    /// The library of the cache the diff leads to: written into every
+    /// upserted row.
+    var library: String?
+    /// Every row is marked with `library`: the base was read and did not
+    /// carry it, so rows the diff leaves alone are marked too.
+    var stampsAll = false
 
     var isEmpty: Bool {
         itemsUpserted.isEmpty && itemsRemoved.isEmpty && progressUpserted.isEmpty && progressRemoved.isEmpty
+            && !stampsAll
+    }
+
+    /// The library rows belong to: the one they all carry. A row without
+    /// it, rows of two libraries, or no rows are no known library.
+    static func owner(of libraries: [String?]) -> String? {
+        guard let first = libraries.first, let library = first,
+              libraries.allSatisfy({ $0 == library }) else { return nil }
+        return library
     }
 
     static func compute(previous: LibraryDiskCache?, current: LibraryDiskCache) -> LibraryRowDiff {
         var diff = LibraryRowDiff()
+        diff.library = current.libraryId
+        // Over a known base that names another or no library, the rows the
+        // diff leaves alone are marked too; over no base every row is new.
+        if let previous, let library = current.libraryId, previous.libraryId != library {
+            diff.stampsAll = true
+        }
         var before: [String: (position: Int, item: LibraryItem)] = [:]
         for (position, item) in (previous?.items ?? []).enumerated() { before[item.id] = (position, item) }
         var seen = Set<String>()

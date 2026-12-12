@@ -70,6 +70,9 @@ nonisolated enum FilterOption: String, CaseIterable, Identifiable {
 nonisolated struct LibraryDiskCache: Codable {
     let items: [LibraryItem]
     let progress: [String: BookProgress]
+    /// The library the items belong to; nil when the rows do not say it
+    /// (rows written before they carried it), which is unknown, not another.
+    var libraryId: String? = nil
 }
 
 @MainActor
@@ -1772,6 +1775,7 @@ final class LibraryViewModel: ObservableObject {
         // signature from ids+addedAt (items) and keys+lastUpdate (progress).
         var hasher = Hasher()
         hasher.combine(items.count)
+        hasher.combine(libraryId)
         for item in items { hasher.combine(item.id); hasher.combine(item.addedAt ?? 0) }
         for (key, p) in progress.sorted(by: { $0.key < $1.key }) {
             hasher.combine(key); hasher.combine(p.lastUpdate); hasher.combine(p.isFinished)
@@ -1784,7 +1788,7 @@ final class LibraryViewModel: ObservableObject {
         // Only the rows a refresh changed go to the database, off the main
         // actor and in order, through the rows' one chain: each write waits
         // for the one before it and takes the newest cache handed over.
-        cacheToWrite = LibraryDiskCache(items: items, progress: progress)
+        cacheToWrite = LibraryDiskCache(items: items, progress: progress, libraryId: libraryId)
         rowChain.write(read: { [weak self] in
             guard let self, let rows = await self.openRows() else { throw RowsNotOpen() }
             let read = try await rows.loadAllCounted()
@@ -1850,7 +1854,10 @@ final class LibraryViewModel: ObservableObject {
             // Rows that did not decode make the rows unknown, never fresh.
             rowChain.started(rows: cache, skipped: skipped)
             rowsReadAtStart = true
-            stockLibrary = AppStorageKeys.string(AppStorageKeys.selectedLibraryId)
+            // The rows' own library first: a selection changed before the
+            // first load of the new library does not make the old rows its
+            // stock. Rows that do not say it are held as the selected one.
+            stockLibrary = cache?.libraryId ?? AppStorageKeys.string(AppStorageKeys.selectedLibraryId)
             return cache
         } catch {
             rowChain.startReadFailedAsAWhole(reason: String(describing: error))
