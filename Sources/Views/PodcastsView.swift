@@ -105,7 +105,6 @@ struct PodcastsView: View {
     /// Sections render only once the first complete snapshot exists. They
     /// used to pop in one by one across several recompute passes.
     @State private var sectionsReady = false
-    @State private var downloadedExpanded = false
     /// Layout-shift: gated snapshot of the recommendations store. A late
     /// arrival routes through the calm gate (a whole-section insert is exactly
     /// the shift; empty→filled counts, no initial-fill exception per section).
@@ -768,9 +767,10 @@ RowHeading(title: "Recommended",
     @ViewBuilder
     private var downloadedShelf: some View {
         if !downloaded.isEmpty {
-            // Collapsed by default so the section doesn't dominate the page.
+            // A few rows; the heading leads to the page with all of them,
+            // the one way to see more (no expanding in place).
             let limit = horizontalSizeClass == .regular ? 6 : 3
-            let shown = downloadedExpanded ? downloaded : Array(downloaded.prefix(limit))
+            let shown = Array(downloaded.prefix(limit))
             VStack(alignment: .leading, spacing: 8) {
 RowHeading(title: "Downloads list",
                            total: downloaded.count,
@@ -783,17 +783,6 @@ RowHeading(title: "Downloads list",
                                           showsOriginCapsule: mirrored.contains(item.id),
                                           facts: .of(item.id, in: subs))
                     }
-                }
-                if downloaded.count > limit {
-                    Button {
-                        withAnimation(.snappy(duration: 0.2)) { downloadedExpanded.toggle() }
-                    } label: {
-                        Text(downloadedExpanded
-                             ? String(localized: "Show Less")
-                             : String(localized: "Show All (\(downloaded.count))"))
-                            .font(.subheadline.weight(.medium))
-                    }
-                    .padding(.horizontal)
                 }
             }
         }
