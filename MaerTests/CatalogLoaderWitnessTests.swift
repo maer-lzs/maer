@@ -440,6 +440,22 @@ struct LibriVoxCoverLoaderWitnessTests {
         #expect(later == URL(string: W.hires) && asks.count == 4, "ein unerreichbarer Feed blieb fuer die Sitzung ohne Bild")
     }
 
+    @Test("Hi-res cover: the feed is read by the podcast rule, the channel's image only")
+    func theFeedIsReadByThePodcastRule() async {
+        let asks = Asks()
+        func cover(_ feed: String) async -> URL? {
+            let (id, book) = Self.withFeed()
+            return await LibriVoxCoverLoader.hiresCover(forItemId: id, using: Self.counting(asks, feed: Data(feed.utf8)),
+                                                        book: { _ in book })
+        }
+        #expect(await cover("<rss><channel><itunes:image href='https://a.example/c.jpg'/></channel></rss>")
+                == URL(string: "https://a.example/c.jpg"), "single quotes")
+        #expect(await cover(#"<rss><channel><itunes:image href="https://a.example/c.jpg?x=1&amp;y=2"/></channel></rss>"#)
+                == URL(string: "https://a.example/c.jpg?x=1&y=2"), "an escaped ampersand")
+        #expect(await cover(#"<rss><channel><title>T</title><item><itunes:image href="https://a.example/e.jpg"/></item></channel></rss>"#)
+                == nil, "an episode's image is not the book's")
+    }
+
     @Test("Hi-res cover: without a LibriVox book with a feed nothing is asked")
     func withoutAFeedNothingIsAsked() async {
         let asks = Asks()

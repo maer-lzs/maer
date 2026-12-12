@@ -63,5 +63,11 @@ struct VisibleUnificationFenceTests {
         #expect(count == 0, "a connection test beside the one rule")
         #expect(try Self.code("Sources/Views/GPodderSettingsView.swift").contains("SourceStatusFooter("))
     }
+
+    @Test("a LibriVox feed's cover is read by the podcast rule, no second reader", .needsTheSources)
+    func oneFeedImageReader() {
+        let count = ProjectFileIntegrityTests.sourceTexts().map { $0.text.components(separatedBy: "extractItunesImage").count - 1 }.reduce(0, +)
+        #expect(count == 0, "a second reader of a feed's image")
+    }
 }
 #endif
