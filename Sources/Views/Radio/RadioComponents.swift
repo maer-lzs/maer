@@ -236,17 +236,29 @@ struct RadioFavoriteButton: View {
     }
 }
 
-/// The ONE live marker. Red dot + LIVE. Shared by the full
-/// player's live row and the drive-mode progress line (no second pattern).
+/// The ONE live marker. Red dot + LIVE. `regular` on the dark full player
+/// and drive mode, always white; `caption` in a caption line, smaller and
+/// in the colour of its surroundings (the mini bar is light and dark).
 struct LiveBadge: View {
+    enum Form { case regular, caption }
+    var form: Form = .regular
+
     var body: some View {
-        HStack(spacing: 8) {
-            Circle().fill(.red).frame(width: 8, height: 8)
-            Text(verbatim: "LIVE")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.white)
+        switch form {
+        case .regular:
+            HStack(spacing: 8) {
+                Circle().fill(.red).frame(width: 8, height: 8)
+                label.font(.caption.weight(.bold)).foregroundStyle(.white)
+            }
+        case .caption:
+            HStack(spacing: 4) {
+                Circle().fill(.red).frame(width: 6, height: 6)
+                label.font(.caption2.weight(.bold))
+            }
         }
     }
+
+    private var label: Text { Text(verbatim: "LIVE") }
 }
 
 enum RadioPlay {

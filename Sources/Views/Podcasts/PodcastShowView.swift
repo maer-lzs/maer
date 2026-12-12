@@ -680,7 +680,9 @@ struct PodcastShowView: View {
                         ForEach(available) { ep in
                             // Tap = stream immediately from the original host (rss:
                             // item, progress local+iCloud); arrow = save on the server.
-                            let item = feedEpisodePlayItem(show: show, feed: ep)
+                            let item = podcastLibraryItem(show: show, episode: .fromServerFeed(
+                                feedURL: show.feedURL, id: ep.id, title: ep.title, enclosureURL: ep.enclosureUrl,
+                                publishedAt: ep.publishedAt, duration: ep.duration))
                             HStack(spacing: 12) {
                                 Image(systemName: "play.circle").font(.title2).foregroundStyle(.secondary)
                                 Text(ep.title).font(.subheadline).lineLimit(2)

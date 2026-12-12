@@ -464,11 +464,6 @@ RowHeading<LibraryListRoute>.action("Up Next") { showQueueSheet = true }
         }
     }
 
-    private func episodeProgress(_ item: LibraryItem) -> Double? {
-        if case .inProgress(let fraction, _) = podcastPlayState(for: item) { return fraction }
-        return nil
-    }
-
     /// "Discover" (stage 1: podcast shows): one row from the existing
     /// RecommendationsStore (PodcastIndex/charts, same as the podcast tab),
     /// with an HONEST reason as the subtitle. Derived locally only. Already
@@ -1006,10 +1001,7 @@ struct RediscoverTile: View {
                     subtitle: Self.subtitle(pick.reason),
                     coverURL: router.coverURL(item.id),
                     lock: PodcastSubscriptions.shared.lock(feedURL: PodcastShowSources.show(forEpisodeId: item.id)?.feedURL ?? ""),
-                    progress: {
-                        if case .inProgress(let fraction, _) = podcastPlayState(for: item) { return fraction }
-                        return nil
-                    }(),
+                    progress: podcastPlayState(for: item).progressFraction,
                     unavailable: unavailable,
                     // A catalogue title opens its own page, an episode its.
                     onTap: {

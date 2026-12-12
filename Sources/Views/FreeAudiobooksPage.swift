@@ -224,9 +224,7 @@ struct FreeAudiobooksPage: View {
                 ForEach(feeds) { entry in
                     // Form meta line + CC capsule only where the feed
                     // states it.
-                    RecommendationTile(result: PodcastSearchResult(
-                        title: entry.title, author: entry.author,
-                        artworkURL: entry.artworkURL, feedURL: entry.feedURL),
+                    RecommendationTile(result: PodcastSearchResult(curated: entry),
                         subtitle: entry.form?.label)
                         .cardRowSlot()
                 }
@@ -432,9 +430,7 @@ struct OERRCountriesPage: View {
                             ScrollView(.horizontal) {
                                 LazyHStack(alignment: .top, spacing: 12) {
                                     ForEach(rows) { entry in
-                                        RecommendationTile(result: PodcastSearchResult(
-                                            title: entry.title, author: entry.author,
-                                            artworkURL: entry.artworkURL, feedURL: entry.feedURL))
+                                        RecommendationTile(result: PodcastSearchResult(curated: entry))
                                             .cardRowSlot()
                                     }
                                 }

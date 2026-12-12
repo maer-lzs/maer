@@ -74,20 +74,7 @@ final class RSSProvider: AudioProvider {
         // a listened episode then carries the resolution, so its position
         // yields a tile with a name instead of an orphan.
         if let kept = BrowsedEpisodes.shared.listened(guid: itemId) {
-            return LibraryItemDetail(
-                id: itemId,
-                media: LibraryItemMedia(
-                    metadata: LibraryItemMetadata(
-                        title: kept.episodeTitle, authorName: kept.showTitle,
-                        narratorName: nil, seriesName: nil, genres: nil,
-                        publishedYear: nil, description: nil),
-                    duration: kept.duration > 0 ? kept.duration : nil,
-                    chapters: nil,
-                    tracks: [ABSAudioTrack(index: 0, startOffset: 0,
-                                           duration: kept.duration,
-                                           contentUrl: kept.audioURL,
-                                           metadata: nil)]),
-                userMediaProgress: nil)
+            return LibraryItemDetail(id: itemId, media: kept.libraryMedia, userMediaProgress: nil)
         }
         // Said here, where the three stores were asked; the caller's line
         // adds who asked.
@@ -199,19 +186,7 @@ final class RSSProvider: AudioProvider {
             return podcastLibraryItem(show: found.show, episode: found.episode)
         }
         guard let kept = BrowsedEpisodes.shared.listened(guid: id) else { return nil }
-        return LibraryItem(
-            id: id,
-            media: LibraryItemMedia(
-                metadata: LibraryItemMetadata(
-                    title: kept.episodeTitle, authorName: kept.showTitle,
-                    narratorName: nil, seriesName: kept.showTitle, genres: nil,
-                    publishedYear: nil, description: nil),
-                duration: kept.duration > 0 ? kept.duration : nil,
-                chapters: nil,
-                tracks: [ABSAudioTrack(index: 0, startOffset: nil,
-                                       duration: kept.duration,
-                                       contentUrl: kept.audioURL, metadata: nil)]),
-            addedAt: nil)
+        return LibraryItem(id: id, media: kept.libraryMedia, addedAt: nil)
     }
 
     /// Show for an episode (for the show badge and show linking).

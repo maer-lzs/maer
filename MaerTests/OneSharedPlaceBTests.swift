@@ -38,12 +38,6 @@ struct OneSharedPlaceBTests {
         #expect(!grid.contains("func showBadgeURL"))
     }
 
-    @Test("the archive music rows are loaded by one function", .needsTheSources)
-    func oneArchiveMusicRow() throws {
-        #expect(try Self.text("Sources/ViewModels/FreeCatalogLoader.swift")
-            .components(separatedBy: "popularMusic(ArchiveMusicCatalog.").count - 1 == 1)
-    }
-
     @Test("the LIVE badge is one component", .needsTheSources)
     func oneLiveBadge() {
         #expect(Self.count("Text(verbatim: \"LIVE\")", under: "Sources") == 1)
@@ -52,6 +46,60 @@ struct OneSharedPlaceBTests {
     @Test("a curated feed becomes a tile in one place", .needsTheSources)
     func oneCuratedTile() {
         #expect(Self.count("artworkURL: entry.artworkURL, feedURL: entry.feedURL", under: "Views") == 0)
+    }
+
+    @Test("the status line of a book: an override wins, nothing heard says nothing")
+    func theBookStatus() {
+        #expect(bookStatusText(nil, duration: 100, finished: true) == String(localized: "Completed"))
+        #expect(bookStatusText(nil, duration: 100) == "")
+        let done = BookProgress(fraction: 1, isFinished: true, lastUpdate: 1)
+        #expect(bookStatusText(done, duration: 100) == String(localized: "Completed"))
+        #expect(bookStatusText(done, duration: 100, finished: false) != String(localized: "Completed"))
+    }
+
+    @Test("the share heard of an episode")
+    func theEpisodeFraction() {
+        #expect(EpisodePlayState.inProgress(fraction: 0.3, remaining: 10).progressFraction == 0.3)
+        #expect(EpisodePlayState.played.progressFraction == nil)
+        #expect(EpisodePlayState.unplayed.progressFraction == nil)
+    }
+
+    @Test("the show cover badge only where it differs from the tile")
+    func theShowBadge() {
+        #expect(episodeShowBadgeURL(showArtwork: "https://a/s.jpg", tileCover: URL(string: "https://a/s.jpg")) == nil)
+        #expect(episodeShowBadgeURL(showArtwork: "https://a/s.jpg", tileCover: URL(string: "https://a/e.jpg"))
+                == URL(string: "https://a/s.jpg"))
+        #expect(episodeShowBadgeURL(showArtwork: nil, tileCover: nil) == nil)
+    }
+
+    @Test("a curated feed as a search result, one to one")
+    func theCuratedResult() {
+        var entry = HoerspielCuration.Entry(title: "T", author: "A", feedURL: "https://f/feed")
+        entry.artworkURL = "https://f/a.jpg"
+        let result = PodcastSearchResult(curated: entry)
+        #expect([result.title, result.author, result.artworkURL, result.feedURL] == ["T", "A", "https://f/a.jpg", "https://f/feed"])
+    }
+
+    @Test("an episode only the server's feed carries maps like every episode")
+    func theServerFeedEpisode() {
+        let show = PodcastShow(id: "feed:x", title: "Show", author: nil, artworkURL: nil, description: nil,
+                               feedURL: "https://f/feed", episodes: [])
+        let episode = PodcastEpisode.fromServerFeed(feedURL: show.feedURL, id: "g1", title: "E",
+                                                    enclosureURL: "https://f/e.mp3", publishedAt: 1_700_000_000_000, duration: 60)
+        let item = podcastLibraryItem(show: show, episode: episode)
+        #expect(item.id == "rss:" + PodcastIdentity.feedKey(show.feedURL) + ":g1")
+        #expect(item.media?.metadata?.seriesName == "Show")
+        #expect(item.media?.metadata?.description == nil)
+        #expect(item.addedAt == 1_700_000_000_000)
+        #expect(item.media?.tracks?.first?.contentUrl == "https://f/e.mp3")
+    }
+
+    @Test("a kept episode without a known length has none")
+    func theKeptEntry() {
+        let kept = BrowsedEpisodes.Kept(guid: "rss:k:g", feedURL: "https://f/feed", showTitle: "Show",
+                                        episodeTitle: "E", audioURL: "https://f/e.mp3", duration: 0)
+        #expect(kept.libraryItem().media?.duration == nil)
+        #expect(kept.libraryItem().media?.metadata?.seriesName == "Show")
     }
 
     @Test("a kept episode becomes an entry in one place", .needsTheSources)

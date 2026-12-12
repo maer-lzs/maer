@@ -80,6 +80,25 @@ nonisolated final class BrowsedEpisodes: Sendable {
         var audioURL: String
         var duration: Double
         var artworkURL: String?
+
+        /// The media of the tile: its names, its length when known, its one
+        /// track at the address it was heard at.
+        var libraryMedia: LibraryItemMedia {
+            LibraryItemMedia(
+                metadata: LibraryItemMetadata(
+                    title: episodeTitle, authorName: showTitle,
+                    narratorName: nil, seriesName: showTitle, genres: nil,
+                    publishedYear: nil, description: nil),
+                duration: duration > 0 ? duration : nil,
+                chapters: nil,
+                tracks: [ABSAudioTrack(index: 0, startOffset: nil, duration: duration,
+                                       contentUrl: audioURL, metadata: nil)])
+        }
+
+        /// The entry of the tile, without a moment of adding.
+        func libraryItem() -> LibraryItem {
+            LibraryItem(id: guid, media: libraryMedia, addedAt: nil)
+        }
     }
 
     private static let storeKey = "browsedEpisodesListened"

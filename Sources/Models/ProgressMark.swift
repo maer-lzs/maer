@@ -279,3 +279,11 @@ nonisolated enum ProgressMark {
 /// The name the UI has always used. One type, one decision. The alias keeps
 /// the call sites untouched while the truth lives in `ProgressMark`.
 typealias EpisodePlayState = ProgressMark.PlayState
+
+nonisolated extension ProgressMark.PlayState {
+    /// The share heard of an episode in progress; nil unplayed or played.
+    var progressFraction: Double? {
+        if case .inProgress(let fraction, _) = self { return fraction }
+        return nil
+    }
+}

@@ -48,9 +48,7 @@ struct CatalogMixTile: View {
     var body: some View {
         switch tile {
         case .feed(let entry):
-            RecommendationTile(result: PodcastSearchResult(
-                title: entry.title, author: entry.author,
-                artworkURL: entry.artworkURL, feedURL: entry.feedURL),
+            RecommendationTile(result: PodcastSearchResult(curated: entry),
                 subtitle: entry.form?.label)
                 .stackedKind(marksKind ? .podcasts : nil)
         case .item(let item):

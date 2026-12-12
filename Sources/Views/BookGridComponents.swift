@@ -10,10 +10,11 @@ import SwiftUI
 /// grids get exactly the same look and the same menu.
 
 /// Status line below the cover ("Finished" / "x h left" / "x % listened").
-/// Pure, like its sister `bookTimeLine`.
-nonisolated func bookStatusText(_ p: BookProgress, duration: Double?) -> String {
-    if p.countsAsFinished { return String(localized: "Completed") }
-    if p.isStarted {
+/// Pure, like its sister `bookTimeLine`. `finished` overrides the mark's
+/// own answer, for a surface that shows a finish before the mark landed.
+nonisolated func bookStatusText(_ p: BookProgress?, duration: Double?, finished: Bool? = nil) -> String {
+    if finished ?? (p?.countsAsFinished ?? false) { return String(localized: "Completed") }
+    if let p, p.isStarted {
         if let t = p.remainingText(bookDuration: duration) { return t }
         return String(localized: "\(p.fraction.formatted(.percent.precision(.fractionLength(0)))) listened")
     }

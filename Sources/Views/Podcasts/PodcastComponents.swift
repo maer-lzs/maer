@@ -36,10 +36,7 @@ struct PodcastFeaturedCard: View {
     /// Show the show cover as a badge only when it differs from the episode
     /// cover (otherwise it would be redundant).
     private var showBadgeURL: URL? {
-        guard let show = PodcastShowSources.show(forEpisodeId: item.id),
-              let raw = show.artworkURL, let url = URL(string: raw), url != coverURL
-        else { return nil }
-        return url
+        episodeShowBadgeURL(showArtwork: PodcastShowSources.show(forEpisodeId: item.id)?.artworkURL, tileCover: coverURL)
     }
 
     var body: some View {
@@ -275,12 +272,16 @@ struct OriginCapsule: View {
     /// Compact = height-neutral for reserved-height list rows (jank rule:
     /// cell height must not depend on this row's data).
     var compact: Bool = false
+    /// The words of a mirrored video show.
+    static let mirrorText = "YouTube"
+    static let mirrorSymbol = "play.rectangle"
+
     /// The provenance word. The row capsule of the music rows carries a
     /// server's name here while two music servers are active; the
-    /// default is the video platform, as before.
-    var text: String = "YouTube"
-    /// Beiwerk to the word; nil for a word-only capsule.
-    var systemImage: String? = "play.rectangle"
+    /// default is the video platform.
+    var text: String = OriginCapsule.mirrorText
+    /// An addition to the word; nil for a word-only capsule.
+    var systemImage: String? = OriginCapsule.mirrorSymbol
 
     var body: some View {
         HStack(spacing: 3) {
@@ -483,7 +484,7 @@ struct PodcastEpisodeRow: View {
     }
 
     private func rowContent(state: EpisodePlayState, isPlayed: Bool) -> some View {
-        let inProgress: Double? = { if case .inProgress(let f, _) = state { return f } else { return nil } }()
+        let inProgress = state.progressFraction
         return MediaRowContent(
             coverURL: router.coverURL(item.id),
             eyebrow: PodcastWorkOrder.eyebrow(author: item.media?.metadata?.authorName,

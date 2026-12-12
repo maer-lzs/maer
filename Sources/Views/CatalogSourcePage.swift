@@ -179,9 +179,7 @@ struct CatalogSourcePage: View {
     private var feedList: some View {
         LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
             ForEach(OERRLiveStore.feeds(for: source, languages: SuggestionLanguages.current())) { entry in
-                RecommendationTile(result: PodcastSearchResult(
-                    title: entry.title, author: entry.author,
-                    artworkURL: entry.artworkURL, feedURL: entry.feedURL),
+                RecommendationTile(result: PodcastSearchResult(curated: entry),
                     subtitle: entry.form?.label)
             }
         }

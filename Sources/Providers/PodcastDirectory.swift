@@ -388,3 +388,12 @@ struct PodcastIndexEpisode {
     let description: String?
     let image: String?
 }
+
+
+nonisolated extension PodcastSearchResult {
+    /// A curated feed as a search result: title, author, artwork and feed
+    /// address one to one.
+    init(curated entry: HoerspielCuration.Entry) {
+        self.init(title: entry.title, author: entry.author, artworkURL: entry.artworkURL, feedURL: entry.feedURL)
+    }
+}

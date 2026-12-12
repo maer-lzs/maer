@@ -188,12 +188,9 @@ struct BookDetailScreen: View {
                 }
             }
         }
-        if let p = currentProgress, p.isStarted, !isFinished {
-            Text(p.remainingText(bookDuration: entry.item.media?.duration) ?? String(localized: "\(p.fraction.formatted(.percent.precision(.fractionLength(0)))) listened"))
-                .font(.caption)
-                .foregroundStyle(isHero ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(.secondary))
-        } else if isFinished {
-            Text("Completed")
+        let status = bookStatusText(currentProgress, duration: entry.item.media?.duration, finished: isFinished)
+        if !status.isEmpty {
+            Text(verbatim: status)
                 .font(.caption)
                 .foregroundStyle(isHero ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(.secondary))
         }

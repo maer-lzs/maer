@@ -109,17 +109,18 @@ struct LatestEpisodesGrid: View {
             MediaTile(
                 title: item.title,
                 coverURL: router.coverURL(item.id),
-                cornerBadgeURL: showBadgeURL(for: item),
+                cornerBadgeURL: episodeShowBadgeURL(showArtwork: PodcastShowSources.show(forEpisodeId: item.id)?.artworkURL,
+                                                    tileCover: router.coverURL(item.id)),
                 // The tile anchors the lock itself. On the cover, not
                 // over the title text (where the outer modifier put it).
                 lock: lock,
-                progress: episodeProgress(item),
+                progress: podcastPlayState(for: item).progressFraction,
                 unavailable: unavailable,
                 // Origin capsule for mirrored episodes (host-computed
                 // set, word is the carrier).
-                badgeText: mirrored.contains(item.id) ? "YouTube"
+                badgeText: mirrored.contains(item.id) ? OriginCapsule.mirrorText
                     : (coListened != nil ? String(localized: "Not subscribed") : nil),
-                badgeSystemImage: mirrored.contains(item.id) ? "play.rectangle"
+                badgeSystemImage: mirrored.contains(item.id) ? OriginCapsule.mirrorSymbol
                     : (coListened != nil ? "plus.circle" : nil),
                 onTap: { pushRoute(.episode(itemId: item.id)) }
             ) {
@@ -131,16 +132,5 @@ struct LatestEpisodesGrid: View {
 
     /// The show cover as a corner badge only when the tile image is the
     /// episode's OWN artwork (feed-provided). Never double the show cover.
-    private func showBadgeURL(for item: LibraryItem) -> URL? {
-        guard let show = PodcastShowSources.show(forEpisodeId: item.id),
-              let raw = show.artworkURL, let url = URL(string: raw),
-              url != router.coverURL(item.id)
-        else { return nil }
-        return url
-    }
 
-    private func episodeProgress(_ item: LibraryItem) -> Double? {
-        if case .inProgress(let fraction, _) = podcastPlayState(for: item) { return fraction }
-        return nil
-    }
 }

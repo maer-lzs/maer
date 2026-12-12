@@ -303,7 +303,7 @@ private struct MiniPlayerLines: View {
             // "03:42 / 03:42" is nonsense for a stream. The
             // shared LIVE marker plus the elapsed time (drive-mode parity).
             HStack(spacing: 6) {
-                LiveBadgeInline()
+                LiveBadge(form: .caption)
                 // What is ON AIR right now, next to the LIVE marker: the
                 // station stands in the title line above, so this line
                 // carries the announcement instead of only a clock. Both
@@ -338,18 +338,6 @@ private struct MiniPlayerLines: View {
     /// The full player's clock, the one form of a time there (`PlayerView.clock`).
     private var timeText: String {
         "\(PlayerView.clock(clock.time)) / \(PlayerView.clock(viewModel.duration))"
-    }
-}
-
-/// The LiveBadge sized for the caption line (the shared badge is caption-
-/// weight already; this variant just drops the fixed white for secondary
-/// surfaces. Mini bar is light/dark adaptive, the player is always dark).
-private struct LiveBadgeInline: View {
-    var body: some View {
-        HStack(spacing: 4) {
-            Circle().fill(.red).frame(width: 6, height: 6)
-            Text(verbatim: "LIVE").font(.caption2.weight(.bold))
-        }
     }
 }
 

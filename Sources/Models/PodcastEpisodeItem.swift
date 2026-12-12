@@ -29,3 +29,15 @@ nonisolated func podcastLibraryItem(show: PodcastShow, episode: PodcastEpisode) 
         addedAt: episode.pubDate
     )
 }
+
+nonisolated extension PodcastEpisode {
+    /// An episode of a library server's show that only its feed carries,
+    /// as a playable feed episode: it streams from the original host and
+    /// carries the `rss:<feedKey>:<guid>` id, so its progress is the one of
+    /// the same episode from the feed itself.
+    static func fromServerFeed(feedURL: String, id: String, title: String, enclosureURL: String,
+                               publishedAt: Double, duration: Double) -> PodcastEpisode {
+        PodcastEpisode(guid: SharedLink.episodeId(feedURL: feedURL, guid: id), title: title,
+                       audioURL: enclosureURL, pubDate: publishedAt, duration: duration)
+    }
+}

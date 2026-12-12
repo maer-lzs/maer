@@ -533,25 +533,6 @@ protocol AutoDownloadDisk: AnyObject {
 
 extension DownloadManager: AutoDownloadDisk {}
 
-/// Feed-only episode of an ABS show → playable `rss:` item: streams from the
-/// original host, progress runs local+iCloud (no server download needed). Same
-/// `rss:<feedKey>:<guid>` id as RSS/PodcastIndex → shared progress, and the
-/// basis for the later server handoff.
-@MainActor
-func feedEpisodePlayItem(show: PodcastShow, feed: FeedEpisode) -> LibraryItem {
-    let guid = "rss:\(PodcastIdentity.feedKey(show.feedURL)):\(feed.id)"
-    return LibraryItem(
-        id: guid,
-        media: LibraryItemMedia(
-            metadata: LibraryItemMetadata(
-                title: feed.title, authorName: show.title, narratorName: nil,
-                seriesName: show.title, genres: nil, publishedYear: nil, description: nil),
-            duration: feed.duration, chapters: nil,
-            tracks: [ABSAudioTrack(index: 0, startOffset: nil, duration: feed.duration,
-                                   contentUrl: feed.enclosureUrl, metadata: nil)]),
-        addedAt: feed.publishedAt)
-}
-
 // MARK: - Source-aware played state
 
 /// Reduce the HTML of a description to plain text, for books, shows and
@@ -627,4 +608,11 @@ func podcastArtwork(url: URL?, size: CGFloat, corner: CGFloat, thumbnailPixel: C
     }
     .frame(width: size, height: size)
     .clipShape(shape)
+}
+
+/// The cover of the show as a corner badge on an episode tile, only when it
+/// differs from the tile's own cover (otherwise it would say nothing).
+nonisolated func episodeShowBadgeURL(showArtwork: String?, tileCover: URL?) -> URL? {
+    guard let raw = showArtwork, let url = URL(string: raw), url != tileCover else { return nil }
+    return url
 }
