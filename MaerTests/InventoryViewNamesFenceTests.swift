@@ -45,7 +45,9 @@ struct InventoryViewNamesFenceTests {
             guard let match = line.firstMatch(of: declaration) else { continue }
             if let access = match.output.1, access == "private" || access == "fileprivate" { continue }
             let conformances = match.output.3.split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "_") })
-            if conformances.contains("View") { out.append(String(match.output.2)) }
+            if conformances.contains(where: { ["View", "UIViewRepresentable", "UIViewControllerRepresentable"].contains($0) }) {
+                out.append(String(match.output.2))
+            }
         }
         return out
     }

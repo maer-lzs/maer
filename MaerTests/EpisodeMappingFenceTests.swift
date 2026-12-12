@@ -21,7 +21,7 @@ struct EpisodeMappingFenceTests {
         let code = text.split(separator: "\n", omittingEmptySubsequences: false)
             .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
             .joined(separator: " ")
-        let pattern = #/func\s+\w+\s*\([^)]*:\s*PodcastShow\s*,[^)]*:\s*PodcastEpisode\s*\)\s*->\s*LibraryItem\b/#
+        let pattern = #/func\s+\w+\s*\([^)]*:\s*PodcastShow\s*,[^)]*:\s*(?:PodcastEpisode|FeedEpisode)\s*\)\s*->\s*LibraryItem\b/#
         return code.matches(of: pattern).count
     }
 
@@ -32,6 +32,8 @@ struct EpisodeMappingFenceTests {
         #expect(Self.mappings(in: "func detail(show: PodcastShow, episode: PodcastEpisode) -> LibraryItemDetail {") == 0,
                 "ein Detail ist keine Eintrags-Abbildung")
         #expect(Self.mappings(in: "// func old(show: PodcastShow, episode: PodcastEpisode) -> LibraryItem") == 0)
+        #expect(Self.mappings(in: "func play(show: PodcastShow, feed: FeedEpisode) -> LibraryItem {") == 1,
+                "an episode read from the feed is an episode too")
     }
 
     @Test("exactly one mapping from episode to entry, and it lies in Models", .needsTheSources)

@@ -18,11 +18,13 @@ struct SourcePrefixFenceTests {
     nonisolated static let namedExceptions = ["ItemNamespace.swift", "AppSession.swift"]
     nonisolated static let prefixes = ["rss:", "abspod:", "sub:", "jf:", "radio:", "local:", "lva:", "lv:", "gut:", "jam:"]
 
-    /// The prefixes a file spells in `hasPrefix("…")` calls. Pure over text.
+    /// The prefixes a file spells as the start of a string literal: in a
+    /// `hasPrefix("…")` call, a list, a `case` or a `dropFirst("…".count)`.
+    /// Pure over text.
     nonisolated static func spelledPrefixes(in text: String) -> [String] {
         var found: [String] = []
         for prefix in prefixes {
-            let needle = "hasPrefix(\"\(prefix)"
+            let needle = "\"\(prefix)"
             found += Array(repeating: prefix, count: text.components(separatedBy: needle).count - 1)
         }
         return found
@@ -56,6 +58,8 @@ struct SourcePrefixFenceTests {
         // Red probe on the checker.
         #expect(Self.spelledPrefixes(in: "if id.hasPrefix(\"rss:\") || id.hasPrefix(\"abspod:\") {") == ["rss:", "abspod:"])
         #expect(Self.spelledPrefixes(in: "if ItemNamespace.isPodcastEpisode(id) {").isEmpty)
+        #expect(Self.spelledPrefixes(in: "case .music: return [\"sub:\", \"jf:\"]") == ["sub:", "jf:"],
+                "a list spells its prefixes too")
     }
 
     /// Which namespaces a provider file may spell: its own. Bridges name

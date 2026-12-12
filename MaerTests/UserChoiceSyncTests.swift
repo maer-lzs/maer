@@ -1000,6 +1000,13 @@ struct UserChoiceGateTests {
             let literal = try holder.flatMap { try captures(#"static let \#(parts[1]) *= *"([^"\\]+)""#, in: $0).first }
             if let literal { found.insert(literal) } else { unread.append(reference) }
         }
+        // Keys a type holds under its own constant, outside the key files.
+        for (file, constant) in [("Sources/Models/StockOwner.swift", "key"),
+                                 ("Sources/Models/ArtworkMemoKey.swift", "name"),
+                                 ("Sources/Networking/GPodderSync.swift", "key")] {
+            let literal = try captures(#"static let \#(constant) *= *"([^"\\]+)""#, in: try sourceText(file)).first
+            if let literal { found.insert(literal) } else { unread.append("\(file) \(constant)") }
+        }
         #expect(unread.isEmpty, "keys named by a constant the gate cannot read: \(unread.sorted())")
         let unclassified = found.filter { UserChoiceCatalog.statics[$0] == nil }
         #expect(unclassified.isEmpty, "keys without a declared sync class: \(unclassified.sorted())")
