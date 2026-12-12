@@ -135,59 +135,65 @@ struct RadioStationCard: View {
     static let width: CGFloat = 128
 
     var body: some View {
-        Button {
-            pushRadioRoute(.station(station))
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                RadioArtwork(stationID: station.id,
-                             faviconURL: station.faviconURL.flatMap { URL(string: $0) },
-                             name: station.name, homepage: station.homepage)
-                    .frame(width: width, height: width)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    // The kind in a mixed row and the star stand in the one
-                    // stack at the top right, the same corner as every tile.
-                    .overlay(alignment: .topTrailing) {
-                        StandardCoverMarks(kind: kind, favourite: isFavorite, coverSide: width, cornerSide: cornerSide)
-                    }
-                    .overlay(alignment: .bottomTrailing) {
-                        // Play stays reachable in ONE tap. The corner glyph,
-                        // like the podcast tiles' corner action.
-                        Button {
-                            RadioPlay.play(station, playerCoordinator: playerCoordinator)
-                        } label: {
-                            Image(systemName: "play.fill")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.white)
-                                .padding(7)
-                                .glyphDisc()
+        // SIBLINGS, not nesting, as in the station rows: a play button
+        // inside the navigation button's label is flattened away by
+        // accessibility. Play lies over the cover's corner as its own
+        // element; the look is the same.
+        ZStack(alignment: .topLeading) {
+            Button {
+                pushRadioRoute(.station(station))
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    RadioArtwork(stationID: station.id,
+                                 faviconURL: station.faviconURL.flatMap { URL(string: $0) },
+                                 name: station.name, homepage: station.homepage)
+                        .frame(width: width, height: width)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        // The kind in a mixed row and the star stand in the one
+                        // stack at the top right, the same corner as every tile.
+                        .overlay(alignment: .topTrailing) {
+                            StandardCoverMarks(kind: kind, favourite: isFavorite, coverSide: width, cornerSide: cornerSide)
                         }
-                        .buttonStyle(.plain)
-                        .padding(6)
-                        .accessibilityLabel(Text("Play"))
-                    }
-                Text(RadioMapping.displayName(station.name))
-                    .font(.caption.weight(.medium))
-                    // Layout-shift/a11y: reserve both lines at the CURRENT type
-                    // size. The fixed 34 pt matched two caption lines only at
-                    // the default size (clipped at accessibility sizes, uneven
-                    // card heights otherwise).
-                    .lineLimit(2, reservesSpace: true)
-                    .frame(width: width, alignment: .topLeading)
-                // TILES carry no show line. Only the "My
-                // Stations" cards, the station page and the player do. The
-                // line used to sit here reserved-but-empty on every tile of
-                // every row, and that empty text line per row was measured as
-                // part of the row-spacing finding (63 pt where the section
-                // spacing says 24). Adjusting spacing constants against it
-                // would correct a number against a state that no longer
-                // exists.
+                    Text(RadioMapping.displayName(station.name))
+                        .font(.caption.weight(.medium))
+                        // Layout-shift/a11y: reserve both lines at the CURRENT type
+                        // size. The fixed 34 pt matched two caption lines only at
+                        // the default size (clipped at accessibility sizes, uneven
+                        // card heights otherwise).
+                        .lineLimit(2, reservesSpace: true)
+                        .frame(width: width, alignment: .topLeading)
+                    // TILES carry no show line. Only the "My
+                    // Stations" cards, the station page and the player do. The
+                    // line used to sit here reserved-but-empty on every tile of
+                    // every row, and that empty text line per row was measured as
+                    // part of the row-spacing finding (63 pt where the section
+                    // spacing says 24). Adjusting spacing constants against it
+                    // would correct a number against a state that no longer
+                    // exists.
+                }
             }
+            .buttonStyle(.plain)
+            // A shared handle for the tiles: the layout contract of a row. Every
+            // tile the same height, whatever is playing. Can only be measured if
+            // the harness can find them.
+            .accessibilityIdentifier("radio-tile")
+            // Play stays reachable in ONE tap. The corner glyph, like the
+            // podcast tiles' corner action, in the cover's square.
+            Button {
+                RadioPlay.play(station, playerCoordinator: playerCoordinator)
+            } label: {
+                Image(systemName: "play.fill")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(7)
+                    .glyphDisc()
+            }
+            .buttonStyle(.plain)
+            .padding(6)
+            .accessibilityLabel(Text("Play"))
+            .accessibilityIdentifier("radio-tile-play")
+            .frame(width: width, height: width, alignment: .bottomTrailing)
         }
-        .buttonStyle(.plain)
-        // A shared handle for the tiles: the layout contract of a row. Every
-        // tile the same height, whatever is playing. Can only be measured if
-        // the harness can find them.
-        .accessibilityIdentifier("radio-tile")
         .contextMenu {
             RadioPlayMenuButton(station: station, playerCoordinator: playerCoordinator)
             RadioFavoriteButton(station: station, onToggled: onFavoriteToggled)
