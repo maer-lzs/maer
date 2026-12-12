@@ -622,6 +622,21 @@ nonisolated enum UserChoiceValue: Equatable {
         }
     }
 
+    /// The value as a number, a whole one too; nil for every other kind.
+    var number: Double? {
+        switch self {
+        case .double(let v): return v
+        case .int(let v): return Double(v)
+        default: return nil
+        }
+    }
+
+    /// The value as text; nil for every other kind.
+    var text: String? {
+        if case .string(let v) = self { return v }
+        return nil
+    }
+
     static func from(plist: Any?) -> UserChoiceValue? {
         switch plist {
         case nil: return nil

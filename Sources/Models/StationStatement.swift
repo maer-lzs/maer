@@ -36,3 +36,18 @@ nonisolated enum VariantStatement: Equatable {
         return .stream(url)
     }
 }
+
+/// What a synced statement of one kind says: its value, a tombstone, or
+/// nothing this build can read.
+nonisolated enum ChoiceStatement<Value: Equatable>: Equatable {
+    case value(Value)
+    case tombstone
+    case unreadable
+
+    /// `kind` takes the value of the one kind the family holds.
+    static func read(_ entry: UserChoiceEntry, _ kind: (UserChoiceValue) -> Value?) -> ChoiceStatement {
+        // the old reading: anything that is not a value of the kind removes
+        guard let value = entry.value, let read = kind(value) else { return .tombstone }
+        return .value(read)
+    }
+}
