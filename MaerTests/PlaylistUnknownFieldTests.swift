@@ -48,12 +48,45 @@ struct PlaylistUnknownFieldTests {
         #expect(KeyValuePlaylistCarrier.payload(of: entry, device: nil)["name"] as? String == "Mine")
     }
 
-    @Test("a value that is not JSON is not passed")
-    func onlyJSONValues() throws {
+    @Test("data passes the key-value store as it came and never reaches a record")
+    func dataPassesTheStoreOnly() throws {
         var raw = Self.rawWithUnknown
         raw["blob"] = Data([1, 2])
         let entry = try #require(KeyValuePlaylistCarrier.entry(from: raw))
-        #expect(entry.passedFields.dictionary["blob"] == nil)
+        #expect(entry.passedFields.fields(for: .keyValue)["blob"] as? Data == Data([1, 2]))
+        #expect(entry.passedFields.fields(for: .record)["blob"] == nil)
+    }
+
+    @Test("a null field from the service never reaches the key-value store, the record keeps it, and the store can hold the write")
+    func nullFromTheService() throws {
+        let body = Data(#"{"lists":{"l":{"name":"List","updatedAt":100,"items":["a"],"gone":null,"colour":"blue"}},"tombstones":{}}"#.utf8)
+        let entry = try #require(MaerSyncPlaylistWire.decode(body)?.lists["l"])
+        let blob = KeyValuePlaylistCarrier.payload(of: entry, device: "phone")
+        #expect(PropertyListSerialization.propertyList(blob, isValidFor: .binary), "the key-value write would throw")
+        #expect(blob["gone"] == nil)
+        #expect(blob["colour"] as? String == "blue")
+        let record = try #require(try JSONSerialization.jsonObject(with: MaerPlaylistEntryWire.encode(entry)) as? [String: Any])
+        #expect(record["gone"] is NSNull)
+        #expect(record["colour"] as? String == "blue")
+    }
+
+    @Test("a date field from the key-value store is written back to it unchanged, and the record stays readable")
+    func dateFromTheStore() throws {
+        let seen = Date(timeIntervalSince1970: 1_800_000_000)
+        var raw = Self.rawWithUnknown
+        raw["seenAt"] = seen
+        let entry = try #require(KeyValuePlaylistCarrier.entry(from: raw))
+        #expect(KeyValuePlaylistCarrier.payload(of: entry, device: "phone")["seenAt"] as? Date == seen)
+        let record = try #require(try JSONSerialization.jsonObject(with: MaerPlaylistEntryWire.encode(entry)) as? [String: Any])
+        #expect(record["seenAt"] == nil)
+        #expect(record["colour"] as? String == "blue")
+    }
+
+    @Test("passed fields are equal by what every wire would write, whatever the order")
+    func passedEquality() {
+        let seen = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(PassedFields(["a": 1, "b": seen, "c": "x"]) == PassedFields(["c": "x", "b": seen, "a": 1]))
+        #expect(PassedFields(["a": 1]) != PassedFields(["a": 2]))
     }
 
     @Test("an unknown field in a CloudKit record is written back unchanged")
@@ -79,9 +112,9 @@ struct PlaylistUnknownFieldTests {
         var mine = theirs
         mine.passedFields = PassedFields()
         mine.updatedAt = 200
-        #expect(MaerPlaylistMerge.unite(mine, theirs, list: "l").passedFields.dictionary["colour"] as? String == "blue")
+        #expect(MaerPlaylistMerge.unite(mine, theirs, list: "l").passedFields.fields(for: .keyValue)["colour"] as? String == "blue")
         mine.updatedAt = 50
-        #expect(MaerPlaylistMerge.unite(mine, theirs, list: "l").passedFields.dictionary["colour"] as? String == "blue")
+        #expect(MaerPlaylistMerge.unite(mine, theirs, list: "l").passedFields.fields(for: .keyValue)["colour"] as? String == "blue")
     }
 
     @Test("passed fields alone are no difference")

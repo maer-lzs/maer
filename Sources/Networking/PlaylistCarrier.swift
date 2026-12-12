@@ -181,7 +181,7 @@ final class KeyValuePlaylistCarrier: PlaylistCarrier {
     /// the key-value blob and CloudKit have no format that would keep them,
     /// the service has (an older format does not overwrite a newer one).
     nonisolated static func payload(of entry: MaerPlaylistMerge.Entry, device: String?,
-                                    passing: Bool = true) -> [String: Any] {
+                                    passing: PassedFields.Wire? = .keyValue) -> [String: Any] {
         var payload: [String: Any] = ["name": entry.name, "updatedAt": entry.updatedAt,
                                       "items": entry.itemIds, "titles": entry.titles,
                                       "snapshots": blob(snapshots: entry.snapshots)]
@@ -189,8 +189,8 @@ final class KeyValuePlaylistCarrier: PlaylistCarrier {
         if let nameUpdatedAt = entry.nameUpdatedAt { payload["nameUpdatedAt"] = nameUpdatedAt }
         if !entry.removed.isEmpty { payload["removed"] = entry.removed }
         if !entry.added.isEmpty { payload["added"] = entry.added }
-        if passing {
-            for (key, value) in entry.passedFields.dictionary where !knownKeys.contains(key) { payload[key] = value }
+        if let passing {
+            for (key, value) in entry.passedFields.fields(for: passing) where !knownKeys.contains(key) { payload[key] = value }
         }
         return payload
     }

@@ -179,5 +179,13 @@ struct StockReasonFenceTests {
         #expect(stocks.first?.excused == true)
         #expect(stocks.last?.excused == false, "der Merker des ersten Bestands befreit den zweiten mit")
     }
+
+    @Test("The marker is English, and no test file keeps the old one", .needsTheTests)
+    func theMarkerIsEnglish() {
+        #expect(Self.marker == "STOCK WITHOUT SINGLE REASONS:")
+        let old = "BESTAND" + " OHNE EINZELGRUENDE"
+        let keeping = ProjectFileIntegrityTests.sourceTexts(in: ["MaerTests"]).filter { $0.text.contains(old) }.map(\.name)
+        #expect(keeping.isEmpty, "still the old marker: \(keeping.sorted())")
+    }
 }
 #endif

@@ -28,6 +28,9 @@ struct MiscFindingsTests {
         ("Sources/Models/PodcastWorkOrder.swift", "_ = newestFirst"),
         ("Sources/Views/Podcasts/PodcastHelpers.swift", "_ = position"),
         ("Sources/Views/Radio/RadioView.swift", "nationalCountryName"),
+        ("Sources/Views/Radio/RadioView.swift", "radioNationalCountryName"),
+        ("Sources/Models/AppStorageKeys.swift", "radioNationalCountryName"),
+        ("Sources/Models/UserChoiceSync.swift", "radioNationalCountryName"),
         ("Sources/Views/Radio/RadioComponents.swift", "enum Host"),
     ])
     func deadValuesAreGone(path: String, dead: String) throws {

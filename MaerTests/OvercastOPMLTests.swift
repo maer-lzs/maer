@@ -117,5 +117,14 @@ struct OvercastOPMLTests {
         #expect(OvercastOPML.momentMs("gestern") == nil)
         #expect(OvercastOPML.momentMs(nil) == nil)
     }
+
+    @Test("an Overcast moment is a server moment: whole milliseconds, a fraction rounds down")
+    func momentFollowsTheServerRule() {
+        for raw in ["2023-05-01T12:00:00-00:00", "2023-05-01T12:00:00Z", "2023-05-01T12:00:00.999Z", "2023-05-01T12:00:00.9996Z"] {
+            #expect(OvercastOPML.momentMs(raw) == ServerTimestamp.milliseconds(raw), "\(raw)")
+        }
+        #expect(OvercastOPML.momentMs("2023-05-01T12:00:00.999Z") == 1_682_942_400_999)
+        #expect(OvercastOPML.momentMs(" ") == nil)
+    }
 }
 #endif

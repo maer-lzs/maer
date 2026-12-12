@@ -10,6 +10,12 @@ import Foundation
 /// Only values JSON can carry are kept: every wire of a list can write
 /// them, the key-value blob and the CloudKit record alike.
 nonisolated struct PassedFields: Sendable, Equatable {
+    /// The wire a list is written to.
+    enum Wire: Sendable { case keyValue, record }
+
+    /// The fields the wire can carry, as they arrived.
+    func fields(for wire: Wire) -> [String: Any] { dictionary }
+
     /// The fields as JSON with sorted keys, so equal fields are equal bytes;
     /// nil when there are none.
     private let json: Data?

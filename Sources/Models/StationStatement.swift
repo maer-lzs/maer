@@ -20,3 +20,15 @@ nonisolated enum StationStatement: Equatable {
         return .station(station)
     }
 }
+
+/// What a synced statement about the chosen stream of a station says.
+nonisolated enum VariantStatement: Equatable {
+    case stream(String)
+    case tombstone
+    case unreadable
+
+    static func read(_ entry: UserChoiceEntry) -> VariantStatement {
+        guard case .string(let url)? = entry.value else { return .tombstone }
+        return .stream(url)
+    }
+}

@@ -787,6 +787,18 @@ nonisolated enum UserChoiceMerge {
     /// A tie in time keeps the LOCAL order (a ring imported into the blob
     /// at once carries one stamp for every station), the id decides only
     /// between stations this device never held. Same shape as the searches.
+    /// The last-heard statements of the blob as stations with their time.
+    static func recentElements(statements: [(id: String, entry: UserChoiceEntry?)],
+                               local: [RadioStation], localTimesMs: [String: Double])
+        -> (elements: [(station: RadioStation, t: Double)], unreadable: [String]) {
+        var elements: [(station: RadioStation, t: Double)] = []
+        for statement in statements {
+            guard let entry = statement.entry, case .station(let station) = StationStatement.read(entry.value) else { continue }
+            elements.append((station, entry.t))
+        }
+        return (elements, [])
+    }
+
     static func mergedRecents(elements: [(station: RadioStation, t: Double)],
                               localOrder: [String], cap: Int) -> [(station: RadioStation, t: Double)] {
         let localIndex = Dictionary(localOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })

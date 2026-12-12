@@ -63,10 +63,12 @@ struct SignOutQueuedWriteTests {
         defer { UserDefaults().removePersistentDomain(forName: rig.suite) }
         var pots: [String: [String: FakeTransport.Stored]] = [:]
         var held = false
+        var writesBeforeB = 0
         rig.transport.writeAnswerHeld = (MaerSyncSession.standsKind, { [self] in
             held = true
             signOut(rig, pots: &pots)
             signIn(rig, identity: MaerSyncIdentityTests.identityB, access: MaerSyncIdentityTests.accessB, pots: &pots)
+            writesBeforeB = rig.transport.writes.count
         })
         rig.session.enqueue(upserts: ["rss:a:1": [100, 1_000]], removing: [], by: "witness")
         await settle { held }
@@ -83,6 +85,9 @@ struct SignOutQueuedWriteTests {
         #expect(rig.session.stands["rss:a:1"] == nil, "A's stand stands in B's mirror")
         #expect(try rig.transport.stands()["rss:a:1"] == nil, "A's stand reached B's pot")
         #expect(try rig.transport.stands()["rss:b:1"] != nil, "the precondition: B writes")
+        // B's pot was empty: B's first write asks for no version, never for A's.
+        let bWrites = rig.transport.writes.dropFirst(writesBeforeB).filter { $0.kind == MaerSyncSession.standsKind }
+        #expect(bWrites.first.map { $0.ifMatch == nil } == true, "B wrote with a version of A: \(bWrites.map(\.ifMatch))")
     }
 
     @Test("a choices write of A whose answer comes after a sign-out leaves no A body in the signed out session, and B's pot holds none")
@@ -104,6 +109,9 @@ struct SignOutQueuedWriteTests {
         rig.session.writeChoices(try MaerSyncChoiceWire.encode(["annasChoice": ["t": 1_000.0, "v": "a"]]), by: "witness")
         await settle { held }
         #expect(held, "the precondition: the answer of A's write came after the sign-out")
+        #expect(pots[MaerSyncIdentityTests.identityA.scope]?[FakeTransport.key(MaerSyncSession.choicesKind, "")]
+            .map { String(decoding: $0.body, as: UTF8.self).contains("annasChoice") } == true,
+                "the precondition: the write landed in A's pot")
         // What the signed out session holds is what the plain keys hold; the
         // next sign-in takes it over.
         #expect(bodyWhileOut.map { String(decoding: $0, as: UTF8.self).contains("annasChoice") } != true,
