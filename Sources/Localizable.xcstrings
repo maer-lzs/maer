@@ -62,6 +62,34 @@
         }
       }
     },
+    "“%@” no longer exists." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ gibt es nicht mehr."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«%@» ya no existe."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » n’existe plus."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«%@» non esiste più."
+          }
+        }
+      }
+    },
     "**A reverse proxy.** One public name with https in front of the server, reachable from outside; many routers also lead that name back home from inside." : {
       "localizations" : {
         "de" : {

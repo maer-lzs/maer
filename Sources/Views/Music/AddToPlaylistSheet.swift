@@ -111,10 +111,9 @@ final class PlaylistPresenter: ObservableObject {
                      listId: String, listName: String) async {
         let expanded = await Self.expandedForDevice(ids, titles: titles)
         let outcome = lists.add(itemIds: expanded.ids, to: listId, knownTitles: expanded.titles)
-        // The sheet reads the outcomes that add nothing as an add
-        // (`sheetOutcome`).
-        let shown = Self.sheetOutcome(outcome)
-        message = Self.text(for: shown, listName: listName)
+        // Every outcome is said as it is: a bulk that added nothing says
+        // why, as one title does.
+        message = Self.text(for: outcome, listName: listName)
         offeringDirection = RoutinePlayback.offerDirection(for: expanded.ids)
         if outcome == .added { offeringAutoDownload = RoutinePlayback.autoDownloadOffer(for: expanded.ids) }
     }
@@ -276,15 +275,6 @@ final class PlaylistPresenter: ObservableObject {
         return (ids, titles)
     }
 
-    /// What the sheet makes of a bulk add's outcome: the outcomes that add
-    /// nothing read as an add.
-    static func sheetOutcome(_ outcome: MaerPlaylists.AddOutcome) -> MaerPlaylists.AddOutcome {
-        switch outcome {
-        case .alreadyThere, .notQueueable, .listGone: return .added
-        case .added, .limitReached, .showHasRule:     return outcome
-        }
-    }
-
     /// Every outcome gets a sentence. Including "was already in
     /// there" and above all the limit, which is reported instead of truncating
     /// silently.
@@ -298,8 +288,8 @@ final class PlaylistPresenter: ObservableObject {
             // playlists had a compartment of their own.
             return String(localized: "Your playlists are full (\(limit) entries). They share the iCloud space with your podcast progress. Remove something first.")
         case .notQueueable:  return String(localized: "This cannot be added to a playlist.")
-        // A list that is gone says the sentence of an entry no list takes.
-        case .listGone:      return String(localized: "This cannot be added to a playlist.")
+        // The title could go in; the list is what is missing.
+        case .listGone:      return String(localized: "“\(listName)” no longer exists.")
         case .showHasRule:   return String(localized: "“\(listName)” already has a rule for this show. Remove it first to choose another.")
         }
     }
