@@ -45,5 +45,15 @@ struct VisibleUnificationFenceTests {
         let count = try files.map { try Self.code($0).components(separatedBy: "parts.append(String(localized: \"Played\"))").count - 1 }.reduce(0, +)
         #expect(count == 0, "an episode line built beside the one rule")
     }
+
+    @Test("a line that says the app is at work is one line, grey everywhere", .needsTheSources)
+    func oneWorkingLine() {
+        var found: [String: Int] = [:]
+        for (name, text) in ProjectFileIntegrityTests.sourceTexts() {
+            let count = text.components(separatedBy: "HStack { ProgressView(); Text(").count - 1
+            if count > 0 { found[name] = count }
+        }
+        #expect(found.isEmpty, "a working line built beside the one: \(found)")
+    }
 }
 #endif
