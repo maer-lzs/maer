@@ -178,21 +178,29 @@ final class GPodderSync {
     /// the cause for a failure (sign-in, offline, server), the general one
     /// without a gpodder set up.
     nonisolated static func loadSentence(_ load: ConflictLoad) -> String? {
-        if case .ready = load { return nil }
-        return String(localized: "Couldn't reach the gpodder server.")
+        switch load {
+        case .ready: return nil
+        case .failed(let error): return ErrorSentence.of(error)
+        case .notConfigured: return String(localized: "Couldn't reach the gpodder server.")
+        }
     }
 
-    /// Fetch the current server + local subscriptions for the resolution UI.
-    /// nil when not configured or the server can't be reached.
-    func conflictSnapshot() async -> ConflictSnapshot? {
-        guard let config else { return nil }
+    /// Fetch the current server + local subscriptions for the resolution UI,
+    /// with the cause when it cannot.
+    func conflictLoad() async -> ConflictLoad {
+        guard let config else { return .notConfigured }
         let client = GPodderClient(config: config)
-        guard (try? await client.login()) != nil,
-              let serverURLs = try? await client.subscriptions() else { return nil }
-        let localRaw = GPodderVisibleSubscriptions.current().byNorm
-        return Self.conflictSnapshot(serverURLs: serverURLs, localRaw: localRaw,
-                                     premiumOptIn: AppStorageKeys.gpodderSyncsPremiumFeedsEnabled,
-                                     leftOnServer: GPodderVisibleSubscriptions.currentLeftOnServer(local: Set(localRaw.keys)))
+        do {
+            try await client.login()
+            let serverURLs = try await client.subscriptions()
+            let localRaw = GPodderVisibleSubscriptions.current().byNorm
+            return .ready(Self.conflictSnapshot(serverURLs: serverURLs, localRaw: localRaw,
+                                                premiumOptIn: AppStorageKeys.gpodderSyncsPremiumFeedsEnabled,
+                                                leftOnServer: GPodderVisibleSubscriptions.currentLeftOnServer(local: Set(localRaw.keys))))
+        } catch {
+            Logger.gpodder.error("gpodder conflict load failed: \(FailureReason.of(error), privacy: .public)")
+            return .failed(error)
+        }
     }
 
     /// The snapshot from the server's list: the server side through the

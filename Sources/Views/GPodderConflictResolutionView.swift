@@ -149,8 +149,14 @@ struct GPodderConflictResolutionView: View {
 
     private func load() async {
         loading = true
-        snapshot = await GPodderSync.shared.conflictSnapshot()
-        if snapshot == nil { loadErrorText = String(localized: "Couldn't reach the gpodder server.") }
+        // A failed load says its cause (offline, sign-in, server).
+        let load = await GPodderSync.shared.conflictLoad()
+        if case .ready(let loaded) = load {
+            snapshot = loaded
+        } else {
+            snapshot = nil
+            loadErrorText = GPodderSync.loadSentence(load)
+        }
         loading = false
     }
 
@@ -161,8 +167,9 @@ struct GPodderConflictResolutionView: View {
         let sync = GPodderSync.shared
         applying = true
         applyErrorText = nil
-        guard let s = await sync.conflictSnapshot() else {
-            applyErrorText = String(localized: "Couldn't reach the gpodder server.")
+        let load = await sync.conflictLoad()
+        guard case .ready(let s) = load else {
+            applyErrorText = GPodderSync.loadSentence(load)
             applying = false
             return
         }
