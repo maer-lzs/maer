@@ -307,7 +307,30 @@ nonisolated enum RadioLogoLookup {
     /// own host. Nil when nothing qualifies.
     static func siblingHomepage(fromSearchData data: Data, stationName: String,
                                 stream: String?) -> String? {
-        nil
+        guard let streamHost = siteHost(stream),
+              let raw = try? JSONDecoder().decode([RadioBrowserStation].self, from: data)
+        else { return nil }
+        return raw
+            .filter { entry in
+                guard let host = siteHost(entry.homepage),
+                      streamHost == host || streamHost.hasSuffix("." + host) else { return false }
+                return namesAreKin(stationName, entry.name)
+            }
+            .sorted { ($0.votes ?? 0) > ($1.votes ?? 0) }
+            .lazy
+            .compactMap { $0.homepage?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+    }
+
+    /// The host of an address without port and without "www.", lower case;
+    /// nil for an empty or unreadable address. A stream often names a port,
+    /// a homepage rarely, and both must compare as the same site.
+    private static func siteHost(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty,
+              let host = URLComponents(string: trimmed.contains("://") ? trimmed : "https://" + trimmed)?
+                .host?.lowercased(),
+              !host.isEmpty else { return nil }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
     /// The catalog's homepage often carries `http://` (measured: 101 of the

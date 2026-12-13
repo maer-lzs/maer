@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**More radio stations show their logo.** A station the catalog lists
+without a homepage now finds its logo through a related entry of the
+same station whose website carries its stream, for example the bigFM
+channels Oldschool Rap, US Rap & Hip-Hop and one entry of Niedersachsen.
+A station of the same name from another broadcaster keeps its own
+initials.
+
 ## v3.11.1 (Build 73)
 
 **Recently Played in Music shows your server again.** An album you heard

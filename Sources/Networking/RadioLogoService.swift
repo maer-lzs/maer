@@ -421,6 +421,34 @@ actor RadioLogoService {
         case failed(String)
     }
 
+    /// What the catalog search lends a station without a homepage.
+    private enum Lent {
+        case homepage(String)
+        case none
+        case failed
+    }
+
+    /// The homepage of a kin entry whose site carries the stream
+    /// (`RadioLogoLookup.siblingHomepage`), searched with the terms of the
+    /// sibling stage. Without a stream nothing is searched; a search that
+    /// does not answer says nothing about the station.
+    private func lentHomepage(name: String, stream: String?) async -> Lent {
+        guard let stream, !stream.isEmpty, let mirror = RadioBrowserClient.mirrors.first else { return .none }
+        var terms = [RadioLogoLookup.brandStem(of: name)]
+        if let family = RadioLogoLookup.familyStem(of: name), !terms.contains(family) { terms.append(family) }
+        for term in terms {
+            guard let searchURL = RadioLogoLookup.siblingSearchURL(name: term, mirror: mirror) else { continue }
+            let answer = await fetch(searchURL)
+            if case .failed = answer { return .failed }
+            if case .data(let data) = answer,
+               let lent = RadioLogoLookup.siblingHomepage(fromSearchData: data, stationName: name, stream: stream) {
+                Logger.library.notice("RADIO logo chain: homepage of a kin entry for \(name, privacy: .public)")
+                return .homepage(lent)
+            }
+        }
+        return .none
+    }
+
     /// The usable icon the root page of the station's host declares, for a
     /// page that refused or names nothing; nil when the page is the root
     /// itself, or the root gives no usable icon.
@@ -510,6 +538,16 @@ actor RadioLogoService {
         // The funnel raises the catalog's homepage to https. An http
         // request would be dropped by ATS before it leaves the device (the
         // stage was dead for half the German catalog, measured).
+        // A station without a homepage borrows the one of a kin entry whose
+        // site carries its stream, and the stages below run on it.
+        var homepage = homepage
+        if RadioLogoLookup.httpsPageURL(homepage) == nil {
+            switch await lentHomepage(name: name, stream: stream) {
+            case .homepage(let lent): homepage = lent
+            case .none: return .noHit
+            case .failed: return .failed("lent-homepage")
+            }
+        }
         guard let pageURL = RadioLogoLookup.httpsPageURL(homepage) else { return .noHit }
         let (page, status) = await fetchAnswer(pageURL)
         // The root of the same host often answers where a deep page refuses
