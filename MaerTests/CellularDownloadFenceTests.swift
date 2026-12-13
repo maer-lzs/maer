@@ -54,6 +54,8 @@ struct CellularDownloadFenceTests {
         let worded = files.filter { $0.code.contains("\"No Wi-Fi Detected\"") || $0.code.contains("\"Not on Wi-Fi\"") }
             .map(\.name).sorted()
         #expect(worded == [Self.shared], "a page words its own question: \(worded)")
+        let app = SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/MaerApp.swift")))
+        #expect(app.contains(".cellularDownloadHost()"), "the window has no host for the question, a held download is never asked")
     }
 }
 #endif
