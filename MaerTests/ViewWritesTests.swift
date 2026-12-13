@@ -39,11 +39,14 @@ struct ViewWritesTests {
         #expect(SourcePageWrite.switchToWrite(readAtOpen: false, onPage: true) == true)
     }
 
-    @Test("point 2: the gpodder and Subsonic pages ask the switch rule", .needsTheSources)
+    @Test("point 2: the gpodder, Subsonic and Jellyfin pages ask the switch rule", .needsTheSources)
     func thePagesAskTheSwitchRule() throws {
-        for path in ["Sources/Views/GPodderSettingsView.swift", "Sources/Views/SubsonicSourceView.swift"] {
+        for path in ["Sources/Views/GPodderSettingsView.swift", "Sources/Views/SubsonicSourceView.swift",
+                     "Sources/Views/JellyfinSourceView.swift"] {
             #expect(try source(path).contains("SourcePageWrite.switchToWrite("), "\(path) writes its switch back unasked")
         }
+        #expect(try !source("Sources/Views/JellyfinSourceView.swift").contains("AppStorageKeys.jellyfinEnabledValue = enabled"),
+                "the Jellyfin page writes its switch on every save")
     }
 
     @Test("point 3: disconnecting gpodder turns its switch off", .needsTheSources)
