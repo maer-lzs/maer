@@ -1388,5 +1388,26 @@ else
     fail "88 the final run stops when the witness of the release keys is red, before the Release build" "rc=$rc_keys note=$note_keys built=$built_keys $out_keys"
 fi
 
+# 89. A selected test file hands every suite of it to xcodebuild, the
+# attribute in the line of the type or in the line above, with arguments or
+# without, a final class too; a private helper type is no suite. A suite
+# whose attribute stood in its own line was dropped without a word, and a
+# fence among them never ran in a selection.
+clear_stub
+printf '@Suite struct AttrSameLineTests {}\n@Suite(.serialized) final class AttrArgsTests {}\n@MainActor @Suite struct AttrTwoTests {}\n@MainActor\nstruct AttrAboveTests {}\nprivate struct AttrHelper {}\n' > MaerTests/AttrTests.swift
+git add -A && git commit -q --no-verify -m "Suites with their attribute in the line of the type"
+bash scripts/lauf.sh auswahl --basis HEAD~1 >/dev/null 2>&1; rc_attr=$?
+start_attr="$(grep '^start' "$STUB/xcodebuild.log" 2>/dev/null | head -1)"
+git reset -q --hard HEAD~1; git notes --ref=lauf remove HEAD >/dev/null 2>&1; clear_stub
+missing_attr=""
+for suite in AttrSameLineTests AttrArgsTests AttrTwoTests AttrAboveTests; do
+    echo "$start_attr" | grep -qE -- "-only-testing:MaerTests/$suite( |$)" || missing_attr="$missing_attr $suite"
+done
+if [ $rc_attr = 0 ] && [ -z "$missing_attr" ] && ! echo "$start_attr" | grep -q "MaerTests/AttrHelper"; then
+    ok "89 every suite of a selected file runs, its attribute in the line of the type or above"
+else
+    fail "89 every suite of a selected file runs, its attribute in the line of the type or above" "rc=$rc_attr missing:$missing_attr $start_attr"
+fi
+
 echo "failures: $failures"
 [ "$failures" -eq 0 ]
