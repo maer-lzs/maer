@@ -30,10 +30,6 @@ struct CommentRecordFenceTests {
         #expect(offenders.isEmpty, "a comment records \(spelling): \(offenders)")
     }
 
-    /// The two files that read comments for records quote the spellings
-    /// they forbid, so they stand outside the reading of the tests.
-    nonisolated static let quotingFences: Set = ["CommentRecordFenceTests.swift", "ProjectFileIntegrityTests.swift"]
-
     /// The comments that quote a spelling they forbid, per file and
     /// spelling, with the number of times the comments carry it.
     nonisolated static let quotedPlaces: [String: [String: Int]] = [
@@ -41,9 +37,25 @@ struct CommentRecordFenceTests {
     ]
 
     /// Whether the comments of a test file carry the spelling other than its
-    /// quoted places allow.
+    /// quoted places allow: one more is a record, one fewer a quoted place
+    /// that is gone.
     nonisolated static func offends(_ name: String, _ text: String, spelling: String) -> Bool {
-        !quotingFences.contains(name) && records(spelling, in: text)
+        count(spelling, in: text) != quotedPlaces[name]?[spelling, default: 0] ?? 0
+    }
+
+    /// How often the comments of a source carry the spelling, read as
+    /// `records` reads them.
+    nonisolated static func count(_ spelling: String, in text: String) -> Int {
+        let comments = commentText(of: text)
+        var found = 0
+        var from = comments.startIndex
+        while from < comments.endIndex,
+              let hit = comments.range(of: spelling, options: .regularExpression, range: from..<comments.endIndex) {
+            guard !hit.isEmpty else { break }
+            found += 1
+            from = hit.upperBound
+        }
+        return found
     }
 
     @Test("no comment in the tests records a decision, an answered question or the package it came from",
@@ -73,13 +85,17 @@ struct CommentRecordFenceTests {
 
     /// Whether the comments of a source record the spelling, as the fence reads them.
     nonisolated static func records(_ spelling: String, in text: String) -> Bool {
-        let comments = text.split(separator: "\n")
+        commentText(of: text).range(of: spelling, options: .regularExpression) != nil
+    }
+
+    /// The comment lines of a source, joined and lower case.
+    nonisolated static func commentText(of text: String) -> String {
+        text.split(separator: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { $0.hasPrefix("//") }
             .map { $0.drop(while: { $0 == "/" }).trimmingCharacters(in: .whitespaces) }
             .joined(separator: " ")
             .lowercased()
-        return comments.range(of: spelling, options: .regularExpression) != nil
     }
 
     /// An invented comment per spelling that the fence must catch. A pattern
