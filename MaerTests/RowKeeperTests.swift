@@ -88,6 +88,15 @@ struct RowKeeperTests {
         #expect(days.values.reduce(0, +) == 120, "the save after a failed opening ended without opening again")
     }
 
+    /// The case above fails at the read before the rows open; an opening
+    /// that fails after a good read (the tables do not set up) is held by
+    /// the task of the first try. It is given up, so the next save asks anew.
+    @Test("a failed opening of the totals' rows is given up, not held for the run", .needsTheSources)
+    @MainActor func aFailedOpeningOfTheTotalsIsGivenUp() throws {
+        let stats = try FetchAnswerTests.squeezedSource("Sources/Models/ListeningStats.swift")
+        #expect(stats.contains("if rows == nil { rowsOpening = nil }"), "a failed opening is answered from its task for the run")
+    }
+
     /// The totals keep a chain of their own; it writes to the rows, so the
     /// app's two ends wait for it like for every row chain.
     @Test("awaitAll also waits for the statistics' own chain")
