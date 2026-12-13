@@ -86,12 +86,54 @@ struct CollectedRowFenceTests {
         #expect(try Self.code("Sources/Providers/LibriVoxImporter.swift").contains("LibriVoxTargets.of("))
     }
 
+    /// Every page of a source, and every way behind one that reads what a
+    /// person typed into a field.
+    nonisolated static let typedFieldReaders = [
+        "Sources/Views/GPodderSettingsView.swift", "Sources/Views/ABSSourceView.swift",
+        "Sources/Views/JellyfinSourceView.swift", "Sources/Views/SubsonicSourceView.swift",
+        "Sources/Views/PodcastSourceView.swift", "Sources/Views/RadioSourceView.swift",
+        "Sources/Views/MaerSyncSettingsView.swift", "Sources/Views/PodcastsView.swift",
+        "Sources/Views/Podcasts/PodcastShowView.swift", "Sources/Models/SourceReadiness.swift",
+        "Sources/Networking/MaerSyncSignIn.swift", "Sources/Networking/JellyfinClient.swift",
+    ]
+
     @Test("a source page reads a typed address or user by the one rule of the draft, line breaks aside", .needsTheSources,
-          arguments: ["Sources/Views/GPodderSettingsView.swift", "Sources/Views/JellyfinSourceView.swift",
-                      "Sources/Views/SubsonicSourceView.swift", "Sources/Views/PodcastSourceView.swift"])
+          arguments: typedFieldReaders)
     func typedFieldsByOneRule(_ path: String) throws {
         let text = try Self.raw(path)
         #expect(!text.contains(".trimmingCharacters(in: .whitespaces)"), "a field read without line breaks aside")
+    }
+
+    @Test("every page of a source stands in the list of the typed fields", .needsTheSources)
+    func everySourcePageIsFenced() throws {
+        let views = SourceTree.root.appendingPathComponent("Sources/Views")
+        let pages = try FileManager.default.contentsOfDirectory(atPath: views.path)
+            .filter { $0.hasSuffix("SourceView.swift") }.map { "Sources/Views/\($0)" }
+        #expect(!pages.isEmpty, "the fence read the pages")
+        #expect(Set(pages).subtracting(Self.typedFieldReaders).isEmpty, "a source page outside the fence")
+    }
+
+    @Test("an own radio station is kept by the one rule of the draft", .needsTheSources)
+    func ownStationByOneRule() throws {
+        let code = try Self.code("Sources/Models/RadioModels.swift")
+        let start = try #require(code.range(of: "static func manualStation("))
+        let body = String(code[start.upperBound...].prefix(500))
+        #expect(!body.contains(".trimmingCharacters(in: .whitespaces)"), "the station read without line breaks aside")
+    }
+
+    @Test("a pasted line break at the end of an own station stays out of its name and stream")
+    func ownStationWithoutLineBreak() throws {
+        let station = try #require(RadioMapping.manualStation(name: "Radio Eins\n", urlString: "https://stream.example.org/live\n"))
+        #expect(station.name == "Radio Eins")
+        #expect(station.streamURL == "https://stream.example.org/live")
+    }
+
+    @Test("a field holding only a line break is an empty field to the readiness")
+    func readinessReadsLineBreakAsEmpty() {
+        #expect(SourceReadiness.missing(active: true, sourceEnabled: true, servesAnything: true,
+                                        address: "\n", username: "hoerer") == .address)
+        #expect(SourceReadiness.missing(active: true, sourceEnabled: true, servesAnything: true,
+                                        address: "https://music.example.org", username: "\n") == .account)
     }
 
     @Test("no comment of the removed expanded downloads shelf stands over another declaration", .needsTheSources)
