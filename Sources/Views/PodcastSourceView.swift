@@ -898,6 +898,8 @@ struct PodcastSourceView: View {
     // MARK: - Logik
 
     private func runSearch(_ term: String) async {
+        // The question this search answers: its directory and its term.
+        let asked = "\(source)|\(term)"
         isSearching = true
         let directory: PodcastDirectory
         if source == .podcastIndex, AppStorageKeys.podcastIndexConfigured {
@@ -921,6 +923,12 @@ struct PodcastSourceView: View {
         }
         let answer = await FetchAnswer.of("podcast directory search", logger: .rss) {
             try await directory.search(term)
+        }
+        // An answer for an earlier term or directory is not this page's
+        // answer any more: the newer search writes its own.
+        guard AskedStill.current(asked: asked, now: "\(source)|\(SourcePageWrite.typed(searchText))") else {
+            Logger.rss.notice("PODCAST search answer dropped: the question moved on")
+            return
         }
         // A cancelled search (a newer keystroke) leaves the last answer.
         if case .cancelled = answer {} else { searchAnswer = answer }
