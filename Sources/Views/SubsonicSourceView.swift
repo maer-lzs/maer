@@ -26,8 +26,8 @@ struct SubsonicSourceView: View {
     /// Enough to build a client with. Without it the reload button would
     /// promise a round trip that cannot happen.
     private var canReachServer: Bool {
-        !serverURL.trimmingCharacters(in: .whitespaces).isEmpty
-            && !username.trimmingCharacters(in: .whitespaces).isEmpty
+        !SourcePageWrite.typed(serverURL).isEmpty
+            && !SourcePageWrite.typed(username).isEmpty
     }
     private var libraryReload: (() async -> Void)? {
         guard canReachServer else { return nil }
@@ -272,12 +272,12 @@ struct SubsonicSourceView: View {
 
     /// The key a typed address keeps its sign-in under, by the client's rule.
     private static func signInServer(_ address: String) -> String? {
-        SubsonicProvider.serverAddress(address.trimmingCharacters(in: .whitespaces)).map(SubsonicClient.serverKey(for:))
+        SubsonicProvider.serverAddress(SourcePageWrite.typed(address)).map(SubsonicClient.serverKey(for:))
     }
 
     /// Whether the key may travel to a typed address, by the client's check.
     private static func keyMayTravel(_ address: String) -> Bool {
-        SubsonicProvider.serverAddress(address.trimmingCharacters(in: .whitespaces)).map(SubsonicSignIn.keyTransportIsSafe) ?? false
+        SubsonicProvider.serverAddress(SourcePageWrite.typed(address)).map(SubsonicSignIn.keyTransportIsSafe) ?? false
     }
 
     /// Whether the server offered the key or it is chosen at this address,
@@ -367,17 +367,17 @@ struct SubsonicSourceView: View {
         // the Music tab reacts to that live and drops on the spot.
         // Same decision as the password below: clearing a source is done via
         // the toggle, not by emptying a field.
-        let trimmedURL = serverURL.trimmingCharacters(in: .whitespaces)
+        let trimmedURL = SourcePageWrite.typed(serverURL)
         // Another user is another account: its access and what the
         // stored account wrote go the way of another address.
-        let typedUser = username.trimmingCharacters(in: .whitespaces)
+        let typedUser = SourcePageWrite.typed(username)
         let newUser = typedUser.isEmpty ? AppStorageKeys.subsonicUsernameValue : typedUser
         // Asked with the stored address when the field is empty: another
         // user at the stored server is another account too. The password
         // of the stored account stays with it, also the one the field was
         // filled with.
         let address = trimmedURL.isEmpty ? AppStorageKeys.subsonicServerURLValue : trimmedURL
-        let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.subsonicServerURLValue, to: serverURL.trimmingCharacters(in: .whitespaces))
+        let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.subsonicServerURLValue, to: SourcePageWrite.typed(serverURL))
         // The same server, no longer encrypted: its key choice stays behind.
         SubsonicProvider.forgetKeyChoiceOnDrop(to: address)
         // The key goes the way of the password, by the same rule.
@@ -429,7 +429,7 @@ struct SubsonicSourceView: View {
             password = stored.password
             apiKey = stored.apiKey
             dropped = stored.dropped
-            let trimmedUser = username.trimmingCharacters(in: .whitespaces)
+            let trimmedUser = SourcePageWrite.typed(username)
             if !trimmedUser.isEmpty {
                 AppStorageKeys.subsonicUsernameValue = trimmedUser
             }

@@ -13,7 +13,7 @@ nonisolated enum SourcePageWrite {
     /// or the page closes. Nil: nothing is stored.
     static func addressToStore(field: String, committed: Bool) -> String? {
         guard committed else { return nil }
-        let trimmed = field.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = typed(field)
         return trimmed.isEmpty ? nil : trimmed
     }
 
@@ -40,11 +40,19 @@ nonisolated enum SourcePageWrite {
             && (keyField.isEmpty || keyField == storedKey)
     }
 
+    /// What a typed address or user says, spaces and line breaks aside: the
+    /// one reading of a field on a source page, for the draft and for what
+    /// is stored, so a pasted line break neither hides a draft nor lands in
+    /// the stored address.
+    static func typed(_ field: String) -> String {
+        field.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// A field holds a draft when it is filled and says other than the
     /// stored value, spaces aside.
     static func isDraft(field: String, stored: String) -> Bool {
-        let typed = field.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !typed.isEmpty && typed != stored.trimmingCharacters(in: .whitespacesAndNewlines)
+        let said = typed(field)
+        return !said.isEmpty && said != typed(stored)
     }
 
     /// The button stores and signs in while a draft stands; otherwise it

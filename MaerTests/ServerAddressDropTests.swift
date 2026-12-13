@@ -266,7 +266,7 @@ struct ServerAddressDropTests {
                                ("Sources/Views/SubsonicSourceView.swift", "subsonic"),
                                ("Sources/Views/GPodderSettingsView.swift", "gpodder")] {
             let form = try FetchAnswerTests.squeezedSource(file)
-            let asked = try #require(form.range(of: "let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.\(family)ServerURLValue, to: serverURL.trimmingCharacters(in: .whitespaces))"),
+            let asked = try #require(form.range(of: "let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.\(family)ServerURLValue, to: SourcePageWrite.typed(serverURL))"),
                                      "\(file) does not ask the rule")
             let written = try #require(form.range(of: "AppStorageKeys.\(family)ServerURLValue = trimmedURL"), "\(file) writes no address")
             #expect(asked.lowerBound < written.lowerBound, "\(file) writes the address before the rule is asked")

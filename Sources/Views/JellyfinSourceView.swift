@@ -128,7 +128,7 @@ struct JellyfinSourceView: View {
         // Asked again for each typed address, once typing rests.
         .task(id: serverURL) {
             do { try await JellyfinQuickConnect.restBeforeAsking() } catch { return }
-            let address = serverURL.trimmingCharacters(in: .whitespaces)
+            let address = SourcePageWrite.typed(serverURL)
             guard !address.isEmpty else { quickConnectOffered = false; return }
             guard let client = JellyfinProvider.quickConnectClient(address: address) else {
                 quickConnectOffered = false
@@ -221,7 +221,7 @@ struct JellyfinSourceView: View {
     private func save(committed: Bool) {
         // Asked against the stored address, before `keep` writes the new one;
         // only stored fields can drop the encryption.
-        let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.jellyfinServerURLValue, to: serverURL.trimmingCharacters(in: .whitespaces)) && committed
+        let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.jellyfinServerURLValue, to: SourcePageWrite.typed(serverURL)) && committed
         if committed {
             password = Self.keep(serverURL: serverURL, username: username, password: password)
         }
@@ -236,10 +236,10 @@ struct JellyfinSourceView: View {
     /// password that stays.
     @discardableResult
     static func keep(serverURL: String, username: String, password: String) -> String {
-        let trimmedURL = serverURL.trimmingCharacters(in: .whitespaces)
+        let trimmedURL = SourcePageWrite.typed(serverURL)
         // Another user is another account: its access and what the
         // stored account wrote go the way of another address.
-        let typedUser = username.trimmingCharacters(in: .whitespaces)
+        let typedUser = SourcePageWrite.typed(username)
         let newUser = typedUser.isEmpty ? AppStorageKeys.jellyfinUsernameValue : typedUser
         // Asked with the stored address when the field is empty: another
         // user at the stored server is another account too. The access the
@@ -268,7 +268,7 @@ struct JellyfinSourceView: View {
     /// Shows a code and waits for its approval; the page keeps the account
     /// once it is approved. A cancel says nothing.
     private func startQuickConnect() {
-        let address = serverURL.trimmingCharacters(in: .whitespaces)
+        let address = SourcePageWrite.typed(serverURL)
         // Not offered while the device id reads nowhere (the offer asks the
         // same client), so nothing is said here.
         guard let client = JellyfinProvider.quickConnectClient(address: address) else { return }

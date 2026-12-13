@@ -30,6 +30,9 @@ struct SourceDraftTests {
         #expect(SourcePageWrite.isDraft(field: "https://other.example.org", stored: "https://music.example.org"))
         #expect(!SourcePageWrite.isDraft(field: " https://music.example.org ", stored: "https://music.example.org"))
         #expect(!SourcePageWrite.isDraft(field: "", stored: "https://music.example.org"))
+        #expect(!SourcePageWrite.isDraft(field: "https://music.example.org\n", stored: "https://music.example.org"))
+        #expect(SourcePageWrite.typed(" https://music.example.org\n") == "https://music.example.org")
+        #expect(SourcePageWrite.typed("hoerer \n") == "hoerer")
     }
 
     @Test("the button says Sign In while a draft stands, Test connection otherwise")

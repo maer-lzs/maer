@@ -183,15 +183,5 @@ struct SubsonicKeyDropTests {
             #expect(SubsonicClient.negotiatedSignIn(server: "\(host)/sub") == .apiKey)
         }
     }
-
-    @Test("a typed address is stored as the draft rule reads it, without a line break")
-    func storeAddressTakesTheTypedAddress() {
-        Self.keepingTheStoredAccount {
-            let host = Self.fresh()
-            defer { Self.forget(host) }
-            _ = SubsonicSourceView.storeAddress(serverURL: " https://\(host)/sub\n", username: "", password: "")
-            #expect(AppStorageKeys.subsonicServerURLValue == "https://\(host)/sub", "the address kept its line break")
-        }
-    }
 }
 #endif

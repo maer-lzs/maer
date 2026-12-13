@@ -323,18 +323,18 @@ struct GPodderSettingsView: View {
         // field must never erase the stored value. The unconditional save on
         // disappear could nuke URL, user AND the keychain password. Clearing
         // the source is done via the toggle, not by emptying fields.
-        let trimmedURL = serverURL.trimmingCharacters(in: .whitespaces)
-        let typedUser = username.trimmingCharacters(in: .whitespaces)
+        let trimmedURL = SourcePageWrite.typed(serverURL)
+        let typedUser = SourcePageWrite.typed(username)
         let newUser = typedUser.isEmpty ? AppStorageKeys.gpodderUsernameValue : typedUser
         // Another server or user is another account: its password and the
         // state of its rounds go to no other one. Asked with the stored
         // address when the field is empty, so another user at the stored
         // server counts too.
         let address = trimmedURL.isEmpty ? AppStorageKeys.gpodderServerURLValue : trimmedURL
-        let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.gpodderServerURLValue, to: serverURL.trimmingCharacters(in: .whitespaces))
+        let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.gpodderServerURLValue, to: SourcePageWrite.typed(serverURL))
         password = GPodderSync.forgetAccessOnSwitch(to: address, user: newUser, typed: password)
         if !trimmedURL.isEmpty { AppStorageKeys.gpodderServerURLValue = trimmedURL }
-        let trimmedUser = username.trimmingCharacters(in: .whitespaces)
+        let trimmedUser = SourcePageWrite.typed(username)
         if !trimmedUser.isEmpty {
             AppStorageKeys.gpodderUsernameValue = trimmedUser
         }

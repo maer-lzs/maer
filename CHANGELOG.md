@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**A pasted server address with a line break is saved without it.** On
+the gpodder, Jellyfin and Subsonic pages the address and user name are
+saved as the page reads them, spaces and line breaks aside. Before, a
+line break at the end stayed in the saved address, and the page did not
+show it as a change.
+
 **A new Subsonic API key signs in with what you typed**, like a new
 password: the button reads Sign In, and leaving the page no longer saves
 the key unchecked.
