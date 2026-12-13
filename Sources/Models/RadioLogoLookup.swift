@@ -279,9 +279,10 @@ nonisolated enum RadioLogoLookup {
     }
 
     /// The best sibling favicon from a Radio Browser search answer: same
-    /// homepage host, kin name, most votes first. Nil when nothing qualifies.
+    /// homepage host, kin name, most votes first. Nil when nothing qualifies;
+    /// an answer that cannot be read throws, it says nothing about the station.
     static func siblingFaviconURL(fromSearchData data: Data, stationName: String,
-                                  homepage: String?) -> URL? {
+                                  homepage: String?) throws -> URL? {
         let host = PodcastIdentity.feedHost(homepage ?? "")
         guard !host.isEmpty,
               let raw = try? JSONDecoder().decode([RadioBrowserStation].self, from: data)
@@ -304,9 +305,10 @@ nonisolated enum RadioLogoLookup {
     /// itself or a parent of it at a label boundary ("stream.bigfm.de" under
     /// "bigfm.de"), most votes first. The stream is the witness the name
     /// alone is not: a house of the same name elsewhere streams from its
-    /// own host. Nil when nothing qualifies.
+    /// own host. Nil when nothing qualifies; an answer that cannot be read
+    /// throws.
     static func siblingHomepage(fromSearchData data: Data, stationName: String,
-                                stream: String?) -> String? {
+                                stream: String?) throws -> String? {
         guard let streamHost = siteHost(stream),
               let raw = try? JSONDecoder().decode([RadioBrowserStation].self, from: data)
         else { return nil }

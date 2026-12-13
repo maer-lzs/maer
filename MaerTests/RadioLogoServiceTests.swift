@@ -494,5 +494,23 @@ struct RadioLogoRefusalTests {
         #expect(elsewhere.said == "KEIN TREFFER (alle Stufen sauber durchlaufen)", "\(elsewhere.said)")
         #expect(!elsewhere.asked.contains("https://www.bigfm.test/"), "a stream elsewhere asked the site: \(elsewhere.asked)")
     }
+
+    /// A search answer that cannot be read is a failure of the chain, not a
+    /// clean no: the run books nothing and the next look tries again. Both
+    /// places that read the search say so.
+    @Test("an unreadable search answer fails the chain where the homepage is lent and where siblings are asked")
+    func anUnreadableSearchFailsTheChain() async {
+        let broken = Data("<html>busy</html>".utf8)
+        let icon = png(side: 512)
+        func audit(homepage: String?, stream: String) async -> String {
+            let site = StreamSite(search: broken, page: Data("<html></html>".utf8), icon: icon)
+            let service = RadioLogoService(wire: { await site.answer($0) }, suite: "radio-logo-broken-\(UUID().uuidString)")
+            return await service.auditChain(name: "bigFM Oldschool Rap", homepage: homepage, stream: stream)
+        }
+        let lent = await audit(homepage: nil, stream: "https://streams.bigfm.test/x")
+        #expect(lent == "FEHLSCHLAG stufe=lent-homepage", "\(lent)")
+        let siblings = await audit(homepage: "https://www.other.test/", stream: "https://streams.bigfm.test/x")
+        #expect(siblings == "FEHLSCHLAG stufe=siblings", "\(siblings)")
+    }
 }
 

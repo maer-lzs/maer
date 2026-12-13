@@ -440,10 +440,18 @@ actor RadioLogoService {
             guard let searchURL = RadioLogoLookup.siblingSearchURL(name: term, mirror: mirror) else { continue }
             let answer = await fetch(searchURL)
             if case .failed = answer { return .failed }
-            if case .data(let data) = answer,
-               let lent = RadioLogoLookup.siblingHomepage(fromSearchData: data, stationName: name, stream: stream) {
-                Logger.library.notice("RADIO logo chain: homepage of a kin entry for \(name, privacy: .public)")
-                return .homepage(lent)
+            guard case .data(let data) = answer else { continue }
+            do {
+                if let lent = try RadioLogoLookup.siblingHomepage(fromSearchData: data, stationName: name,
+                                                                  stream: stream) {
+                    Logger.library.notice("RADIO logo chain: homepage of a kin entry for \(name, privacy: .public)")
+                    return .homepage(lent)
+                }
+            } catch {
+                // An answer that cannot be read says nothing about the
+                // station: no finding, nothing booked.
+                Logger.library.notice("RADIO logo chain: unreadable search answer for \(name, privacy: .public)")
+                return .failed
             }
         }
         return .none
@@ -599,10 +607,16 @@ actor RadioLogoService {
                 else { continue }
                 let siblings = await fetch(searchURL)
                 if case .failed = siblings { return .failed("siblings") }
-                if case .data(let data) = siblings,
-                   let favicon = RadioLogoLookup.siblingFaviconURL(fromSearchData: data,
-                                                                   stationName: name,
-                                                                   homepage: homepage) {
+                guard case .data(let data) = siblings else { continue }
+                let found: URL?
+                do {
+                    found = try RadioLogoLookup.siblingFaviconURL(fromSearchData: data, stationName: name,
+                                                                  homepage: homepage)
+                } catch {
+                    Logger.library.notice("RADIO logo chain: unreadable sibling answer for \(name, privacy: .public)")
+                    return .failed("siblings")
+                }
+                if let favicon = found {
                     // Verified before it counts, with the shared booking
                     // probe: reachable is not usable, and a stranger's
                     // favicon can be an error page or a stamp.

@@ -23,13 +23,13 @@ import Foundation
     }
 
     /// The measured case, with its numbers.
-    @Test func theWeakerEntryWithAPictureRescuesTheStrongerOne() {
+    @Test func theWeakerEntryWithAPictureRescuesTheStrongerOne() throws {
         let data = wire([
             (name: "bigFM Deutschland", favicon: "", homepage: "https://www.bigfm.de/", votes: 497),
             (name: "bigFM Deutschland", favicon: "https://image.atsw.de/600x600_px.jpg",
              homepage: "https://www.bigfm.de/", votes: 88),
         ])
-        let url = RadioLogoLookup.siblingFaviconURL(fromSearchData: data,
+        let url = try RadioLogoLookup.siblingFaviconURL(fromSearchData: data,
                                                     stationName: "bigFM Deutschland",
                                                     homepage: "https://www.bigfm.de/")
         #expect(url?.absoluteString == "https://image.atsw.de/600x600_px.jpg")
@@ -39,10 +39,10 @@ import Foundation
     /// of unrelated stations. Domain alone would have handed "Deutschrap" the
     /// logo of "Laut.FM Chillharmonie". And a wrong logo is worse than a
     /// colour tile.
-    @Test func aPlatformNeighbourIsNotASibling() {
+    @Test func aPlatformNeighbourIsNotASibling() throws {
         let data = wire([(name: "Laut.FM Chillharmonie", favicon: "https://laut.fm/chill.png",
                           homepage: "https://laut.fm/", votes: 568)])
-        #expect(RadioLogoLookup.siblingFaviconURL(fromSearchData: data,
+        #expect(try RadioLogoLookup.siblingFaviconURL(fromSearchData: data,
                                                   stationName: "Deutschrap",
                                                   homepage: "https://laut.fm/") == nil)
     }
@@ -62,17 +62,17 @@ import Foundation
         #expect(!RadioLogoLookup.namesAreKin("", "Rock Antenne"))
     }
 
-    @Test func aDifferentDomainIsNeverASibling() {
+    @Test func aDifferentDomainIsNeverASibling() throws {
         let data = wire([(name: "bigFM Deutschland", favicon: "https://other.test/a.png",
                           homepage: "https://not-bigfm.test/", votes: 900)])
-        #expect(RadioLogoLookup.siblingFaviconURL(fromSearchData: data,
+        #expect(try RadioLogoLookup.siblingFaviconURL(fromSearchData: data,
                                                   stationName: "bigFM Deutschland",
                                                   homepage: "https://www.bigfm.de/") == nil)
     }
 
     /// The strongest QUALIFYING sibling wins. Votes still rank, they just no
     /// longer decide whether there is a picture at all.
-    @Test func theStrongestQualifyingSiblingWins() {
+    @Test func theStrongestQualifyingSiblingWins() throws {
         let data = wire([
             (name: "Sunshine Live - Techno", favicon: "", homepage: "https://sunshine-live.de/", votes: 900),
             (name: "Sunshine Live", favicon: "https://sunshine-live.de/small.png",
@@ -80,7 +80,7 @@ import Foundation
             (name: "Sunshine Live", favicon: "https://sunshine-live.de/big.png",
              homepage: "https://sunshine-live.de/", votes: 800),
         ])
-        let url = RadioLogoLookup.siblingFaviconURL(fromSearchData: data,
+        let url = try RadioLogoLookup.siblingFaviconURL(fromSearchData: data,
                                                     stationName: "Sunshine Live - Techno",
                                                     homepage: "https://sunshine-live.de/")
         #expect(url?.absoluteString == "https://sunshine-live.de/big.png")
@@ -149,23 +149,23 @@ import Foundation
     /// runs on the family's site; a kin entry with a homepage on that site
     /// lends it, and the chain reaches the site's own icon.
     @Test("a station without a homepage takes the homepage of a kin entry whose site carries its stream")
-    func aStreamOnTheSiteBorrowsItsHomepage() {
+    func aStreamOnTheSiteBorrowsItsHomepage() throws {
         let data = wire([(name: "bigFM Oldschool Rap & Hip-Hop", favicon: "",
                           homepage: "https://www.bigfm.de/", votes: 40)])
-        #expect(RadioLogoLookup.siblingHomepage(fromSearchData: data, stationName: "bigFM Oldschool Rap",
+        #expect(try RadioLogoLookup.siblingHomepage(fromSearchData: data, stationName: "bigFM Oldschool Rap",
                                                 stream: "https://streams.bigfm.de/bigfm-oldschool-128-mp3")
                 == "https://www.bigfm.de/")
-        #expect(RadioLogoLookup.siblingHomepage(fromSearchData: data, stationName: "bigFM Oldschool Rap",
+        #expect(try RadioLogoLookup.siblingHomepage(fromSearchData: data, stationName: "bigFM Oldschool Rap",
                                                 stream: "https://bigfm.de/live") == "https://www.bigfm.de/",
                 "a stream on the site host itself")
     }
 
     @Test("of two kin entries on the stream's site the one with more votes lends its homepage")
-    func theStrongerKinLends() {
+    func theStrongerKinLends() throws {
         let data = wire([(name: "bigFM", favicon: "", homepage: "https://bigfm.de/", votes: 10),
                          (name: "bigFM Niedersachsen", favicon: "",
                           homepage: "https://www.bigfm.de/niedersachsen", votes: 12)])
-        #expect(RadioLogoLookup.siblingHomepage(fromSearchData: data, stationName: "bigFM Niedersachsen",
+        #expect(try RadioLogoLookup.siblingHomepage(fromSearchData: data, stationName: "bigFM Niedersachsen",
                                                 stream: "https://stream.bigfm.de/niedersachsen/mp3-128/")
                 == "https://www.bigfm.de/niedersachsen")
     }
@@ -173,20 +173,35 @@ import Foundation
     /// A house of the same name elsewhere keeps its own face: the name
     /// alone lends nothing.
     @Test("no homepage is lent by a name alone: a stream elsewhere, a look-alike host, no stream, an entry without a homepage, a neighbour that is not kin")
-    func noHomepageByNameAlone() {
+    func noHomepageByNameAlone() throws {
         let kin = wire([(name: "bigFM Deutschland", favicon: "", homepage: "https://www.bigfm.de/", votes: 100)])
         for stream in ["http://82.208.143.10:8000/;", "https://sc2.flamebox.org/bigfm-hd",
                        "https://notbigfm.de/live", ""] {
-            #expect(RadioLogoLookup.siblingHomepage(fromSearchData: kin, stationName: "bigFM",
+            #expect(try RadioLogoLookup.siblingHomepage(fromSearchData: kin, stationName: "bigFM",
                                                     stream: stream) == nil, "\(stream) lent a homepage")
         }
-        #expect(RadioLogoLookup.siblingHomepage(fromSearchData: kin, stationName: "bigFM", stream: nil) == nil)
+        #expect(try RadioLogoLookup.siblingHomepage(fromSearchData: kin, stationName: "bigFM", stream: nil) == nil)
         let bare = wire([(name: "bigFM Deutschland", favicon: "", homepage: "", votes: 100)])
-        #expect(RadioLogoLookup.siblingHomepage(fromSearchData: bare, stationName: "bigFM",
+        #expect(try RadioLogoLookup.siblingHomepage(fromSearchData: bare, stationName: "bigFM",
                                                 stream: "https://stream.bigfm.de/x") == nil)
         let neighbour = wire([(name: "Laut.FM Chillharmonie", favicon: "", homepage: "https://laut.fm/", votes: 568)])
-        #expect(RadioLogoLookup.siblingHomepage(fromSearchData: neighbour, stationName: "Deutschrap",
+        #expect(try RadioLogoLookup.siblingHomepage(fromSearchData: neighbour, stationName: "Deutschrap",
                                                 stream: "https://stream.laut.fm/deutschrap") == nil)
+    }
+
+    /// An answer that is no list of stations says nothing about the station:
+    /// both rules throw instead of answering that nothing qualifies.
+    @Test("an unreadable search answer throws in both rules instead of finding nothing")
+    func anUnreadableAnswerThrows() {
+        let broken = Data("<html>busy</html>".utf8)
+        #expect(throws: (any Error).self, "the favicon of a sibling answers none") {
+            try RadioLogoLookup.siblingFaviconURL(fromSearchData: broken, stationName: "bigFM",
+                                                  homepage: "https://www.bigfm.de/")
+        }
+        #expect(throws: (any Error).self, "the lent homepage answers none") {
+            try RadioLogoLookup.siblingHomepage(fromSearchData: broken, stationName: "bigFM",
+                                                stream: "https://stream.bigfm.de/x")
+        }
     }
 
     @Test("Fence: every surface that holds the station hands its stream to the logo chain", .needsTheSources)
