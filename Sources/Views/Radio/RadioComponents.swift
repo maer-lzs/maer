@@ -44,7 +44,7 @@ struct RadioStationRow: View {
                     coverOverride: RadioArtwork(
                         stationID: station.id,
                         faviconURL: station.faviconURL.flatMap { URL(string: $0) },
-                        name: station.name, homepage: station.homepage)
+                        name: station.name, homepage: station.homepage, stream: station.streamURL)
                 )
                 .contentShape(Rectangle())
             }
@@ -146,7 +146,7 @@ struct RadioStationCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     RadioArtwork(stationID: station.id,
                                  faviconURL: station.faviconURL.flatMap { URL(string: $0) },
-                                 name: station.name, homepage: station.homepage)
+                                 name: station.name, homepage: station.homepage, stream: station.streamURL)
                         .frame(width: width, height: width)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         // The kind in a mixed row and the star stand in the one
@@ -399,7 +399,7 @@ struct RadioFeaturedCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 RadioArtwork(stationID: station.id,
                              faviconURL: station.faviconURL.flatMap { URL(string: $0) },
-                             name: station.name, homepage: station.homepage,
+                             name: station.name, homepage: station.homepage, stream: station.streamURL,
                              cardBackground: cardColor)
                     .frame(width: CardMetrics.featuredCardWidth,
                            height: CardMetrics.featuredCardWidth)
@@ -463,7 +463,7 @@ struct RadioFeaturedCard: View {
         .task(id: station.id) {
             let url = await RadioLogoService.shared.logoURL(
                 stationID: station.id, name: RadioMapping.displayName(station.name),
-                homepage: station.homepage)
+                homepage: station.homepage, stream: station.streamURL)
                 ?? station.faviconURL.flatMap { URL(string: $0) }
             await colorLoader.load(from: url)
             // The ground colour comes from the logo's bottom edge;

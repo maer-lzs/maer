@@ -299,6 +299,17 @@ nonisolated enum RadioLogoLookup {
             .first { $0.scheme?.hasPrefix("http") == true }
     }
 
+    /// The homepage a station without one borrows from the search answer: a
+    /// kin entry whose site host carries the station's stream, the host
+    /// itself or a parent of it at a label boundary ("stream.bigfm.de" under
+    /// "bigfm.de"), most votes first. The stream is the witness the name
+    /// alone is not: a house of the same name elsewhere streams from its
+    /// own host. Nil when nothing qualifies.
+    static func siblingHomepage(fromSearchData data: Data, stationName: String,
+                                stream: String?) -> String? {
+        nil
+    }
+
     /// The catalog's homepage often carries `http://` (measured: 101 of the
     /// 200 most-voted German stations). Same cure as the podcast feeds
     /// (`PodcastFeedAddress`): raise to https in the funnel, and NO fallback

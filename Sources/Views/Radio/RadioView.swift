@@ -590,7 +590,7 @@ struct RadioView: View {
     /// resolved from HERE, not from whichever tile happens to stay visible
     /// long enough.
     private func warmLogos(_ stations: [RadioStation]) {
-        let list = stations.map { (id: $0.id, name: $0.name, homepage: $0.homepage) }
+        let list = stations.map { (id: $0.id, name: $0.name, homepage: $0.homepage, stream: Optional($0.streamURL)) }
         Task { await RadioLogoService.shared.warm(list) }
     }
 

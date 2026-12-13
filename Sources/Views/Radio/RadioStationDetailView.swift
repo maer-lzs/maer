@@ -38,7 +38,7 @@ struct RadioStationDetailView: View {
             DetailHeader(title: station.name, textInset: 16) { side in
                 RadioArtwork(stationID: station.id,
                              faviconURL: station.faviconURL.flatMap { URL(string: $0) },
-                             name: station.name, homepage: station.homepage,
+                             name: station.name, homepage: station.homepage, stream: station.streamURL,
                              isHero: true)
                     .frame(maxWidth: side ?? .infinity)
                     .frame(height: side ?? 220)

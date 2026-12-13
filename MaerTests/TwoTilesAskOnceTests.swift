@@ -54,13 +54,13 @@ struct TwoTilesAskOnceTests {
         // One chain alone, to know what it asks.
         let alone = SlowHost(status: 404)
         let lone = RadioLogoService(wire: { await alone.answer($0) }, suite: "radio-once-a-\(UUID().uuidString)")
-        _ = await lone.logoURL(stationID: "once-alone", name: "Zzzunknownwave", homepage: nil)
+        _ = await lone.logoURL(stationID: "once-alone", name: "Zzzunknownwave", homepage: nil, stream: nil)
         #expect(alone.asked > 0, "the precondition: the chain reaches the host")
 
         let host = SlowHost(status: 404)
         let service = RadioLogoService(wire: { await host.answer($0) }, suite: "radio-once-b-\(UUID().uuidString)")
-        async let first = service.logoURL(stationID: "once-pair", name: "Zzzunknownwave", homepage: nil)
-        async let second = service.logoURL(stationID: "once-pair", name: "Zzzunknownwave", homepage: nil)
+        async let first = service.logoURL(stationID: "once-pair", name: "Zzzunknownwave", homepage: nil, stream: nil)
+        async let second = service.logoURL(stationID: "once-pair", name: "Zzzunknownwave", homepage: nil, stream: nil)
         _ = await (first, second)
         #expect(host.asked == alone.asked, "two tiles ran the chain twice: \(host.asked) against \(alone.asked)")
     }

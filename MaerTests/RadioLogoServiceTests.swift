@@ -301,7 +301,7 @@ struct RadioLogoRefusalTests {
             let service = RadioLogoService(wire: { await host.answer($0) }, suite: suite)
             // A one-word name the curated table does not know, and no
             // homepage: the chain asks Wikidata and then has nowhere to go.
-            _ = await service.logoURL(stationID: station, name: "Zzzunknownwave", homepage: nil)
+            _ = await service.logoURL(stationID: station, name: "Zzzunknownwave", homepage: nil, stream: nil)
             // The store lists its entries without the namespace prefix.
             let entry = Artwork.Memo.entries(prefix: "radio|", defaults: defaults)[station]
             return (entry != nil, await host.asked)
@@ -334,14 +334,14 @@ struct RadioLogoRefusalTests {
         // One tile alone: what one chain asks.
         let alone = Host(status: 404)
         let one = service(alone)
-        _ = await TileDwell.standing { await one.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil) }
+        _ = await TileDwell.standing { await one.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil, stream: nil) }
         let once = await alone.asked
         #expect(once > 0, "the precondition: the chain asks the host")
         // Two tiles of the same station, standing at the same time.
         let both = Host(status: 404)
         let shared = service(both)
-        async let first = TileDwell.standing { await shared.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil) }
-        async let second = TileDwell.standing { await shared.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil) }
+        async let first = TileDwell.standing { await shared.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil, stream: nil) }
+        async let second = TileDwell.standing { await shared.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil, stream: nil) }
         _ = await (first, second)
         let asked = await both.asked
         #expect(asked == once, "two tiles ran two chains: \(asked) questions, one chain asks \(once)")
@@ -411,7 +411,7 @@ struct RadioLogoRefusalTests {
         func audit(page: Int, root: Int, html: String) async -> (said: String, asked: [String]) {
             let site = Site(page: page, root: root, rootHTML: html, icon: icon)
             let service = RadioLogoService(wire: { await site.answer($0) }, suite: "radio-logo-root-\(UUID().uuidString)")
-            let said = await service.auditChain(name: "Zzzunknownwave Rap", homepage: homepage)
+            let said = await service.auditChain(name: "Zzzunknownwave Rap", homepage: homepage, stream: nil)
             return (said, await site.asked)
         }
         let taken = await audit(page: 403, root: 200, html: declared)
@@ -444,6 +444,55 @@ struct RadioLogoRefusalTests {
         for (status, asks) in table {
             #expect(RadioLogoLookup.asksRoot(afterPageStatus: status) == asks, "\(String(describing: status))")
         }
+    }
+
+    /// A family's site whose catalog search names a kin entry with the
+    /// site as its homepage; everything else is not there.
+    private actor StreamSite {
+        let search: Data
+        let page: Data
+        let icon: Data
+        private(set) var asked: [String] = []
+        init(search: Data, page: Data, icon: Data) {
+            self.search = search
+            self.page = page
+            self.icon = icon
+        }
+        func answer(_ request: URLRequest) -> (Data, HTTPURLResponse?) {
+            let url = request.url!
+            asked.append(url.absoluteString)
+            func reply(_ status: Int, _ body: Data = Data()) -> (Data, HTTPURLResponse?) {
+                (body, HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil))
+            }
+            if url.path == "/json/stations/search" { return reply(200, search) }
+            switch (url.host, url.path) {
+            case ("www.bigfm.test", "/"): return reply(200, page)
+            case ("file.bigfm.test", "/icon.png"): return reply(200, icon)
+            default: return reply(404)
+            }
+        }
+    }
+
+    /// A station without a homepage whose stream runs on the family's site
+    /// takes the site's icon through the kin entry; a stream elsewhere asks
+    /// no site and stays without a finding.
+    @Test("a station without a homepage reaches the site of its stream through a kin entry, a stream elsewhere does not")
+    func aStationWithoutAHomepageReachesTheSiteOfItsStream() async {
+        let declared = #"<html><head><link rel="apple-touch-icon" sizes="512x512" href="https://file.bigfm.test/icon.png"></head></html>"#
+        let search = #"[{"stationuuid":"a","name":"bigFM Oldschool Rap & Hip-Hop","url":"https://streams.bigfm.test/x","favicon":"","homepage":"https://www.bigfm.test/","votes":40}]"#
+        let icon = png(side: 512)
+        func audit(stream: String) async -> (said: String, asked: [String]) {
+            let site = StreamSite(search: Data(search.utf8), page: Data(declared.utf8), icon: icon)
+            let service = RadioLogoService(wire: { await site.answer($0) }, suite: "radio-logo-stream-\(UUID().uuidString)")
+            let said = await service.auditChain(name: "bigFM Oldschool Rap", homepage: nil, stream: stream)
+            return (said, await site.asked)
+        }
+        let lent = await audit(stream: "https://streams.bigfm.test/bigfm-oldschool-128-mp3")
+        #expect(lent.said == "TREFFER stufe=homepage datei=https://file.bigfm.test/icon.png", "\(lent.said)")
+        #expect(lent.asked.contains("https://www.bigfm.test/"), "the site of the kin entry was never asked: \(lent.asked)")
+        let elsewhere = await audit(stream: "https://sc2.flamebox.test/bigfm-hd")
+        #expect(elsewhere.said == "KEIN TREFFER (alle Stufen sauber durchlaufen)", "\(elsewhere.said)")
+        #expect(!elsewhere.asked.contains("https://www.bigfm.test/"), "a stream elsewhere asked the site: \(elsewhere.asked)")
     }
 }
 

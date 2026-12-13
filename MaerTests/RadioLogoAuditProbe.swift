@@ -71,7 +71,7 @@ import UIKit
     /// The station record behind a core name. The chain needs homepage and
     /// favicon, and the catalog is where the app itself gets them.
     private func catalogRecord(name: String) async
-        -> (homepage: String?, favicon: String?, votes: Int)? {
+        -> (homepage: String?, favicon: String?, votes: Int, stream: String?)? {
         guard let mirror = RadioBrowserClient.mirrors.first,
               let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let url = URL(string: "\(mirror)/json/stations/byname/\(encoded)?limit=20&hidebroken=true")
@@ -90,7 +90,8 @@ import UIKit
         guard let best else { return nil }
         return (homepage: best["homepage"] as? String,
                 favicon: (best["favicon"] as? String).flatMap { $0.isEmpty ? nil : $0 },
-                votes: (best["votes"] as? Int) ?? 0)
+                votes: (best["votes"] as? Int) ?? 0,
+                stream: best["url"] as? String)
     }
 
     /// Does the table's Commons thumb actually RENDER at the width the app
@@ -139,7 +140,7 @@ import UIKit
             // chain for the real logo.
             let record = await catalogRecord(name: name)
             let verdict = await RadioLogoService.shared.auditChain(
-                name: name, homepage: record?.homepage)
+                name: name, homepage: record?.homepage, stream: record?.stream)
             if verdict.hasPrefix("TREFFER") {
                 gaps.append((name, verdict))   // chain covers it — not initial
             } else if record?.favicon != nil {
@@ -178,7 +179,7 @@ import UIKit
         emit("NDR-PROBE Katalog: homepage=\(record?.homepage ?? "—") "
               + "favicon=\(record?.favicon ?? "—") votes=\(record?.votes ?? 0)")
         let verdict = await RadioLogoService.shared.auditChain(
-            name: name, homepage: record?.homepage)
+            name: name, homepage: record?.homepage, stream: record?.stream)
         emit("NDR-PROBE Kette: \(verdict)")
     }
 
@@ -195,7 +196,8 @@ import UIKit
         var counts: [String: Int] = [:]
         for (index, station) in stations.enumerated() {
             let verdict = await RadioLogoService.shared.auditChain(name: station.name,
-                                                                   homepage: station.homepage)
+                                                                   homepage: station.homepage,
+                                                                   stream: station.stream)
             let face: String
             if await chainPictureServes(verdict) {
                 face = "kette"
@@ -215,7 +217,7 @@ import UIKit
 
     /// The catalog's stations whose name carries the term, without broken ones.
     private func familyRecords(term: String) async
-        -> [(id: String, name: String, homepage: String?, favicon: String?)] {
+        -> [(id: String, name: String, homepage: String?, favicon: String?, stream: String?)] {
         guard let mirror = RadioBrowserClient.mirrors.first,
               var comps = URLComponents(string: mirror + "/json/stations/search") else { return [] }
         comps.queryItems = [URLQueryItem(name: "name", value: term),
@@ -234,7 +236,8 @@ import UIKit
             guard let id = entry["stationuuid"] as? String, let name = entry["name"] as? String
             else { return nil }
             let favicon = (entry["favicon"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            return (id: id, name: name, homepage: entry["homepage"] as? String, favicon: favicon)
+            return (id: id, name: name, homepage: entry["homepage"] as? String, favicon: favicon,
+                    stream: entry["url"] as? String)
         }
     }
 

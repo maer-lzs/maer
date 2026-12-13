@@ -284,12 +284,12 @@ actor RadioLogoService {
     /// Deliberately fire-and-forget: nothing awaits it, the polite spacing
     /// still applies, and a station already resolved returns from the cache
     /// without a request.
-    func warm(_ stations: [(id: String, name: String, homepage: String?)]) {
+    func warm(_ stations: [(id: String, name: String, homepage: String?, stream: String?)]) {
         for station in stations {
             guard cache[station.id] == nil, inFlight[station.id] == nil,
                   !givenUpThisSession.contains(station.id) else { continue }
             Task { _ = await logoURL(stationID: station.id, name: station.name,
-                                     homepage: station.homepage) }
+                                     homepage: station.homepage, stream: station.stream) }
         }
     }
 
@@ -304,9 +304,9 @@ actor RadioLogoService {
     /// The audit's window into the chain. Runs the REAL resolve
     /// (same stages, same guards) but books NOTHING: no cache, no persist,
     /// no session sets. A measurement may not change what it measures.
-    func auditChain(name: String, homepage: String?) async -> String {
+    func auditChain(name: String, homepage: String?, stream: String?) async -> String {
         let folded = RadioMapping.displayName(name)
-        switch await resolve(name: folded, homepage: homepage) {
+        switch await resolve(name: folded, homepage: homepage, stream: stream) {
         case .hit(let url, let commonsFile, let stage):
             return "TREFFER stufe=\(stage) datei=\(commonsFile ?? url.absoluteString)"
         case .noHit:
@@ -326,7 +326,7 @@ actor RadioLogoService {
     private var givenUpThisSession: Set<String> = []
     private static let failuresBeforeGivingUp = 2
 
-    func logoURL(stationID: String, name: String, homepage: String?) async -> URL? {
+    func logoURL(stationID: String, name: String, homepage: String?, stream: String?) async -> URL? {
         loadPersistedIfNeeded()
         // Measured on the device: a catalog entry named
         // "Deutschlandfunk | DLF | AAC 192k". The raw
@@ -376,7 +376,7 @@ actor RadioLogoService {
         if let running = inFlight[stationID] { return await running.value }
         let task = Task { [weak self] () -> URL? in
             guard let self else { return nil }
-            return await self.runChain(stationID: stationID, name: name, homepage: homepage)
+            return await self.runChain(stationID: stationID, name: name, homepage: homepage, stream: stream)
         }
         inFlight[stationID] = task
         let result = await task.value
@@ -385,8 +385,8 @@ actor RadioLogoService {
     }
 
     /// The chain proper. Deliberately NOT cancellable from the outside.
-    private func runChain(stationID: String, name: String, homepage: String?) async -> URL? {
-        let outcome = await resolve(name: name, homepage: homepage)
+    private func runChain(stationID: String, name: String, homepage: String?, stream: String?) async -> URL? {
+        let outcome = await resolve(name: name, homepage: homepage, stream: stream)
         switch Self.booking(outcome) {
         case .store(let url, let commonsFile):
             // A hit, or every stage ran cleanly and found nothing. Both may be booked.
@@ -438,7 +438,7 @@ actor RadioLogoService {
     /// Rule: a `.noHit` may only be returned when every stage that ran
     /// answered cleanly; the first transport failure aborts with `.failed`,
     /// so nothing gets written down on the strength of a broken network.
-    private func resolve(name: String, homepage: String?) async -> ChainOutcome {
+    private func resolve(name: String, homepage: String?, stream: String?) async -> ChainOutcome {
         // 🔴 The GENERATED data first. For the core stations the
         // answer is already known (P154 plus the Commons file search, run
         // tool-side). This spares the device the whole chain for exactly the

@@ -25,6 +25,9 @@ struct RadioArtwork: View {
     /// REGISTERED with the provider. The display should not inherit a
     /// precondition that something else has to create first.
     var homepage: String? = nil
+    /// The station's stream address, beside the homepage: a station without
+    /// a homepage is placed among its siblings by the host it streams from.
+    var stream: String? = nil
     /// Hero = the big player cover; otherwise a row/tile thumbnail.
     var isHero = false
     /// Card context. The tile frame (inset + material) stays
@@ -98,7 +101,7 @@ struct RadioArtwork: View {
             badgeFavicon = small
         }
         let preferred = await RadioArtwork.chainImage(stationID: stationID,
-                                                       name: name, homepage: homepage)
+                                                       name: name, homepage: homepage, stream: stream)
         if let preferred {
             gatedFavicon = .some(preferred)
             badgeFavicon = nil   // the full image replaces the badge
@@ -202,9 +205,10 @@ struct RadioArtwork: View {
     /// genuinely have no station object (player, drive mode). And there the
     /// station is registered by definition, because it is playing.
     static func chainImage(stationID: String, name: String = "",
-                           homepage: String? = nil) async -> UIImage? {
+                           homepage: String? = nil, stream: String? = nil) async -> UIImage? {
         var stationName = name
         var stationHomepage = homepage
+        var stationStream = stream
         if stationName.isEmpty {
             guard let station = RadioProvider.shared.station(forId: stationID) else {
                 // Kept as diagnosis: a line here means a tile gave up before it
@@ -215,10 +219,11 @@ struct RadioArtwork: View {
             }
             stationName = station.name
             stationHomepage = station.homepage
+            stationStream = station.streamURL
         }
         guard let logoURL = await RadioLogoService.shared.logoURL(
                   stationID: stationID, name: RadioMapping.displayName(stationName),
-                  homepage: stationHomepage) else { return nil }
+                  homepage: stationHomepage, stream: stationStream) else { return nil }
         guard let loaded = await Artwork.loaded(for: logoURL) else {
             // A stored positive whose picture no longer serves (dead
             // frontend-version paths). The display re-opens the decision.

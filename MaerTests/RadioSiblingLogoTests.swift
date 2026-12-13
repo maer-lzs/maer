@@ -144,4 +144,65 @@ import Foundation
         #expect(RadioLogoLookup.httpsPageURL("   ") == nil)
         #expect(RadioLogoLookup.httpsPageURL("ftp://sender.example") == nil)
     }
+
+    /// The catalog carries family members without a homepage whose stream
+    /// runs on the family's site; a kin entry with a homepage on that site
+    /// lends it, and the chain reaches the site's own icon.
+    @Test("a station without a homepage takes the homepage of a kin entry whose site carries its stream")
+    func aStreamOnTheSiteBorrowsItsHomepage() {
+        let data = wire([(name: "bigFM Oldschool Rap & Hip-Hop", favicon: "",
+                          homepage: "https://www.bigfm.de/", votes: 40)])
+        #expect(RadioLogoLookup.siblingHomepage(fromSearchData: data, stationName: "bigFM Oldschool Rap",
+                                                stream: "https://streams.bigfm.de/bigfm-oldschool-128-mp3")
+                == "https://www.bigfm.de/")
+        #expect(RadioLogoLookup.siblingHomepage(fromSearchData: data, stationName: "bigFM Oldschool Rap",
+                                                stream: "https://bigfm.de/live") == "https://www.bigfm.de/",
+                "a stream on the site host itself")
+    }
+
+    @Test("of two kin entries on the stream's site the one with more votes lends its homepage")
+    func theStrongerKinLends() {
+        let data = wire([(name: "bigFM", favicon: "", homepage: "https://bigfm.de/", votes: 10),
+                         (name: "bigFM Niedersachsen", favicon: "",
+                          homepage: "https://www.bigfm.de/niedersachsen", votes: 12)])
+        #expect(RadioLogoLookup.siblingHomepage(fromSearchData: data, stationName: "bigFM Niedersachsen",
+                                                stream: "https://stream.bigfm.de/niedersachsen/mp3-128/")
+                == "https://www.bigfm.de/niedersachsen")
+    }
+
+    /// A house of the same name elsewhere keeps its own face: the name
+    /// alone lends nothing.
+    @Test("no homepage is lent by a name alone: a stream elsewhere, a look-alike host, no stream, an entry without a homepage, a neighbour that is not kin")
+    func noHomepageByNameAlone() {
+        let kin = wire([(name: "bigFM Deutschland", favicon: "", homepage: "https://www.bigfm.de/", votes: 100)])
+        for stream in ["http://82.208.143.10:8000/;", "https://sc2.flamebox.org/bigfm-hd",
+                       "https://notbigfm.de/live", ""] {
+            #expect(RadioLogoLookup.siblingHomepage(fromSearchData: kin, stationName: "bigFM",
+                                                    stream: stream) == nil, "\(stream) lent a homepage")
+        }
+        #expect(RadioLogoLookup.siblingHomepage(fromSearchData: kin, stationName: "bigFM", stream: nil) == nil)
+        let bare = wire([(name: "bigFM Deutschland", favicon: "", homepage: "", votes: 100)])
+        #expect(RadioLogoLookup.siblingHomepage(fromSearchData: bare, stationName: "bigFM",
+                                                stream: "https://stream.bigfm.de/x") == nil)
+        let neighbour = wire([(name: "Laut.FM Chillharmonie", favicon: "", homepage: "https://laut.fm/", votes: 568)])
+        #expect(RadioLogoLookup.siblingHomepage(fromSearchData: neighbour, stationName: "Deutschrap",
+                                                stream: "https://stream.laut.fm/deutschrap") == nil)
+    }
+
+    @Test("Fence: every surface that holds the station hands its stream to the logo chain", .needsTheSources)
+    @MainActor func everySurfaceHandsTheStream() throws {
+        let components = try FetchAnswerTests.squeezedSource("Sources/Views/Radio/RadioComponents.swift")
+        #expect(components.components(separatedBy: "homepage: station.homepage, stream: station.streamURL").count - 1 == 4,
+                "a surface of the components gives the chain no stream")
+        #expect(!components.contains("homepage: station.homepage)"), "a surface gives the chain no stream")
+        let detail = try FetchAnswerTests.squeezedSource("Sources/Views/Radio/RadioStationDetailView.swift")
+        #expect(detail.contains("homepage: station.homepage, stream: station.streamURL"))
+        for file in ["Sources/Views/Radio/RadioView.swift", "Sources/Views/Radio/RadioGenreView.swift"] {
+            let text = try FetchAnswerTests.squeezedSource(file)
+            #expect(text.contains("homepage: $0.homepage, stream: Optional($0.streamURL))"), "\(file) warms without the stream")
+        }
+        let artwork = try FetchAnswerTests.squeezedSource("Sources/Views/Radio/RadioArtwork.swift")
+        #expect(artwork.contains("stationStream = station.streamURL"), "the fallback of the player reads no stream")
+        #expect(artwork.contains("name: name, homepage: homepage, stream: stream)"), "the tile gives the chain no stream")
+    }
 }
