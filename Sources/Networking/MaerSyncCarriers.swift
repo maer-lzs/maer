@@ -69,6 +69,11 @@ final class MaerSyncSession {
     /// Nil keeps the state under the plain keys (no access, or a session
     /// built without an identity).
     private(set) var identity: MaerSyncIdentity?
+    /// The account a carrier is made for (`carries(_:family:way:)`). Moves
+    /// with a switch of account and with a sign-out, not with a carry of
+    /// the same account from its address to its pin: a carrier the runner
+    /// keeps over a carry still writes. Nil without an account.
+    private(set) var carrierAccount: String?
     /// Kinds not read yet under the current identity; nothing of them is
     /// written until they are.
     private var unreadKinds: Set<String> = []
@@ -417,6 +422,7 @@ final class MaerSyncSession {
         self.accessUnknown = unknown && (readAccess == nil || current == nil)
         self.access = self.accessUnknown ? nil : readAccess
         self.identity = current
+        self.carrierAccount = current?.scope
         if let current { Self.adoptPlainKeys(into: current, defaults: defaults, rows: rows, documents: documentRows) }
         // A cold start with the pin readable: a state left under the address
         // (a device from before pins, or one ended between its first contact
@@ -660,6 +666,7 @@ final class MaerSyncSession {
         let from = identity?.scope ?? "none"
         identityGeneration += 1
         identity = next
+        carrierAccount = next?.scope
         // The old line is closed below; its failures were A's, not B's.
         lineHistory = LineHistory()
         loadIdentityState()
@@ -774,6 +781,17 @@ final class MaerSyncSession {
         }
         identity = next
         loadIdentityState()
+    }
+
+    /// Whether a carrier made for `account` may read or write now: only for
+    /// the account it was made under. After a sign-out or a switch, what a
+    /// carrier of the old account still writes is dropped (the plain keys
+    /// would carry it into the next account) and it reads nothing of the
+    /// new one; each time says so with its family.
+    func carries(_ account: String?, family: String, way: String) -> Bool {
+        guard account != carrierAccount else { return true }
+        Logger.library.notice("MAERSYNC \(family, privacy: .public) \(way, privacy: .public) dropped: other account")
+        return false
     }
 
     /// A short name for the log line that says which carrier runs.
@@ -1748,9 +1766,12 @@ final class MaerSyncSession {
 @MainActor
 final class MaerSyncStandCarrier: StandCarrier {
     private let session: MaerSyncSession
+    /// The account this carrier was made under; it writes and reads only for it.
+    private let account: String?
 
     init(session: MaerSyncSession) {
         self.session = session
+        self.account = session.carrierAccount
     }
 
     var name: String { session.name }
@@ -1765,10 +1786,14 @@ final class MaerSyncStandCarrier: StandCarrier {
     /// playback would be a document a second. Chosen, not measured.
     var sendCadenceSeconds: Double { 60 }
 
-    func stands() -> [String: [Double]] { session.stands }
+    func stands() -> [String: [Double]] {
+        guard session.carries(account, family: "stands", way: "read") else { return [:] }
+        return session.stands
+    }
 
     func write(upserts: [String: [Double]], removing: Set<String>, by caller: String) {
         guard !upserts.isEmpty || !removing.isEmpty else { return }
+        guard session.carries(account, family: "stands", way: "write") else { return }
         session.enqueue(upserts: upserts, removing: removing, by: caller)
     }
 
@@ -1796,9 +1821,12 @@ final class MaerSyncStandCarrier: StandCarrier {
 @MainActor
 final class MaerSyncClaimCarrier: ClaimCarrier {
     private let session: MaerSyncSession
+    /// The account this carrier was made under; it writes and reads only for it.
+    private let account: String?
 
     init(session: MaerSyncSession) {
         self.session = session
+        self.account = session.carrierAccount
     }
 
     var name: String { session.name }
@@ -1809,12 +1837,17 @@ final class MaerSyncClaimCarrier: ClaimCarrier {
     var signpostCarrier: PerfSignpost.Carrier { .maerSync }
 
     func write(_ claim: PlaybackClaim) {
+        guard session.carries(account, family: "claim", way: "write") else { return }
         session.writeClaim(claim, by: "claim")
     }
 
-    func claims() -> [PlaybackClaim] { Array(session.claims.values) }
+    func claims() -> [PlaybackClaim] {
+        guard session.carries(account, family: "claim", way: "read") else { return [] }
+        return Array(session.claims.values)
+    }
 
     func remove(deviceId: String) {
+        guard session.carries(account, family: "claim", way: "write") else { return }
         session.forgetClaim(deviceId: deviceId)
     }
 
@@ -1837,9 +1870,12 @@ final class MaerSyncClaimCarrier: ClaimCarrier {
 @MainActor
 final class MaerSyncStatsCarrier: StatsCarrier {
     private let session: MaerSyncSession
+    /// The account this carrier was made under; it writes and reads only for it.
+    private let account: String?
 
     init(session: MaerSyncSession) {
         self.session = session
+        self.account = session.carrierAccount
     }
 
     var name: String { session.name }
@@ -1847,6 +1883,7 @@ final class MaerSyncStatsCarrier: StatsCarrier {
     var hasDeliveredFirst: Bool { session.statsListed }
 
     func publish(_ pot: ListeningStatsData, deviceId: String, by caller: String) {
+        guard session.carries(account, family: "stats", way: "write") else { return }
         do {
             session.writeStats(try MaerSyncStatsWire.encode(pot), deviceId: deviceId, by: caller)
         } catch {
@@ -1855,7 +1892,8 @@ final class MaerSyncStatsCarrier: StatsCarrier {
     }
 
     func pots() -> [String: ListeningStatsData] {
-        session.statsBodies.compactMapValues(MaerSyncStatsWire.decode)
+        guard session.carries(account, family: "stats", way: "read") else { return [:] }
+        return session.statsBodies.compactMapValues(MaerSyncStatsWire.decode)
     }
 
     func start(onChange: @escaping @MainActor () -> Void) {
@@ -1885,14 +1923,18 @@ final class MaerSyncStatsCarrier: StatsCarrier {
 @MainActor
 final class MaerSyncPlaylistCarrier: PlaylistCarrier {
     private let session: MaerSyncSession
+    /// The account this carrier was made under; it writes and reads only for it.
+    private let account: String?
 
     init(session: MaerSyncSession) {
         self.session = session
+        self.account = session.carrierAccount
     }
 
     var name: String { session.name }
 
     func held() -> MaerPlaylistMerge.Snapshot {
+        guard session.carries(account, family: "playlists", way: "read") else { return MaerPlaylistMerge.Snapshot() }
         guard let body = session.playlistsBody else { return MaerPlaylistMerge.Snapshot() }
         // Unreadable reads as nothing HERE, but the runner's write of the
         // local state then meets the service's format gate (an older format
@@ -1901,6 +1943,7 @@ final class MaerSyncPlaylistCarrier: PlaylistCarrier {
     }
 
     func store(_ snapshot: MaerPlaylistMerge.Snapshot) {
+        guard session.carries(account, family: "playlists", way: "write") else { return }
         do {
             session.writePlaylists(try MaerSyncPlaylistWire.encode(snapshot), by: "reconcile")
         } catch {
@@ -1972,14 +2015,18 @@ nonisolated enum MaerSyncPlaylistWire {
 @MainActor
 final class MaerSyncChoiceCarrier: ChoiceCarrier {
     private let session: MaerSyncSession
+    /// The account this carrier was made under; it writes and reads only for it.
+    private let account: String?
 
     init(session: MaerSyncSession) {
         self.session = session
+        self.account = session.carrierAccount
     }
 
     var name: String { session.name }
 
     func loadBlob() -> [String: Any] {
+        guard session.carries(account, family: "choices", way: "read") else { return [:] }
         guard let body = session.choicesBody else { return [:] }
         // Unreadable reads as nothing HERE, but the runner's write of the
         // local state then meets the service's format gate (an older format
@@ -1988,6 +2035,7 @@ final class MaerSyncChoiceCarrier: ChoiceCarrier {
     }
 
     func storeBlob(_ blob: [String: Any]) {
+        guard session.carries(account, family: "choices", way: "write") else { return }
         do {
             session.writeChoices(try MaerSyncChoiceWire.encode(blob), by: "reconcile")
         } catch {
