@@ -5,6 +5,7 @@
 
 import SwiftUI
 import Combine
+import OSLog
 
 /// THE show page. One surface for both states, because the difference between
 /// a subscribed and a merely browsed show is the STATE, not the surface.
@@ -585,7 +586,13 @@ struct PodcastShowView: View {
         .confirmationDialog("Delete on server?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
             Button("Delete on server", role: .destructive) {
                 Task {
-                    if let id = liveShow?.id, let error = await absPodcast.deleteShowOnServer(showId: id) {
+                    // A show gone from the page before the confirm was not
+                    // deleted: the page stays.
+                    guard let id = liveShow?.id else {
+                        Logger.rss.notice("SHOW delete skipped: the show left the page before the confirm")
+                        return
+                    }
+                    if let error = await absPodcast.deleteShowOnServer(showId: id) {
                         deleteError = ErrorSentence.of(error)
                         return
                     }
