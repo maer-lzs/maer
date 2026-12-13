@@ -16,6 +16,9 @@ struct MusicView: View {
     @Environment(\.itemRouter) private var router
     @Environment(\.pushMusicRoute) private var pushRoute
     @ObservedObject private var maerPlaylists = MaerPlaylists.shared
+    /// What Start resolves late (`SharedRows.musicHeard` reads it): the row
+    /// draws again when a heard playlist lands, as Start does.
+    @ObservedObject private var lateMusic = LateMusicValues.shared
     @ObservedObject var playerCoordinator: PlayerCoordinator
     /// Only the visible tab reports scroll to the shared BottomBarState; hidden-
     /// but-mounted tabs must stay silent (see reportsBottomBarScroll(active:)).
