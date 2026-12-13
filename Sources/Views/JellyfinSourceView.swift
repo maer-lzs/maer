@@ -15,6 +15,8 @@ struct JellyfinSourceView: View {
     @State private var username = AppStorageKeys.jellyfinUsernameValue
     @State private var password = Self.secret.field
     @State private var enabled = AppStorageKeys.jellyfinEnabledValue
+    /// The switch as the page found it; only a move on the page is written.
+    @State private var enabledAtOpen = AppStorageKeys.jellyfinEnabledValue
 
     @State private var isTesting = false
     @State private var statusMessage: String?
@@ -225,7 +227,12 @@ struct JellyfinSourceView: View {
         if committed {
             password = Self.keep(serverURL: serverURL, username: username, password: password)
         }
-        AppStorageKeys.jellyfinEnabledValue = enabled
+        // Only a switch the person moved on this page is written: one that
+        // came from the other device meanwhile stays.
+        if let write = SourcePageWrite.switchToWrite(readAtOpen: enabledAtOpen, onPage: enabled) {
+            AppStorageKeys.jellyfinEnabledValue = write
+            enabledAtOpen = write
+        }
         JellyfinProvider.shared.reloadConfig()
         if dropped { setStatus(ErrorSentence.encryptionDropped, isError: true) }
     }
