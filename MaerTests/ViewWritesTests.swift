@@ -171,5 +171,14 @@ struct ViewWritesTests {
         #expect(try source("Sources/Views/Radio/RadioGenreView.swift").contains("AskedStill.current("),
                 "a genre list for an earlier key is applied")
     }
+
+    /// A search of the podcast sources answers only the question still
+    /// standing: a late answer for an earlier term or directory is dropped.
+    @Test("the podcast search applies an answer only for the term and directory still asked", .needsTheSources)
+    func thePodcastSearchAnswersTheStandingQuestion() throws {
+        #expect(try source("Sources/Views/PodcastSourceView.swift")
+                    .contains("AskedStill.current(asked: asked, now: \"\\(source)|\\(SourcePageWrite.typed(searchText))\")"),
+                "a late answer for an earlier term overwrites the newer one")
+    }
 }
 #endif
