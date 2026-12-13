@@ -788,6 +788,7 @@ struct MusicDownloadMenuItems: View {
     @ObservedObject private var downloadStock = DownloadManager.stock
     @Environment(\.isOnline) private var isOnline
     @Environment(\.itemRouter) private var router
+    @Environment(\.holdDownload) private var holdDownload
 
     var body: some View {
         if downloads.isDeletableDownload(itemId: itemId) {
@@ -798,7 +799,12 @@ struct MusicDownloadMenuItems: View {
                   MediaDownloadOffer.isPossible(router.provider(itemId).capabilities,
                                                 mayKeep: router.provider(itemId).mayKeep(itemId: itemId)) {
             Button {
-                Task { await downloads.startDownload(itemId: itemId, kind: .music) }
+                let id = itemId
+                Task {
+                    await CellularDownload.start(hold: holdDownload) {
+                        await DownloadManager.shared.startDownload(itemId: id, kind: .music)
+                    }
+                }
             } label: { Label("Download", systemImage: "arrow.down.circle") }
         }
     }

@@ -341,6 +341,9 @@ struct MaerApp: App {
                 // every presented leaf carry the ONE building block, because
                 // a presentation host does not inherit the preference.
                 .followsAppearanceChoice()
+                // The one host of the question before a download by hand
+                // uses cellular data; pages and menus hand it their start.
+                .cellularDownloadHost()
                 // On moving to the background, schedule the next podcast refresh.
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
                     Self.settleRows()

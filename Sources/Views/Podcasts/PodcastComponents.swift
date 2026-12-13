@@ -350,6 +350,7 @@ struct PodcastEpisodeRow: View {
     /// a disabled one.
     var showsDownload: Bool = true
     @Environment(\.pushPodcastRoute) private var pushRoute
+    @Environment(\.holdDownload) private var holdDownload
     @Environment(\.isOnline) private var isOnline
 
     /// What the subscriptions say of the episode, answered by the list that
@@ -433,7 +434,12 @@ struct PodcastEpisodeRow: View {
             } else if MediaDownloadOffer.isPossible(router.provider(item.id).capabilities,
                                                     mayKeep: router.provider(item.id).mayKeep(itemId: item.id)) {
                 Button {
-                    Task { await DownloadManager.shared.startDownload(itemId: item.id, kind: .podcasts) }
+                    let id = item.id
+                    Task {
+                        await CellularDownload.start(hold: holdDownload) {
+                            await DownloadManager.shared.startDownload(itemId: id, kind: .podcasts)
+                        }
+                    }
                 } label: {
                     Label("Download", systemImage: "arrow.down.circle")
                 }

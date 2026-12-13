@@ -105,9 +105,7 @@ extension View {
                       MediaDownloadOffer.isPossible(router.provider(item.id).capabilities,
                                                     mayKeep: router.provider(item.id).mayKeep(itemId: item.id)) {
                 // Offline a download can't start. Hide the entry.
-                Button {
-                    Task { await DownloadManager.shared.startDownload(itemId: item.id, kind: .podcasts) }
-                } label: { Label("Download", systemImage: "arrow.down.circle") }
+                EpisodeDownloadMenuButton(itemId: item.id)
             }
             }
         }
@@ -117,6 +115,25 @@ extension View {
     /// folder, the premium marking, unsubscribe.
     func podcastShowMenu(_ show: PodcastShow) -> some View {
         modifier(PodcastShowMenu(show: show))
+    }
+}
+
+/// The download entry of the episode menu: a view of its own, because the
+/// menu is built in an extension, which has no environment to take the
+/// host of the cellular question from.
+private struct EpisodeDownloadMenuButton: View {
+    let itemId: String
+    @Environment(\.holdDownload) private var holdDownload
+
+    var body: some View {
+        Button {
+            let id = itemId
+            Task {
+                await CellularDownload.start(hold: holdDownload) {
+                    await DownloadManager.shared.startDownload(itemId: id, kind: .podcasts)
+                }
+            }
+        } label: { Label("Download", systemImage: "arrow.down.circle") }
     }
 }
 

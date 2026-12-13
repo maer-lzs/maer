@@ -78,7 +78,7 @@ struct BookDetailScreen: View {
     /// The detail could not be fetched: the page says so and offers the
     /// retry, instead of an empty description and a silent download button.
     @State private var detailFailed = false
-    @State private var showWiFiWarning = false
+    @Environment(\.holdDownload) private var holdDownload
     @State private var isFinishedOverride: Bool?
     @State private var errorMessage: String?
     @StateObject private var colorLoader = CoverColorLoader()
@@ -560,14 +560,6 @@ struct BookDetailScreen: View {
         .sharedLink(SharedLink.content(bookId: entry.id, title: shownItem.title, author: shownItem.author,
                                        audioURL: nil),
                     cover: router.coverURL(entry.id), to: $shareOffer)
-        .alert("No Wi-Fi Detected", isPresented: $showWiFiWarning) {
-            Button("Download Anyway") {
-                Task { await reallyStartDownload() }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("You're not on Wi-Fi. This download may use cellular data.")
-        }
         .task { await loadDetail() }
         .task(id: entry.id) {
             await colorLoader.load(from: router.coverURL(entry.id))
@@ -815,27 +807,20 @@ struct BookDetailScreen: View {
             EmptyView()
         } else {
             BookDownloadCapsule(itemId: entry.id, canStart: detail != nil && isOnline, compact: compact) {
-                await startDownloadWithWiFiCheck()
+                await startDownload()
             }
         }
     }
 
-    private func startDownloadWithWiFiCheck() async {
-        // The warning can be turned off in the settings (default ON).
-        let warn = AppStorageKeys.warnCellularDownloadValue
-        if warn, !(await NetworkStatus.isOnWiFi()) {
-            showWiFiWarning = true
-        } else {
-            await reallyStartDownload()
-        }
-    }
-
-    private func reallyStartDownload() async {
+    private func startDownload() async {
         guard let detail else { return }
         // The provider that PRODUCED this detail, not the one that happens to
         // play. `detailProvider` already routes a catalog title by its id for
         // exactly that reason; the download used to ignore it.
-        await downloadManager.downloadByHand(item: detail, provider: detailProvider, kind: .audiobooks)
+        let provider = detailProvider
+        await CellularDownload.start(hold: holdDownload) {
+            _ = await downloadManager.downloadByHand(item: detail, provider: provider, kind: .audiobooks)
+        }
     }
 
     private var playButtonLabel: String {

@@ -548,6 +548,7 @@ private struct AlbumHeadStates: View {
 /// whenever they are built, and a progress publish re-runs these entries
 /// instead of the whole list.
 private struct AlbumDownloadMenuItems: View {
+    @Environment(\.holdDownload) private var holdDownload
     private let downloadManager = albumDownloads
     @ObservedObject private var downloadStock = DownloadManager.stock
     @ObservedObject private var downloadProgress: ItemDownloadProgress
@@ -577,7 +578,12 @@ private struct AlbumDownloadMenuItems: View {
         } else if let detail, let provider, isOnline,
                   MediaDownloadOffer.isPossible(provider.capabilities, mayKeep: provider.mayKeep(itemId: detail.id)) {
             Button {
-                Task { await downloadManager.downloadByHand(item: detail, provider: provider, kind: .music) }
+                let manager = downloadManager
+                Task {
+                    await CellularDownload.start(hold: holdDownload) {
+                        _ = await manager.downloadByHand(item: detail, provider: provider, kind: .music)
+                    }
+                }
             } label: { Label("Download Album", systemImage: "arrow.down.circle") }
         }
     }

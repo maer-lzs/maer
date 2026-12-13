@@ -9,6 +9,11 @@ channels Oldschool Rap, US Rap & Hip-Hop and one entry of Niedersachsen.
 A station of the same name from another broadcaster keeps its own
 initials.
 
+**Every download asks before it uses cellular data.** With Warn When
+Not on Wi-Fi on, saving a book for offline from its menu, downloading an
+album, a song or an episode, and taking a LibriVox title to your server
+all ask first, as the book page did, with the same question.
+
 **A failed next page says so.** In Music, when the next page of songs,
 of a genre or of the Jamendo shelf does not load, a line under what is
 already there says that no more could be loaded, instead of the list

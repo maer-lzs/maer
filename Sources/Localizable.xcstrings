@@ -6494,34 +6494,6 @@
         }
       }
     },
-    "Audiobooks are large (often several hundred MB). Continue on cellular data?" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hörbücher sind groß (oft mehrere hundert MB). Über Mobilfunk fortfahren?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Los audiolibros ocupan mucho (a menudo varios cientos de MB). ¿Continuar con datos móviles?"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les livres audio sont volumineux (souvent plusieurs centaines de Mo). Continuer avec les données cellulaires ?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Gli audiolibri sono grandi (spesso diverse centinaia di MB). Vuoi continuare con i dati cellulare?"
-          }
-        }
-      }
-    },
     "Audiobooks, old-time radio, netlabels and 78s then load nothing new; anything you started stays and keeps playing." : {
       "localizations" : {
         "de" : {
@@ -9137,34 +9109,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Continua ad ascoltare"
-          }
-        }
-      }
-    },
-    "Continue on Cellular" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Über Mobilfunk fortfahren"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Continuar con datos móviles"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Continuer en cellulaire"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Continua con la rete cellulare"
           }
         }
       }
@@ -23024,34 +22968,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Non ancora su questo dispositivo: %@"
-          }
-        }
-      }
-    },
-    "Not on Wi-Fi" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kein WLAN"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Sin Wi-Fi"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pas en Wi-Fi"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Nessuna rete Wi-Fi"
           }
         }
       }

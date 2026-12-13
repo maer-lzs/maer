@@ -109,7 +109,7 @@ struct LibriVoxTakeoverSection: View {
     /// instead of hiding the offer to the server as if there were none.
     @State private var librariesFailed = false
     @State private var showLibraryPicker = false
-    @State private var showWiFiWarning = false
+    @Environment(\.holdDownload) private var holdDownload
     @State private var localSubscribed = false
     /// Why the local-only feed was not subscribed, said beside the menu.
     @State private var localRefusal: String?
@@ -145,14 +145,6 @@ struct LibriVoxTakeoverSection: View {
                 ForEach(absLibraries) { library in
                     Button(library.name) { begin(library: library) }
                 }
-            }
-            .alert("Not on Wi-Fi", isPresented: $showWiFiWarning) {
-                Button("Continue on Cellular", role: .destructive) {
-                    Task { await pickLibraryAndStart() }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Audiobooks are large (often several hundred MB). Continue on cellular data?")
             }
     }
 
@@ -227,13 +219,9 @@ struct LibriVoxTakeoverSection: View {
     }
 
     private func startServerImport() {
-        // Wi-Fi gate (books run 100-500 MB). The existing cellular warning
-        // mechanism; explicit confirmation continues on cellular.
-        let warn = AppStorageKeys.warnCellularDownloadValue
+        // Books run 100-500 MB: asked like every download by hand.
         Task {
-            if warn, !(await NetworkStatus.isOnWiFi()) {
-                showWiFiWarning = true
-            } else {
+            await CellularDownload.start(hold: holdDownload) {
                 await pickLibraryAndStart()
             }
         }

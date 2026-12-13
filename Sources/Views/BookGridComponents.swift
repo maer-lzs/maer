@@ -628,6 +628,7 @@ struct BookDownloadMenuItems: View {
     let itemId: String
     @Environment(\.isOnline) private var isOnline
     @Environment(\.itemRouter) private var router
+    @Environment(\.holdDownload) private var holdDownload
     private let downloadManager = DownloadManager.shared
     @ObservedObject private var downloadStock = DownloadManager.stock
     @ObservedObject private var downloadProgress: ItemDownloadProgress
@@ -680,8 +681,14 @@ struct BookDownloadMenuItems: View {
                 if isOnline, MediaDownloadOffer.isPossible(router.provider(itemId).capabilities,
                                                            mayKeep: router.provider(itemId).mayKeep(itemId: itemId)) {
                     Button {
-                        // The quick variant, without a Wi-Fi prompt.
-                        Task { await downloadManager.startDownload(itemId: itemId, kind: .audiobooks) }
+                        // Asked like every download by hand; the host keeps
+                        // the question after the menu closed.
+                        let id = itemId
+                        Task {
+                            await CellularDownload.start(hold: holdDownload) {
+                                await DownloadManager.shared.startDownload(itemId: id, kind: .audiobooks)
+                            }
+                        }
                     } label: {
                         Label("Save for Offline", systemImage: "arrow.down.circle")
                     }
