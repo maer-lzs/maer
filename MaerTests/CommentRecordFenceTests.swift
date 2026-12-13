@@ -34,13 +34,41 @@ struct CommentRecordFenceTests {
     /// they forbid, so they stand outside the reading of the tests.
     nonisolated static let quotingFences: Set = ["CommentRecordFenceTests.swift", "ProjectFileIntegrityTests.swift"]
 
+    /// The comments that quote a spelling they forbid, per file and
+    /// spelling, with the number of times the comments carry it.
+    nonisolated static let quotedPlaces: [String: [String: Int]] = [
+        "ProjectFileIntegrityTests.swift": [#"\(decided\)"#: 1, #"x²·"#: 1],
+    ]
+
+    /// Whether the comments of a test file carry the spelling other than its
+    /// quoted places allow.
+    nonisolated static func offends(_ name: String, _ text: String, spelling: String) -> Bool {
+        !quotingFences.contains(name) && records(spelling, in: text)
+    }
+
     @Test("no comment in the tests records a decision, an answered question or the package it came from",
           .needsTheTests, arguments: recordSpellings)
     func noTestCommentRecordsADecision(spelling: String) throws {
         let files = ProjectFileIntegrityTests.sourceTexts(in: ["MaerTests", "MaerUITests"])
         try #require(files.count > 100, "the fence read no test file")
-        let offenders = files.filter { !Self.quotingFences.contains($0.name) && Self.records(spelling, in: $0.text) }.map(\.name)
+        let offenders = files.filter { Self.offends($0.name, $0.text, spelling: spelling) }.map(\.name)
         #expect(offenders.isEmpty, "a comment in the tests records \(spelling): \(offenders)")
+    }
+
+    /// The fence reads the files that quote spellings too, each quoted place
+    /// counted: a record beside a quoted place is caught.
+    @Test("a record in a file that quotes spellings is caught, its quoted places are not")
+    func aRecordBesideAQuotedPlaceIsCaught() {
+        let quoted = "let a = 1\n    /// and a decision mark (`(decided)`). Each tells a stranger nothing.\nlet b = 2"
+        #expect(!Self.offends("ProjectFileIntegrityTests.swift", quoted, spelling: #"\(decided\)"#))
+        #expect(Self.offends("ProjectFileIntegrityTests.swift", quoted + "\n    // Kept (decided) last week.",
+                             spelling: #"\(decided\)"#), "a second (decided) in the quoting file passes")
+        #expect(Self.offends("ProjectFileIntegrityTests.swift", quoted + "\n    /// Decided: the row stays.",
+                             spelling: #"\bdecided:"#), "another spelling in the quoting file passes")
+        #expect(Self.offends("CommentRecordFenceTests.swift", "    // His call, not ours.", spelling: #"\bhis call\b"#),
+                "a record in this file passes")
+        #expect(Self.offends("ProjectFileIntegrityTests.swift", "let a = 1", spelling: #"x²·"#),
+                "a quoted place that is gone still stands")
     }
 
     /// Whether the comments of a source record the spelling, as the fence reads them.
