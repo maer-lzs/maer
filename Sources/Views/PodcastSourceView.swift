@@ -187,7 +187,7 @@ struct PodcastSourceView: View {
         }
         // Debounce: wait briefly after typing, then search.
         .task(id: searchText) {
-            let term = searchText.trimmingCharacters(in: .whitespaces)
+            let term = SourcePageWrite.typed(searchText)
             guard term.count >= 2 else { searchAnswer = nil; return }
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard !Task.isCancelled else { return }
@@ -219,7 +219,7 @@ struct PodcastSourceView: View {
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: source) { _, _ in
-                    let term = searchText.trimmingCharacters(in: .whitespaces)
+                    let term = SourcePageWrite.typed(searchText)
                     if term.count >= 2 { Task { await runSearch(term) } }
                 }
             }
@@ -233,7 +233,7 @@ struct PodcastSourceView: View {
                 WorkingLine("Searching…")
             } else if searchAnswer?.failed == true {
                 LoadFailedView(form: .row) {
-                    let term = searchText.trimmingCharacters(in: .whitespaces)
+                    let term = SourcePageWrite.typed(searchText)
                     if term.count >= 2 { Task { await runSearch(term) } }
                 }
             } else if results.isEmpty {
@@ -289,9 +289,9 @@ struct PodcastSourceView: View {
     /// URL. The "provider account" is derived from existing feeds, no new
     /// persistence. Only offered while the login fields are empty.
     private var providerLoginSource: PodcastShow? {
-        let url = feedURL.trimmingCharacters(in: .whitespaces)
+        let url = SourcePageWrite.typed(feedURL)
         guard !url.isEmpty,
-              feedUser.trimmingCharacters(in: .whitespaces).isEmpty, feedPassword.isEmpty else { return nil }
+              SourcePageWrite.typed(feedUser).isEmpty, feedPassword.isEmpty else { return nil }
         let host = PodcastIdentity.feedHost(url)
         guard !host.isEmpty else { return nil }
         return subs.shows.first {
@@ -473,7 +473,7 @@ struct PodcastSourceView: View {
                 } label: {
                     if pinchflatBusy { ProgressView() } else { Text("Connect") }
                 }
-                .disabled(pinchflatBusy || pinchflatURL.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(pinchflatBusy || SourcePageWrite.typed(pinchflatURL).isEmpty)
                 if PinchflatClient.isConfigured {
                     Button("Refresh channel list") {
                         signInAsking { Task { await connectPinchflat(reconnect: true) } }
@@ -565,8 +565,8 @@ struct PodcastSourceView: View {
                 return
             }
             pinchflatURL = url.absoluteString
-            let typedToken = pinchflatToken.trimmingCharacters(in: .whitespaces)
-            let typedUser = pinchflatUser.trimmingCharacters(in: .whitespaces)
+            let typedToken = SourcePageWrite.typed(pinchflatToken)
+            let typedUser = SourcePageWrite.typed(pinchflatUser)
             // Asked with what was typed first, a field left empty with what
             // this host already keeps: nothing is stored before the server
             // answered with a channel list.
@@ -638,7 +638,7 @@ struct PodcastSourceView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Button("Add Feed") {
-                    let url = feedURL.trimmingCharacters(in: .whitespaces)
+                    let url = SourcePageWrite.typed(feedURL)
                     guard !url.isEmpty else { return }
                     urlError = nil
                     // Store credentials BEFORE fetching (private/premium feeds).
@@ -650,7 +650,7 @@ struct PodcastSourceView: View {
                     let before = PodcastFeedAuth.access(feedKey: feedKey)
                     let momentBefore = PodcastFeedAuth.moment(feedKey: feedKey)
                     var wrote = false
-                    if let login = FeedLoginOnAdd.toStore(user: feedUser.trimmingCharacters(in: .whitespaces),
+                    if let login = FeedLoginOnAdd.toStore(user: SourcePageWrite.typed(feedUser),
                                                           password: feedPassword, providerLogin: provider,
                                                           typed: { (user: $0, password: $1) }) {
                         // A login the keychain did not take is said, and the
@@ -692,7 +692,7 @@ struct PodcastSourceView: View {
                         }
                     }
                 }
-                .disabled(feedURL.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(SourcePageWrite.typed(feedURL).isEmpty)
                 .accessibilityIdentifier("podcast-add-feed")
                 if let urlError {
                     Text(urlError).font(.caption).foregroundStyle(.red)
@@ -1034,7 +1034,7 @@ struct PremiumFeedEditor: View {
                     // the sheet stays open for another try: closed, the feed
                     // stayed without it and nobody knew until no episodes came.
                     guard PodcastFeedAuth.set(feedKey: feedKey,
-                                              user: user.trimmingCharacters(in: .whitespaces),
+                                              user: SourcePageWrite.typed(user),
                                               password: password) else {
                         saveError = PodcastFeedAuth.notStoredSentence(feedKey: feedKey)
                         return

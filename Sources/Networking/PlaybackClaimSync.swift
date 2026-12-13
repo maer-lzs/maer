@@ -74,6 +74,9 @@ final class PlaybackClaimSync: ObservableObject {
     /// witness hands in its own stock's.
     private let ownerEpoch: () -> Int
     private var didStart = false
+    /// Whether the last poll gave no verdict for want of the lasting id,
+    /// so that each state is said once and not at every poll.
+    private var verdictHeld = false
     /// The highest foreign claim this device has seen of each title, for
     /// the hybrid stamp of its own stands and claims.
     private var seenForeignMs: [String: Double] = [:]
@@ -277,16 +280,26 @@ final class PlaybackClaimSync: ObservableObject {
         let signpost = PerfSignpost.syncRound(.claimPoll, signpostCarrier)
         defer { signpost.end() }
         let claims = allClaims()
+        // Without the lasting id a fresh claim of an earlier process of
+        // this device cannot be told from another device's: no verdict,
+        // nothing noted as seen, the hint stays. The arrival polls again.
+        guard let own = deviceId() else {
+            if !verdictHeld { Logger.player.notice("CLAIM verdict held: no lasting device id") }
+            verdictHeld = true
+            return
+        }
+        if verdictHeld { Logger.player.notice("CLAIM verdict under the lasting id") }
+        verdictHeld = false
         note(seen: claims, at: now())
         let foreign = PlaybackClaimRules.dominantForeign(
-            claims: claims, ownDeviceId: ownDeviceId, nowMs: now())
+            claims: claims, ownDeviceId: own, nowMs: now())
         if let foreign, !PlaybackClaimRules.takesRelease(foreign, heldStandMs: ListeningStore.mark(foreign.itemId)?.updatedAtMs) {
             // An old release never moves this device back.
             Logger.player.notice("CLAIM release older than the held stand, not taken item=\(foreign.itemId, privacy: .private(mask: .hash))")
         } else if let foreign {
             if foreign != current { current = foreign }
             onForeignClaim?(foreign)
-        } else if current?.deviceId != ownDeviceId {
+        } else if current?.deviceId != own {
             current = nil
         }
         refreshHint()

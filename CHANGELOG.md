@@ -2,9 +2,16 @@
 
 ## Unreleased
 
+**Right after the device restarts, Mär no longer thinks your own playback runs on
+another device.** Until the device is first unlocked, Mär cannot read
+its own lasting id and now waits with its verdict instead of taking its
+own last claim for another device's. Once the id is there it judges
+again.
+
 **A pasted server address with a line break is saved without it.** On
-the gpodder, Jellyfin and Subsonic pages the address and user name are
-saved as the page reads them, spaces and line breaks aside. Before, a
+the gpodder, Jellyfin, Subsonic and podcast pages the address, user name
+and Pinchflat token are saved as the page reads them, spaces and line
+breaks aside. Before, a
 line break at the end stayed in the saved address, and the page did not
 show it as a change.
 
