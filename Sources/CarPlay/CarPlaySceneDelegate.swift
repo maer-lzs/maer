@@ -637,8 +637,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let session = self.session
         // The car's own shelf, then what Start resolved beside it (the
         // heard playlists and started albums), so the car shows Start's row.
-        let recent = LateMusicValues.merged(shelf: await recentAlbums().value ?? [],
-                                            started: LateMusicValues.shared.recentAlbums)
+        let recent = SharedRows.musicHeard(shelf: await recentAlbums().value ?? [])
         let stations = RadioStore.recents()
         // First what each entry is, in order; then the pictures of all of
         // them side by side, so the row does not wait for one after another.
@@ -769,11 +768,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// asks again.
     private func musicSections() async -> [CPListSection] {
         let answer = await recentAlbums()
-        let recent = answer.value ?? []
+        // The shelf, then the heard playlists and started albums Start
+        // resolved beside it, as the music tab's row stands on them.
+        let recent = SharedRows.musicHeard(shelf: answer.value ?? [])
         let recentFailed = answer.failed
         let recentCode = answer.code
         var played: [LibraryItem] = []
-        for entry in SharedRows.musicRecentlyPlayed(serverRecent: recent)
+        for entry in SharedRows.musicRecentlyPlayed(heard: recent)
         where played.count < CarPlayLayout.sectionLimit {
             switch entry {
             case .album(let id): if let album = recent.first(where: { $0.id == id }) { played.append(album) }

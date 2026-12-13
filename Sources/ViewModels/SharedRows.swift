@@ -132,17 +132,27 @@ enum SharedRows {
         return PodcastEpisodeOrder.ordered(show, newestFirst: preferences.newestFirst)
     }
 
-    /// The music tab's "Recently Played": the server's history and the
-    /// catalogue titles started as album tracks, merged by time.
-    static func musicRecentlyPlayed(serverRecent: [LibraryItem]) -> [RecentlyPlayedRow.Entry] {
-        let albums = AppStorageKeys.musicServerActive ? serverRecent.map(\.id) : []
-        let tracks = ContinueSources.positionless(positions: ListeningStore.positions(),
+    /// The albums and server playlists the music rows stand on: a server's
+    /// shelf of recently played albums, then the started albums and heard
+    /// server playlists Start resolved beside it, which "Listen Again"
+    /// carries too. None without a music server.
+    static func musicHeard(shelf: [LibraryItem]) -> [LibraryItem] {
+        guard AppStorageKeys.musicServerActive else { return [] }
+        return LateMusicValues.merged(shelf: shelf, started: LateMusicValues.shared.recentAlbums)
+    }
+
+    /// The music tab's "Recently Played": the albums and server playlists
+    /// heard (`musicHeard`) and the catalogue titles started as album
+    /// tracks, merged by time, each dated like in "Listen Again".
+    static func musicRecentlyPlayed(heard: [LibraryItem]) -> [RecentlyPlayedRow.Entry] {
+        let positions = ListeningStore.positions()
+        let tracks = ContinueSources.positionless(positions: positions,
                                                   serverKnows: [],
                                                   hiddenMarkers: ContinueHiddenStore.markers())
         return RecentlyPlayedRow.merged(
-            albums: albums,
-            albumTimes: RecentlyPlayedRow.albumMoments(albums, server: LateMusicValues.shared.progress,
-                                                       positions: ListeningStore.positions()),
+            albums: heard.map(\.id),
+            albumTimes: RecentlyPlayedRow.shelfMoments(heard, server: LateMusicValues.shared.progress,
+                                                       positions: positions, plays: PlaylistPlaysStore.moments()),
             continued: [], stations: [], stationTimes: [:],
             catalog: tracks.map(\.id), catalogTimes: RecentlyPlayedRow.catalogTimes(tracks),
             limit: Int.max)
@@ -180,17 +190,17 @@ enum SharedRows {
     /// moment. Returns the moments too, for the widget's rows.
     static func listenAgain(albums: [LibraryItem], continued: Set<String>,
                             limit: Int) -> (entries: [RecentlyPlayedRow.Entry], times: [String: Double]) {
-        let shelf = AppStorageKeys.musicServerActive ? albums.map(\.id) : []
+        let heard = AppStorageKeys.musicServerActive ? albums : []
+        let shelf = heard.map(\.id)
         let positions = ListeningStore.positions()
         let hidden = ContinueHiddenStore.markers()
         let plays = PlaylistPlaysStore.moments()
         let tracks = ContinueSources.positionless(positions: positions, serverKnows: [], hiddenMarkers: hidden)
-        let shuffled = plays.filter { shelf.contains($0.key) }.compactMapValues { RecentlyPlayedRow.knownTime($0 / 1000) }
-        // The shelf's own last listen (also another client's) counts like
-        // the server's progress and this device's.
-        let albumTimes = RecentlyPlayedRow.albumMoments(shelf, server: LateMusicValues.shared.progress, positions: positions)
-            .merging(shuffled) { max($0, $1) }
-            .merging(RecentlyPlayedRow.shelfTimes(albums)) { max($0, $1) }
+        // Dated like the music tab's row: the server's progress, this
+        // device's, the shelf's own listen (also another client's) and a
+        // shuffle from the card.
+        let albumTimes = RecentlyPlayedRow.shelfMoments(heard, server: LateMusicValues.shared.progress,
+                                                        positions: positions, plays: plays)
         let ids = RecentlyPlayedRow.shelfAlbums(shelf, times: albumTimes, hidden: hidden)
         let lists = MaerPlaylists.shared.playlists.map { (id: $0.id, home: $0.home) }
         let ownLists = RecentlyPlayedRow.ownListTimes(lists, plays: plays, hidden: hidden)

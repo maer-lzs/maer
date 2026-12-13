@@ -129,7 +129,8 @@ struct ListenAgainPlaylistsTests {
         let shared = try FetchAnswerTests.squeezedSource("Sources/ViewModels/SharedRows.swift")
         #expect(home.contains("SharedRows.listenAgain(albums: recentMusicItems"))
         #expect(page.contains("SharedRows.listenAgain(albums: listenAgainAlbums"))
-        #expect(car.contains("LateMusicValues.merged(shelf: await recentAlbums().value ?? [], started: LateMusicValues.shared.recentAlbums)"),
+        #expect(car.contains("SharedRows.musicHeard(shelf: await recentAlbums().value ?? [])")
+                && shared.contains("LateMusicValues.merged(shelf: shelf, started: LateMusicValues.shared.recentAlbums)"),
                 "the car does not see the playlists Start resolved")
         #expect(car.contains("SharedRows.listenAgain(albums: recent, continued: continued"))
         for text in [home, page] { #expect(!text.contains("RecentlyPlayedRow.merged("), "a surface builds the row a second time") }

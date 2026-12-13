@@ -122,7 +122,11 @@ nonisolated enum RecentlyPlayedRow {
     /// (`plays`, ms), in seconds. One that none of them names stays undated.
     static func shelfMoments(_ albums: [LibraryItem], server: [String: BookProgress],
                              positions: [String: [Double]], plays: [String: Double]) -> [String: Double] {
-        albumMoments(albums.map(\.id), server: server, positions: positions)
+        let ids = Set(albums.map(\.id))
+        let shuffled = plays.filter { ids.contains($0.key) }.compactMapValues { knownTime($0 / 1000) }
+        return albumMoments(albums.map(\.id), server: server, positions: positions)
+            .merging(shuffled) { max($0, $1) }
+            .merging(shelfTimes(albums)) { max($0, $1) }
     }
 
     /// The albums of the shelf a "Remove from Listen Again" did not take:

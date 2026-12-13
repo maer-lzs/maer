@@ -330,21 +330,28 @@ struct MusicView: View {
         .rowReachesUnderSideColumn()
     }
 
-    /// ONE "Recently Played" row: the server's history and the
-    /// catalogue titles started as album tracks, merged by time through the
-    /// one rule. The catalogue titles are MUSIC and their home is this tab;
-    /// they carry their moment (`positionless`, the stock Home reads). A
-    /// server album carries the moment THIS device last heard it; one heard
-    /// only elsewhere stays undated and keeps the server's order behind the
-    /// dated ones. No stations: the radio has its own tab.
+    /// ONE "Recently Played" row: the server's history, the heard server
+    /// playlists and the catalogue titles started as album tracks, merged
+    /// by time through the one rule. The catalogue titles are MUSIC and
+    /// their home is this tab; they carry their moment (`positionless`, the
+    /// stock Home reads). An album or playlist of the server carries its
+    /// newest listen, the server's, this device's, the shelf's own or a
+    /// shuffle from its card; one none of them names stays undated and keeps
+    /// the server's order behind the dated ones. No stations: the radio has
+    /// its own tab.
     private var recentlyPlayedEntries: [RecentlyPlayedRow.Entry] {
         _ = revision.value
-        return SharedRows.musicRecentlyPlayed(serverRecent: vm.recent)
+        return SharedRows.musicRecentlyPlayed(heard: heardMusic)
     }
+
+    /// The albums and server playlists the row stands on, the one source
+    /// "Listen Again" stands on too.
+    private var heardMusic: [LibraryItem] { SharedRows.musicHeard(shelf: vm.recent) }
 
     @ViewBuilder
     private var recentlyPlayedRow: some View {
         let entries = recentlyPlayedEntries
+        let heard = heardMusic
         if !entries.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 // The chevron opens the server's history, where there is
@@ -361,7 +368,7 @@ struct MusicView: View {
                         ForEach(RowPreview.cut(entries), id: \.self) { entry in
                             switch entry {
                             case .album(let id):
-                                if let item = vm.recent.first(where: { $0.id == id }) {
+                                if let item = heard.first(where: { $0.id == id }) {
                                     AlbumCell(item: item, width: 150, playerCoordinator: playerCoordinator)
                                 }
                             case .catalogTrack(let id):

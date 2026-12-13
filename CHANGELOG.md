@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Recently Played in Music shows your server again.** An album you heard
+on the server or on another device stands by the time you heard it,
+between the catalogue titles, instead of behind all of them where the
+row cut it off. The server playlists you heard stand there too, by the
+time you heard or shuffled them, as in Listen Again.
+
 **A field of only spaces no longer offers to sign in.** On the
 audiobook server, Mär Sync, gpodder, Radio, the login of a premium feed
 and the Pocket Casts import, a button that needs an address, a user or
