@@ -170,7 +170,10 @@ nonisolated enum JellyfinBookFold {
             if element.userData?.played == true {
                 point = start + length
             } else if let ticks = element.userData?.playbackPositionTicks, ticks > 0 {
-                point = start + min(ticks / 10_000_000, length)
+                // The cap at the track's end holds only where the end is
+                // known; a track without a length keeps its offset.
+                let offset = ticks / 10_000_000
+                point = start + (length > 0 ? min(offset, length) : offset)
             } else {
                 continue
             }

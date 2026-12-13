@@ -1041,7 +1041,11 @@ Abgleich, keine Besitzer-Notiz. Ein gefaltetes Buch, dessen Ordner eine Datei
 ohne Kennung lieferte, wird nicht gezeigt (`JellyfinBookFold.mayShow`, der Satz
 eines Buchs, das nicht laedt), sonst verschoeben sich Spuren, Kapitel und
 Dauer unter einer gemerkten Position. Das Entfernen aus einer Playlist ist
-nicht betroffen (nach `PlaylistItemId`, `stillAt` je Position). Zeugen
+nicht betroffen (nach `PlaylistItemId`, `stillAt` je Position). Der Stand eines
+gefalteten Buchs (`JellyfinBookFold.position`) nimmt in einer Spur ohne Laenge
+die Position, wie sie ist; die Grenze am Ende der Spur gilt nur bei bekannter
+Laenge (13.12.2026, Zeuge `aPositionWithoutALengthCounts`; vorher stand er am
+Anfang der Spur). Zeugen
 `JellyfinIdentifiedListTests`.
 
 **Abnahme GETRAGEN** (`4470b34`): Verbinden · Browsen (2 Eintraege, RunTimeTicks 1818959999 = 182 s) · Abspielen (`/Audio/{id}/stream?static=true`, HTTP 200, 3.985.158 Bytes, MPEG-Rahmen) · Hoerstand 900000000 geschrieben und identisch zurueckgelesen.
