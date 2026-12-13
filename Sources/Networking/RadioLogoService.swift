@@ -60,14 +60,18 @@ actor RadioLogoService {
         switch outcome {
         case .hit(let url, let commonsFile, _): return .store(url, commonsFile: commonsFile)
         case .noHit: return .store(nil, commonsFile: nil)
+        case .unaddressed: return .store(nil, commonsFile: nil)
         case .failed(let stage): return .skip(stage: stage)
         }
     }
 
     /// What a finished run writes down: a hit or a clean no-hit, or nothing.
+    /// `keep` writes nothing and counts nothing: the run asked what it
+    /// could, and its no holds for no rule.
     nonisolated enum Booking: Equatable, Sendable {
         case store(URL?, commonsFile: String?)
         case skip(stage: String)
+        case keep
     }
 
     /// Family stage of the TABLE: an exact entry first; else the longest
@@ -313,6 +317,8 @@ actor RadioLogoService {
             return "KEIN TREFFER (alle Stufen sauber durchlaufen)"
         case .failed(let stage):
             return "FEHLSCHLAG stufe=\(stage)"
+        case .unaddressed:
+            return "OHNE ADRESSE (Homepage und Stream fehlen)"
         }
     }
 
@@ -409,6 +415,11 @@ actor RadioLogoService {
             }
             Logger.library.notice("RADIO logo chain: fetch-failed stage=\(stage, privacy: .public) for \(name, privacy: .public)")
             return nil
+        case .keep:
+            // Not in the session cache either: a surface that holds the
+            // station's addresses asks again and may book.
+            Logger.library.notice("RADIO logo chain: no address for \(name, privacy: .public), nothing booked")
+            return nil
         }
     }
 
@@ -419,6 +430,9 @@ actor RadioLogoService {
         case hit(URL, commonsFile: String?, stage: String)
         case noHit
         case failed(String)
+        /// Neither homepage nor stream: the stages that need an address
+        /// did not run, so there is no clean no to write down.
+        case unaddressed
     }
 
     /// What the catalog search lends a station without a homepage.

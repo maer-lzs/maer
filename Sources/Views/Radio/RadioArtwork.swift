@@ -198,6 +198,18 @@ struct RadioArtwork: View {
         return (nil, nil)
     }
 
+    /// What the chain is asked with: the caller's name, homepage and stream,
+    /// and what the caller lacks from the station the provider knows. A
+    /// surface that holds only a name (the player, the mini player, drive
+    /// mode, a search result) still asks with the station's addresses when
+    /// it is registered. Nil without a name and without a known station.
+    nonisolated static func chainAddress(name: String, homepage: String?, stream: String?,
+                                         known: RadioStation?) -> (name: String, homepage: String?, stream: String?)? {
+        guard name.isEmpty else { return (name, homepage, stream) }
+        guard let known else { return nil }
+        return (known.name, known.homepage, known.streamURL)
+    }
+
     /// Stage 2. The preferred source (P154 first, first-party touch icon
     /// behind it), gated; cadenced, so it may take its time.
     /// `name`/`homepage` come from the caller where it holds the station; the
@@ -206,24 +218,18 @@ struct RadioArtwork: View {
     /// station is registered by definition, because it is playing.
     static func chainImage(stationID: String, name: String = "",
                            homepage: String? = nil, stream: String? = nil) async -> UIImage? {
-        var stationName = name
-        var stationHomepage = homepage
-        var stationStream = stream
-        if stationName.isEmpty {
-            guard let station = RadioProvider.shared.station(forId: stationID) else {
-                // Kept as diagnosis: a line here means a tile gave up before it
-                // started, and it never retries. Its task is keyed on the
-                // station id, which does not change.
-                Logger.library.notice("RADIO chain skipped — no name and station unknown to the provider: \(stationID, privacy: .public)")
-                return nil
-            }
-            stationName = station.name
-            stationHomepage = station.homepage
-            stationStream = station.streamURL
+        let known = name.isEmpty || homepage == nil || stream == nil
+            ? RadioProvider.shared.station(forId: stationID) : nil
+        guard let address = chainAddress(name: name, homepage: homepage, stream: stream, known: known) else {
+            // Kept as diagnosis: a line here means a tile gave up before it
+            // started, and it never retries. Its task is keyed on the
+            // station id, which does not change.
+            Logger.library.notice("RADIO chain skipped — no name and station unknown to the provider: \(stationID, privacy: .public)")
+            return nil
         }
         guard let logoURL = await RadioLogoService.shared.logoURL(
-                  stationID: stationID, name: RadioMapping.displayName(stationName),
-                  homepage: stationHomepage, stream: stationStream) else { return nil }
+                  stationID: stationID, name: RadioMapping.displayName(address.name),
+                  homepage: address.homepage, stream: address.stream) else { return nil }
         guard let loaded = await Artwork.loaded(for: logoURL) else {
             // A stored positive whose picture no longer serves (dead
             // frontend-version paths). The display re-opens the decision.

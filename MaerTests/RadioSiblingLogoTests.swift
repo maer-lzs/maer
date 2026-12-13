@@ -217,7 +217,30 @@ import Foundation
             #expect(text.contains("homepage: $0.homepage, stream: Optional($0.streamURL))"), "\(file) warms without the stream")
         }
         let artwork = try FetchAnswerTests.squeezedSource("Sources/Views/Radio/RadioArtwork.swift")
-        #expect(artwork.contains("stationStream = station.streamURL"), "the fallback of the player reads no stream")
+        #expect(artwork.contains("chainAddress(name: name, homepage: homepage, stream: stream, known: known)")
+                && artwork.contains("homepage: address.homepage, stream: address.stream)"),
+                "the chain is not asked with the addresses the rule gives")
         #expect(artwork.contains("name: name, homepage: homepage, stream: stream)"), "the tile gives the chain no stream")
+    }
+
+    /// The player, the mini player, drive mode and a search result hold a
+    /// name only; the station the provider knows gives what they lack, so
+    /// their chain runs with the addresses the tile would run with.
+    @Test("a surface with a name alone asks the chain with the addresses of the known station")
+    func aNameAloneTakesTheKnownAddresses() {
+        let known = RadioStation(id: "radio:rb:old", name: "bigFM Oldschool Rap",
+                                 streamURL: "https://streams.bigfm.de/x", homepage: "https://www.bigfm.de/")
+        let named = RadioArtwork.chainAddress(name: "bigFM Oldschool Rap", homepage: nil, stream: nil, known: known)
+        #expect(named?.homepage == "https://www.bigfm.de/", "a name alone keeps the chain without the homepage")
+        #expect(named?.stream == "https://streams.bigfm.de/x", "a name alone keeps the chain without the stream")
+        let full = RadioArtwork.chainAddress(name: "Tile", homepage: "https://tile.test/", stream: "https://s.test/t",
+                                             known: known)
+        #expect(full?.name == "Tile" && full?.homepage == "https://tile.test/" && full?.stream == "https://s.test/t",
+                "what the caller holds gives way to the provider")
+        let empty = RadioArtwork.chainAddress(name: "", homepage: nil, stream: nil, known: known)
+        #expect(empty?.name == "bigFM Oldschool Rap" && empty?.stream == "https://streams.bigfm.de/x")
+        #expect(RadioArtwork.chainAddress(name: "", homepage: nil, stream: nil, known: nil) == nil)
+        let unknown = RadioArtwork.chainAddress(name: "Search", homepage: nil, stream: nil, known: nil)
+        #expect(unknown?.name == "Search" && unknown?.homepage == nil && unknown?.stream == nil)
     }
 }

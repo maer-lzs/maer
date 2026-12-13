@@ -296,12 +296,13 @@ struct RadioLogoRefusalTests {
             else { UserDefaults.standard.removeObject(forKey: key) }
         }
 
-        func run(status: Int, station: String) async -> (booked: Bool, asked: Int) {
+        func run(status: Int, station: String,
+                 homepage: String? = "https://www.radio.test/") async -> (booked: Bool, asked: Int) {
             let host = Host(status: status)
             let service = RadioLogoService(wire: { await host.answer($0) }, suite: suite)
-            // A one-word name the curated table does not know, and no
-            // homepage: the chain asks Wikidata and then has nowhere to go.
-            _ = await service.logoURL(stationID: station, name: "Zzzunknownwave", homepage: nil, stream: nil)
+            // A one-word name the curated table does not know, with a
+            // homepage, so every stage runs and a clean no is one.
+            _ = await service.logoURL(stationID: station, name: "Zzzunknownwave", homepage: homepage, stream: nil)
             // The store lists its entries without the namespace prefix.
             let entry = Artwork.Memo.entries(prefix: "radio|", defaults: defaults)[station]
             return (entry != nil, await host.asked)
@@ -317,6 +318,28 @@ struct RadioLogoRefusalTests {
         let broken = await run(status: 500, station: "s500")
         #expect(broken.asked > 0)
         #expect(!broken.booked, "a server error leaves no negative memo")
+        // Without homepage and stream the stages that need an address do
+        // not run: Wikidata is asked, and its clean not-there is no no.
+        let unaddressed = await run(status: 404, station: "s-none", homepage: nil)
+        #expect(unaddressed.asked > 0, "the chain did not ask Wikidata")
+        #expect(!unaddressed.booked, "a run without an address booked a no")
+    }
+
+    /// The family probe measures nothing when the catalog answers nothing
+    /// readable; it says so loudly instead of passing with a count of zero.
+    @Test("Fence: the family probe stops without stations instead of passing", .needsTheTests)
+    @MainActor func theFamilyProbeNeedsStations() throws {
+        let probe = try FetchAnswerTests.squeezedSource("MaerTests/RadioLogoAuditProbe.swift")
+        #expect(probe.contains("try #require(!stations.isEmpty,"), "an unreadable catalog leaves the probe green")
+    }
+
+    @Test("a run without homepage and stream writes down nothing and says so")
+    func aRunWithoutAnAddressKeepsNothing() async {
+        #expect(RadioLogoService.booking(.unaddressed) == .keep)
+        let host = Host(status: 404)
+        let service = RadioLogoService(wire: { await host.answer($0) }, suite: "radio-logo-none-\(UUID().uuidString)")
+        let said = await service.auditChain(name: "Zzzunknownwave", homepage: nil, stream: nil)
+        #expect(said == "OHNE ADRESSE (Homepage und Stream fehlen)", "\(said)")
     }
 
     @Test("two tiles of one station that stand at once run one chain")
