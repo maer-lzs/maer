@@ -474,6 +474,14 @@ struct ShellacShelvesPage: View {
                         Task { rows = [:]; loadFailed = false; await loadShelves() }
                     }
                 }
+                // A shelf that failed beside loaded ones is said too; the
+                // retry asks the missing shelves only.
+                if loadFailed && !rows.values.allSatisfy(\.isEmpty) {
+                    LoadFailedView(form: .line, sentence: "Could not load more.") {
+                        Task { await loadShelves() }
+                    }
+                    .padding(.horizontal)
+                }
                 // The same order as everywhere: the popular row on top with
                 // a chevron, the nine shelves below it. The parent query has
                 // the SAME basis as the shelves (georgeblood), otherwise the
@@ -558,11 +566,16 @@ struct ShellacShelvesPage: View {
     }
 
     private func loadShelves() async {
-        guard rows.isEmpty else { return }
         guard AppStorageKeys.archiveServiceActive else { return }
-        // The parent query runs along. It is the popular row and shares the
-        // shelves' basis.
-        for shelf in [ArchiveMusicCatalog.shellacAll] + ArchiveMusicCatalog.shellacShelves {
+        // Only the shelves still missing: one that failed, or that a cancel
+        // cut off, comes at the next visit or retry; a loaded one is not
+        // asked again. The parent query runs along. It is the popular row
+        // and shares the shelves' basis.
+        let missing = ([ArchiveMusicCatalog.shellacAll] + ArchiveMusicCatalog.shellacShelves)
+            .filter { rows[$0.key] == nil }
+        guard !missing.isEmpty else { return }
+        loadFailed = false
+        for shelf in missing {
             do {
                 // A day page of its own per surface, so the popular row does
                 // not begin identically to a shelf.
