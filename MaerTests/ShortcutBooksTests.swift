@@ -321,7 +321,10 @@ struct ShortcutBooksTests {
         let notHere = PlaylistStart.sentence(for: .missing, started: false)
         #expect(PlaylistStart.sentence(for: .start(list), started: true) == nil)
         #expect(nothing != nil && notHere != nil && nothing != notHere)
-        #expect(PlaylistStart.sentence(for: .wait, started: false) == notHere, "a list the start read has not reached is not here for Siri")
+        let notRead = PlaylistStart.sentence(for: .wait, started: false)
+        #expect(notRead != nil && notRead != notHere, "a list the start read has not reached is called not on this device")
+        #expect(PlaylistStart.cause(for: .wait, started: false) == .nothingYet,
+                "a list still being read takes the warning")
     }
 
     /// A list goes through the one start of lists in the background; the app
