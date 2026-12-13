@@ -512,5 +512,19 @@ struct RadioLogoRefusalTests {
         let siblings = await audit(homepage: "https://www.other.test/", stream: "https://streams.bigfm.test/x")
         #expect(siblings == "FEHLSCHLAG stufe=siblings", "\(siblings)")
     }
+
+    /// The step that lends a homepage and the sibling stage search the
+    /// same terms; one chain asks each search once and shares its answer.
+    @Test("one chain asks each search of the catalog once")
+    func oneChainAsksEachSearchOnce() async {
+        let search = #"[{"stationuuid":"a","name":"bigFM Oldschool Rap & Hip-Hop","url":"https://streams.bigfm.test/x","favicon":"","homepage":"https://www.bigfm.test/","votes":40}]"#
+        let site = StreamSite(search: Data(search.utf8), page: Data("<html></html>".utf8), icon: png(side: 512))
+        let service = RadioLogoService(wire: { await site.answer($0) }, suite: "radio-logo-once-\(UUID().uuidString)")
+        let said = await service.auditChain(name: "bigFM Oldschool Rap", homepage: nil,
+                                            stream: "https://streams.bigfm.test/x")
+        let searches = await site.asked.filter { $0.contains("/json/stations/search") }
+        #expect(said == "KEIN TREFFER (alle Stufen sauber durchlaufen)", "the chain did not run through: \(said)")
+        #expect(searches.count == Set(searches).count, "a search asked twice: \(searches)")
+    }
 }
 
