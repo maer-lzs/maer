@@ -63,6 +63,31 @@ struct RowKeeperTests {
                 "the write after a failed opening ended without opening again")
     }
 
+    /// The totals' rows that do not open once (before the first unlock) open
+    /// at the next save: a failed opening is not held for the run.
+    @Test("if the totals' rows do not open once, the next save opens anew and lands")
+    func theTotalsOpenAgainAfterAFailedOpening() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("stats-late-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path)
+        let stats = ListeningStatsStore(carrier: KeyValueStatsCarrier(store: InMemoryCloudStore()), database: database,
+                                        history: ListeningStatsSyncTests.RecordingHistory())
+        stats.addSeconds(60)
+        stats.flush()
+        await stats.awaitPendingWrites()
+        #expect(throws: (any Error).self, "the precondition: the rows do not open while the folder is missing") {
+            _ = try database.connection()
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        stats.addSeconds(60)
+        stats.flush()
+        await stats.awaitPendingWrites()
+        let reader = try #require(try database.readerNow())
+        let days = try KeyedRowStore<Int>.loadNow(table: .statsDay, reader: reader).rows
+        #expect(days.values.reduce(0, +) == 120, "the save after a failed opening ended without opening again")
+    }
+
     /// The totals keep a chain of their own; it writes to the rows, so the
     /// app's two ends wait for it like for every row chain.
     @Test("awaitAll also waits for the statistics' own chain")
