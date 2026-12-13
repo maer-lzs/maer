@@ -137,6 +137,8 @@ struct UserEdgeErrorTests {
         let show = try code("Sources/Views/Podcasts/PodcastShowView.swift")
         #expect(!show.contains("_ = await absPodcast.deleteShowOnServer"), "the delete drops its answer")
         #expect(show.contains("deleteError = ErrorSentence.of(error)"), "a refused delete does not say why")
+        #expect(show.contains("guard let id = liveShow?.id else {"),
+                "a show gone before the confirm is not deleted, and the page closes as if it were")
         let radio = try code("Sources/Views/Radio/RadioView.swift")
         #expect(radio.contains("RadioStore.discoveryStep(failed: regionFailed, standing: !regional.isEmpty)"),
                 "the region does not go through the discovery step")
