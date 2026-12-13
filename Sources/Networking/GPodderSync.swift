@@ -166,6 +166,22 @@ final class GPodderSync {
         #endif
     }
 
+    /// What loading the resolution page came to: the snapshot, no gpodder
+    /// set up, or the failure with its cause.
+    enum ConflictLoad {
+        case ready(ConflictSnapshot)
+        case notConfigured
+        case failed(any Error)
+    }
+
+    /// The page's sentence for a load: none for a snapshot, the sentence of
+    /// the cause for a failure (sign-in, offline, server), the general one
+    /// without a gpodder set up.
+    nonisolated static func loadSentence(_ load: ConflictLoad) -> String? {
+        if case .ready = load { return nil }
+        return String(localized: "Couldn't reach the gpodder server.")
+    }
+
     /// Fetch the current server + local subscriptions for the resolution UI.
     /// nil when not configured or the server can't be reached.
     func conflictSnapshot() async -> ConflictSnapshot? {

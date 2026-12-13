@@ -217,5 +217,18 @@ struct GPodderConflictResolutionTests {
         #expect(try AnswerSentences.german("%lld subscriptions on this device will be removed.", plural: "one")
                 == "%lld Abo auf diesem Gerät wird entfernt.")
     }
+
+    /// A failed load says its cause: offline is not a refused sign-in, and
+    /// neither is a server that does not answer.
+    @Test("the resolution page says the cause of a failed load")
+    func aFailedLoadSaysItsCause() {
+        let offline = URLError(.notConnectedToInternet)
+        let refused = URLError(.userAuthenticationRequired)
+        #expect(GPodderSync.loadSentence(.failed(offline)) == ErrorSentence.of(offline),
+                "an offline device hears that the server cannot be reached")
+        #expect(GPodderSync.loadSentence(.failed(refused)) != GPodderSync.loadSentence(.failed(offline)),
+                "a refused sign-in says the same as being offline")
+        #expect(GPodderSync.loadSentence(.notConfigured) != nil)
+    }
 }
 #endif
