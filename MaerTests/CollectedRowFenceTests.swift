@@ -93,5 +93,10 @@ struct CollectedRowFenceTests {
         let text = try Self.raw(path)
         #expect(!text.contains(".trimmingCharacters(in: .whitespaces)"), "a field read without line breaks aside")
     }
+
+    @Test("no comment of the removed expanded downloads shelf stands over another declaration", .needsTheSources)
+    func noDanglingShelfComment() throws {
+        #expect(!(try Self.raw("Sources/Views/LibraryView.swift")).contains("Downloaded shelf expanded past its capped count"))
+    }
 }
 #endif
