@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.11 (Build 72)
 
 **Right after the device restarts, Mär no longer thinks your own playback runs on
 another device.** Until the device is first unlocked, Mär cannot read

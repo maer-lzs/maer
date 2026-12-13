@@ -144,8 +144,8 @@ Hintergrund-Audio, das Widget-Ziel, die CarPlay-Szene und iPhone/iPad sind im Pr
 
 ## In der App anmelden
 
-- Server: `dein-server.example.com`; `https://` wird automatisch ergänzt
-- Dann entweder Benutzername und Passwort, ein API-Token oder die Schaltfläche für die Einmalanmeldung, wenn dein Server sie anbietet; Jellyfin meldet sich auch mit Quick Connect an, einem Code, den du dort bestätigst, wo du schon angemeldet bist
+- Server: `dein-server.example.com`; `https://` wird automatisch ergänzt. Eine öffentliche Adresse über unverschlüsseltes `http://` fragt nach, bevor Mär sich anmeldet
+- Dann entweder Benutzername und Passwort, ein API-Token oder die Schaltfläche für die Einmalanmeldung, wenn dein Server sie anbietet; ein Subsonic-Server meldet sich auch mit einem API-Schlüssel aus seinen Einstellungen an, Jellyfin mit Quick Connect, einem Code, den du dort bestätigst, wo du schon angemeldet bist. Für die Einmalanmeldung muss der Server `maer://oauth` als Weiterleitungsadresse zulassen
 
 Wo du ein Token findest und wie die Anmeldung deine Sitzung hält: [docs/sync-and-sign-in.de.md](docs/sync-and-sign-in.de.md#anmelde-optionen).
 

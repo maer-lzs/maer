@@ -144,8 +144,8 @@ Background audio, the widget extension target, the CarPlay scene, and iPhone/iPa
 
 ## Log in inside the app
 
-- Server: `your-server.example.com`; `https://` is added automatically
-- Then either username and password, an API token, or the single sign-on button when your server offers one; Jellyfin also signs in with Quick Connect, a code you confirm where you are already signed in
+- Server: `your-server.example.com`; `https://` is added automatically. A public address over plain `http://` asks before Mär signs in
+- Then either username and password, an API token, or the single sign-on button when your server offers one; a Subsonic server also signs in with an API key from its settings, and Jellyfin with Quick Connect, a code you confirm where you are already signed in. For single sign-on the server must allow `maer://oauth` as a redirect URI
 
 Where to find a token and how the sign-in keeps your session: [docs/sync-and-sign-in.md](docs/sync-and-sign-in.md#sign-in-options).
 
