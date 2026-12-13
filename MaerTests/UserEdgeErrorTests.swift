@@ -180,7 +180,7 @@ struct UserEdgeErrorTests {
             users += squeezed.components(separatedBy: ".sentenceAlert($").count - 1
         }
         #expect(handBuilt.isEmpty, "a sentence alert is built by hand: \(handBuilt)")
-        // 4 since question 50: the show's page says a merged link through it.
+        // 4: the show's page says a merged link through it too.
         #expect(users == 4, "the surfaces that say a handed sentence are not the four measured: \(users)")
         #expect(StockDriftTests.squeezed(SyncContractFenceTests.stripped(try code("Sources/Views/Podcasts/PodcastShowView.swift"))).contains(".sentenceAlert($deleteError)"))
     }

@@ -236,7 +236,7 @@ struct PlaybackNoticesTests {
         #expect(NoticeLogEntry.trimmed(Array(many), now: now).count == NoticeLogEntry.limit)
     }
 
-    /// Question 54, answered A: a bookmark the server refused for good is
+    /// A bookmark the server refused for good is
     /// said under Notices too, once per refusal, without a pill.
     @Test("every refused bookmark is one line in the log, with its book where known, and no pill")
     func refusedBookmarksAreLines() {

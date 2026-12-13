@@ -99,8 +99,8 @@ struct ABSLoginForm: View {
 
     private var hasCredentials: Bool {
         switch viewModel.loginMode {
-        case .password: return !viewModel.username.isEmpty && !viewModel.password.isEmpty
-        case .token: return !viewModel.apiToken.isEmpty
+        case .password: return !SourcePageWrite.typed(viewModel.username).isEmpty && !viewModel.password.isEmpty
+        case .token: return !SourcePageWrite.typed(viewModel.apiToken).isEmpty
         }
     }
 
@@ -179,7 +179,7 @@ struct ABSLoginForm: View {
                         }
                     }
                 }
-                .disabled(viewModel.isLoading || viewModel.serverURLString.isEmpty || !hasCredentials)
+                .disabled(viewModel.isLoading || SourcePageWrite.typed(viewModel.serverURLString).isEmpty || !hasCredentials)
                 .accessibilityIdentifier("abs-connect")
             }
 

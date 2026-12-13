@@ -323,7 +323,7 @@ struct FreeTwinTests {
                 "die Erklaerung und zwei Stellen, an denen die freie Adresse gesehen wird")
     }
 
-    /// Package 6, point 4: the target of the move was "the first show that
+    /// The target of the move was "the first show that
     /// was not there before"; a show subscribed elsewhere while the follow
     /// waited became the target, and the paid show left with its stands.
     @Test("a show subscribed elsewhere while the free twin is fetched is not the target of the move")

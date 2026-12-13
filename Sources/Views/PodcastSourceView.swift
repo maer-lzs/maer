@@ -1046,7 +1046,7 @@ struct PremiumFeedEditor: View {
                     dismiss()
                 }
                 .accessibilityIdentifier("premium-feed-save")
-                .disabled(user.isEmpty && password.isEmpty)
+                .disabled(SourcePageWrite.typed(user).isEmpty && password.isEmpty)
                 if let saveError {
                     Text(saveError)
                         .font(.caption)

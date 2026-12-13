@@ -57,7 +57,7 @@ struct RadioSourceView: View {
                     Label("Add Station", systemImage: "plus")
                 }
                 .accessibilityIdentifier("radio-manual-add")
-                .disabled(SourcePageWrite.typed(newName).isEmpty || newURL.isEmpty)
+                .disabled(SourcePageWrite.typed(newName).isEmpty || SourcePageWrite.typed(newURL).isEmpty)
                 if let addError {
                     Text(addError).font(.footnote).foregroundStyle(.red)
                 }

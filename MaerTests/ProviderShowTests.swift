@@ -8,7 +8,7 @@ import Testing
 import Foundation
 @testable import Maer
 
-/// Package 6, points 18 to 27: providers that show what is not so or say
+/// Providers that show what is not so or say
 /// nothing, and the access and cost of what a feed names.
 @Suite(.serialized)
 struct ProviderShowTests {

@@ -8,7 +8,7 @@ import Testing
 import Foundation
 @testable import Maer
 
-/// Package 5, point 7: a row whose payload is no blob counted as skipped at
+/// A row whose payload is no blob counted as skipped at
 /// the load, but the read of the undecoded rows left it out in silence, so
 /// a hand-over wrote over the table without it.
 @Suite(.serialized)

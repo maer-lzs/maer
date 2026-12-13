@@ -8,7 +8,7 @@ import Testing
 import Foundation
 @testable import Maer
 
-/// Package 5, point 4: what a log holds while its hand-over waits goes to
+/// What a log holds while its hand-over waits goes to
 /// the disk, one file per family, written whole or not at all; the held
 /// entries lived in memory only and went with the process.
 @MainActor

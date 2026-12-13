@@ -71,7 +71,7 @@ struct BookmarkQueueTests {
         }
     }
 
-    /// Question 54, answered A: each refusal is heard once, so Notices
+    /// Each refusal is heard once, so Notices
     /// says it once per bookmark; a refused bookmark is not sent again.
     @Test("each bookmark refused for good is heard once, a second run hears none")
     func eachRefusalIsHeardOnce() async {

@@ -269,7 +269,7 @@ final class AuthViewModel: ObservableObject {
         let token: Secret
         switch loginMode {
         case .password:
-            let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
+            let user = SourcePageWrite.typed(username)
             guard !user.isEmpty, !password.isEmpty else {
                 errorMessage = String(localized: "Please enter username and password.")
                 return
@@ -285,7 +285,7 @@ final class AuthViewModel: ObservableObject {
                 return
             }
         case .token:
-            let trimmedToken = apiToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedToken = SourcePageWrite.typed(apiToken)
             guard !trimmedToken.isEmpty else {
                 errorMessage = String(localized: "Please enter an API token.")
                 return
@@ -615,7 +615,7 @@ final class AuthViewModel: ObservableObject {
     }
 
     static func normalizedURL(from raw: String) -> URL? {
-        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = SourcePageWrite.typed(raw)
         while trimmed.hasSuffix("/") { trimmed.removeLast() }
         guard !trimmed.isEmpty else { return nil }
         // The scheme in any case: „HTTPS://host“ is an address with one.

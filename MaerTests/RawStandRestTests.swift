@@ -101,7 +101,7 @@ struct RawStandRestTests {
         #expect(read.rawRows.isEmpty)
     }
 
-    /// Package 5, point 1: the rows of `stand_flushed` were still read only
+    /// The rows of `stand_flushed` were still read only
     /// when whole; one that did not read counted as skipped, and the change
     /// of account deleted it with the rows of the account that left.
     @Test("an unreadable row of the flushed stands rests with its account and comes back with it")

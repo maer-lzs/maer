@@ -615,7 +615,7 @@ struct RowKeeperTests {
         #expect(statsCode.contains("RowChain<ListeningStatsData>(label:"), "the totals do not write on the one chain")
     }
 
-    /// Package 5, point 5: the rows a hand-over carries (`also`) went only
+    /// The rows a hand-over carries (`also`) went only
     /// with the one write that carried them; when it did not land, the
     /// next write went without them, and the mark landed beside it.
     @Test("rows carried by a write that did not land go with the next write")
@@ -637,7 +637,7 @@ struct RowKeeperTests {
         #expect(read.rows["raw"] == ["r"], "the carried row went with the write that did not land")
     }
 
-    /// Package 5, point 6: a write held because the rows did not read ended
+    /// A write held because the rows did not read ended
     /// with nothing queued; only a later write took the memory along.
     @Test("a write held over unread rows goes again when the chain is next awaited, without a second write")
     func aHeldWriteGoesAgain() async throws {

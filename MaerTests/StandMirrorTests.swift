@@ -78,7 +78,7 @@ struct StandMirrorTests {
         #expect(try await store.stand(for: "rss:two")?.position == 999)
     }
 
-    /// Package 5, point 2: a single write of the mirror that threw was
+    /// A single write of the mirror that threw was
     /// logged and dropped; only the replacement was tried again.
     @Test("a write of the mirror that throws goes again with the next one")
     func aThrownWriteGoesAgain() async throws {

@@ -8,7 +8,7 @@ import Testing
 import Foundation
 @testable import Maer
 
-/// Package 7, points 10 and 12 to 17: models that show or hand out the
+/// Models that show or hand out the
 /// wrong thing, and an answer that fails whole for one field.
 struct ModelsShowTests {
     @Test("point 10: the log of a cover names no access in its path")

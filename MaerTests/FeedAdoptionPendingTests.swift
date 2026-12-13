@@ -182,7 +182,7 @@ struct FeedAdoptionPendingTests {
         #expect(subs.feedsNotFollowed[keys[1]] != nil && subs.feedsNotFollowed[keys[2]] != nil)
     }
 
-    /// Package 6, point 6: the retry cleared the mark before its attempt,
+    /// The retry cleared the mark before its attempt,
     /// and only a refusal marked again; an attempt that was not asked (the
     /// sign-in did not read) left the feed with no mark at all.
     @Test("a retry whose attempt is not asked keeps the feed's mark")

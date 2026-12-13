@@ -8,7 +8,7 @@ import Testing
 import Foundation
 @testable import Maer
 
-/// Package 5, points 9 and 10: an empty blob bound as NULL, and the rows
+/// An empty blob bound as NULL, and the rows
 /// settled at the app's ends without time from the system.
 @Suite(.serialized)
 struct StorageEdgesTests {

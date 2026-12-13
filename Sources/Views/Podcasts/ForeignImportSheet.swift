@@ -203,7 +203,7 @@ struct ForeignImportSheet: View {
                     Label("Sign in and read", systemImage: "arrow.down.circle")
                 }
             }
-            .disabled(isReading || email.isEmpty || password.isEmpty)
+            .disabled(isReading || SourcePageWrite.typed(email).isEmpty || password.isEmpty)
             .accessibilityIdentifier("pocketcasts-read")
             if let readError {
                 Text(readError).font(.footnote).foregroundStyle(.red)
@@ -223,7 +223,7 @@ struct ForeignImportSheet: View {
         isReading = true
         readError = nil
         readProgress = nil
-        let email = email, password = password
+        let email = SourcePageWrite.typed(email), password = password
         Task {
             defer { isReading = false }
             do {

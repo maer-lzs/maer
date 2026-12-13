@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+**A field of only spaces no longer offers to sign in.** On the
+audiobook server, Mär Sync, gpodder, Radio, the login of a premium feed
+and the Pocket Casts import, a button that needs an address, a user or
+an email stays off while that field holds only spaces or a line break.
+The audiobook server reads its address, user and token by the same rule
+as the other pages, and the Pocket Casts import signs in without a
+pasted line break.
+
 ## v3.11 (Build 72)
 
 **Right after the device restarts, Mär no longer thinks your own playback runs on

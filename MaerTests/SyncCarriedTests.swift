@@ -62,7 +62,7 @@ struct SyncCarriedTests {
         #expect(SyncCarried.resolve(itemId: "zz:1", carried: nil, known: nil, sourceConfigured: true).reason == .unknownSource)
     }
 
-    /// Question 51, answered A: the picture of a private feed's episode
+    /// The picture of a private feed's episode
     /// stays on this device; it no longer travels in a playlist's snapshot.
     @Test("an episode of a private feed travels without its cover, an open feed's with it")
     func aPrivateFeedsCoverStaysHome() {

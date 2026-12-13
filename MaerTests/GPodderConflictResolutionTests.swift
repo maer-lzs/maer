@@ -179,7 +179,7 @@ struct GPodderConflictResolutionTests {
         #expect(GPodderConflictResolutionView.shownName(feed: feed, raw: raw, title: nil) == raw)
     }
 
-    /// Question 52, answered A: before Apply removes subscriptions on this
+    /// Before Apply removes subscriptions on this
     /// device, the page asks with their number, from the state loaded anew.
     @Test("the number the question names is what leaves this device, not what leaves the server")
     func theQuestionCountsWhatLeavesHere() {

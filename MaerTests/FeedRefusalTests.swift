@@ -10,7 +10,7 @@ import Foundation
 
 /// A subscribed show whose feed the server refuses
 /// permanently says so on the show and offers a new link or a
-/// sign-in. „Dauerhaft“ is decided: three refusals in a row and
+/// sign-in. „Dauerhaft“ means three refusals in a row and
 /// at least one day between the first and the last. Episodes and
 /// listening states stay.
 @MainActor
@@ -213,8 +213,7 @@ struct FeedRefusalTests {
         return (oldShow, otherURL)
     }
 
-    /// Package 6, point 5, answered with A (question 50): a new link that
-    /// is another show already subscribed merges. What was heard goes to
+    /// A new link that is another show already subscribed merges. What was heard goes to
     /// it, the old show leaves, and the answer names the show it went to.
     @Test("a new link that is another subscribed show merges into it and says so")
     func aLinkToAnotherSubscribedShowIsNotFollowed() async throws {

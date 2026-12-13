@@ -191,14 +191,14 @@ struct MaerSyncSettingsView: View {
                 } label: {
                     Label("Test connection", systemImage: "bolt.horizontal")
                 }
-                .disabled(isWorking || serverURL.isEmpty)
+                .disabled(isWorking || SourcePageWrite.typed(serverURL).isEmpty)
 
                 Button {
                     signIn()
                 } label: {
                     Label("Sign in", systemImage: "person.badge.key")
                 }
-                .disabled(isWorking || serverURL.isEmpty || owner.isEmpty || secret.isEmpty)
+                .disabled(isWorking || SourcePageWrite.typed(serverURL).isEmpty || SourcePageWrite.typed(owner).isEmpty || secret.isEmpty)
 
                 if !settingNewPassword {
                     Button {
@@ -330,7 +330,7 @@ struct MaerSyncSettingsView: View {
             } label: {
                 Label("Set new password", systemImage: "key.horizontal.fill")
             }
-            .disabled(isWorking || serverURL.isEmpty || owner.isEmpty || secret.isEmpty
+            .disabled(isWorking || SourcePageWrite.typed(serverURL).isEmpty || SourcePageWrite.typed(owner).isEmpty || secret.isEmpty
                       || newPassword.isEmpty || repeatedPassword.isEmpty)
             .accessibilityIdentifier("maer-sync-set-new-password")
             Button(role: .cancel) {
@@ -385,7 +385,7 @@ struct MaerSyncSettingsView: View {
                 } label: {
                     Label("Accept the new key", systemImage: "key.viewfinder")
                 }
-                .disabled(isWorking || serverURL.isEmpty)
+                .disabled(isWorking || SourcePageWrite.typed(serverURL).isEmpty)
                 .accessibilityIdentifier("maer-sync-key-accept")
             } else {
                 Button {
@@ -393,7 +393,7 @@ struct MaerSyncSettingsView: View {
                 } label: {
                     Label("Accept the new key and sign in", systemImage: "key.viewfinder")
                 }
-                .disabled(isWorking || serverURL.isEmpty || owner.isEmpty || secret.isEmpty)
+                .disabled(isWorking || SourcePageWrite.typed(serverURL).isEmpty || SourcePageWrite.typed(owner).isEmpty || secret.isEmpty)
                 .accessibilityIdentifier("maer-sync-key-accept")
             }
             Button {

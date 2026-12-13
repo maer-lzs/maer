@@ -1031,7 +1031,7 @@ struct UserChoiceGateTests {
             "radioChosenCountryCode", "radioChosenCountryName",
             "radioRegionCountryCode", "radioRegionCountryName", "radioRegionState",
             "lastPlayedItemId",
-            // Decided: one account is one person, so what
+            // One account is one person, so what
             // the person chose is identical on both devices. Only downloads
             // and device technique stay behind, each named where it stays.
             "skipInterval", "musicSkipInterval", "defaultPlaybackRate",
@@ -1055,7 +1055,7 @@ struct UserChoiceGateTests {
             "rowBooksChartsVisible", "podcastsPinchflatInSubscriptions", "podcastsPremiumInSubscriptions",
             "coListenedHidden", "podcastAutoSaveOnPlay", "podcastSubscribeToServer",
             // The switch is the intent and travels; the iOS permission
-            // stays with the device (ENTSCHIEDEN, question 1, 07.09.2026).
+            // stays with the device.
             "podcastNewEpisodeNotifications",
             // The value for all shows stands behind a per-show value that
             // travels, so it travels too. The episode limit is retired. The
@@ -1076,9 +1076,9 @@ struct UserChoiceGateTests {
             // statement per list like the last-heard stations.
             "playlistPlays",
             "premiumMarkedFeeds", "blockedFeedKeys",
-            // Server addresses that once worked (decided); credentials never.
+            // Server addresses that once worked; credentials never.
             "knownServers",
-            // The podcast subscriptions (decided): one statement per feed.
+            // The podcast subscriptions: one statement per feed.
             "podcastSubscriptions",
             // Stations entered by hand and the chosen stream variant of a
             // station travel element by element, like the favourites.
@@ -1086,8 +1086,8 @@ struct UserChoiceGateTests {
         ]
         let decidedPrefixes: Set<String> = [
             "playbackRate.", "podcastInboxMode.", "podcastNotify.",
-            // Decided: every per-show setting travels; the show rate was the
-            // one device-class exception without a stated reason.
+            // Every per-show setting travels, the show rate too: no device
+            // reason holds it back.
             "podcastShowRate.",
             // A sort is chosen, and "everything chosen travels"
             // holds for the show page as for the tab.

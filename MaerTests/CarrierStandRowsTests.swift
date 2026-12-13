@@ -80,7 +80,7 @@ struct CarrierStandRowsTests {
         #expect(defaults.object(forKey: "cloudStandMirror") == nil)
     }
 
-    /// Package 5, point 8: the move asked only whether the start failed as
+    /// The move asked only whether the start failed as
     /// a whole; a row that did not decode was missing from what the rows
     /// held, and the blob's value for the same entry was written over it.
     @Test("a move over a row that does not decode does not write the blob's value over it")

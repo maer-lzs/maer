@@ -8,7 +8,7 @@ import Testing
 import Foundation
 @testable import Maer
 
-/// Package 6, points 8 to 17: providers that write over what they do not
+/// Providers that write over what they do not
 /// know, or into the wrong place. Where a provider has no seam for its
 /// server, the witness stands at a pure rule and at the source that the
 /// way asks it.
@@ -170,7 +170,7 @@ struct ProviderStateTests {
         #expect(LibriVoxImporter.importFolder(bookId: "12345", in: base).lastPathComponent == "librivox-import-12345")
     }
 
-    /// Package 6, point 17, the sibling measured with it: a section's file
+    /// A section's file
     /// name was the address's last component, which decodes `%2F` into a
     /// separator (measured: `a%2F..%2F..%2Fevil.mp3` gives `a/../../evil.mp3`);
     /// the import removes a file of that name before it moves the download.

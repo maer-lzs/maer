@@ -109,14 +109,14 @@ struct GPodderSettingsView: View {
                 } label: {
                     Label(LocalizedStringKey(SourcePageWrite.buttonTitle(draft: hasDraft)), systemImage: "bolt.horizontal")
                 }
-                .disabled(isTesting || serverURL.isEmpty)
+                .disabled(isTesting || SourcePageWrite.typed(serverURL).isEmpty)
 
                 Button {
                     signInAsking { syncNow() }
                 } label: {
                     Label("Sync Now", systemImage: "arrow.clockwise")
                 }
-                .disabled(isSyncing || !enabled || serverURL.isEmpty)
+                .disabled(isSyncing || !enabled || SourcePageWrite.typed(serverURL).isEmpty)
 
                 SourceStatusFooter(isWorking: isTesting || isSyncing, message: statusMessage, isError: statusIsError)
             }

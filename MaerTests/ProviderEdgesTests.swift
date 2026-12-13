@@ -8,7 +8,7 @@ import Testing
 import Foundation
 @testable import Maer
 
-/// Package 6, points 1, 2, 3 and 7: numbers from outside that stop the app,
+/// Numbers from outside that stop the app,
 /// and the block mark of a feed. A crash is not run: the witness stands at
 /// the pure rule, and at the source that each way asks it.
 @Suite(.serialized)

@@ -8,12 +8,12 @@ import Foundation
 import Testing
 @testable import Maer
 
-/// Question 53, answered A: once a new playlist is created, the sheet
-/// closes, also when putting the title in fails; then it says so, and the
-/// empty playlist stays. A second tap can no longer make a second list.
+/// Once a new playlist is created, the sheet closes, also when putting the
+/// title in fails; then it says so, and the empty playlist stays. A second
+/// tap can no longer make a second list.
 struct PlaylistCreateTests {
 
-    @Test("created but not added: the sheet closes and says the playlist stands without the title")
+    @Test("created but not added: the sheet closes and says the playlist stands without the title", .needsTheSources)
     func createdButNotAddedCloses() throws {
         let after = PlaylistPresenter.afterCreate(added: false)
         #expect(after.closes, "the sheet stays open over a playlist that already exists")

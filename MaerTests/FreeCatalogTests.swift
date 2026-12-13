@@ -999,7 +999,7 @@ struct CatalogGenreAxisTests {
     /// cancelled .task was booked as four broken sources. The pure
     /// classification is the fence: cancellation ⇒ nil (no failure entry),
     /// everything else ⇒ a plain sentence for the page and the measured
-    /// reason for the log (decided: the page shows no code).
+    /// reason for the log (the page shows no code).
     @Test("Cancellation classifies as nil; a page reads a plain sentence, the log the measured reason")
     func failureClassification() {
         #expect(FreeCatalog.failureReason(CancellationError(), online: true) == nil)
@@ -1118,7 +1118,7 @@ struct CatalogGenreAxisTests {
 
         // Without en, OERR is left over. The other rows are empty, not broken.
         #expect(!CatalogSource.oerr.curatedFeeds(forLanguages: ["de"]).isEmpty)
-        // X²·2: the fused row keeps its GERMAN entries without en active.
+        // The fused row keeps its GERMAN entries without en active.
         // The community additions, not the English stock.
         let deOnly = CatalogSource.independents.curatedFeeds(forLanguages: ["de"])
         #expect(!deOnly.isEmpty)

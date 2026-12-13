@@ -8,7 +8,7 @@ import Testing
 import Foundation
 @testable import Maer
 
-/// Visible things already decided: a list with nothing to play is no
+/// Visible things that hold: a list with nothing to play is no
 /// error, the page of all lists keeps its name, an unread sign-in is named
 /// as such, the mini player's second line is readable on glass, the offer
 /// after a rule "next" sets the show in order, and the band of the widget

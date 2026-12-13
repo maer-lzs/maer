@@ -9,7 +9,7 @@ import Foundation
 import Synchronization
 @testable import Maer
 
-/// Package 7, points 1 to 9: models that overflow, or write over what they
+/// Models that overflow, or write over what they
 /// could not read.
 @Suite(.serialized)
 struct ModelsKeepTests {
