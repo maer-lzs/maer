@@ -181,6 +181,73 @@ import UIKit
             name: name, homepage: record?.homepage)
         emit("NDR-PROBE Kette: \(verdict)")
     }
+
+    /// Every station of one family, measured as its tile would show it: the
+    /// chain's picture first under the touch icon floor, then the catalog
+    /// favicon under its gate, otherwise initials. The count of initials is
+    /// the result; the case expects nothing. The chain books nothing; the
+    /// pictures pass through the image cache of the simulator.
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: RadioLogoAuditProbe.gate),
+                   "die Marke fuer den Bild-Lauf liegt nicht auf dem Wirt"))
+    func bigFMFamily() async throws {
+        let stations = await familyRecords(term: "bigFM")
+        emit("FAMILIE beginn: \(stations.count) Sender mit bigFM im Namen")
+        var counts: [String: Int] = [:]
+        for (index, station) in stations.enumerated() {
+            let verdict = await RadioLogoService.shared.auditChain(name: station.name,
+                                                                   homepage: station.homepage)
+            let face: String
+            if await chainPictureServes(verdict) {
+                face = "kette"
+            } else if let favicon = station.favicon.flatMap(URL.init(string:)),
+                      await RadioArtwork.faviconProbe(for: favicon, stationID: station.id).face != nil {
+                face = "favicon"
+            } else {
+                face = "initialen"
+            }
+            counts[face, default: 0] += 1
+            emit("FAMILIE [\(index + 1)/\(stations.count)] \(station.name) · \(face) · \(verdict) "
+                 + "· favicon=\(station.favicon ?? "keins") · homepage=\(station.homepage ?? "keine")")
+        }
+        emit("FAMILIE SUMME kette=\(counts["kette", default: 0]) favicon=\(counts["favicon", default: 0]) "
+             + "initialen=\(counts["initialen", default: 0])")
+    }
+
+    /// The catalog's stations whose name carries the term, without broken ones.
+    private func familyRecords(term: String) async
+        -> [(id: String, name: String, homepage: String?, favicon: String?)] {
+        guard let mirror = RadioBrowserClient.mirrors.first,
+              var comps = URLComponents(string: mirror + "/json/stations/search") else { return [] }
+        comps.queryItems = [URLQueryItem(name: "name", value: term),
+                            URLQueryItem(name: "limit", value: "500"),
+                            URLQueryItem(name: "hidebroken", value: "true")]
+        guard let url = comps.url else { return [] }
+        var request = URLRequest(url: url)
+        request.setValue("Maer/audit", forHTTPHeaderField: "User-Agent")
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+        else {
+            emit("FAMILIE Katalog nicht lesbar")
+            return []
+        }
+        return list.compactMap { entry in
+            guard let id = entry["stationuuid"] as? String, let name = entry["name"] as? String
+            else { return nil }
+            let favicon = (entry["favicon"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            return (id: id, name: name, homepage: entry["homepage"] as? String, favicon: favicon)
+        }
+    }
+
+    /// Whether the chain's hit loads and clears the floor the tile asks of it.
+    private func chainPictureServes(_ verdict: String) async -> Bool {
+        guard verdict.hasPrefix("TREFFER"), let range = verdict.range(of: "datei=") else { return false }
+        let found = String(verdict[range.upperBound...])
+        let url = found.hasPrefix("http") ? URL(string: found)
+            : ArtistPortraitLookup.commonsThumbURL(fileName: found, width: RadioLogoService.commonsWidth)
+        guard let url, let loaded = await Artwork.loaded(for: url) else { return false }
+        return RadioFaviconGate.acceptableTouchIcon(pixelWidth: Int(loaded.sourcePixels.width),
+                                                    pixelHeight: Int(loaded.sourcePixels.height))
+    }
 }
 
 #endif
