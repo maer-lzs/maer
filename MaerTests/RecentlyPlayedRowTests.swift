@@ -173,6 +173,16 @@ struct RecentlyPlayedRowTests {
         #expect(car == [.album(id: "sub:album:a"), .album(id: "sub:album:b")])
     }
 
+    /// A rule of the row that no surface calls is gone, not kept for its
+    /// witness: every surface dates albums by `shelfMoments`.
+    @Test("the row keeps no rule that only its witnesses call", .needsTheSources)
+    @MainActor func noRuleWithoutACaller() throws {
+        let row = try FetchAnswerTests.squeezedSource("Sources/Models/RecentlyPlayedRow.swift")
+        for rule in ["static func albumTimes(", "static func deviceTimes("] {
+            #expect(!row.contains(rule), "\(rule) stands without a caller in the app")
+        }
+    }
+
     /// The rule itself, in both directions. A negative time is as
     /// little a time as a zero.
     @Test("non-positive means unknown, positive stays unchanged")
