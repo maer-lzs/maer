@@ -356,5 +356,18 @@ struct FeedRefusalTests {
         let raw = String(decoding: defaults.data(forKey: KnownServers.storeKey) ?? Data(), as: UTF8.self)
         #expect(raw.contains("dienstVonMorgen"), "der unlesbare Eintrag bleibt fuer den Build, der ihn kennt")
     }
+
+    /// A stored value that is no table of refusals is kept for the build that
+    /// reads it; a refusal noted beside it writes nothing over it.
+    @Test("an unreadable store of refusals is not written over by the next refusal")
+    func anUnreadableStoreStays() throws {
+        let suite = "feed-refusal-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("form of a later build", forKey: AppStorageKeys.podcastFeedRefusals)
+        FeedRefusal.note(feedKey: "feed:a", .refused(status: 403), now: 1, defaults: defaults)
+        #expect(defaults.string(forKey: AppStorageKeys.podcastFeedRefusals) == "form of a later build",
+                "the next refusal wrote over a store it could not read")
+    }
 }
 #endif
