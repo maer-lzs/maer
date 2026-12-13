@@ -166,7 +166,6 @@ struct LibraryView: View {
     // the surfaces that own it (PodcastsView, MusicAlbumsPage). LibraryView
     // used to hold it only because the toolbar button sat here. Persistence and
     // the keys are unchanged, so the stored preference survives the move.
-    /// Downloaded shelf expanded past its capped count.
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     /// Tabs that have been shown at least once. They stay mounted (hidden)
     /// afterwards so their state/tasks survive switching. Never-visited tabs
