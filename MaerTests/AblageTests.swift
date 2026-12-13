@@ -208,5 +208,24 @@ struct AblageTests {
         // Remove is idempotent for a missing document.
         try await ablage.remove(name: "missing.json")
     }
+
+    /// A document no load met yet and that does not read is set aside before
+    /// a real save writes over it: the new state lands, the old bytes stay
+    /// recoverable instead of being lost under it.
+    @Test("a real save over an unread corrupt document sets it aside first")
+    func aRealSaveSetsAnUnreadDocumentAside() async throws {
+        let dir = scratch()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try "not json".write(to: dir.appendingPathComponent("doc.json"), atomically: true, encoding: .utf8)
+        let ablage = Ablage(directory: dir)
+        try await ablage.save(Doc(items: [7]), name: "doc.json")
+        let aside = try? String(contentsOf: dir.appendingPathComponent("doc.json.corrupt"), encoding: .utf8)
+        #expect(aside == "not json", "the unreadable document was lost under the new state")
+        if case .loaded(let doc) = await ablage.load(Doc.self, name: "doc.json") {
+            #expect(doc == Doc(items: [7]))
+        } else {
+            Issue.record("the new state did not land")
+        }
+    }
 }
 #endif
