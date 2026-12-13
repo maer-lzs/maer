@@ -188,6 +188,15 @@ struct JellyfinQuickConnectTests {
         #expect(!defaults.contains(JellyfinLoopback.token), "the token lies in the settings")
     }
 
+    @Test("a typed address and user are stored as the draft rule reads them, without a line break")
+    func keepStoresTheTypedFields() {
+        let stand = Stand()
+        defer { stand.restore() }
+        JellyfinSourceView.keep(serverURL: " https://jf.trim.example\n", username: "hoerer\n", password: "")
+        #expect(AppStorageKeys.jellyfinServerURLValue == "https://jf.trim.example", "the address kept its line break")
+        #expect(AppStorageKeys.jellyfinUsernameValue == "hoerer", "the user kept its line break")
+    }
+
     @Test("Fence: the page offers Quick Connect only after the server said so, and the sentences have their German words", .needsTheSources)
     func pageAndCatalog() throws {
         let page = SyncContractFenceTests.stripped(try String(
