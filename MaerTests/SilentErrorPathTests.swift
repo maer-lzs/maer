@@ -24,7 +24,7 @@ struct SilentErrorPathTests {
         "Sources/Models/SubsonicModels.swift": 4,
         "Sources/Networking/DownloadManager.swift": 15,
         "Sources/Networking/JellyfinClient.swift": 5,
-        "Sources/Networking/GPodderSync.swift": 2,
+        "Sources/Networking/GPodderSync.swift": 0,
         "Sources/Networking/PodcastRefreshService.swift": 0,
         "Sources/Networking/UserChoiceCloudSync.swift": 1,
         "Sources/Networking/ResolutionCacheStore.swift": 2,

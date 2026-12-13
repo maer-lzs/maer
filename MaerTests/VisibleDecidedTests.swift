@@ -26,7 +26,8 @@ struct VisibleDecidedTests {
         let list = MaerPlaylists.Playlist(id: "l", name: "L", updatedAt: 1, itemIds: [])
         #expect(PlaylistStart.cause(for: .start(list), started: false) == .nothingYet)
         #expect(PlaylistStart.cause(for: .missing, started: false) == .unknown)
-        #expect(PlaylistStart.cause(for: .wait, started: false) == .unknown)
+        // Since 13.12.2026 a list still being read has its own sentence and the info sign.
+        #expect(PlaylistStart.cause(for: .wait, started: false) == .nothingYet)
         let shortcuts = try Self.code("Sources/AppShortcuts.swift")
         #expect(shortcuts.contains("say(sentence, cause(for: request, started: started))"), "the sentence goes without its sign")
     }
