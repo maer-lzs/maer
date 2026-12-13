@@ -60,7 +60,7 @@ actor RadioLogoService {
         switch outcome {
         case .hit(let url, let commonsFile, _): return .store(url, commonsFile: commonsFile)
         case .noHit: return .store(nil, commonsFile: nil)
-        case .unaddressed: return .store(nil, commonsFile: nil)
+        case .unaddressed: return .keep
         case .failed(let stage): return .skip(stage: stage)
         }
     }
@@ -577,7 +577,11 @@ actor RadioLogoService {
         if RadioLogoLookup.httpsPageURL(homepage) == nil {
             switch await lentHomepage(name: name, stream: stream, searched: &searched) {
             case .homepage(let lent): homepage = lent
-            case .none: return .noHit
+            // With a stream the search ran and lent nothing: a clean no.
+            // Without one no stage that needs an address could run.
+            case .none:
+                let streams = !(stream ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                return streams ? .noHit : .unaddressed
             case .failed: return .failed("lent-homepage")
             }
         }

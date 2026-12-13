@@ -205,9 +205,11 @@ struct RadioArtwork: View {
     /// it is registered. Nil without a name and without a known station.
     nonisolated static func chainAddress(name: String, homepage: String?, stream: String?,
                                          known: RadioStation?) -> (name: String, homepage: String?, stream: String?)? {
-        guard name.isEmpty else { return (name, homepage, stream) }
-        guard let known else { return nil }
-        return (known.name, known.homepage, known.streamURL)
+        guard let known else { return name.isEmpty ? nil : (name, homepage, stream) }
+        func held(_ value: String?) -> String? {
+            value.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        }
+        return (name.isEmpty ? known.name : name, held(homepage) ?? known.homepage, held(stream) ?? known.streamURL)
     }
 
     /// Stage 2. The preferred source (P154 first, first-party touch icon

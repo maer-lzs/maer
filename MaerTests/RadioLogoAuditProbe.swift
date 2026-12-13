@@ -192,6 +192,7 @@ import UIKit
                    "die Marke fuer den Bild-Lauf liegt nicht auf dem Wirt"))
     func bigFMFamily() async throws {
         let stations = await familyRecords(term: "bigFM")
+        try #require(!stations.isEmpty, "the catalog answered no readable station: the case measures nothing")
         emit("FAMILIE beginn: \(stations.count) Sender mit bigFM im Namen")
         var counts: [String: Int] = [:]
         for (index, station) in stations.enumerated() {
