@@ -291,7 +291,11 @@ final class ListeningStatsStore: ObservableObject {
             }
         }
         rowsOpening = opening
-        return await opening.value
+        let rows = await opening.value
+        // A failed opening is given up: the next save asks anew instead of
+        // being answered from this task for the rest of the run.
+        if rows == nil { rowsOpening = nil }
+        return rows
     }
 
     /// The last handed-over write (tests, the app's two ends).
