@@ -119,7 +119,7 @@ actor RadioLogoService {
     /// instead of a hand-counted version: nobody has to remember to bump it.
     /// That is exactly the trap the 400→800 width fell into.
     nonisolated static var gateSignature: String {
-        "\(RadioFaviconGate.minSide)-\(RadioFaviconGate.touchIconMinSide)"
+        "\(RadioFaviconGate.minSide)-\(RadioFaviconGate.touchIconMinSide)-no:\(noRule)"
     }
 
     /// The rule of a stored no, read off the booking itself: the kinds of
@@ -127,7 +127,10 @@ actor RadioLogoService {
     /// rule that made it, so a change of which outcomes book one changes the
     /// signature without a hand-kept counter.
     nonisolated static var noRule: String {
-        ""
+        OutcomeKind.allCases
+            .filter { booking($0.sample) == .store(nil, commonsFile: nil) }
+            .map(\.rawValue)
+            .joined(separator: "+")
     }
 
     /// The kinds of a run's outcome, one sample each. `ChainOutcome.kind`
