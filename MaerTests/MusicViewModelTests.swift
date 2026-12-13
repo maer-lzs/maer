@@ -422,12 +422,12 @@ struct MusicViewModelTests {
     @Test("the album pages stop at a page that brings nothing new, and no album stands twice", .timeLimit(.minutes(1)))
     func thePagesStopWhenNothingIsNew() async {
         let full = (0..<100).map { album("r\($0)") }
-        var requests = 0
+        let controls = Controls()
         let vm = MusicViewModel(source: MusicSource(
-            albumsPage: { _, _, _ in
-                requests += 1
+            albumsPage: { _, offset, _ in
+                controls.pageRequests.append(offset)
                 // The fake ends by itself, so a walk without a bound still stops.
-                return MusicPage(requests > 50 ? [] : full)
+                return MusicPage(controls.pageRequests.count > 50 ? [] : full)
             },
             shelf: { _, _ in [] },
             artists: { [] },
@@ -436,7 +436,8 @@ struct MusicViewModelTests {
         ))
         await vm.reload()
         #expect(vm.albums.count == 100, "the same albums stand again: \(vm.albums.count)")
-        #expect(requests == 2, "the walk asked \(requests) pages of a server that ignores the offset")
+        #expect(controls.pageRequests.count == 2,
+                "the walk asked \(controls.pageRequests.count) pages of a server that ignores the offset")
     }
 }
 #endif
