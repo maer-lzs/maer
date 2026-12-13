@@ -168,9 +168,11 @@ struct RadioModelsTests {
     /// station typed by hand: http or https in any case, with a host.
     @Test("a stream address is http or https with a host, for the catalog and by hand")
     func oneRuleForAStreamAddress() {
+        // Five names: one name would fold the five into one station.
         let kept = RadioMapping.stations(from: [
-            raw("a", url: "https://a.test/live"), raw("b", url: "HTTP://B.TEST/live"),
-            raw("c", url: "stream.example.com/live"), raw("d", url: "ftp://d.test/live"), raw("e", url: "http://"),
+            raw("a", name: "Anna", url: "https://a.test/live"), raw("b", name: "Berta", url: "HTTP://B.TEST/live"),
+            raw("c", name: "Clara", url: "stream.example.com/live"), raw("d", name: "Dora", url: "ftp://d.test/live"),
+            raw("e", name: "Emma", url: "http://"),
         ]).map(\.id)
         #expect(!kept.contains("radio:rb:c"), "a stream without a scheme stays in the catalog")
         #expect(!kept.contains("radio:rb:d"), "an ftp stream stays in the catalog")
