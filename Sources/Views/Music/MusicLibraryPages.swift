@@ -156,6 +156,14 @@ struct MusicSongsPage: View {
                         if runs.isRunning && !songs.isEmpty {
                             ProgressView().frame(maxWidth: .infinity).padding()
                         }
+                        // A failed next page is said under the songs, with a
+                        // way back in; with no songs it is the page's sentence.
+                        if errorText != nil && !songs.isEmpty {
+                            LoadFailedView(form: .line, sentence: "Could not load more.") {
+                                Task { await loadMore() }
+                            }
+                            .padding(.horizontal)
+                        }
                     }
                     .padding(.top, TabContentLayout.topInset)
                     .bottomBarClearance()
@@ -406,6 +414,14 @@ struct MusicGenreDetailPage: View {
                                     ProgressView().frame(maxWidth: .infinity).padding()
                                 }
                             }
+                        }
+                        // A failed half or next page is said under what the
+                        // page shows; with nothing shown it is the page's sentence.
+                        if failure != nil && !(albums.isEmpty && songs.isEmpty) {
+                            LoadFailedView(form: .line, sentence: "Could not load more.") {
+                                Task { await load() }
+                            }
+                            .padding(.horizontal)
                         }
                     }
                     .padding(.top, TabContentLayout.topInset)
@@ -742,6 +758,13 @@ struct JamendoShelfPage: View {
             } else if items.isEmpty && reachedEnd {
                 EmptyStateView("Nothing in this shelf right now.", systemImage: "music.note")
                     .padding(.top, 40)
+            } else if !items.isEmpty && loadFailed {
+                // A failed next page took the trigger away; it is said under
+                // the titles, with a way back in.
+                LoadFailedView(form: .line, sentence: "Could not load more.") {
+                    Task { await load(retry: true) }
+                }
+                .padding(.horizontal)
             }
             Color.clear.frame(height: 1).bottomBarClearance()
         }
