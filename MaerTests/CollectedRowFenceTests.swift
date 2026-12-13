@@ -88,7 +88,7 @@ struct CollectedRowFenceTests {
 
     @Test("a source page reads a typed address or user by the one rule of the draft, line breaks aside", .needsTheSources,
           arguments: ["Sources/Views/GPodderSettingsView.swift", "Sources/Views/JellyfinSourceView.swift",
-                      "Sources/Views/SubsonicSourceView.swift"])
+                      "Sources/Views/SubsonicSourceView.swift", "Sources/Views/PodcastSourceView.swift"])
     func typedFieldsByOneRule(_ path: String) throws {
         let text = try Self.raw(path)
         #expect(!text.contains(".trimmingCharacters(in: .whitespaces)"), "a field read without line breaks aside")
