@@ -126,31 +126,9 @@ struct RecentlyPlayedRowTests {
                         .catalogTrack(id: zero.id)])
     }
 
-    /// The album half already answered the question correctly, but anew on every
-    /// surface. Now in one place, with the same result.
-    @Test("the album half gives the same answer and gives it in one place")
-    func albumTimesAnswerTheSameQuestionOnce() {
-        let progress = [
-            "alb-dated": BookProgress(fraction: 0.2, isFinished: false, lastUpdate: 500_000),
-            "alb-zero": BookProgress(fraction: 0.2, isFinished: false, lastUpdate: 0)
-        ]
-        let times = RecentlyPlayedRow.albumTimes(progress)
-        #expect(times["alb-dated"] == 500)
-        #expect(times["alb-zero"] == nil)
-    }
-
-    @Test("the time of a server album comes from this device's set, otherwise it stays undated")
-    func deviceTimesComeFromTheStock() {
-        let positions: [String: [Double]] = [
-            "sub:album:a": [0, 2_000_000],
-            "sub:album:b": [12, 0],
-            "sub:album:c": [3],
-        ]
-        let times = RecentlyPlayedRow.deviceTimes(["sub:album:a", "sub:album:b", "sub:album:c", "sub:album:d"],
-                                                  positions: positions)
-        #expect(times == ["sub:album:a": 2000], "a zero stamp, a short entry or none is no time")
-        // Merged: the dated catalogue title and album by time, the
-        // undated albums behind them in the server's order.
+    @Test("the dated catalogue title and album stand by time, the undated albums behind them in the server's order")
+    func undatedAlbumsStandBehind() {
+        let times: [String: Double] = ["sub:album:a": 2000]
         let merged = RecentlyPlayedRow.merged(albums: ["sub:album:d", "sub:album:a"], albumTimes: times,
                                               continued: [], stations: [], stationTimes: [:],
                                               catalog: ["jam:1"], catalogTimes: ["jam:1": 3000], limit: 10)

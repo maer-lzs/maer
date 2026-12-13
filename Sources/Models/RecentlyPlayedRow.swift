@@ -137,26 +137,6 @@ nonisolated enum RecentlyPlayedRow {
         ids.filter { !ContinueHidden.isHidden(id: $0, lastUpdate: times[$0] ?? 0, markers: hidden) }
     }
 
-    /// The `albumTimes` argument, built from the progress the music surfaces
-    /// hold. Every surface asks this instead of writing the mapping again.
-    static func albumTimes(_ progress: [String: BookProgress]) -> [String: Double] {
-        progress.compactMapValues { knownTime($0.lastUpdate / 1000) }
-    }
-
-    /// The `albumTimes` argument where the surface holds no server
-    /// progress (the music tab): the moment THIS device last heard each
-    /// album, from the listening stock (`[position, tsMs, …]`). An album
-    /// heard only elsewhere stays undated and keeps its source order.
-    static func deviceTimes(_ ids: [String], positions: [String: [Double]]) -> [String: Double] {
-        var times: [String: Double] = [:]
-        for id in ids {
-            guard let entry = positions[id], entry.count >= 2,
-                  let time = knownTime(entry[1] / 1000) else { continue }
-            times[id] = time
-        }
-        return times
-    }
-
     /// The `albumTimes` argument every surface passes (Start, the music
     /// tab, the mixed page and the car): the newest listen of an album, the
     /// server's (it knows what other devices heard) or this device's, by the
