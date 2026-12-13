@@ -122,6 +122,29 @@ actor RadioLogoService {
         "\(RadioFaviconGate.minSide)-\(RadioFaviconGate.touchIconMinSide)"
     }
 
+    /// The rule of a stored no, read off the booking itself: the kinds of
+    /// outcome that `booking` writes down as a no. A no holds only under the
+    /// rule that made it, so a change of which outcomes book one changes the
+    /// signature without a hand-kept counter.
+    nonisolated static var noRule: String {
+        ""
+    }
+
+    /// The kinds of a run's outcome, one sample each. `ChainOutcome.kind`
+    /// switches over every outcome, so a new outcome needs its kind here.
+    nonisolated enum OutcomeKind: String, CaseIterable, Sendable {
+        case hit, noHit, failed, unaddressed
+
+        var sample: ChainOutcome {
+            switch self {
+            case .hit: return .hit(URL(fileURLWithPath: "/"), commonsFile: nil, stage: "sample")
+            case .noHit: return .noHit
+            case .failed: return .failed("sample")
+            case .unaddressed: return .unaddressed
+            }
+        }
+    }
+
     /// The URL a stored value answers TODAY. A Commons file renders at the
     /// current width, a touch icon keeps its stored address.
     nonisolated static func storedURL(_ value: String?) -> URL? {
@@ -433,6 +456,15 @@ actor RadioLogoService {
         /// Neither homepage nor stream: the stages that need an address
         /// did not run, so there is no clean no to write down.
         case unaddressed
+
+        var kind: OutcomeKind {
+            switch self {
+            case .hit: return .hit
+            case .noHit: return .noHit
+            case .failed: return .failed
+            case .unaddressed: return .unaddressed
+            }
+        }
     }
 
     /// What the catalog search lends a station without a homepage.

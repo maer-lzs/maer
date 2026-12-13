@@ -71,7 +71,34 @@ struct RadioLogoGateVersioningTests {
         #expect(signature.contains("\(RadioFaviconGate.touchIconMinSide)"))
         // A changed threshold changes the signature with it, so no version
         // has to be bumped by hand (the 400 to 800 width change missed one).
-        #expect(signature == "\(RadioFaviconGate.minSide)-\(RadioFaviconGate.touchIconMinSide)")
+        #expect(signature == "\(RadioFaviconGate.minSide)-\(RadioFaviconGate.touchIconMinSide)-no:\(RadioLogoService.noRule)")
+    }
+
+    /// The rule of a no is read off the booking: today only a clean no-hit
+    /// books one, a run without an address and a failure do not.
+    @Test("the rule of a stored no names the outcomes that book one")
+    func theRuleOfANoIsReadOffTheBooking() {
+        #expect(RadioLogoService.noRule == "noHit")
+        for kind in RadioLogoService.OutcomeKind.allCases {
+            #expect(kind.sample.kind == kind, "the sample of \(kind) is another kind")
+        }
+    }
+
+    /// A no stored before a run without an address stopped booking one says
+    /// nothing under today's rule: it opens once; a found logo stays.
+    @Test("a no stored under the rule before is open again, a found logo stays")
+    func aNoOfTheRuleBeforeOpensOnce() {
+        let suite = "radio-logo-rule-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let before = "\(RadioFaviconGate.minSide)-\(RadioFaviconGate.touchIconMinSide)"
+        let now = Date().timeIntervalSince1970
+        Artwork.Memo.remember("radio|no", value: nil, until: now + 86_400, under: before, now: now, defaults: defaults)
+        Artwork.Memo.remember("radio|yes", value: "https://logo.test/a.png", until: nil, under: before, now: now,
+                              defaults: defaults)
+        let answers = Artwork.Memo.answers(prefix: "radio|", under: RadioLogoService.gateSignature, defaults: defaults)
+        #expect(answers["no"] == nil, "a no of the rule before still blocks the chain")
+        #expect(answers["yes"] != nil, "a found logo was dropped with the old rule")
     }
 }
 
