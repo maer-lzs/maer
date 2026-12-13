@@ -347,7 +347,7 @@ struct PodcastShowView: View {
                 .autocorrectionDisabled()
             Button("Follow") {
                 guard let show = storedShow else { return }
-                let link = newLinkText.trimmingCharacters(in: .whitespaces)
+                let link = SourcePageWrite.typed(newLinkText)
                 Task {
                     switch await subs.replaceShowLink(showId: show.id, newURL: link) {
                     case .followed:

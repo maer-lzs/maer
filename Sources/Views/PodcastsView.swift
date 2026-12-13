@@ -225,7 +225,7 @@ struct PodcastsView: View {
                 .autocorrectionDisabled()
             Button("Follow") {
                 if let key = newLinkTarget {
-                    subs.replaceAdoption(feedKey: key, newURL: newLinkText.trimmingCharacters(in: .whitespaces))
+                    subs.replaceAdoption(feedKey: key, newURL: SourcePageWrite.typed(newLinkText))
                 }
                 newLinkTarget = nil
             }

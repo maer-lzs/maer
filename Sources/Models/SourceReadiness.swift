@@ -51,11 +51,11 @@ nonisolated enum SourceReadiness: Equatable {
     /// an empty set before it ever looks at an area.
     static func missing(active: Bool, sourceEnabled: Bool, servesAnything: Bool,
                         address: String, username: String) -> SourceReadiness? {
-        if address.trimmingCharacters(in: .whitespaces).isEmpty { return .address }
+        if SourcePageWrite.typed(address).isEmpty { return .address }
         // An address stands, but no server reads from it: named, so the
         // page does not ask for an address the field already holds.
         if ServerAddressSwitch.address(of: address) == nil { return .unreadableAddress }
-        if username.trimmingCharacters(in: .whitespaces).isEmpty { return .account }
+        if SourcePageWrite.typed(username).isEmpty { return .account }
         if !sourceEnabled { return .switchedOff }
         if !servesAnything { return .servesNothing }
         if !active { return .noAreaOn }

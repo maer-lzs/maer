@@ -11,7 +11,8 @@ again.
 **A pasted server address with a line break is saved without it.** On
 the gpodder, Jellyfin, Subsonic and podcast pages the address, user name
 and Pinchflat token are saved as the page reads them, spaces and line
-breaks aside. Before, a
+breaks aside, and so are an own radio station, a new link of a podcast
+and the account of a Mär Sync sign in. Before, a
 line break at the end stayed in the saved address, and the page did not
 show it as a change.
 

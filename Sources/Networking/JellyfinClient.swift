@@ -156,7 +156,7 @@ final class JellyfinClient {
     /// The server, by the one reading of the forms: without a scheme as
     /// https, nil without a host, so no request goes to a relative address.
     private func base() throws -> URL {
-        var raw = serverURL.trimmingCharacters(in: .whitespaces)
+        var raw = SourcePageWrite.typed(serverURL)
         // The slashes of the path end, never those of the scheme: "https://"
         // must not turn into the host "https".
         while raw.hasSuffix("/"), !raw.hasSuffix("://") { raw = String(raw.dropLast()) }

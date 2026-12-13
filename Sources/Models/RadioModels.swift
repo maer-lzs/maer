@@ -362,8 +362,8 @@ nonisolated enum RadioMapping {
     /// A user-entered stream (name + URL). Nil when the URL is unusable.
     static func manualStation(name: String, urlString: String,
                               id: String = ItemNamespace.radioManualPrefix + UUID().uuidString) -> RadioStation? {
-        let trimmedName = name.trimmingCharacters(in: .whitespaces)
-        let trimmedURL = urlString.trimmingCharacters(in: .whitespaces)
+        let trimmedName = SourcePageWrite.typed(name)
+        let trimmedURL = SourcePageWrite.typed(urlString)
         guard !trimmedName.isEmpty, let url = URL(string: trimmedURL),
               url.scheme?.hasPrefix("http") == true else { return nil }
         return RadioStation(id: id, name: trimmedName, streamURL: trimmedURL)

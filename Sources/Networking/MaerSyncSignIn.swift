@@ -185,8 +185,8 @@ enum MaerSyncSignIn {
                         device: String = SyncHistoryStore.deviceIdForSignIn(),
                         transport: any MaerSyncTransport = MaerSyncHTTP(),
                         pinAdding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) async -> Outcome {
-        let account = owner.trimmingCharacters(in: .whitespaces)
-        guard !address.trimmingCharacters(in: .whitespaces).isEmpty, !account.isEmpty, !password.isEmpty else {
+        let account = SourcePageWrite.typed(owner)
+        guard !SourcePageWrite.typed(address).isEmpty, !account.isEmpty, !password.isEmpty else {
             return .missing
         }
         guard let base = MaerSyncPaths.normalized(address) else { return .badAddress }
@@ -239,8 +239,8 @@ enum MaerSyncSignIn {
                                transport: any MaerSyncTransport = MaerSyncHTTP(),
                                freshSalt: () -> Data? = SignInDerivation.freshSalt,
                                pinAdding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) async -> Outcome {
-        let account = owner.trimmingCharacters(in: .whitespaces)
-        guard !address.trimmingCharacters(in: .whitespaces).isEmpty, !account.isEmpty,
+        let account = SourcePageWrite.typed(owner)
+        guard !SourcePageWrite.typed(address).isEmpty, !account.isEmpty,
               !currentPassword.isEmpty, !newPassword.isEmpty else { return .missing }
         switch PasswordRule.check(new: newPassword, repeated: repeated, current: currentPassword) {
         case .repeatDiffers: return .newPasswordRepeatDiffers
