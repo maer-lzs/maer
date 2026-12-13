@@ -35,6 +35,12 @@ nonisolated enum BrowseMix {
         RoundRobin.merge(shares, limit: limit)
     }
 
+    /// Tiles with an identity: one that two shares both carry stands once,
+    /// where it came first; two tiles of one identity confuse the row.
+    static func interleave<T: Identifiable>(_ shares: [[T]], limit: Int) -> [T] where T.ID == String {
+        RoundRobin.merge(shares, limit: limit, key: \.id)
+    }
+
     /// The double row's columns: two tiles each, filled top then bottom,
     /// so the mix reads down each column and on to the next.
     static func columns<T>(_ tiles: [T]) -> [[T]] {
