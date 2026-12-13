@@ -209,8 +209,11 @@ export LAUF_ABLAGE="$DEV/ablage" LAUF_BAU="$DEV/bau" LAUF_TEMP_ROOTS="$TEMP/" LA
 export LAUF_WARTE_S=4 LAUF_TICK_S=1
 export LAUF_SIM_DEVICES="$DEV/devices" LAUF_STILLES_GERAET=Witness_Silent_UID
 export LAUF_ARCHIVE="$DEV/archives"
-# The copied hooks read the list of names from the fence of the real tree.
+# The copied hooks read the list of names and the shapes of a decision from
+# the fences of the real tree; without the second every push of a witness
+# was refused.
 export MAER_ROLE_FENCE="$REAL/MaerTests/PublicReadmeFenceTests.swift"
+export MAER_DECISION_FENCE="$REAL/MaerTests/ProjectFileIntegrityTests.swift"
 unset LAUF_PUSH
 clear_stub() { rm -f "$STUB/xcodebuild.log" "$STUB/simctl.log" "$STUB/sysctl.log" "$STUB/red" "$STUB/booted-foreign" "$STUB/load" \
     "$STUB/order.log" "$STUB/booted-once" "$STUB/booted" "$STUB/load-after-boot" "$STUB/release-symbols" "$STUB/keep-program" "$STUB/stale-stamp" "$STUB/moved" "$STUB/privacy-fails" "$STUB/keychain-fails" "$STUB/sticky" "$STUB/stuck" "$STUB/listapps-fails" "$STUB"/uninstalled.* \
