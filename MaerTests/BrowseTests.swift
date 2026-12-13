@@ -22,6 +22,21 @@ struct BrowseTests {
         #expect(BrowseMix.columns(["a", "b", "c"]) == [["a", "b"], ["c"]])
     }
 
+    private struct LaneTile: Identifiable, Equatable {
+        let id: String
+        let lane: Int
+    }
+
+    /// A title two lanes both carry stands once in the row, where it came
+    /// first: two tiles with one identity confuse the row's layout.
+    @Test("a tile two shares both carry stands once, where it came first")
+    func aSharedTileStandsOnce() {
+        let row = BrowseMix.interleave([[LaneTile(id: "x", lane: 0), LaneTile(id: "a", lane: 0)],
+                                        [LaneTile(id: "x", lane: 1), LaneTile(id: "b", lane: 1)]], limit: 10)
+        #expect(row == [LaneTile(id: "x", lane: 0), LaneTile(id: "a", lane: 0), LaneTile(id: "b", lane: 1)],
+                "\(row.map(\.id))")
+    }
+
     @Test("only a row with more than one kind draws the kind per tile")
     func onlyAMixedRowMarksKinds() {
         #expect(!BrowseMix.marksKinds([MediaType.music, .music, .music]), "a music row")
