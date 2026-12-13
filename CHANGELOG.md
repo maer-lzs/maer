@@ -9,6 +9,24 @@ channels Oldschool Rap, US Rap & Hip-Hop and one entry of Niedersachsen.
 A station of the same name from another broadcaster keeps its own
 initials.
 
+**A failed next page says so.** In Music, when the next page of songs,
+of a genre or of the Jamendo shelf does not load, a line under what is
+already there says that no more could be loaded, instead of the list
+simply ending. The old records load the shelves that are still missing
+when you come back, and keep the ones that stood. A server that sends
+the same albums again no longer fills the album grid with them.
+
+**Renaming a playlist takes only a real name.** Rename stays off while
+the field holds only spaces or a line break, and an album playlist shows
+its new name at once.
+
+**Clearer answers in a few places.** Siri says that a playlist is still
+being read instead of saying it is not on this device. The gpodder
+conflict page says why it could not load: no connection, a refused
+sign in or a server error. A podcast search shows only the answer to
+what stands in the field now. A podcast you delete on the server keeps
+its page open if it had already gone before you confirmed.
+
 ## v3.11.1 (Build 73)
 
 **Recently Played in Music shows your server again.** An album you heard
