@@ -237,6 +237,7 @@ final class MusicViewModel: ObservableObject {
             // next one starts behind it.
             var offset = first.received
             var lastCount = first.received
+            var seen = Set(first.items.map(\.id))
             while lastCount == pageSize {
                 let page = await FetchAnswer.of("album page offset=\(offset)", logger: .music) {
                     try await source.albumsPage(sort, offset, pageSize)
@@ -244,10 +245,18 @@ final class MusicViewModel: ObservableObject {
                 if MusicPageLoad.superseded("albums offset=\(offset)", isCurrent()) { return }
                 if page.failed { albumsIncomplete = true }
                 guard let next = page.value, next.received > 0 else { break }
+                // A page that brings no album the list holds not yet is a
+                // server that ignores the offset: the walk ends there, and
+                // nothing stands twice.
+                let fresh = next.items.filter { seen.insert($0.id).inserted }
+                guard !fresh.isEmpty else {
+                    Logger.music.notice("MUSIC album pages end at offset=\(offset): the page brought nothing new")
+                    break
+                }
                 // Layout-shift fix: silent page appends grow the grid. Apply
                 // through the shared calm gate, never mid-scroll. The gate may
                 // run it later, so it asks again then.
-                ScrollCalm.run { [self] in if isCurrent() { albums += next.items } }
+                ScrollCalm.run { [self] in if isCurrent() { albums += fresh } }
                 offset += next.received
                 lastCount = next.received
             }
