@@ -200,8 +200,9 @@ struct RecentlyPlayedRowTests {
             #expect(surfaces.contains(leaf),
                     "eine dritte Flaeche baut die Reihe: \(leaf)")
             // Every surface, the car among them, dates albums by the one
-            // rule: the server's moment where known, else this device's.
-            #expect(text.contains("RecentlyPlayedRow.albumMoments(")
+            // rule: the newest of the server's moment, this device's and
+            // the shelf's own.
+            #expect(text.contains("RecentlyPlayedRow.shelfMoments(")
                     && !text.contains("albumTimes: RecentlyPlayedRow.albumTimes(")
                     && !text.contains("albumTimes: RecentlyPlayedRow.deviceTimes("),
                     "\(leaf) dates albums by a rule of its own")

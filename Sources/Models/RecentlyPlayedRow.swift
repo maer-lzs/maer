@@ -115,6 +115,16 @@ nonisolated enum RecentlyPlayedRow {
         return times
     }
 
+    /// The `albumTimes` of the albums and server playlists a music row
+    /// stands on, which both rows ask ("Recently Played" in the music tab
+    /// and "Listen Again"): the newest listen of each, the server's
+    /// progress, this device's, the shelf's own or a shuffle from its card
+    /// (`plays`, ms), in seconds. One that none of them names stays undated.
+    static func shelfMoments(_ albums: [LibraryItem], server: [String: BookProgress],
+                             positions: [String: [Double]], plays: [String: Double]) -> [String: Double] {
+        albumMoments(albums.map(\.id), server: server, positions: positions)
+    }
+
     /// The albums of the shelf a "Remove from Listen Again" did not take:
     /// one stays out until a listen newer than its mark (`times`, s). An
     /// album no time names (a Subsonic without OpenSubsonic, heard only
