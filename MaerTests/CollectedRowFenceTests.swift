@@ -117,12 +117,16 @@ struct CollectedRowFenceTests {
             for match in receiver.matches(in: line, range: NSRange(line.startIndex..., in: line)) {
                 guard let range = Range(match.range(at: 1), in: line) else { continue }
                 let name = String(line[range])
-                if name.lowercased().contains("password") || name == "secret" || name == "shows" { continue }
+                if name.lowercased().contains("password") || name == "secret" || Self.lists.contains(name) { continue }
                 found.append(name)
             }
         }
         return found
     }
+
+    /// The lists a button of these pages asks for emptiness: the shows of the
+    /// podcast page, the feeds and states an import read.
+    nonisolated static let lists: Set = ["shows", "feedURLs", "states"]
 
     @Test("a button of a field page asks the typed field, so a field of only spaces leaves it off", .needsTheSources,
           arguments: typedFieldReaders)
@@ -136,6 +140,7 @@ struct CollectedRowFenceTests {
         #expect(Self.rawEmptyFields(in: "let a = 1\n    .disabled(busy || newURL.isEmpty)\n") == ["newURL"])
         #expect(Self.rawEmptyFields(in: ".disabled(SourcePageWrite.typed(newURL).isEmpty || secret.isEmpty || newPassword.isEmpty)").isEmpty)
         #expect(Self.rawEmptyFields(in: ".disabled(PodcastSubscriptions.shared.shows.isEmpty)\nlet b = newURL.isEmpty").isEmpty)
+        #expect(Self.rawEmptyFields(in: ".disabled(isApplying || (library.feedURLs.isEmpty && library.states.isEmpty))").isEmpty)
     }
 
     @Test("the sign-in of an audiobook server asks the typed user and token before it is offered", .needsTheSources)
