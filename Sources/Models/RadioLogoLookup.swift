@@ -284,9 +284,8 @@ nonisolated enum RadioLogoLookup {
     static func siblingFaviconURL(fromSearchData data: Data, stationName: String,
                                   homepage: String?) throws -> URL? {
         let host = PodcastIdentity.feedHost(homepage ?? "")
-        guard !host.isEmpty,
-              let raw = try? JSONDecoder().decode([RadioBrowserStation].self, from: data)
-        else { return nil }
+        guard !host.isEmpty else { return nil }
+        let raw = try JSONDecoder().decode([RadioBrowserStation].self, from: data)
         return raw
             .filter { entry in
                 guard let favicon = entry.favicon?.trimmingCharacters(in: .whitespaces),
@@ -309,9 +308,8 @@ nonisolated enum RadioLogoLookup {
     /// throws.
     static func siblingHomepage(fromSearchData data: Data, stationName: String,
                                 stream: String?) throws -> String? {
-        guard let streamHost = siteHost(stream),
-              let raw = try? JSONDecoder().decode([RadioBrowserStation].self, from: data)
-        else { return nil }
+        guard let streamHost = siteHost(stream) else { return nil }
+        let raw = try JSONDecoder().decode([RadioBrowserStation].self, from: data)
         return raw
             .filter { entry in
                 guard let host = siteHost(entry.homepage),
