@@ -27,10 +27,10 @@ struct TestGapsTests {
     }
 
     /// The lines with a dash in the docs that are not published, per file,
-    /// measured 12.12.2026. A new line with a dash is refused at the commit;
+    /// measured 13.12.2026. A new line with a dash is refused at the commit;
     /// this stock only shrinks.
     nonisolated static let docsDashStock: [String: Int] = [
-        "app-keys.md": 4, "components.md": 381, "katalog-rechtelage.md": 10, "playlist-migration.md": 5,
+        "app-keys.md": 4, "components.md": 380, "katalog-rechtelage.md": 10, "playlist-migration.md": 5,
     ]
 
     @Test("the dashes in the docs only shrink", .needsTheSources)
@@ -47,7 +47,7 @@ struct TestGapsTests {
         #expect(StockDrift.findings(counts: counts, stock: Self.docsDashStock).isEmpty,
                 "the dashes in the docs: \(StockDrift.findings(counts: counts, stock: Self.docsDashStock))")
         // The checker: one more dashed line is growth.
-        #expect(!StockDrift.findings(counts: ["components.md": 382], stock: Self.docsDashStock).isEmpty)
+        #expect(!StockDrift.findings(counts: ["components.md": 381], stock: Self.docsDashStock).isEmpty)
     }
 
     @Test("the gpodder fence sees the rule behind first(where:) and contains(where:)")
