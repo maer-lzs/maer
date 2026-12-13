@@ -105,5 +105,14 @@ struct MusicRowShelfTimeTests {
                 "the car's rows do not stand on the one source")
         #expect(!car.contains("LateMusicValues.merged("), "the car merges the heard music by hand")
     }
+
+    /// The row reads what Start resolves late; the tab draws again when it
+    /// lands, as Start does, not only when its own shelf changes.
+    @Test("the music tab draws again when Start resolves heard music late", .needsTheSources)
+    func theTabFollowsTheLateValues() throws {
+        let tab = try FetchAnswerTests.squeezedSource("Sources/Views/Music/MusicView.swift")
+        #expect(tab.contains("@ObservedObject private var lateMusic = LateMusicValues.shared"),
+                "the music tab reads the late values without observing them")
+    }
 }
 #endif
