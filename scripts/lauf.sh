@@ -442,6 +442,10 @@ r8_order() {
 }
 
 # The -only-testing arguments for the top-level types of the chosen files.
+# An attribute stands in a line above the type or in its own line
+# (`@Suite struct`, `@MainActor @Suite struct`, `@Suite(.serialized) final
+# class`); a suite whose attribute stood in its line was dropped without a
+# word before. A private helper type is no suite.
 types_of_files() {
     python3 -c "
 import os, re, sys
@@ -449,7 +453,7 @@ root = sys.argv[1]
 for name in sys.stdin.read().split():
     path = os.path.join(root, 'MaerTests', name + '.swift')
     text = open(path, encoding='utf-8', errors='replace').read()
-    for t in re.findall(r'^(?:@\w+.*\n)*(?:final )?(?:struct|class|enum) (\w+)', text, re.M):
+    for t in re.findall(r'^(?:@\w+(?:\(.*\))?[ \t]*\n)*(?:@\w+(?:\(.*?\))?[ \t]+)*(?:final[ \t]+)?(?:struct|class|enum) (\w+)', text, re.M):
         print('-only-testing:MaerTests/' + t)" "$ROOT"
 }
 
