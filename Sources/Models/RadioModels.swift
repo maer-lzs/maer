@@ -116,7 +116,7 @@ nonisolated enum RadioMapping {
             let stream = (s.urlResolved?.isEmpty == false ? s.urlResolved! : s.url)
                 .trimmingCharacters(in: .whitespaces)
             let name = s.name.trimmingCharacters(in: .whitespaces)
-            guard !name.isEmpty, !stream.isEmpty, URL(string: stream) != nil,
+            guard !name.isEmpty, isStreamAddress(stream),
                   seen.insert(s.stationuuid).inserted else { continue }
             result.append(RadioStation(
                 id: ItemNamespace.radioBrowserPrefix + s.stationuuid,
@@ -364,9 +364,17 @@ nonisolated enum RadioMapping {
                               id: String = ItemNamespace.radioManualPrefix + UUID().uuidString) -> RadioStation? {
         let trimmedName = SourcePageWrite.typed(name)
         let trimmedURL = SourcePageWrite.typed(urlString)
-        guard !trimmedName.isEmpty, let url = URL(string: trimmedURL),
-              url.scheme?.hasPrefix("http") == true else { return nil }
+        guard !trimmedName.isEmpty, isStreamAddress(trimmedURL) else { return nil }
         return RadioStation(id: id, name: trimmedName, streamURL: trimmedURL)
+    }
+
+    /// What a stream address is, for the catalog and for a station typed by
+    /// hand: http or https in any case, with a host. Anything else never
+    /// plays and does not stand as a station.
+    static func isStreamAddress(_ raw: String) -> Bool {
+        guard let url = URL(string: raw), let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https", url.host?.isEmpty == false else { return false }
+        return true
     }
 }
 
