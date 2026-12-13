@@ -428,17 +428,27 @@ actor RadioLogoService {
         case failed
     }
 
+    /// A search of the catalog, asked once per run of the chain: the step
+    /// that lends a homepage and the sibling stage ask the same terms.
+    private func search(_ url: URL, searched: inout [URL: FetchResult]) async -> FetchResult {
+        if let known = searched[url] { return known }
+        let answer = await fetch(url)
+        searched[url] = answer
+        return answer
+    }
+
     /// The homepage of a kin entry whose site carries the stream
     /// (`RadioLogoLookup.siblingHomepage`), searched with the terms of the
     /// sibling stage. Without a stream nothing is searched; a search that
     /// does not answer says nothing about the station.
-    private func lentHomepage(name: String, stream: String?) async -> Lent {
+    private func lentHomepage(name: String, stream: String?,
+                              searched: inout [URL: FetchResult]) async -> Lent {
         guard let stream, !stream.isEmpty, let mirror = RadioBrowserClient.mirrors.first else { return .none }
         var terms = [RadioLogoLookup.brandStem(of: name)]
         if let family = RadioLogoLookup.familyStem(of: name), !terms.contains(family) { terms.append(family) }
         for term in terms {
             guard let searchURL = RadioLogoLookup.siblingSearchURL(name: term, mirror: mirror) else { continue }
-            let answer = await fetch(searchURL)
+            let answer = await search(searchURL, searched: &searched)
             if case .failed = answer { return .failed }
             guard case .data(let data) = answer else { continue }
             do {
@@ -549,8 +559,9 @@ actor RadioLogoService {
         // A station without a homepage borrows the one of a kin entry whose
         // site carries its stream, and the stages below run on it.
         var homepage = homepage
+        var searched: [URL: FetchResult] = [:]
         if RadioLogoLookup.httpsPageURL(homepage) == nil {
-            switch await lentHomepage(name: name, stream: stream) {
+            switch await lentHomepage(name: name, stream: stream, searched: &searched) {
             case .homepage(let lent): homepage = lent
             case .none: return .noHit
             case .failed: return .failed("lent-homepage")
@@ -605,7 +616,7 @@ actor RadioLogoService {
                 guard let searchURL = RadioLogoLookup.siblingSearchURL(name: term,
                                                                        mirror: mirror)
                 else { continue }
-                let siblings = await fetch(searchURL)
+                let siblings = await search(searchURL, searched: &searched)
                 if case .failed = siblings { return .failed("siblings") }
                 guard case .data(let data) = siblings else { continue }
                 let found: URL?
