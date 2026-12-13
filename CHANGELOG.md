@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.11.1 (Build 73)
 
 **Recently Played in Music shows your server again.** An album you heard
 on the server or on another device stands by the time you heard it,
