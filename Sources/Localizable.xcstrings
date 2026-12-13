@@ -40186,6 +40186,34 @@
         }
       }
     },
+    "This playlist is still being read. Try again in a moment." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Playlist wird noch gelesen. Versuch es gleich noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta lista todavía se está leyendo. Inténtalo de nuevo en un momento."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cette playlist est encore en cours de lecture. Réessaie dans un instant."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questa playlist è ancora in lettura. Riprova tra un momento."
+          }
+        }
+      }
+    },
     "This removes the podcast and its listening history from the server for everyone." : {
       "localizations" : {
         "de" : {

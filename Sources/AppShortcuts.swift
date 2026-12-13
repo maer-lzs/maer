@@ -648,16 +648,19 @@ enum PlaylistStart {
     nonisolated static func sentence(for request: RoutinePlayback.Request, started: Bool) -> String? {
         switch request {
         case .start: started ? nil : String(localized: "This playlist has nothing to play right now.")
-        case .wait, .missing: String(localized: "This playlist is not on this device.")
+        case .wait: String(localized: "This playlist is still being read. Try again in a moment.")
+        case .missing: String(localized: "This playlist is not on this device.")
         }
     }
 
     /// The sign the sentence stands with: a list with nothing to play right
-    /// now is no error and takes the info sign; a list not on this device
-    /// keeps the warning.
+    /// now, or one still being read, is no error and takes the info sign; a
+    /// list not on this device keeps the warning.
     nonisolated static func cause(for request: RoutinePlayback.Request, started: Bool) -> NoticeCause {
-        if case .start = request { return .nothingYet }
-        return .unknown
+        switch request {
+        case .start, .wait: return .nothingYet
+        case .missing: return .unknown
+        }
     }
 
     /// The list's start; a witness stands in for the app's.
