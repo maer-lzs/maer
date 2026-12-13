@@ -49,6 +49,8 @@ struct MusicAlbumView: View {
     /// Playlist header shows the 2×2 mosaic (same component as the cards),
     /// not a single server cover. Up to four distinct album covers.
     @State private var mosaicCoverURLs: [URL] = []
+    /// The name a rename on this page gave; the route still carries the old.
+    @State private var renamedTitle: String?
 
     private var tracks: [ABSChapter] { detail.map { Self.trackList(of: $0).chapters } ?? [] }
 
@@ -306,16 +308,21 @@ struct MusicAlbumView: View {
         .alert("Rename Playlist", isPresented: $showRename) {
             TextField("Name", text: $renameText)
             Button("Rename") {
+                guard let name = PlaylistNaming.name(typed: renameText) else { return }
                 Task {
-                    let name = renameText
                     if let refusal = await ActionRefusal.of("playlist rename", logger: .music, {
                         try await music.renamePlaylist(itemId: item.id, newName: name)
-                    }) { actionRefusal = refusal }
+                    }) {
+                        actionRefusal = refusal
+                    } else {
+                        renamedTitle = name
+                    }
                     await loadDetail()
                     // Server truth: the tab's playlist row re-reads the list.
                     music.librarySynced.send()
                 }
             }
+            .disabled(PlaylistNaming.name(typed: renameText) == nil)
             Button("Cancel", role: .cancel) {}
         }
         .asksBeforeDeletingPlaylist(isPresented: $showDeleteConfirm) {
@@ -352,7 +359,7 @@ struct MusicAlbumView: View {
     }
 
     private var header: some View {
-        DetailHeader(title: item.title) { side in
+        DetailHeader(title: renamedTitle ?? item.title) { side in
             Group {
                 // A playlist shows the mosaic. The same component as the
                 // cards/rows, not the server's single playlist cover; it is

@@ -242,7 +242,7 @@ struct PlaylistCard: View {
         .alert("Rename Playlist", isPresented: $showRename) {
             TextField("Name", text: $renameText)
             Button("Rename") {
-                let name = renameText
+                guard let name = PlaylistNaming.name(typed: renameText) else { return }
                 Task {
                     guard let rename = source.rename else { return }
                     if let refusal = await ActionRefusal.of("playlist rename", logger: .music, { try await rename(name) }) {
@@ -250,6 +250,7 @@ struct PlaylistCard: View {
                     }
                 }
             }
+            .disabled(PlaylistNaming.name(typed: renameText) == nil)
             Button("Cancel", role: .cancel) {}
         }
         .asksBeforeDeletingPlaylist(isPresented: $showDeleteConfirm) {

@@ -11,6 +11,7 @@ import Foundation
 /// apart from the others.
 nonisolated enum PlaylistNaming {
     static func name(typed raw: String) -> String? {
-        raw
+        let name = SourcePageWrite.typed(raw)
+        return name.isEmpty ? nil : name
     }
 }
