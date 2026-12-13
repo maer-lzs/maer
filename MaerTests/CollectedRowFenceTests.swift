@@ -95,6 +95,8 @@ struct CollectedRowFenceTests {
         "Sources/Views/MaerSyncSettingsView.swift", "Sources/Views/PodcastsView.swift",
         "Sources/Views/Podcasts/PodcastShowView.swift", "Sources/Models/SourceReadiness.swift",
         "Sources/Networking/MaerSyncSignIn.swift", "Sources/Networking/JellyfinClient.swift",
+        "Sources/ViewModels/AuthViewModel.swift", "Sources/Views/SetupView.swift",
+        "Sources/Views/Podcasts/ForeignImportSheet.swift",
     ]
 
     @Test("a source page reads a typed address or user by the one rule of the draft, line breaks aside", .needsTheSources,
@@ -102,6 +104,82 @@ struct CollectedRowFenceTests {
     func typedFieldsByOneRule(_ path: String) throws {
         let text = try Self.raw(path)
         #expect(!text.contains(".trimmingCharacters(in: .whitespaces)"), "a field read without line breaks aside")
+        #expect(!text.contains(".trimmingCharacters(in: .whitespacesAndNewlines)"), "a field trimmed by hand, past the rule")
+    }
+
+    /// The fields a button of these pages names raw before `.isEmpty`. A
+    /// password stays raw, a password of spaces is a password; a list is no
+    /// typed field.
+    nonisolated static func rawEmptyFields(in text: String) -> [String] {
+        let receiver = try! NSRegularExpression(pattern: #"(\w+)\.isEmpty"#)
+        var found: [String] = []
+        for line in text.split(separator: "\n").map(String.init) where line.contains(".disabled(") {
+            for match in receiver.matches(in: line, range: NSRange(line.startIndex..., in: line)) {
+                guard let range = Range(match.range(at: 1), in: line) else { continue }
+                let name = String(line[range])
+                if name.lowercased().contains("password") || name == "secret" || name == "shows" { continue }
+                found.append(name)
+            }
+        }
+        return found
+    }
+
+    @Test("a button of a field page asks the typed field, so a field of only spaces leaves it off", .needsTheSources,
+          arguments: typedFieldReaders)
+    func buttonsAskTheTypedField(_ path: String) throws {
+        let raw = Self.rawEmptyFields(in: try Self.raw(path))
+        #expect(raw.isEmpty, "a button asks a raw field: \(raw)")
+    }
+
+    @Test("the fence of the buttons finds a raw field and lets a typed one, a password and a list pass")
+    func buttonFenceCatches() {
+        #expect(Self.rawEmptyFields(in: "let a = 1\n    .disabled(busy || newURL.isEmpty)\n") == ["newURL"])
+        #expect(Self.rawEmptyFields(in: ".disabled(SourcePageWrite.typed(newURL).isEmpty || secret.isEmpty || newPassword.isEmpty)").isEmpty)
+        #expect(Self.rawEmptyFields(in: ".disabled(PodcastSubscriptions.shared.shows.isEmpty)\nlet b = newURL.isEmpty").isEmpty)
+    }
+
+    @Test("the sign-in of an audiobook server asks the typed user and token before it is offered", .needsTheSources)
+    func setupAsksTypedCredentials() throws {
+        let code = try Self.code("Sources/Views/SetupView.swift")
+        #expect(code.contains("case .password: return !SourcePageWrite.typed(viewModel.username).isEmpty && !viewModel.password.isEmpty"),
+                "a user of only spaces offers the sign-in")
+        #expect(code.contains("case .token: return !SourcePageWrite.typed(viewModel.apiToken).isEmpty"),
+                "a token of only spaces offers the sign-in")
+    }
+
+    @Test("the import of another app's library signs in with the typed address of the account", .needsTheSources)
+    func foreignImportSendsTypedEmail() throws {
+        #expect(try Self.code("Sources/Views/Podcasts/ForeignImportSheet.swift")
+                    .contains("let email = SourcePageWrite.typed(email), password = password"),
+                "a pasted line break goes into the sign-in")
+    }
+
+    /// The cases of a test file that read the catalog's German through
+    /// `AnswerSentences` without the condition that the sources lie beside it.
+    nonisolated static func unguardedCatalogReaders(in text: String) -> Int {
+        text.components(separatedBy: "@Test(").dropFirst().filter { chunk in
+            guard chunk.contains("AnswerSentences.") else { return false }
+            let head = chunk.components(separatedBy: "func ").first ?? chunk
+            return !head.contains(".needsTheSources")
+        }.count
+    }
+
+    @Test("every case that reads the catalog's German asks first whether the sources lie beside it", .needsTheTests)
+    func catalogReadersAskForTheSources() throws {
+        let files = ProjectFileIntegrityTests.sourceTexts(in: ["MaerTests"])
+        try #require(files.count > 100, "the fence read no test file")
+        // This file holds the probe of the fence, an unguarded case in a string.
+        let offenders = files.filter { $0.name != "CollectedRowFenceTests.swift" && Self.unguardedCatalogReaders(in: $0.text) > 0 }
+            .map(\.name)
+        #expect(offenders.isEmpty, "a case reads the catalog without asking for the sources: \(offenders)")
+    }
+
+    @Test("the fence of the catalog readers finds a case without the condition and lets one with it pass")
+    func catalogFenceCatches() {
+        let body = "func a() throws { #expect(try AnswerSentences.german(\"x\") == \"y\") }"
+        #expect(Self.unguardedCatalogReaders(in: "@Test(\"a\")\n" + body) == 1)
+        #expect(Self.unguardedCatalogReaders(in: "@Test(\"a\", .needsTheSources)\n" + body) == 0)
+        #expect(Self.unguardedCatalogReaders(in: "@Test(\"b\")\nfunc b() { #expect(true) }") == 0)
     }
 
     @Test("every page of a source stands in the list of the typed fields", .needsTheSources)

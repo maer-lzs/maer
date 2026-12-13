@@ -17,6 +17,7 @@ struct CommentRecordFenceTests {
     nonisolated static let recordSpellings = [
         #"\(decided\)"#, #"\bdecided:"#, #"5219a7"#, #"plan `"#, #"rule 5 exception"#, #"the user's decision"#,
         #"the user's rule"#, #"the user named"#, #"\bhis rule\b"#, #"\bhis call\b"#, #"x²·"#, #"product rule of"#,
+        #"\bquestion \d+(, answered|\))"#, #"since question \d+"#, #"entschieden"#, #"\bpackage \d+, points? \d+"#,
     ]
 
     @Test("no comment in the app records a decision, a commit or a rule exception",
@@ -27,6 +28,19 @@ struct CommentRecordFenceTests {
             offenders.append(name)
         }
         #expect(offenders.isEmpty, "a comment records \(spelling): \(offenders)")
+    }
+
+    /// The two files that read comments for records quote the spellings
+    /// they forbid, so they stand outside the reading of the tests.
+    nonisolated static let quotingFences: Set = ["CommentRecordFenceTests.swift", "ProjectFileIntegrityTests.swift"]
+
+    @Test("no comment in the tests records a decision, an answered question or the package it came from",
+          .needsTheTests, arguments: recordSpellings)
+    func noTestCommentRecordsADecision(spelling: String) throws {
+        let files = ProjectFileIntegrityTests.sourceTexts(in: ["MaerTests", "MaerUITests"])
+        try #require(files.count > 100, "the fence read no test file")
+        let offenders = files.filter { !Self.quotingFences.contains($0.name) && Self.records(spelling, in: $0.text) }.map(\.name)
+        #expect(offenders.isEmpty, "a comment in the tests records \(spelling): \(offenders)")
     }
 
     /// Whether the comments of a source record the spelling, as the fence reads them.
@@ -48,6 +62,8 @@ struct CommentRecordFenceTests {
         "// From plan `B` of the slice.", "// A rule 5 exception, on purpose.", "// The user's decision, kept.",
         "// The user's rule here.", "// As the user named it.", "// His rule says so.", "// His call, not ours.",
         "// Weighs x²·y as before.", "// The product rule of the row.",
+        "/// Question 53, answered A: the sheet closes.", "// 4 since question 50: the page says it.",
+        "// Stays here (ENTSCHIEDEN, in the round).", "/// Package 6, points 8 to 17: providers that write.",
     ]
 
     @Test("every spelling catches an invented comment, and code that is no comment stays out")
@@ -57,6 +73,7 @@ struct CommentRecordFenceTests {
             #expect(Self.records(spelling, in: "let a = 1\n    " + invented + "\nlet b = 2"), "\(spelling) misses \(invented)")
         }
         #expect(!Self.records(#"\bdecided:"#, in: #"let s = "decided: yes""#))
+        #expect(!Self.records(#"\bquestion \d+(, answered|\))"#, in: "    // MARK: - Question 1: hits"))
     }
 }
 #endif
