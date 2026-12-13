@@ -164,6 +164,24 @@ struct RadioModelsTests {
         #expect(RadioMapping.manualStation(name: "X", urlString: "https://ok.example")?.isManual == true)
     }
 
+    /// One rule says what a stream address is, for the catalog and for a
+    /// station typed by hand: http or https in any case, with a host.
+    @Test("a stream address is http or https with a host, for the catalog and by hand")
+    func oneRuleForAStreamAddress() {
+        let kept = RadioMapping.stations(from: [
+            raw("a", url: "https://a.test/live"), raw("b", url: "HTTP://B.TEST/live"),
+            raw("c", url: "stream.example.com/live"), raw("d", url: "ftp://d.test/live"), raw("e", url: "http://"),
+        ]).map(\.id)
+        #expect(!kept.contains("radio:rb:c"), "a stream without a scheme stays in the catalog")
+        #expect(!kept.contains("radio:rb:d"), "an ftp stream stays in the catalog")
+        #expect(!kept.contains("radio:rb:e"), "a stream without a host stays in the catalog")
+        #expect(kept.contains("radio:rb:a") && kept.contains("radio:rb:b"))
+        #expect(RadioMapping.manualStation(name: "X", urlString: "HTTP://A.TEST/live") != nil,
+                "a typed address in capitals is refused")
+        #expect(RadioMapping.manualStation(name: "X", urlString: "httpx://a.test/live") == nil,
+                "a typed address with a scheme that only starts like http is taken")
+    }
+
     @Test("ICY StreamTitle splits artist/title on the conventional separator")
     func icyParsing() {
         let both = ICYMetadata.parse(streamTitle: "Miles Davis - So What")
