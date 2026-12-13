@@ -190,6 +190,17 @@ struct JellyfinBookFoldTests {
         #expect(JellyfinBookFold.position(elements: over, tracks: t4, total: tot4)?.currentTime == 100)
     }
 
+    /// A track whose length the server does not name still carries its
+    /// position: the offset counts as it is, the cap at the track's end only
+    /// where the end is known.
+    @Test("a position in a track without a length reads as itself, not as the track's start")
+    func aPositionWithoutALengthCounts() {
+        let unnamed = [file("a", parent: book, album: "B", seconds: 0, positionSeconds: 300)]
+        let (tracks, total) = tracks(unnamed)
+        #expect(JellyfinBookFold.position(elements: unnamed, tracks: tracks, total: total)?.currentTime == 300,
+                "a stored position read as the start of its track")
+    }
+
     /// The mark says for which track the neighbours were last reconciled.
     /// It must move only when they all landed: a failed neighbour booked as
     /// reconciled left a second device reading the book at the wrong place
