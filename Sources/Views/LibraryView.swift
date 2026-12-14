@@ -503,11 +503,16 @@ struct LibraryView: View {
         // Letzter-Tab (01.08): start on the last selected tab. But only when
         // its MASTER toggle is still on (availability is irrelevant here, the
         // A transiently unreachable tab shows its own state).
-        // Seeded journeys keep the deterministic Home start (every journey
-        // would otherwise inherit the previous one's tab) unless they opt in.
-        let args = ProcessInfo.processInfo.arguments
-        let restoreBlocked = args.contains("-uitest") && !args.contains("-uitest-keeptab")
-        if !restoreBlocked, let raw = AppStorageKeys.lastSelectedTabValue,
+        // Every start of the harness keeps the deterministic Home start (a
+        // journey would otherwise inherit the previous one's tab) unless it
+        // opts in (`UITestSeed.restoresLastTab`). The shipped app has no
+        // harness and always restores.
+        #if DEBUG
+        let restores = UITestSeed.restoresLastTab(arguments: ProcessInfo.processInfo.arguments)
+        #else
+        let restores = true
+        #endif
+        if restores, let raw = AppStorageKeys.lastSelectedTabValue,
            let restored = MediaType(rawValue: raw), restored.userMasterEnabled {
             _selectedMediaType = State(initialValue: restored)
             _mountedTabs = State(initialValue: [.home, restored])

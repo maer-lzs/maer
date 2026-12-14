@@ -1021,7 +1021,7 @@ final class UserChoiceCloudSync {
     }
 
     private func adoptMembership(_ element: String, present: Bool, listKey: String) {
-        var set = Set(defaults.stringArray(forKey: listKey) ?? [])
+        var set = Set(AppStorageKeys.stringArray(listKey, defaults: defaults) ?? [])
         if present { set.insert(element) } else { set.remove(element) }
         defaults.set(Array(set).sorted(), forKey: listKey)
     }
@@ -1109,10 +1109,10 @@ final class UserChoiceCloudSync {
         for (id, marker) in ContinueHiddenStore.markers(defaults: defaults) {
             add(UserChoiceCatalog.hiddenPrefix + id, .double(marker))
         }
-        for feed in defaults.stringArray(forKey: AppStorageKeys.premiumMarkedFeeds) ?? [] {
+        for feed in AppStorageKeys.stringArray(AppStorageKeys.premiumMarkedFeeds, defaults: defaults) ?? [] {
             add(UserChoiceCatalog.premiumMarkPrefix + feed, .bool(true))
         }
-        for feed in defaults.stringArray(forKey: AppStorageKeys.blockedFeedKeys) ?? [] {
+        for feed in AppStorageKeys.stringArray(AppStorageKeys.blockedFeedKeys, defaults: defaults) ?? [] {
             add(UserChoiceCatalog.feedBlockPrefix + feed, .bool(true))
         }
         for server in KnownServers.all(defaults: defaults) {

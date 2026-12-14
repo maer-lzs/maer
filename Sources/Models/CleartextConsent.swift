@@ -22,7 +22,7 @@ nonisolated enum CleartextConsent {
     }
 
     private static func given(_ defaults: UserDefaults) -> [String] {
-        defaults.stringArray(forKey: AppStorageKeys.cleartextConsents) ?? []
+        AppStorageKeys.stringArray(AppStorageKeys.cleartextConsents, defaults: defaults) ?? []
     }
 
     static func isGiven(_ address: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {

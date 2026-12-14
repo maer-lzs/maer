@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A damaged list in the settings is kept.** When a stored list, such as
+blocked feeds, consents or recent searches, holds something the app cannot
+read, the app now sets it aside before it writes the list again, instead of
+replacing it with an empty one.
+
 **Every song of an artist in CarPlay.** An artist in the car now opens a
 page with all of their songs, one section per album in the order of the
 artist's page in the app, and a tap plays the album from that song.

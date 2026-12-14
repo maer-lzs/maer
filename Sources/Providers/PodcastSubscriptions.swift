@@ -151,14 +151,14 @@ final class PodcastSubscriptions: ObservableObject {
     func freeTwinOffer(_ show: PodcastShow) -> FreeTwin.Offer? {
         guard isAccessRefused(show), Self.isPremiumFeed(show.feedURL, defaults: defaults) else { return nil }
         let searched = defaults.dictionary(forKey: AppStorageKeys.podcastFreeTwinSearched) as? [String: [String]]
-        let declined = defaults.stringArray(forKey: AppStorageKeys.podcastFreeTwinDeclined) ?? []
+        let declined = AppStorageKeys.stringArray(AppStorageKeys.podcastFreeTwinDeclined, defaults: defaults) ?? []
         return FreeTwin.offer(remembered: defaults.string(forKey: AppStorageKeys.podcastFreeTwin(show.id)),
                               searched: searched?[show.id], declined: declined.contains(show.id))
     }
 
     /// The person's No: the question goes, the notice stays.
     func declineFreeTwin(_ show: PodcastShow) {
-        var declined = defaults.stringArray(forKey: AppStorageKeys.podcastFreeTwinDeclined) ?? []
+        var declined = AppStorageKeys.stringArray(AppStorageKeys.podcastFreeTwinDeclined, defaults: defaults) ?? []
         guard !declined.contains(show.id) else { return }
         declined.append(show.id)
         defaults.set(declined, forKey: AppStorageKeys.podcastFreeTwinDeclined)
@@ -671,7 +671,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// The standard "do not list publicly" signal. Persisted per feed key,
     /// filled while parsing (no extra request), and read by the premium test.
     nonisolated static func blockedFeedKeys(defaults: UserDefaults = .standard) -> Set<String> {
-        Set(defaults.stringArray(forKey: AppStorageKeys.blockedFeedKeys) ?? [])
+        Set(AppStorageKeys.stringArray(AppStorageKeys.blockedFeedKeys, defaults: defaults) ?? [])
     }
 
     /// The feed's block mark as the fetch found it (`FeedBlockMark`): noted,
@@ -799,12 +799,12 @@ final class PodcastSubscriptions: ObservableObject {
 
     /// The mirrored-group feed keys (maintained in rebuildCaches).
     nonisolated static func mirroredFeedKeys(defaults: UserDefaults = .standard) -> Set<String> {
-        Set(defaults.stringArray(forKey: AppStorageKeys.pinchflatMirroredFeedKeys) ?? [])
+        Set(AppStorageKeys.stringArray(AppStorageKeys.pinchflatMirroredFeedKeys, defaults: defaults) ?? [])
     }
 
     /// Manual premium markings (persisted feed keys).
     nonisolated static func manualPremiumFeedKeys(defaults: UserDefaults = .standard) -> Set<String> {
-        Set(defaults.stringArray(forKey: AppStorageKeys.premiumMarkedFeeds) ?? [])
+        Set(AppStorageKeys.stringArray(AppStorageKeys.premiumMarkedFeeds, defaults: defaults) ?? [])
     }
 
     nonisolated static func isManuallyMarkedPremium(_ feedURL: String,
@@ -1633,7 +1633,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// Normalized URLs the USER unsubscribed. The only removes the
     /// gpodder sync may push to the server without the two-sync confirmation.
     nonisolated static func userRemovedFeeds(defaults: UserDefaults = .standard) -> Set<String> {
-        Set(defaults.stringArray(forKey: AppStorageKeys.gpodderUserRemovedFeeds) ?? [])
+        Set(AppStorageKeys.stringArray(AppStorageKeys.gpodderUserRemovedFeeds, defaults: defaults) ?? [])
     }
 
     nonisolated static func recordUserRemovedFeed(_ norm: String, defaults: UserDefaults = .standard) {
@@ -2119,7 +2119,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// The feed keys subscribed here by the person while Audiobookshelf
     /// could not be read.
     func uncheckedFeedKeys() -> Set<String> {
-        Set(defaults.stringArray(forKey: AppStorageKeys.podcastServerUncheckedFeeds) ?? [])
+        Set(AppStorageKeys.stringArray(AppStorageKeys.podcastServerUncheckedFeeds, defaults: defaults) ?? [])
     }
 
     private func noteUnchecked(_ key: String, _ noted: Bool) {
@@ -2756,7 +2756,7 @@ final class PodcastSubscriptions: ObservableObject {
 
     private func forgetFreeTwinSearch(_ showId: String) {
         var searched = defaults.dictionary(forKey: AppStorageKeys.podcastFreeTwinSearched) as? [String: [String]] ?? [:]
-        var declined = defaults.stringArray(forKey: AppStorageKeys.podcastFreeTwinDeclined) ?? []
+        var declined = AppStorageKeys.stringArray(AppStorageKeys.podcastFreeTwinDeclined, defaults: defaults) ?? []
         guard searched[showId] != nil || declined.contains(showId) else { return }
         searched[showId] = nil
         declined.removeAll { $0 == showId }

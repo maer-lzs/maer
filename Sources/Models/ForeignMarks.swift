@@ -139,7 +139,7 @@ nonisolated enum ForeignMarks {
                                 _ slots: inout [String: Held]) -> Set<String> {
         let slot = slot(key, defaults)
         if let copy = slots[slot], !copy.watch.stale.withLock({ $0 }) { return copy.ids }
-        let ids = Set(defaults.stringArray(forKey: key) ?? [])
+        let ids = Set(AppStorageKeys.stringArray(key, defaults: defaults) ?? [])
         counts.withLock { $0.reads += 1 }
         let watch: StampWatch
         if let existing = slots[slot]?.watch {

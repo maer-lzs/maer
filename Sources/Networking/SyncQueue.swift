@@ -155,7 +155,10 @@ final class SyncQueue {
     /// foreign form become marked switches, each with a line.
     private func adoptOlderHoldForm() {
         let key = AppStorageKeys.syncQueueHeldServers
-        if let list = defaults.stringArray(forKey: key) {
+        // The one key that holds two forms, the older list or the table of
+        // now: read as a cast, not through the door of lists of texts,
+        // which would set the table aside.
+        if let list = defaults.object(forKey: key) as? [String] {
             var moved: [String: Hold] = [:]
             for server in list { moved[ABSServerScope.identity(of: server)] = Hold(toUser: nil, switched: true) }
             defaults.removeObject(forKey: key)
@@ -245,7 +248,7 @@ final class SyncQueue {
     /// Servers whose stands are to be forgotten once the queue reads (its
     /// start could not); none of them goes out before.
     private(set) var owedForgets: Set<String> {
-        get { Set(defaults.stringArray(forKey: AppStorageKeys.syncQueueOwedForgets) ?? []) }
+        get { Set(AppStorageKeys.stringArray(AppStorageKeys.syncQueueOwedForgets, defaults: defaults) ?? []) }
         set { defaults.set(newValue.isEmpty ? nil : Array(newValue).sorted(), forKey: AppStorageKeys.syncQueueOwedForgets) }
     }
 

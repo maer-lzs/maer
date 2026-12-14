@@ -146,7 +146,12 @@ zurueck).
 **Letzter-Tab (01.08):** `selectedMediaType` persists across launches
 (`lastSelectedTab`; restored only when the tab's MASTER toggle is on). Seeded
 journeys keep the deterministic Home start unless they pass `-uitest-keeptab`
-— otherwise every journey would inherit the previous one's tab.
+(otherwise every journey would inherit the previous one's tab). Since
+14.12.2026 every start of the harness, seeded or bare (`-uitest` prefix),
+keeps it, through the pure rule `UITestSeed.restoresLastTab(arguments:)` the
+tab bar asks; before, a bare start (`SubsonicChoiceJourney`) opened on the
+tab the journey before it left and failed after the full order, green alone.
+Witness `HarnessStartTabTests`.
 
 **Convention — tab selection vs availability (01.08, Y37 hardening):** the
 tab SELECTION is user intent and only a user act moves it — the tab's master
@@ -940,7 +945,18 @@ Verschieben). Seit 07.12.2026 dieselbe Regel fuer eine Ablage, die eine
 schlichte Liste von Texten haelt (`setAsideUnlessTexts`; `stringArray`
 liest alles andere als keine): Rufer `ForeignMarks`, deren naechste Marke
 vorher die ganze Menge ueber einen unlesbaren Wert schrieb (Zeuge
-`ModelsKeepTests.unreadableMarksAreKept`). Seit 14.12.2026 dieselbe Regel
+`ModelsKeepTests.unreadableMarksAreKept`). Seit 14.12.2026 liest jede Liste
+von Texten der Einstellungen durch die eine Tuer
+(`AppStorageKeys.stringArray(_:defaults:)`, 44 Lesestellen, vorher 21 direkt
+ueber `stringArray(forKey:)`): ein Wert anderer Art liest sich wie vorher als
+nicht gesetzt, wird aber zuerst mit `setAsideUnlessTexts` beiseitegelegt und
+vom Schluessel genommen, das Lesen schreibt also einmal fuer ihn; der Schrieb
+danach ersetzt ihn nicht mehr still (vorher lasen 38 Stellen ihn als leere
+Liste, und die meisten schrieben den Schluessel darueber). Ausnahme
+`SyncQueue.adoptOlderHoldForm`: der eine Schluessel mit zwei Formen (die
+aeltere Liste, die Tabelle von jetzt) liest als Cast, sonst laege die Tabelle
+beiseite. Zeugen `TextListDoorTests`, Zaun `everyReadGoesThroughTheDoor`;
+Android und Desktop: betroffen, als eigener Punkt dort gesammelt. Seit 14.12.2026 dieselbe Regel
 fuer eine Ablage, die eine Tabelle haelt (`setAsideUnlessTable(of:defaultsKey:defaults:label:)`;
 `dictionary(forKey:)` mit `?? [:]` liest alles andere als keine, auch eine
 Tabelle der falschen Werte): Rufer vor jedem Schrieb die Stempel der

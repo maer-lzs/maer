@@ -79,7 +79,7 @@ nonisolated enum SourceDraft {
     }
 
     static func load(service: String, defaults: UserDefaults = AppStorageKeys.store) -> Draft? {
-        guard let pair = defaults.stringArray(forKey: key(service: service)), pair.count == 2 else { return nil }
+        guard let pair = AppStorageKeys.stringArray(key(service: service), defaults: defaults), pair.count == 2 else { return nil }
         return Draft(address: pair[0], user: pair[1])
     }
 

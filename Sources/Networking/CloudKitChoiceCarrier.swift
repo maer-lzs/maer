@@ -145,7 +145,7 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
         carrierRows = rows
         mirror = Self.records(of: rows.rows(Self.mirrorKey))
         queue = Self.records(of: rows.rows(Self.queueKey))
-        removals = Set(defaults.stringArray(forKey: Self.removalsKey) ?? [])
+        removals = Set(AppStorageKeys.stringArray(Self.removalsKey, defaults: defaults) ?? [])
         folded = (defaults.dictionary(forKey: Self.foldedKey) as? [String: Double]) ?? [:]
         migrated = defaults.bool(forKey: Self.migratedKey)
         rows.forgetUntilRead({ round.forgetToken() }, then: { [weak self] in self?.takeTheReadRows() })

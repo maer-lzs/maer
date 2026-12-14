@@ -12,7 +12,7 @@ nonisolated enum RecentSearches {
     static let cap = 8
 
     static func list(defaults: UserDefaults = .standard) -> [String] {
-        defaults.stringArray(forKey: storageKey) ?? []
+        AppStorageKeys.stringArray(storageKey, defaults: defaults) ?? []
     }
 
     /// Most-recent-first, case-insensitive dedupe, capped. MainActor: an

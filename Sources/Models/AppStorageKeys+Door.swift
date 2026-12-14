@@ -48,12 +48,21 @@ nonisolated extension AppStorageKeys {
     }
 
     static func stringArray(_ key: String) -> [String]? {
-        UserDefaults.standard.stringArray(forKey: key)
+        stringArray(key, defaults: .standard)
     }
 
-    /// A list of texts from the given defaults.
+    /// A list of texts from the given defaults: the one read of such a list.
+    /// A value of another kind under `key` reads as not set, as before, and
+    /// is set aside first (`CorruptStore.setAsideUnlessTexts`) and taken
+    /// from `key`, so the read writes once for it and the write after it
+    /// cannot replace it in silence. Before, 38 of these reads took it as
+    /// an empty list and most wrote the key back over it.
     static func stringArray(_ key: String, defaults: UserDefaults) -> [String]? {
-        defaults.stringArray(forKey: key)
+        guard let stored = defaults.object(forKey: key) else { return nil }
+        if let texts = stored as? [String] { return texts }
+        CorruptStore.setAsideUnlessTexts(defaultsKey: key, defaults: defaults, label: "SETTINGS list of texts \(key)")
+        defaults.removeObject(forKey: key)
+        return nil
     }
 
     static func array(_ key: String) -> [Any]? {

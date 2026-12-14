@@ -29,9 +29,14 @@ enum UITestSeed {
     /// radio logo chain is its own actor).
     nonisolated static var isHarness: Bool { ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-uitest") } }
 
-    /// Whether a start comes up on the tab it last showed.
+    /// Whether a start comes up on the tab it last showed. Every start of
+    /// the harness, seeded or bare, begins on Start, so no journey inherits
+    /// the tab the one before it left; only `-uitest-keeptab` restores, for
+    /// the journey that measures the restore. Before, only a seeded start
+    /// began on Start, and a bare one opened on the previous journey's tab.
     nonisolated static func restoresLastTab(arguments: [String]) -> Bool {
-        !(arguments.contains("-uitest") && !arguments.contains("-uitest-keeptab"))
+        let harness = arguments.contains { $0.hasPrefix("-uitest") }
+        return !harness || arguments.contains("-uitest-keeptab")
     }
 
     /// Seeded recommendations. The harness must never reach the

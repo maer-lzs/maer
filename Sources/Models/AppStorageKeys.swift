@@ -341,7 +341,7 @@ nonisolated enum AppStorageKeys {
     /// The addresses this device signed out of (`MaerSyncSignedOutMark`).
     static let maerSyncSignedOut = "maerSyncSignedOut"
     static var maerSyncSignedOutValue: [String] {
-        get { UserDefaults.standard.stringArray(forKey: maerSyncSignedOut) ?? [] }
+        get { stringArray(maerSyncSignedOut) ?? [] }
         set {
             if newValue.isEmpty { UserDefaults.standard.removeObject(forKey: maerSyncSignedOut) }
             else { UserDefaults.standard.set(newValue, forKey: maerSyncSignedOut) }
@@ -1017,13 +1017,13 @@ nonisolated enum AppStorageKeys {
 
     /// Whether the mirror transfers private feeds to this server.
     static func absPrivateFeeds(server: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
-        (defaults.stringArray(forKey: absPrivateFeedsServers) ?? []).contains(ABSServerScope.identity(of: server))
+        (stringArray(absPrivateFeedsServers, defaults: defaults) ?? []).contains(ABSServerScope.identity(of: server))
     }
 
     /// Turns the transfer of private feeds on or off for this server only.
     static func setAbsPrivateFeeds(_ on: Bool, server: String, defaults: UserDefaults = AppStorageKeys.store) {
         let identity = ABSServerScope.identity(of: server)
-        var servers = (defaults.stringArray(forKey: absPrivateFeedsServers) ?? []).filter { $0 != identity }
+        var servers = (stringArray(absPrivateFeedsServers, defaults: defaults) ?? []).filter { $0 != identity }
         if on { servers.append(identity) }
         defaults.set(servers.isEmpty ? nil : servers, forKey: absPrivateFeedsServers)
     }
