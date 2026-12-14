@@ -1383,6 +1383,14 @@ extension ProjectFileIntegrityTests {
         }
         var out: [(Int, String)] = []
         for (index, line) in lines.enumerated() {
+            // The one reader of the files of the app group decodes the type
+            // it is handed (`AppGroupFile.read`, `readFile`); the type stands
+            // at its call, and the file is local by definition.
+            for door in ["AppGroupFile.readFile(", "AppGroupFile.read("] {
+                guard let range = line.range(of: door) else { continue }
+                let name = line[range.upperBound...].prefix { $0.isLetter || $0.isNumber || $0 == "_" }
+                if let first = name.first, first.isUppercase { out.append((index + 1, String(name))) }
+            }
             guard let range = line.range(of: "decode(") else { continue }
             let tail = line[range.upperBound...]
             let name = tail.drop { "[ ".contains($0) }.prefix { $0.isLetter || $0.isNumber || $0 == "_" }

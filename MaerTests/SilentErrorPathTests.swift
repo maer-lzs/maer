@@ -20,7 +20,7 @@ struct SilentErrorPathTests {
     static let after: [String: Int] = [
         "LiveActivityWidget/ContinueListeningWidget.swift": 0,
         "Sources/Models/PocketCastsAPI.swift": 0,
-        "Sources/Models/WidgetShared.swift": 9,
+        "Sources/Models/WidgetShared.swift": 5,
         "Sources/Models/SubsonicModels.swift": 4,
         "Sources/Networking/DownloadManager.swift": 15,
         "Sources/Networking/JellyfinClient.swift": 5,

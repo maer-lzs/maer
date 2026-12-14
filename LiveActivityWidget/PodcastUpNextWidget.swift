@@ -22,12 +22,7 @@ struct PodcastUpNextEntry: TimelineEntry {
 struct PodcastUpNextProvider: TimelineProvider {
     private func currentEntry() -> PodcastUpNextEntry {
         let items = PodcastQueueSnapshot.load()?.items ?? []
-        var covers: [String: UIImage] = [:]
-        for name in items.compactMap(\.cover) {
-            if let url = WidgetCoverStore.upNext.url(named: name), let data = try? Data(contentsOf: url) {
-                covers[name] = UIImage(data: data)
-            }
-        }
+        let covers = WidgetCovers.images(.upNext, named: items.compactMap(\.cover))
         return PodcastUpNextEntry(date: Date(), items: items, covers: covers)
     }
     func placeholder(in context: Context) -> PodcastUpNextEntry {
@@ -111,30 +106,13 @@ private struct PodcastUpNextView: View {
 
     /// The entry's cover, or the app's placeholder for its kind. No
     /// taller than the two lines beside it, so the rows keep their height.
-    @ViewBuilder
     private func cover(_ it: PodcastQueueSnapshot.Item) -> some View {
-        let side: CGFloat = 26
-        if let name = it.cover, let image = entry.covers[name] {
-            Image(uiImage: image)
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-                .frame(width: side, height: side)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-        } else {
-            RoundedRectangle(cornerRadius: 4)
-                .fill(.quaternary)
-                .frame(width: side, height: side)
-                .overlay(Image(systemName: it.placeholder ?? "waveform")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary))
-        }
+        WidgetCoverTile(image: it.cover.flatMap { entry.covers[$0] }, symbol: it.placeholder ?? "waveform",
+                        cornerRadius: 4, symbolFont: .caption2)
+            .frame(width: 26, height: 26)
     }
 
     private var empty: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "text.line.first.and.arrowtriangle.forward")
-                .font(.title2).foregroundStyle(.secondary)
-            Text("Queue is empty").font(.caption).foregroundStyle(.secondary)
-        }
+        WidgetEmptyFace(symbol: "text.line.first.and.arrowtriangle.forward", text: "Queue is empty")
     }
 }

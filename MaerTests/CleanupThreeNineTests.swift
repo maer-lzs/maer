@@ -72,7 +72,11 @@ struct CleanupThreeNineTests {
         let body = try #require(code.components(separatedBy: "static func load() -> ContinueRows?").dropFirst().first)
             .components(separatedBy: "func save()").first ?? ""
         #expect(!body.contains("try?"), "a row file that does not read goes silent")
-        #expect(body.contains("WidgetLog.logger"))
+        // The rows read through the one reader of the files of the app
+        // group, which says it (`AppGroupFile.readFile`).
+        let reader = try #require(code.components(separatedBy: "static func readFile<Value: Decodable>").dropFirst().first)
+            .components(separatedBy: "\n    }").first ?? ""
+        #expect(body.contains("AppGroupFile.readFile(ContinueRows.self") && reader.contains("WidgetLog.logger") && !reader.contains("try?"))
     }
 
     @Test("the inventory says where the walk over the old stands runs", .needsTheSources)

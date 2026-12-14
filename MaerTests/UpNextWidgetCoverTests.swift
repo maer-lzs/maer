@@ -67,7 +67,7 @@ struct UpNextWidgetCoverTests {
         let widget = try flat("LiveActivityWidget/PodcastUpNextWidget.swift")
         #expect(widget.contains("iffamily==.systemMedium{"))
         #expect(widget.contains("cover(it)"))
-        #expect(widget.contains("WidgetCoverStore.upNext.url(named:name)"))
+        #expect(widget.contains("WidgetCovers.images(.upNext,named:"))
     }
 }
 #endif

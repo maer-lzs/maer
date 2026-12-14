@@ -275,8 +275,10 @@ nonisolated struct WidgetSnapshot: Codable {
     }
 
     static func load() -> WidgetSnapshot? {
-        guard let url = snapshotURL, let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(WidgetSnapshot.self, from: data)
+        if case .value(let snapshot) = AppGroupFile.readFile(WidgetSnapshot.self, at: snapshotURL, label: "snapshot") {
+            return snapshot
+        }
+        return nil
     }
 
     func save() {
@@ -569,27 +571,20 @@ nonisolated struct ContinueRows: Codable, Equatable {
     /// The reading of the file's bytes (`Data(contentsOf:)` in `readFile`);
     /// nil bytes is no file. Pure.
     static func read(data: Data?) -> Read {
-        guard let data else { return .absent }
-        do {
-            return .rows(try JSONDecoder().decode(ContinueRows.self, from: data))
-        } catch {
-            return .unreadable
-        }
+        Self.rows(AppGroupFile.read(ContinueRows.self, data: data))
     }
 
     /// The reading of the file: no file, a file that does not read (also
     /// one the system does not open), or its rows.
     static func readFile() -> Read {
-        guard let url, FileManager.default.fileExists(atPath: url.path) else { return .absent }
-        do {
-            let found = read(data: try Data(contentsOf: url))
-            if found == .unreadable { WidgetLog.logger.error("WIDGET continue rows not read: the file does not decode") }
-            return found
-        } catch {
-            // Domain and code: they name the failure and carry no path of the container.
-            let failure = error as NSError
-            WidgetLog.logger.error("WIDGET continue rows not opened: \(failure.domain, privacy: .public) \(failure.code, privacy: .public)")
-            return .unreadable
+        Self.rows(AppGroupFile.readFile(ContinueRows.self, at: url, label: "continue rows"))
+    }
+
+    private static func rows(_ read: AppGroupFile.Read<ContinueRows>) -> Read {
+        switch read {
+        case .absent: .absent
+        case .unreadable: .unreadable
+        case .value(let rows): .rows(rows)
         }
     }
 
@@ -703,7 +698,32 @@ nonisolated enum AppGroupFile {
 
     /// The reading of the file's bytes; nil bytes is no file. Pure.
     static func read<Value: Decodable>(_ type: Value.Type, data: Data?) -> Read<Value> {
-        .absent
+        guard let data else { return .absent }
+        do {
+            return .value(try JSONDecoder().decode(type, from: data))
+        } catch {
+            return .unreadable
+        }
+    }
+
+    /// The reading of the file at `url`: no file, a file that does not read
+    /// (also one the system does not open, said with its domain and code,
+    /// which carry no path of the container), or its value. Before, two of
+    /// the three files of the widgets read a broken file as no file, in
+    /// silence.
+    static func readFile<Value: Decodable>(_ type: Value.Type, at url: URL?, label: String) -> Read<Value> {
+        guard let url, FileManager.default.fileExists(atPath: url.path) else { return .absent }
+        do {
+            let found = read(type, data: try Data(contentsOf: url))
+            if case .unreadable = found {
+                WidgetLog.logger.error("WIDGET \(label, privacy: .public) not read: the file does not decode")
+            }
+            return found
+        } catch {
+            let failure = error as NSError
+            WidgetLog.logger.error("WIDGET \(label, privacy: .public) not opened: \(failure.domain, privacy: .public) \(failure.code, privacy: .public)")
+            return .unreadable
+        }
     }
 }
 
@@ -776,8 +796,10 @@ nonisolated struct PodcastQueueSnapshot: Codable {
     }
 
     static func load() -> PodcastQueueSnapshot? {
-        guard let url, let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(PodcastQueueSnapshot.self, from: data)
+        if case .value(let snapshot) = AppGroupFile.readFile(PodcastQueueSnapshot.self, at: url, label: "up next") {
+            return snapshot
+        }
+        return nil
     }
 
     func save() {

@@ -663,18 +663,19 @@ struct ContinueBySourceTests {
         #expect(widget.contains("WidgetRows.shown(WidgetRows.withTitle(of: entry.snapshot, at: entry.date, in: entry.homeRows, passAtMs: entry.passAtMs), layout: entry.layout, accessibilitySize: dynamicTypeSize.isAccessibilitySize)"),
                 "the widget picks its rows past the rule, or without the type size")
         #expect(widget.contains("Link(destination: ResumeLink.url(itemId: row.itemId))"), "a row does not open its own title")
-        #expect(widget.contains("Button(intent: ResumeListeningIntent(itemId: row.itemId))"), "a row's button does not continue its own title")
+        #expect(widget.contains("resumeButton(itemId: row.itemId)") && widget.contains("Button(intent: ResumeListeningIntent(itemId: itemId))"),
+                "a row's button does not continue its own title")
         #expect(widget.contains(".supportedFamilies([.systemSmall, .systemMedium, .systemLarge,"))
         #expect(widget.contains("ContinueFace.of(showsRowsAtThisSize: isWide, hasRows: !rows.isEmpty, hasSnapshot: entry.snapshot != nil)"),
                 "the widget decides its face past the rule")
         #expect(widget.contains("case .systemMedium, .systemLarge: medium(snapshot, line)"),
                 "the large widget without rows does not show the one title")
-        #expect(widget.contains("WidgetCoverStore.continueRows.url(named: name)"), "the rows' covers come from another place")
+        #expect(widget.contains("WidgetCovers.images(.continueRows, named:"), "the rows' covers come from another place")
         #expect(widget.contains(".fixedSize(horizontal: subtitle != nil, vertical: false)"),
                 "beside a long name the time left is cut off again")
         #expect(widget.contains("Text(verbatim: \" · \") .fixedSize() .accessibilityHidden(true)"),
                 "VoiceOver reads the separator between name and time")
-        #expect(widget.contains("if row.showsProgress { ProgressView(value: row.fraction ?? 0)"),
+        #expect(widget.contains("if row.showsProgress { bar(row.fraction"),
                 "a title nobody started draws an empty bar again")
         #expect(widget.contains("row.isLive ? String(localized: \"Live\") : row.showsProgress ? (row.remainingText ?? \"\") : \"\""),
                 "a title nobody started shows its whole length as time left")

@@ -40,13 +40,7 @@ struct ContinueListeningProvider: AppIntentTimelineProvider {
         }
         let pass = ContinueRows.load()
         let homeRows = pass?.rows ?? []
-        var rowCovers: [String: UIImage] = [:]
-        for name in homeRows.compactMap(\.cover) {
-            // bearable, because a row's cover that does not read shows the placeholder.
-            if let url = WidgetCoverStore.continueRows.url(named: name), let data = try? Data(contentsOf: url) {
-                rowCovers[name] = UIImage(data: data)
-            }
-        }
+        let rowCovers = WidgetCovers.images(.continueRows, named: homeRows.compactMap(\.cover))
         return ContinueListeningEntry(date: Date(), snapshot: snapshot, cover: cover, layout: layout,
                                       homeRows: homeRows, passAtMs: pass?.passAtMs, rowCovers: rowCovers)
     }
@@ -248,20 +242,18 @@ private struct ContinueListeningView: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         if row.showsProgress {
-                            ProgressView(value: row.fraction ?? 0)
-                                .tint(Self.rowTint(row.kind))
+                            bar(row.fraction, tint: Self.rowTint(row.kind))
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
             .accessibilityElement(children: .combine)
-            Button(intent: ResumeListeningIntent(itemId: row.itemId)) {
+            resumeButton(itemId: row.itemId) {
                 Image(systemName: "play.circle.fill")
                     .font(compact ? .title3 : .title2)
                     .foregroundStyle(Self.rowTint(row.kind))
             }
-            .buttonStyle(.plain)
             .fixedSize()
             .accessibilityLabel(Text("Continue Listening"))
             .accessibilityValue(Text(row.title))
@@ -310,20 +302,7 @@ private struct ContinueListeningView: View {
 
     /// Square at the size the row offers.
     private func rowCover(_ row: WidgetSourceRow) -> some View {
-        Color.clear
-            .aspectRatio(1, contentMode: .fit)
-            .overlay {
-                if let image = rowImage(row) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                } else {
-                    Rectangle()
-                        .fill(.quaternary)
-                        .overlay(Image(systemName: row.kindSymbol).font(.caption).foregroundStyle(.secondary))
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 5))
+        WidgetCoverTile(image: rowImage(row), symbol: row.kindSymbol)
     }
 
     /// Small and medium: the cover is the widget's background, which the
@@ -342,11 +321,25 @@ private struct ContinueListeningView: View {
             if line.isLive {
                 liveMark
             } else {
-                ProgressView(value: line.fraction ?? 0)
-                    .tint(Self.rowTint(Self.kind(ofSymbol: line.symbol)))
+                bar(line.fraction, tint: Self.rowTint(Self.kind(ofSymbol: line.symbol)))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+    }
+
+    /// The bar of the time heard, the one in every form of the widget.
+    private func bar(_ fraction: Double?, tint: Color? = nil) -> some View {
+        ProgressView(value: fraction ?? 0)
+            .tint(tint)
+    }
+
+    /// The button that continues without opening the app, the one in every
+    /// form of the widget; the item named, or the last one heard.
+    private func resumeButton<Label: View>(itemId: String? = nil, @ViewBuilder label: () -> Label) -> some View {
+        Button(intent: ResumeListeningIntent(itemId: itemId)) {
+            label()
+        }
+        .buttonStyle(.plain)
     }
 
     /// A live station in place of the time left and the bar.
@@ -380,17 +373,16 @@ private struct ContinueListeningView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
-                    ProgressView(value: line.fraction ?? 0)
+                    bar(line.fraction)
                 }
             }
             .layoutPriority(1)
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
-            Button(intent: ResumeListeningIntent()) {
+            resumeButton {
                 Image(systemName: "play.fill")
                     .font(.body)
             }
-            .buttonStyle(.plain)
             .accessibilityLabel(Text("Continue Listening"))
         }
     }
@@ -399,10 +391,9 @@ private struct ContinueListeningView: View {
     /// symbol; a live station shows the symbol alone. The whole widget is
     /// the play button.
     private func circular(_ line: WidgetLine) -> some View {
-        Button(intent: ResumeListeningIntent()) {
+        resumeButton {
             circularFace(line)
         }
-        .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(line.title))
         .accessibilityValue(line.isLive ? Text("Live") : Text(line.remainingText ?? ""))
@@ -514,8 +505,7 @@ private struct ContinueListeningView: View {
             // Beside the placeholder's mark, never over it.
             .padding(.trailing, entry.cover == nil ? Self.placeholderRoom : 0)
             if !line.isLive {
-                ProgressView(value: line.fraction ?? 0)
-                    .tint(Self.rowTint(Self.kind(ofSymbol: line.symbol)))
+                bar(line.fraction, tint: Self.rowTint(Self.kind(ofSymbol: line.symbol)))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -559,13 +549,6 @@ private struct ContinueListeningView: View {
     }
 
     private var empty: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "headphones")
-                .font(.title2)
-                .foregroundStyle(.secondary)
-            Text("Nothing playing yet")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
+        WidgetEmptyFace(symbol: "headphones", text: "Nothing playing yet")
     }
 }

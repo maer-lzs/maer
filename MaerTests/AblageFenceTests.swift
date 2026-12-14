@@ -42,7 +42,8 @@ struct AblageFenceTests {
     /// each with its reason: bytes that are not a document of the app.
     nonisolated static let stock: [String: (count: Int, reason: String)] = [
         "ImageCache.swift": (13, "cover bytes in the image cache, not a document; six of them are test seams that place or read a picture in a tier, two replace a kept cover with the fresh one in one step"),
-        "WidgetShared.swift": (8, "the app-group snapshot the widget reads, the Continue rows and the queue's cover thumbnails, outside the app's own container; and the heading variant of the view of the type colours, one line of text"),
+        "WidgetShared.swift": (6, "the one reader of the files of the app group (`AppGroupFile.readFile`) and the queue's cover thumbnails, outside the app's own container; and the heading variant of the view of the type colours, one line of text"),
+        "WidgetParts.swift": (1, "the one reading of the cover thumbnails both widgets show, left by the app in the app group"),
         "PlayerViewModel+Widget.swift": (1, "artwork bytes for the widget in the app group"),
         "Lyrics.swift": (2, "lyrics cache, bytes keyed by song"),
         "UITestSeed.swift": (1, "the silent fixture the harness plays"),
@@ -51,8 +52,7 @@ struct AblageFenceTests {
         "PodcastImport.swift": (1, "a foreign OPML file the person picked"),
         "LocalLibrary.swift": (2, "the cover extracted from a local audio file, and the audio files of a local import copied into its folder"),
         "APIClient.swift": (3, "a file mapped for a multipart upload, and the body file of that upload made and written through a handle"),
-        "ContinueListeningWidget.swift": (2, "the widget reads the cover bytes the app left in the app group, the title's and its rows'"),
-        "PodcastUpNextWidget.swift": (1, "the widget reads the queue's cover thumbnails the app left in the app group"),
+        "ContinueListeningWidget.swift": (1, "the widget reads the title's cover bytes the app left in the app group; the rows' covers go through `WidgetCovers`"),
         "DownloadManager.swift": (3, "the head of a downloaded file read through a handle to tell audio from an error page; the write of the item id into a download folder's .item-id, raw text beside the tracks: it moves and goes with the folder, and the seam writes JSON by name in one directory and lays an unreadable file aside, which would leave a second file in the folder; the read goes through a file handle with a length limit"),
     ]
 
