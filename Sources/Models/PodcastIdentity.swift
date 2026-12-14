@@ -145,12 +145,45 @@ nonisolated enum PodcastIdentity {
     /// key writes them small), and keys shared by addresses that differ.
     nonisolated struct KeyCensus: Equatable, Sendable {
         var withCapitals = 0
-        var sharedKeys = 0
+        /// Keys shared by addresses that differ: the collisions of today.
+        var collisions = 0
     }
 
-    /// Counts the census over the addresses of the subscriptions.
+    /// Counts the census over the addresses of the subscriptions. The
+    /// measurement before the choice how two feeds under one key stay apart:
+    /// a key that took the case of the address would change for every
+    /// address counted in `withCapitals`; `collisions` are the keys shared
+    /// today.
     nonisolated static func keyCensus(_ addresses: [String]) -> KeyCensus {
-        KeyCensus()
+        var census = KeyCensus()
+        var strictByKey: [String: Set<String>] = [:]
+        for address in addresses {
+            if carriesLostCapitals(address) { census.withCapitals += 1 }
+            strictByKey[feedKey(address), default: []].insert(strictAddress(address))
+        }
+        census.collisions = strictByKey.values.filter { $0.count > 1 }.count
+        return census
+    }
+
+    /// Whether the key writes something of this address small that is part
+    /// of it: a capital in the path or in the value of a kept query name.
+    /// The host has no case; a dropped query name is no part of the key.
+    nonisolated private static func carriesLostCapitals(_ raw: String) -> Bool {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let fragment = text.firstIndex(of: "#") { text = String(text[..<fragment]) }
+        if let scheme = text.range(of: "://") { text = String(text[scheme.upperBound...]) }
+        var query = ""
+        if let mark = text.firstIndex(of: "?") {
+            query = String(text[text.index(after: mark)...])
+            text = String(text[..<mark])
+        }
+        let path = text.firstIndex(of: "/").map { String(text[$0...]) } ?? ""
+        if path.contains(where: \.isUppercase) { return true }
+        return query.split(separator: "&").contains { pair in
+            let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2, identityQueryParams.contains(parts[0].lowercased()) else { return false }
+            return parts[1].contains(where: \.isUppercase)
+        }
     }
 
     /// Identity WITHOUT the secret VALUES. The ZEIT class rotates

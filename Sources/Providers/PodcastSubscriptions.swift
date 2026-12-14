@@ -391,6 +391,15 @@ final class PodcastSubscriptions: ObservableObject {
         save(emptying: .allowed)
     }
 
+    /// After the load, once: what the feed key loses of these subscriptions
+    /// (`PodcastIdentity.keyCensus`), numbers only. The measurement before
+    /// the choice how two feeds under one key stay apart; a device archive
+    /// carries it.
+    private func noteKeyCensus() {
+        let census = PodcastIdentity.keyCensus(shows.map(\.feedURL))
+        Logger.rss.notice("SUBKEYS census shows=\(self.shows.count) withCapitals=\(census.withCapitals) collisions=\(census.collisions)")
+    }
+
     init(fileURL: URL, database: MaerDatabase, defaults: UserDefaults, isTheApp: Bool, upNext: PlayQueue? = nil) {
         self.fileURL = fileURL
         self.database = database
@@ -482,6 +491,7 @@ final class PodcastSubscriptions: ObservableObject {
             defer {
                 self?.isLoaded = true   // EVERY exit path unlocks save()
                 self?.saveWhatWasRemovedWhileLoading()
+                self?.noteKeyCensus()
             }
             if readFailed {
                 self?.rowChain.startReadFailedAsAWhole(reason: rows == nil ? "rows not open" : "start read failed")

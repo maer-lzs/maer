@@ -17,9 +17,9 @@ struct KeyCensusTests {
     @Test("the census counts capitals in the path and in a kept value, and keys shared by different addresses")
     func theCensusAsATable() {
         #expect(PodcastIdentity.keyCensus(["https://feeds.test/Show.xml", "https://feeds.test/show.xml"])
-                == Census(withCapitals: 1, sharedKeys: 1), "a path in two spellings: one with capitals, one key shared")
+                == Census(withCapitals: 1, collisions: 1), "a path in two spellings: one with capitals, one key shared")
         #expect(PodcastIdentity.keyCensus(["https://feeds.test/show.xml?token=AbC"])
-                == Census(withCapitals: 1, sharedKeys: 0), "a kept value with capitals")
+                == Census(withCapitals: 1, collisions: 0), "a kept value with capitals")
         #expect(PodcastIdentity.keyCensus(["https://Feeds.Test/show.xml"]) == Census(),
                 "capitals in the host are no loss: a host has no case")
         #expect(PodcastIdentity.keyCensus(["https://feeds.test/show.xml?utm_source=Mail"]) == Census(),
