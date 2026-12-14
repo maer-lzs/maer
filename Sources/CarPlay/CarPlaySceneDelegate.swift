@@ -1002,9 +1002,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                           header: album.name, sectionIndexTitle: nil)
         }
         if let line = CarPlayLayout.missingAlbums(page.missing) {
-            let row = CPListItem(text: line, detailText: nil)
-            row.isEnabled = false
-            sections.append(CPListSection(items: [row]))
+            sections.append(CPListSection(items: [noteRow(line)]))
         }
         push(CPListTemplate(title: name, sections: sections))
     }
@@ -1191,7 +1189,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     /// The line of a fetch that failed, among rows; it does nothing on a tap.
     private func noAnswerRow(code: Int?) -> CPListItem {
-        let row = CPListItem(text: Self.noAnswer(code: code), detailText: nil)
+        noteRow(Self.noAnswer(code: code))
+    }
+
+    /// A line that says what a page could not show, among rows: the failed
+    /// fetch, the albums of an artist that did not load. It does nothing
+    /// on a tap.
+    private func noteRow(_ text: String) -> CPListItem {
+        let row = CPListItem(text: text, detailText: nil)
         row.isEnabled = false
         return row
     }
