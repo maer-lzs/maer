@@ -139,6 +139,7 @@ struct TileDwellTests {
     nonisolated static let tileSites: [String: (count: Int, reason: String)] = [
         "CachedAsyncImage.swift": (1, "every thumbnail cell, the rows and tiles"),
         "FeedArtwork.swift": (2, "the feed image and the catalog runtime"),
+        "BrowseRow.swift": (1, "the source tile of the Browse page, the feed images of its mosaic"),
         "MusicBrowseViews.swift": (1, "the artist portrait"),
         "RadioArtwork.swift": (1, "the station tile, not the hero"),
         "CatalogTrackCell.swift": (1, "the track row's metadata"),

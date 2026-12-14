@@ -38,8 +38,14 @@ struct FeedArtwork: View {
         .task(id: feedURL) {
             // A tile that appears stays a moment before the feed is asked
             // (`TileDwell`); a tile that scrolls away cancels the stay.
-            resolved = .some(await TileDwell.standing { await FeedArtworkService.shared.artworkURL(feedURL: feedURL) })
+            resolved = .some(await TileDwell.standing { await Self.channelImage(feedURL: feedURL) })
         }
+    }
+
+    /// The image a feed states for its channel, the one lookup of every
+    /// tile that shows it (this view, the source tiles of the Browse page).
+    nonisolated static func channelImage(feedURL: String) async -> URL? {
+        await FeedArtworkService.shared.artworkURL(feedURL: feedURL)
     }
 
     private var placeholder: some View {

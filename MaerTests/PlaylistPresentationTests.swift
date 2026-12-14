@@ -240,9 +240,10 @@ struct PlaylistPresentationTests {
         let art = SyncContractFenceTests.stripped(try String(
             contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/PlaylistArtwork.swift"), encoding: .utf8))
         let frame = try #require(art.range(of: ".aspectRatio(1, contentMode: .fit)"), "the card lost its square frame")
-        let glyph = try #require(art.range(of: "Image(systemName: \"music.note.list\")"), "the empty glyph is gone")
+        let glyph = try #require(art.range(of: "Image(systemName: glyph)"), "the empty glyph is gone")
+        #expect(art.contains("var glyph: String = \"music.note.list\""), "a playlist lost its glyph")
         #expect(frame.upperBound < glyph.lowerBound, "the glyph hangs on a slot inside the frame again")
-        #expect(art.components(separatedBy: "Image(systemName: \"music.note.list\")").count == 2, "the glyph is drawn twice")
+        #expect(art.components(separatedBy: "Image(systemName: glyph)").count == 2, "the glyph is drawn twice")
     }
 
     /// The empty glyph grows with the square, like the radio placeholder:

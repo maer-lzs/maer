@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Browse fits on one screen.** The page behind Browse shows each area as
+one row with a tile per source, a mosaic of three covers from what the
+source holds with its name below, instead of a row of titles for every
+source. A tap opens the source as before. The public and independent
+radio play feeds show the images of their shows in the mosaic.
+
 **More radio stations show their logo.** A station the catalog lists
 without a homepage now finds its logo through a related entry of the
 same station whose website carries its stream, for example the bigFM

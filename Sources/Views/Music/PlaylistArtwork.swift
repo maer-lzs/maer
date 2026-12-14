@@ -9,8 +9,8 @@ import SwiftUI
 /// and one big square below (the server's single playlist cover is
 /// deliberately ignored for a uniform look); a slot without a cover takes
 /// the tint, one cover alone fills the square, and with none the
-/// `music.note.list` glyph stands in the middle of the visible square. Built directly by `PlaylistCard` and the
-/// playlist page.
+/// `music.note.list` glyph (or the one handed in) stands in the middle of the visible square. Built directly by `PlaylistCard`, the
+/// playlist page and the source tiles of the Browse page.
 struct PlaylistArtwork: View {
     let playlistID: String
     /// The album cover URLs, in order; up to three are drawn.
@@ -18,6 +18,9 @@ struct PlaylistArtwork: View {
     /// The card row embeds the mosaic flush inside a larger rounded card:
     /// corner 0 there; standalone uses keep the default.
     var cornerRadius: CGFloat = 10
+    /// The glyph of a mosaic without covers; a source of the Browse page
+    /// names the one of its area.
+    var glyph: String = "music.note.list"
 
     var body: some View {
         // Two small squares on top (half width each) over one big square
@@ -51,7 +54,7 @@ struct PlaylistArtwork: View {
         .overlay {
             if PlaylistPresentation.mosaicTileCount(coverURLs.count) == 0 {
                 GeometryReader { geo in
-                    Image(systemName: "music.note.list")
+                    Image(systemName: glyph)
                         .font(.system(size: geo.size.width * Self.glyphShare))
                         .foregroundStyle(.white.opacity(0.9))
                         .frame(width: geo.size.width, height: geo.size.height)

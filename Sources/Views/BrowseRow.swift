@@ -89,8 +89,7 @@ struct BrowseRow: View {
 
 /// One Browse tile in its own form: a show its preview, a catalog title
 /// its page, a music title its album page (`CatalogDetailsPage`), on the
-/// stack of the tab it stands in. Shared by the Browse row and the lanes
-/// of its page.
+/// stack of the tab it stands in. Drawn by the Browse row.
 struct BrowseTileView: View {
     let tile: BrowseTile
     /// Whether the tile carries its kind; only a row that mixes kinds asks.
@@ -140,11 +139,12 @@ struct OpenCatalogsHeading: View {
 }
 
 /// The Browse page behind the row: every foreign catalog and directory as
-/// a lane, or the lanes of one area behind a tab's row. A lane is the
-/// section's heading with the chevron onto its existing page and its
-/// tiles in one row below (`BrowseLane`), from the same stores the rows
-/// read. Which sections stand is `BrowseSection.shown`, the question the
-/// pages ask. In a wide window the lanes stand in two columns divided at
+/// a tile, or the tiles of one area behind a tab's row. Each area is its
+/// title over one row with a tile per source (`BrowseSourceTile`): the
+/// mosaic of the lists from the first covers of the source, read from the
+/// same stores the rows read, its name below, a tap onto its existing
+/// page. Which sections stand is `BrowseSection.shown`, the question the
+/// pages ask. In a wide window the areas stand in two columns divided at
 /// the fold (`FoldColumns`, `BrowseSection.columns`), nothing over it.
 struct BrowsePage: View {
     /// Handed in by the host, which observes the store already.
@@ -154,6 +154,8 @@ struct BrowsePage: View {
     var area: BrowseSection.Group? = nil
     @ObservedObject private var recommendations = PodcastRecommendationsStore.shared
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// Where a title's cover is, as its tile asks.
+    @Environment(\.itemRouter) private var router
     /// The old-records lane, from the row's own query (`ShellacSection.rowTitles`).
     @State private var oldRecords: [LibraryItem] = []
     /// The charts lane: the first genre of the charts page.
@@ -203,27 +205,32 @@ struct BrowsePage: View {
         .task(id: sections) { await load() }
     }
 
-    /// The lanes of some sections under their area's title, in one scroll.
-    /// An area `continued` from the leading column keeps its title's room
-    /// here but not the title (`BrowseSection.continuedGroups`).
+    /// The areas of some sections, each its title over one row with a tile
+    /// per source, in one scroll. An area `continued` from the leading
+    /// column keeps its title's room here but not the title
+    /// (`BrowseSection.continuedGroups`).
     private func lanes(_ shown: [BrowseSection], continued: Set<BrowseSection.Group> = []) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) {
                 ForEach(BrowseSection.Group.allCases) { group in
                     let inGroup = shown.filter { $0.group == group }
                     if !inGroup.isEmpty {
-                        VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 10) {
                             Text(Self.title(group))
                                 .font(.headline).foregroundStyle(.secondary)
                                 .padding(.horizontal)
                                 .opacity(continued.contains(group) ? 0 : 1)
                                 .accessibilityHidden(continued.contains(group))
-                            ForEach(inGroup) { section in
-                                BrowseLane(tiles: tiles(section), problem: problem(section),
-                                           reason: reason(section), playerCoordinator: playerCoordinator) {
-                                    entry(section)
+                            ScrollView(.horizontal) {
+                                LazyHStack(alignment: .top, spacing: 12) {
+                                    ForEach(inGroup) { section in
+                                        entry(section)
+                                            .cardRowSlot()
+                                    }
                                 }
+                                .padding(.horizontal)
                             }
+                            .rowReachesUnderSideColumn()
                         }
                     }
                 }
@@ -278,14 +285,6 @@ struct BrowsePage: View {
         return nil
     }
 
-    /// The line under a show: the recommendation's reason, none for the
-    /// charts.
-    private func reason(_ section: BrowseSection) -> (PodcastSearchResult) -> String {
-        section == .recommendations
-            ? { PodcastRecommendationsStore.reasonLine(recommendations.reason(for: $0)) }
-            : { _ in "" }
-    }
-
     /// What the stores do not hold yet: the catalogs' sources, the
     /// recommendations, the old records and the charts' first genre, each
     /// only while its section stands. They load side by side
@@ -322,38 +321,123 @@ struct BrowsePage: View {
         }
     }
 
-    /// A lane's heading leads to the surface its tiles come from.
+    /// A source's tile leads to the surface its covers come from.
     @ViewBuilder
     private func entry(_ section: BrowseSection) -> some View {
         switch section {
         case .recommendations:
-            RowHeading.entry("Recommended", destination: PodcastRoute.recommendations)
+            source(section, Text("Recommended"), destination: PodcastRoute.recommendations)
         case .charts:
-            RowHeading.entry("Popular Radio-Play Podcasts", destination: PodcastRoute.charts)
+            source(section, Text("Popular Radio-Play Podcasts"), destination: PodcastRoute.charts)
         case .classical:
-            RowHeading.entry("Classical", destination: MusicRoute.archiveMusic(ArchiveMusicCatalog.classical))
+            source(section, Text("Classical"), destination: MusicRoute.archiveMusic(ArchiveMusicCatalog.classical))
         case .netlabels:
-            RowHeading.entry("Netlabels", destination: MusicRoute.archiveMusic(ArchiveMusicCatalog.netlabels))
+            source(section, Text("Netlabels"), destination: MusicRoute.archiveMusic(ArchiveMusicCatalog.netlabels))
         case .oldRecords:
-            RowHeading.entry("Old Records", destination: MusicRoute.shellacArea)
+            source(section, Text("Old Records"), destination: MusicRoute.shellacArea)
         case .jamendo:
-            RowHeading.entry("Music (Jamendo)", destination: MusicRoute.freeJamendo)
+            source(section, Text("Music (Jamendo)"), destination: MusicRoute.freeJamendo)
         case .librivox:
-            RowHeading.entry(verbatim: CatalogSource.librivox.title, destination: FreeAudiobooksRoute.source(.librivox))
+            source(section, Text(verbatim: CatalogSource.librivox.title), destination: FreeAudiobooksRoute.source(.librivox))
         case .gutenberg:
-            RowHeading.entry(verbatim: CatalogSource.gutenberg.title, destination: FreeAudiobooksRoute.source(.gutenberg))
+            source(section, Text(verbatim: CatalogSource.gutenberg.title), destination: FreeAudiobooksRoute.source(.gutenberg))
         case .archiveBooks:
-            RowHeading.entry(verbatim: CatalogSource.archiveBooks.title, destination: FreeAudiobooksRoute.source(.archiveBooks))
+            source(section, Text(verbatim: CatalogSource.archiveBooks.title), destination: FreeAudiobooksRoute.source(.archiveBooks))
         case .oldTimeRadio:
-            RowHeading.entry(verbatim: CatalogSource.oldTimeRadio.title, destination: FreeAudiobooksRoute.source(.oldTimeRadio))
+            source(section, Text(verbatim: CatalogSource.oldTimeRadio.title), destination: FreeAudiobooksRoute.source(.oldTimeRadio))
         case .publicFeeds:
-            RowHeading.entry(verbatim: CatalogSource.oerr.title, destination: FreeAudiobooksRoute.oerrCountries)
+            source(section, Text(verbatim: CatalogSource.oerr.title), destination: FreeAudiobooksRoute.oerrCountries)
         case .independentFeeds:
-            RowHeading.entry(verbatim: CatalogSource.independents.title, destination: FreeAudiobooksRoute.source(.independents))
+            source(section, Text(verbatim: CatalogSource.independents.title), destination: FreeAudiobooksRoute.source(.independents))
         case .musopen:
-            RowHeading.entry(verbatim: "Musopen", destination: MusicRoute.musopen)
+            source(section, Text(verbatim: "Musopen"), destination: MusicRoute.musopen)
         case .gutenbergMusic:
-            RowHeading.entry(verbatim: "Project Gutenberg", destination: MusicRoute.gutenbergMusic(classical: false))
+            source(section, Text(verbatim: "Project Gutenberg"), destination: MusicRoute.gutenbergMusic(classical: false))
+        }
+    }
+
+    /// The tile of one source: the first covers of its tiles, its name and,
+    /// while it has none, why it stands empty, onto `destination`.
+    private func source<Destination: Hashable>(_ section: BrowseSection, _ name: Text,
+                                               destination: Destination) -> some View {
+        let shown = tiles(section)
+        return BrowseSourceTile(name: name, glyphGroup: section.group, mosaicID: section.rawValue,
+                                candidates: shown.prefix(RowPreview.limit).map { $0.coverCandidate(router.coverURL) },
+                                problem: shown.isEmpty ? problem(section) : nil, destination: destination)
+            .accessibilityIdentifier("browse-source-\(section.rawValue)")
+    }
+}
+
+extension BrowseTile {
+    /// Where the tile's cover comes from, as the tile itself draws it.
+    func coverCandidate(_ coverURL: @MainActor (String) -> URL?) -> BrowseSourceCovers.Candidate {
+        switch self {
+        case .recommendation(let result):
+            BrowseSourceCovers.candidate(artworkURL: result.artworkURL, feedURL: result.feedURL)
+        case .catalog(.feed(let entry)):
+            BrowseSourceCovers.candidate(artworkURL: entry.artworkURL, feedURL: entry.feedURL)
+        case .music(let item), .catalog(.item(let item)):
+            .cover(coverURL(item.id))
+        }
+    }
+}
+
+/// One source on the Browse page: the mosaic of the lists from the first
+/// covers of its content, its name below, a tap onto its page. Feeds
+/// without their own image take the image fetched from the feed, each
+/// asked once (`BrowseSourceCovers`).
+struct BrowseSourceTile<Destination: Hashable>: View {
+    let name: Text
+    let glyphGroup: BrowseSection.Group
+    /// Keys the mosaic's tint, stable per source.
+    let mosaicID: String
+    let candidates: [BrowseSourceCovers.Candidate]
+    var problem: String?
+    let destination: Destination
+    /// The feeds asked so far; nil for one that answered without an image.
+    @State private var fetched: [String: URL?] = [:]
+
+    var body: some View {
+        NavigationLink(value: destination) {
+            VStack(alignment: .leading, spacing: 6) {
+                PlaylistArtwork(playlistID: mosaicID,
+                                coverURLs: BrowseSourceCovers.covers(candidates, fetched: fetched),
+                                glyph: BrowseSourceCovers.glyph(for: glyphGroup))
+                name
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                if let problem {
+                    Text(problem)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .task(id: BrowseSourceCovers.feedsToFetch(candidates, fetched: fetched)) {
+            let asked = BrowseSourceCovers.feedsToFetch(candidates, fetched: fetched)
+            guard !asked.isEmpty else { return }
+            // The tile stays a moment before a feed is asked (`TileDwell`);
+            // the answers land together, so the next round asks only what
+            // is still missing.
+            let answers = await TileDwell.standing {
+                await withTaskGroup(of: (String, URL?).self) { group in
+                    for feed in asked {
+                        group.addTask { (feed, await FeedArtwork.channelImage(feedURL: feed)) }
+                    }
+                    var answers: [(String, URL?)] = []
+                    for await answer in group { answers.append(answer) }
+                    return answers
+                }
+            }
+            guard !Task.isCancelled else { return }
+            for (feed, url) in answers {
+                // updateValue keeps a feed without an image as known.
+                fetched.updateValue(url, forKey: feed)
+            }
         }
     }
 }
@@ -373,36 +457,3 @@ enum BrowseLoad {
     }
 }
 
-/// One lane of the Browse page: the section's heading, its tiles in one
-/// row below (cut like every row, the page behind the chevron holds the
-/// rest), or the reason it stands empty. The tiles hold one kind and carry
-/// no kind mark.
-struct BrowseLane<Heading: View>: View {
-    let tiles: [BrowseTile]
-    var problem: String?
-    let reason: (PodcastSearchResult) -> String
-    @ObservedObject var playerCoordinator: PlayerCoordinator
-    @ViewBuilder var heading: () -> Heading
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            heading()
-            if !tiles.isEmpty {
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 12) {
-                        ForEach(RowPreview.cut(tiles)) { tile in
-                            BrowseTileView(tile: tile, marksKinds: false, reason: reason,
-                                           playerCoordinator: playerCoordinator)
-                                .cardRowSlot()
-                        }
-                    }
-                    .padding(.horizontal)
-                }
-                .rowReachesUnderSideColumn()
-            } else if let problem {
-                Text(problem).font(.caption).foregroundStyle(.secondary)
-                    .padding(.horizontal)
-            }
-        }
-    }
-}

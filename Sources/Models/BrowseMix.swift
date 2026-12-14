@@ -133,28 +133,67 @@ nonisolated enum BrowseSection: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// The covers of a source's tile on the Browse page: the mosaic of the
-/// lists, from the first covers its content shows.
+/// lists, from the first covers its content shows. A feed that brings no
+/// image of its own shows the image fetched from it, as its tile does.
 nonisolated enum BrowseSourceCovers {
-    /// Where one title of the source has its cover.
+    /// Where one title of the source has its cover: a known address (nil
+    /// when the title has none), or the feed its image is fetched from.
     enum Candidate: Equatable, Sendable {
         case cover(URL?)
         case feed(String)
     }
 
+    /// A show's cover, the one its tile draws (`RecommendationTile`): its
+    /// own image, or without one the image of its feed.
     static func candidate(artworkURL: String?, feedURL: String) -> Candidate {
-        .cover(nil)
+        guard let artworkURL else { return .feed(feedURL) }
+        return .cover(URL(string: artworkURL))
     }
 
+    /// The first covers of the source, each once, in order, as many as
+    /// the mosaic has fields. `fetched` holds the feeds asked so far; a
+    /// feed known to have no image holds nil and is passed over, one not
+    /// asked yet shows nothing yet.
     static func covers(_ candidates: [Candidate], fetched: [String: URL?]) -> [URL] {
-        []
+        var shown: [URL] = []
+        for candidate in candidates where shown.count < PlaylistPresentation.mosaicSlots {
+            let url: URL? = switch candidate {
+            case .cover(let url): url
+            case .feed(let feed): fetched[feed] ?? nil
+            }
+            if let url, !shown.contains(url) { shown.append(url) }
+        }
+        return shown
     }
 
+    /// The feeds still to ask for the mosaic: those before its fields are
+    /// full, counting a feed not asked yet as a cover to come. A feed that
+    /// answered without an image is not asked again; the next one is.
     static func feedsToFetch(_ candidates: [Candidate], fetched: [String: URL?]) -> [String] {
-        []
+        var filled: [URL] = []
+        var asked: [String] = []
+        for candidate in candidates where filled.count + asked.count < PlaylistPresentation.mosaicSlots {
+            switch candidate {
+            case .cover(let url):
+                if let url, !filled.contains(url) { filled.append(url) }
+            case .feed(let feed):
+                if let answer = fetched[feed] {
+                    if let url = answer, !filled.contains(url) { filled.append(url) }
+                } else if !asked.contains(feed) {
+                    asked.append(feed)
+                }
+            }
+        }
+        return asked
     }
 
+    /// The glyph of a tile whose source shows no cover yet.
     static func glyph(for group: BrowseSection.Group) -> String {
-        "music.note.list"
+        switch group {
+        case .books: "book.closed"
+        case .podcasts: "waveform.and.mic"
+        case .music: "music.note.list"
+        }
     }
 }
 
