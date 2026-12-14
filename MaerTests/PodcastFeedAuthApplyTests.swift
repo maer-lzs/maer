@@ -84,5 +84,16 @@ struct PodcastFeedAuthApplyTests {
         #expect(page.contains("PodcastFeedAuth.moment(feedKey: feedKey)") && page.contains("PodcastFeedAuth.putBack("),
                 "a login put back is stamped as written now")
     }
+
+    @Test("a stamp store that does not read is set aside before the next stamp")
+    func anUnreadableStampStoreIsSetAside() {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set("form of a later build", forKey: PodcastFeedAuth.stampsKey)
+        PodcastFeedAuth.apply(["feed-a": entry], mine: [:], defaults: defaults, writing: { _, _ in true })
+        #expect(defaults.string(forKey: CorruptStore.asideKey(PodcastFeedAuth.stampsKey)) == "form of a later build",
+                "the next stamp wrote over a store it could not read")
+        #expect(stamps(defaults)["feed-a"] == 1_700_000_000_000, "the new moment did not land")
+    }
 }
 #endif

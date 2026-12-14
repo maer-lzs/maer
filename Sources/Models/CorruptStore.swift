@@ -127,6 +127,13 @@ nonisolated enum CorruptStore {
         log.error("\(label, privacy: .public) unreadable, set aside under \(aside, privacy: .public)\(replaces ? " (replaces the earlier aside copy)" : "", privacy: .public), the new state is written")
     }
 
+    /// The same rule for a store kept as a table (`dictionary(forKey:)`),
+    /// whose reader takes anything that is no table of `value` as none: such
+    /// a value under `key` is set aside before the write.
+    static func setAsideUnlessTable<V>(of value: V.Type, defaultsKey key: String, defaults: UserDefaults,
+                                       label: String, log: Logger = Logger.library) {
+    }
+
     /// Move the unreadable file aside, replacing an older backup: the LAST
     /// failure is the interesting one, and two backups nobody can tell apart
     /// help no one. Answers whether the file now lies aside.

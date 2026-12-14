@@ -99,4 +99,27 @@ import Foundation
         _ = CorruptStore.load([Item].self, from: url, label: "test")
         #expect(try String(data: Data(contentsOf: backup), encoding: .utf8) == "zweite")
     }
+
+    /// A table in the defaults that its reader takes as none is set aside
+    /// before the write: what is no table, and a table of the wrong values.
+    @Test("a stored value that is no table of its values is set aside before the write")
+    func aTableThatDoesNotReadIsSetAside() throws {
+        let suite = "corrupt-table-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let aside = CorruptStore.asideKey("k")
+        defaults.set("form of a later build", forKey: "k")
+        CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: "k", defaults: defaults, label: "test")
+        #expect(defaults.string(forKey: aside) == "form of a later build", "a value that is no table was lost to the next write")
+        defaults.set(["a": "text"], forKey: "k")
+        CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: "k", defaults: defaults, label: "test")
+        #expect(defaults.dictionary(forKey: aside) as? [String: String] == ["a": "text"],
+                "a table of the wrong values was lost to the next write")
+        defaults.removeObject(forKey: aside)
+        defaults.set(["a": 1.5], forKey: "k")
+        CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: "k", defaults: defaults, label: "test")
+        defaults.removeObject(forKey: "k")
+        CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: "k", defaults: defaults, label: "test")
+        #expect(defaults.object(forKey: aside) == nil, "a table that reads, or none, was set aside")
+    }
 }
