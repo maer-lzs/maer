@@ -369,6 +369,12 @@ nonisolated enum PodcastFeedAuth {
         KeychainStore.delete(forKey: key(feedKey))
     }
 
+    /// The signal that the feed sign-ins in the keychain changed.
+    static let changedNotification = Notification.Name("PodcastFeedAuth.changed")
+
+    /// The one door after a change of the feed sign-ins.
+    static func changed() {}
+
     /// Whether a sign-in is stored for the feed: yes, no, or nil while it
     /// cannot be read now (before the first unlock). The three answers of
     /// `access(feedKey:)` for a caller that needs no password; each caller

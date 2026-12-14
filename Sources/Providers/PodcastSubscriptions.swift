@@ -124,6 +124,15 @@ final class PodcastSubscriptions: ObservableObject {
         FeedLock.of(isPremium: Self.isPremiumFeed(feedURL, defaults: defaults), isRefused: isAccessRefused(feedURL: feedURL))
     }
 
+    /// Whether a feed is paid, for a surface that draws it.
+    func isPremium(feedURL: String) -> Bool {
+        Self.isPremiumFeed(feedURL, defaults: defaults)
+    }
+
+    /// The feed keys with a sign-in in the keychain; nil when it cannot be
+    /// listed. A test hands in its own.
+    var feedAuthListing: () -> Set<String>? = { nil }
+
     /// Refusals in a row for the show's notice. A page read, not a cell's.
     func refusalCount(_ show: PodcastShow) -> Int {
         FeedRefusal.all(defaults: defaults)[PodcastIdentity.feedKey(show.feedURL)]?.count ?? 0
