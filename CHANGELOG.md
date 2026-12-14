@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Switching tabs is calmer.** The lock on a paid podcast's tile is now
+known before the tile is drawn, so a tab switch no longer reads the
+keychain once for every tile with a lock. The symbol of the tab you switch
+to no longer disappears for a moment.
+
 **Three small fixes.** The foreign podcast import no longer locks its
 buttons when it has nothing to apply. A short radio row keeps its seats for
 stations beyond the country's best known ones. A page that loads something,

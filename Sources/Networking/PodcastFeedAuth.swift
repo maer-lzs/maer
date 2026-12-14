@@ -108,6 +108,7 @@ nonisolated enum PodcastFeedAuth {
             // are cleared once they are live again, `clearRest`).
             deleting(key(feedKey))
             stamp(feedKey: feedKey, at: nil, defaults: defaults)
+            changed()
             return true
         }
         // The moment, beside the secret and never inside it. Two devices
@@ -117,6 +118,7 @@ nonisolated enum PodcastFeedAuth {
         // let the old secret win every merge from now on.
         guard writing(feedKey, user, password) else { return false }
         stamp(feedKey: feedKey, at: now, defaults: defaults)
+        changed()
         return true
     }
 
@@ -134,6 +136,7 @@ nonisolated enum PodcastFeedAuth {
                         writing: (String, String, String) -> Bool = write) {
         guard writing(feedKey, user, password) else { return }
         stamp(feedKey: feedKey, atMs: momentMs, defaults: defaults)
+        changed()
     }
 
     // MARK: - The whole class, for the carrier
@@ -186,10 +189,13 @@ nonisolated enum PodcastFeedAuth {
                       defaults: UserDefaults = .standard,
                       writing: (String, FeedAuthBlock.Credentials) -> Bool = { write(feedKey: $0, credentials: $1) }) {
         guard let mine else { return }
+        var wrote = false
         for (feedKey, entry) in entries where mine[feedKey]?.credentials != entry.credentials {
             guard writing(feedKey, entry.credentials) else { continue }
             stamp(feedKey: feedKey, atMs: entry.at, defaults: defaults)
+            wrote = true
         }
+        if wrote { changed() }
     }
 
     private static let prefix = "feedAuth."
@@ -303,6 +309,8 @@ nonisolated enum PodcastFeedAuth {
                                    saving: (String, String, Bool) -> Bool = save,
                                    reading: (String) -> KeychainRead = KeychainStore.read(forKey:),
                                    deleting: (String) -> Void = { KeychainStore.delete(forKey: $0) }) -> Bool {
+        // A hand-over can stop part way; what landed before is a change.
+        defer { changed() }
         for (feedKey, entry) in incoming {
             let value = entry.credentials.keychainLine
             guard saving(key(feedKey), value, travelsOverApple()), reading(key(feedKey)) == .value(Secret(value)) else { return false }
@@ -340,6 +348,7 @@ nonisolated enum PodcastFeedAuth {
             return (0, 0)
         }
         var rewritten = 0, failed = 0
+        defer { changed() }
         for (account, raw) in entries {
             guard let split = CredentialLine.split(raw) else { continue }
             let feedKey = String(account.dropFirst(prefix.count))
@@ -367,13 +376,30 @@ nonisolated enum PodcastFeedAuth {
     /// Remove stored credentials (tests + explicit disconnects).
     static func remove(feedKey: String) {
         KeychainStore.delete(forKey: key(feedKey))
+        changed()
     }
 
     /// The signal that the feed sign-ins in the keychain changed.
     static let changedNotification = Notification.Name("PodcastFeedAuth.changed")
 
-    /// The one door after a change of the feed sign-ins.
-    static func changed() {}
+    /// The one door after a change of the feed sign-ins: every way that
+    /// writes or removes one under `prefix` ends here, and the store of the
+    /// subscriptions renews the index of the locks on it
+    /// (`PodcastSubscriptions.renewLockIndex`). A fence holds every such way
+    /// to it.
+    static func changed() {
+        NotificationCenter.default.post(name: changedNotification, object: nil)
+    }
+
+    /// The feed keys with a sign-in in the keychain, by the rule of `access`
+    /// (a value that splits into user and password); nil when the keychain
+    /// could not be listed. One listing, not one read per feed.
+    static func signedInFeedKeys() -> Set<String>? {
+        guard let items = KeychainStore.values(withPrefix: prefix) else { return nil }
+        return Set(items.compactMap { account, raw in
+            CredentialLine.split(raw) == nil ? nil : String(account.dropFirst(prefix.count))
+        })
+    }
 
     /// Whether a sign-in is stored for the feed: yes, no, or nil while it
     /// cannot be read now (before the first unlock). The three answers of

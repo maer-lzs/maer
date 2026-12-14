@@ -184,7 +184,7 @@ private struct PodcastShowMenuItems: View {
             Button {
                 PodcastSubscriptions.setManualPremium(false, feedURL: show.feedURL)
             } label: { Label("Remove premium marking", systemImage: "lock.slash") }
-        } else if !PodcastSubscriptions.isPremiumFeed(show.feedURL) {
+        } else if !subs.isPremium(feedURL: show.feedURL) {
             Button {
                 PodcastSubscriptions.setManualPremium(true, feedURL: show.feedURL)
             } label: { Label("Mark as Premium", systemImage: "lock") }

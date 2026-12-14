@@ -223,6 +223,11 @@ nonisolated private struct TabRowCandidate: View {
                         .font(.system(size: form == .symbol && !upright ? TabBarMetrics.symbolOnlyGlyphSize
                                                                          : SideColumnStyle.glyphSize,
                                       weight: .semibold))
+                        // The colour changes with the selection inside an
+                        // animation; a symbol's own transition then took it
+                        // out and in again, and the target tab had no glyph
+                        // for a frame or two (GT-MINIBAR, measured frames).
+                        .contentTransition(.identity)
                     // Whole or not at all: a cut-off word is a defect, a
                     // small word only a metric. Refusing to compress is
                     // what lets the ladder's probe see that this rung does

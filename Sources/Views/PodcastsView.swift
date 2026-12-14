@@ -707,7 +707,7 @@ RowHeading(title: "Recommended",
     /// The ONE premium test lives in PodcastSubscriptions (credentials OR
     /// token-URL class OR known members-only host).
     private func isPremium(_ show: PodcastShow) -> Bool {
-        PodcastSubscriptions.isPremiumFeed(show.feedURL)
+        subs.isPremium(feedURL: show.feedURL)
     }
 
     @ViewBuilder
@@ -884,7 +884,7 @@ struct PremiumShowsPage: View {
 
     private var shows: [PodcastShow] {
         (PodcastShowSources.ownedShows())
-            .filter { PodcastSubscriptions.isPremiumFeed($0.feedURL) }
+            .filter { subs.isPremium(feedURL: $0.feedURL) }
     }
 
     private let columns = [GridItem(.adaptive(minimum: 160, maximum: 240), spacing: 14)]

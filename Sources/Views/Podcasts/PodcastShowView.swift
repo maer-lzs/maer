@@ -233,7 +233,7 @@ struct PodcastShowView: View {
                 let _ = readCount
                 ShowAccessRefusedBanner(
                     refusals: subs.refusalCount(show),
-                    isPremium: PodcastSubscriptions.isPremiumFeed(show.feedURL),
+                    isPremium: subs.isPremium(feedURL: show.feedURL),
                     // The keychain's three answers: a kept sign-in that does
                     // not read yet waits for the unlock (`waitsForUnlock(`).
                     remedy: ShowAccessRemedy.of(

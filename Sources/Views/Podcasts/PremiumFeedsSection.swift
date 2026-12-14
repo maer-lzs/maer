@@ -22,11 +22,11 @@ struct PremiumFeedsSection: View {
     @State private var showMarkPicker = false
 
     private var premiumShows: [PodcastShow] {
-        subs.shows.filter { PodcastSubscriptions.isPremiumFeed($0.feedURL) }
+        subs.shows.filter { subs.isPremium(feedURL: $0.feedURL) }
     }
 
     private var freeShows: [PodcastShow] {
-        subs.shows.filter { !PodcastSubscriptions.isPremiumFeed($0.feedURL) }
+        subs.shows.filter { !subs.isPremium(feedURL: $0.feedURL) }
     }
 
     /// A→Z instead of subscription order. With 30+ feeds the
@@ -48,7 +48,7 @@ struct PremiumFeedsSection: View {
     private var twinState: PodcastPremiumMatch.TwinState {
         PodcastPremiumMatch.twinState(
             shows: subs.shows.map { (id: $0.id, title: $0.title, feedURL: $0.feedURL) },
-            isPremium: { PodcastSubscriptions.isPremiumFeed($0) })
+            isPremium: { subs.isPremium(feedURL: $0) })
     }
 
     private var twins: [PodcastPremiumMatch.Pair] {

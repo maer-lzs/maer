@@ -6,6 +6,7 @@
 import Foundation
 import Combine
 import OSLog
+import UIKit
 
 
 
@@ -118,20 +119,77 @@ final class PodcastSubscriptions: ObservableObject {
 
     /// THE question which lock a feed's artwork carries; every surface that
     /// shows the lock asks here (show tiles, Continue card, Latest
-    /// Episodes). The premium classification is a keychain and defaults
-    /// lookup, so a grid asks once per render, not per cell.
+    /// Episodes). It reads the index of the locks and the refusals, both in
+    /// memory: no keychain and no settings while a tile is drawn. Before, it
+    /// read the keychain and three lists per tile, at every switch of the
+    /// tabs.
     func lock(feedURL: String) -> FeedLock {
-        FeedLock.of(isPremium: Self.isPremiumFeed(feedURL, defaults: defaults), isRefused: isAccessRefused(feedURL: feedURL))
+        FeedLock.of(isPremium: isPremium(feedURL: feedURL), isRefused: isAccessRefused(feedURL: feedURL))
     }
 
-    /// Whether a feed is paid, for a surface that draws it.
+    /// Whether a feed is paid, for a surface that draws it: from the index.
     func isPremium(feedURL: String) -> Bool {
-        Self.isPremiumFeed(feedURL, defaults: defaults)
+        lockIndex.isPremium(feedURL: feedURL)
     }
+
+    /// What makes a feed paid, built outside of drawing: the keychain part
+    /// after every change of the feed sign-ins (`PodcastFeedAuth.changed`)
+    /// and when the device unlocks, the lists after every change of this
+    /// store's settings.
+    @Published private(set) var lockIndex = FeedLockIndex()
 
     /// The feed keys with a sign-in in the keychain; nil when it cannot be
-    /// listed. A test hands in its own.
-    var feedAuthListing: () -> Set<String>? = { nil }
+    /// listed (a device not unlocked since it started). A test hands in its
+    /// own.
+    var feedAuthListing: () -> Set<String>? = { PodcastFeedAuth.signedInFeedKeys() }
+
+    /// Builds the whole index: one listing of the keychain and the lists.
+    /// A keychain that cannot be listed keeps the sign-ins the index held.
+    func renewLockIndex() {
+        var index = lockIndex
+        if let listed = feedAuthListing() { index.signedIn = listed }
+        Self.readLockLists(into: &index, defaults: defaults)
+        if index != lockIndex { lockIndex = index }
+    }
+
+    /// The lists part alone, after a change of the settings: no keychain.
+    private func renewLockLists() {
+        var index = lockIndex
+        Self.readLockLists(into: &index, defaults: defaults)
+        if index != lockIndex { lockIndex = index }
+    }
+
+    private nonisolated static func readLockLists(into index: inout FeedLockIndex, defaults: UserDefaults) {
+        index.mirrored = mirroredFeedKeys(defaults: defaults)
+        index.blocked = blockedFeedKeys(defaults: defaults)
+        index.manual = manualPremiumFeedKeys(defaults: defaults)
+    }
+
+    /// The observers that keep the index current.
+    private var lockIndexObservers: [NSObjectProtocol] = []
+
+    /// Runs `renew` on the main actor: at once when the signal comes on the
+    /// main thread, so the next drawing sees it, otherwise as a task.
+    private nonisolated static func onMain(_ renew: @escaping @MainActor @Sendable () -> Void) {
+        if Thread.isMainThread { MainActor.assumeIsolated { renew() } } else { Task { @MainActor in renew() } }
+    }
+
+    private func observeLockIndex() {
+        let center = NotificationCenter.default
+        lockIndexObservers = [
+            center.addObserver(forName: PodcastFeedAuth.changedNotification, object: nil, queue: nil) { [weak self] _ in
+                Self.onMain { [weak self] in self?.renewLockIndex() }
+            },
+            center.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil,
+                               queue: nil) { [weak self] _ in
+                Self.onMain { [weak self] in self?.renewLockIndex() }
+            },
+            center.addObserver(forName: UserDefaults.didChangeNotification, object: defaults, queue: nil) { [weak self] _ in
+                Self.onMain { [weak self] in self?.renewLockLists() }
+            },
+        ]
+        renewLockIndex()
+    }
 
     /// Refusals in a row for the show's notice. A page read, not a cell's.
     func refusalCount(_ show: PodcastShow) -> Int {
@@ -452,6 +510,9 @@ final class PodcastSubscriptions: ObservableObject {
             // stock and pass as a sham run.
             self.healStoredProgress()
         }
+        // The index of the locks, built before the first tile is drawn and
+        // kept current from here on.
+        observeLockIndex()
     }
 
     /// Waits for the initial disk load (no-op once finished).
@@ -669,13 +730,6 @@ final class PodcastSubscriptions: ObservableObject {
 
     // MARK: - Stable ids + dedup (migration)
 
-    /// Known members-only feed hosts (moved here from the podcast tab so the
-    /// premium test has ONE home). The membership hosters whose
-    /// personalised URLs carry the token in the PATH. Pure data.
-    nonisolated private static let premiumHosts =
-        ["patreon.com", "supercast", "supportingcast", "memberful", "acast.com/access",
-         "supportingcast.fm", "supercast.com", "memberful.com", "steadyhq.com"]
-
     /// Feeds whose CHANNEL states `<itunes:block>`/`<podcast:block>`.
     /// The standard "do not list publicly" signal. Persisted per feed key,
     /// filled while parsing (no extra request), and read by the premium test.
@@ -790,20 +844,20 @@ final class PodcastSubscriptions: ObservableObject {
     /// right); a writer that would keep something waits.
     nonisolated static func premiumAnswer(_ feedURL: String,
                                           defaults: UserDefaults = AppStorageKeys.store) -> Bool? {
-        // A mirrored feed is NEVER premium. Its host login is
-        // server infrastructure, not a paywall; its marking is the origin
-        // capsule. First check, so no heuristic below can override it.
-        if mirroredFeedKeys(defaults: defaults).contains(PodcastIdentity.feedKey(feedURL)) { return false }
-        let access = PodcastFeedAuth.access(feedKey: PodcastIdentity.feedKey(feedURL))
-        if case .present = access { return true }
-        if PodcastFeedAddress.isTokenFeedURL(feedURL) { return true }
-        // The feed says it itself. Catches the path-token class
-        // the query-param heuristic cannot see.
-        if isFeedBlocked(feedURL, defaults: defaults) { return true }
-        if manualPremiumFeedKeys(defaults: defaults).contains(PodcastIdentity.feedKey(feedURL)) { return true }
-        let lower = feedURL.lowercased()
-        if premiumHosts.contains(where: { lower.contains($0) }) { return true }
-        return access == .unknown ? nil : false
+        // The one rule (`FeedLockIndex.answer`), asked here with what the
+        // keychain and the settings say now. A mirrored feed is answered
+        // before the keychain is read, as it always was.
+        let key = PodcastIdentity.feedKey(feedURL)
+        if mirroredFeedKeys(defaults: defaults).contains(key) { return false }
+        let signIn: FeedLockIndex.SignIn
+        switch PodcastFeedAuth.access(feedKey: key) {
+        case .present: signIn = .present
+        case .absent: signIn = .absent
+        case .unknown: signIn = .unknown
+        }
+        return FeedLockIndex.answer(feedURL: feedURL, signIn: signIn, mirrored: false,
+                                    blocked: isFeedBlocked(feedURL, defaults: defaults),
+                                    manual: manualPremiumFeedKeys(defaults: defaults).contains(key))
     }
 
     /// The mirrored-group feed keys (maintained in rebuildCaches).
