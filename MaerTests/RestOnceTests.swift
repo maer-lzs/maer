@@ -19,7 +19,7 @@ struct RestOnceTests {
         text.components(separatedBy: needle).count - 1
     }
 
-    // MARK: R1
+    // MARK: the union of a list
 
     @Test("the union of two versions of a list keeps the newer side's order, the older side's own entries after it")
     func theUnionKeepsItsOrder() {
@@ -37,7 +37,7 @@ struct RestOnceTests {
                 "every entry walks the whole list again")
     }
 
-    // MARK: R2
+    // MARK: the days of the statistics
 
     @Test("the last days of the statistics: oldest first, none for zero or a negative count")
     func theDaysHaveABound() {
@@ -46,7 +46,7 @@ struct RestOnceTests {
                 && ListeningStatsStore.dayOffsets(lastDays: -2).isEmpty)
     }
 
-    // MARK: R3
+    // MARK: the patterns of a part number
 
     @Test("Fence: the patterns of a part number are built once, and a broken one says so", .needsTheSources)
     func thePatternsOnce() throws {
@@ -55,7 +55,7 @@ struct RestOnceTests {
                 "four patterns are built again for every title, and a broken one is silent")
     }
 
-    // MARK: R4
+    // MARK: the age of a logo
 
     @Test("the age of a logo: minutes below an hour, hours below a day, then days")
     func theAgeInWords() {
@@ -65,7 +65,7 @@ struct RestOnceTests {
                 && RadioLogoReport.ageText(seconds: 172_800) == "vor 2 Tagen")
     }
 
-    // MARK: R5
+    // MARK: the order of undated entries
 
     @Test("undated entries of the same source position stand in a fixed order of their kinds")
     func theKindsHaveAnOrder() {
@@ -73,7 +73,7 @@ struct RestOnceTests {
         #expect(kinds.map(\.kindRank) == [0, 1, 2, 3])
     }
 
-    // MARK: R6
+    // MARK: the grid of books
 
     @Test("Fence: the grid of books counts its columns and its cell width in one place", .needsTheSources)
     func theGridOnce() throws {
@@ -81,7 +81,7 @@ struct RestOnceTests {
         #expect(Self.count("(minColumnWidth + gridSpacing)", in: grid) == 1, "two grids repeat the same sum")
     }
 
-    // MARK: R7
+    // MARK: attributes and doc comments
 
     @Test("Fence: no attribute stands above the doc comment of what it marks", .needsTheSources)
     func theAttributeBelowTheComment() throws {
@@ -98,7 +98,7 @@ struct RestOnceTests {
         #expect(hits.isEmpty, "the doc comment no longer reaches the declaration: \(hits)")
     }
 
-    // MARK: R8
+    // MARK: the shortcuts
 
     @Test("Fence: the audiobook query is the book query", .needsTheSources)
     func theAudiobookQueryIsTheBookQuery() throws {
@@ -133,7 +133,7 @@ struct RestOnceTests {
                 "every command brings the app to the front itself")
     }
 
-    // MARK: R9
+    // MARK: the routing of the session
 
     @Test("Fence: the session routes an id by the one rule of its namespace", .needsTheSources)
     func theSessionAsksTheNamespace() throws {
