@@ -83,6 +83,8 @@ struct BrowseSourceTileFenceTests {
         #expect(tile.contains("NavigationLink(value: destination)"))
         #expect(tile.contains("BrowseSourceCovers.covers("))
         #expect(tile.contains("glyph: BrowseSourceCovers.glyph(for:"))
+        #expect(tile.contains(".dynamicTypeSize(...DynamicTypeSize.accessibility1)"),
+                "in the largest sizes the name breaks inside its words, as on no other card")
     }
 
     @Test("Fence: the images of the feeds come from the feed after the tile stood, a feed without one stays known", .needsTheSources)
