@@ -72,6 +72,22 @@ nonisolated enum CarPlayLayout {
         return (kept[0], kept[1])
     }
 
+    /// One album on the page of an artist in the car: its name as the head
+    /// of a section, its titles below.
+    struct AlbumSection<Title> {
+        let name: String
+        let titles: [Title]
+    }
+
+    /// The page of an artist in the car: a section per album in the order
+    /// of the artist's page in the app, its titles below, under the list's
+    /// limits. `titles` nil is an album whose fetch failed; `missing`
+    /// counts them, for the one line at the end of the page.
+    static func artistPage<Title>(_ albums: [(name: String, titles: [Title]?)],
+                                  maxItems: Int, maxSections: Int) -> (sections: [AlbumSection<Title>], missing: Int) {
+        ([], 0)
+    }
+
     /// The pages and tabs of the car that can hold nothing.
     enum Page: Equatable, CaseIterable {
         case continueListening, latestEpisodes, listEntries, downloadedEpisodes, downloadedMusic,
