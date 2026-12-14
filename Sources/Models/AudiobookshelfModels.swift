@@ -17,6 +17,8 @@ nonisolated struct LoginResponse: Decodable {
 nonisolated struct LoginUser: Decodable {
     let token: Secret?
     let accessToken: Secret?
+    /// The renewal token that comes with an expiring `accessToken`.
+    let refreshToken: Secret?
     enum CodingKeys: String, CodingKey { case token, accessToken }
 
     /// Both tokens are read as strings into secrets: an entry, not a door.
@@ -24,6 +26,20 @@ nonisolated struct LoginUser: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         token = try container.decodeIfPresent(String.self, forKey: .token).map(Secret.init)
         accessToken = try container.decodeIfPresent(String.self, forKey: .accessToken).map(Secret.init)
+        refreshToken = nil
+    }
+}
+
+/// What a sign-in hands on: the access every request carries and, for an
+/// access that expires, the renewal token. Pure.
+nonisolated struct SignInTokens: Equatable, Sendable {
+    let access: Secret
+    let renewal: Secret?
+
+    /// The tokens of a sign-in answer; nil when it carries no access.
+    static func of(_ user: LoginUser) -> SignInTokens? {
+        guard let access = user.token ?? user.accessToken, !access.isEmpty else { return nil }
+        return SignInTokens(access: access, renewal: nil)
     }
 }
 

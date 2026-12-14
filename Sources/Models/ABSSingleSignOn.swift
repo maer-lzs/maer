@@ -147,6 +147,10 @@ nonisolated enum ABSSSO {
     /// in. The server answers a flow it does not know with 400 `No session`;
     /// a failure further on comes back as a redirect to its own sign-in page
     /// with the reason in `error`.
+    static func tokens(status: Int, location: String?, body: Data) throws(Failure) -> SignInTokens {
+        SignInTokens(access: try token(status: status, location: location, body: body), renewal: nil)
+    }
+
     static func token(status: Int, location: String?, body: Data) throws(Failure) -> Secret {
         if (200...299).contains(status) {
             let answer: LoginResponse

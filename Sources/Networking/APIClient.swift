@@ -123,6 +123,13 @@ final class APIClient {
         self.token = token
     }
 
+    /// Where a renewed access and the next renewal token are kept.
+    var renewalDoor: TokenRenewal.Door = .keychain
+
+    /// The renewal token of the access this client holds; nil for an
+    /// access that does not expire.
+    func updateRenewal(_ renewal: Secret?) {}
+
     /// Logout empties the client. `isAvailable` flips with it.
     func clearToken() {
         self.token = nil
@@ -167,6 +174,11 @@ final class APIClient {
             throw APIError.decoding("Login-Antwort enthält keinen Token")
         }
         return token
+    }
+
+    /// The sign-in with the tokens of its answer.
+    func loginTokens(username: String, password: String) async throws -> SignInTokens {
+        SignInTokens(access: try await login(username: username, password: password), renewal: nil)
     }
 
     /// The ways of signing in the server offers (`GET /status`, at the root,

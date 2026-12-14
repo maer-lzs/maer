@@ -595,6 +595,9 @@ nonisolated final class ABSLoopback: @unchecked Sendable {
         /// A server that restarts: the first sign-in gets 503, the next one
         /// is accepted.
         case acceptAfterUnavailable(String)
+        /// A server that gives no long-lived `token`: only an access that
+        /// expires and its renewal token.
+        case acceptExpiring(access: String, renewal: String)
         case refuse
     }
     enum Listing: Sendable {
@@ -720,6 +723,10 @@ nonisolated final class ABSLoopback: @unchecked Sendable {
         case ("/login", .acceptSettingTheCookie(let token)):
             send(connection, status: "200 OK", headers: ["Content-Type: application/json", renewalCookie],
                  body: #"{"user":{"token":""# + token + #""}}"#)
+            return
+        case ("/login", .acceptExpiring(let access, let renewal)):
+            send(connection, status: "200 OK", headers: ["Content-Type: application/json"],
+                 body: #"{"user":{"id":"u","accessToken":""# + access + #"","refreshToken":""# + renewal + #""}}"#)
             return
         case ("/login", .acceptAfterUnavailable(let token)):
             let first = lock.withLock { () -> Bool in

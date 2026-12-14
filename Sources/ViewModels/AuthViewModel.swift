@@ -77,11 +77,16 @@ final class AuthViewModel: ObservableObject {
     /// Deletes a keychain entry; a seam for the witness of a delete that
     /// does not hold.
     private let deleteKey: (String) -> Void
+    /// Where the renewal token of an expiring access is kept; a seam for
+    /// the witness.
+    private let renewalDoor: TokenRenewal.Door
 
     init(read: @escaping (String) -> KeychainRead = { KeychainStore.read(forKey: $0) },
          saveAddress: @escaping (String) -> Bool = { KeychainStore.save($0, forKey: KeychainKey.serverURL) },
          storeToken: @escaping (Secret) -> TokenStore.Outcome = { TokenStore.store($0.reveal()) },
-         deleteKey: @escaping (String) -> Void = { KeychainStore.delete(forKey: $0) }) {
+         deleteKey: @escaping (String) -> Void = { KeychainStore.delete(forKey: $0) },
+         renewalDoor: TokenRenewal.Door = .keychain) {
+        self.renewalDoor = renewalDoor
         self.readKeychain = read
         self.saveAddress = saveAddress
         self.storeToken = storeToken
