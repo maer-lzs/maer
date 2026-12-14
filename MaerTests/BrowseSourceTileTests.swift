@@ -90,7 +90,7 @@ struct BrowseSourceTileFenceTests {
         let tile = try Self.tile()
         #expect(tile.contains("BrowseSourceCovers.feedsToFetch("))
         #expect(tile.contains("TileDwell.standing"))
-        #expect(tile.contains("FeedArtworkService.shared.artworkURL(feedURL:"))
+        #expect(tile.contains("FeedArtwork.channelImage(feedURL:"), "the tile asks the feed past the lookup of the feed tiles")
         #expect(tile.contains("fetched.updateValue("), "a feed without an image is forgotten and asked again")
     }
 }
