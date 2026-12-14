@@ -4,7 +4,6 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
-import OSLog
 
 /// When a subscribed feed's refusal counts as lasting: three times and 24
 /// hours. One 401 or 403 says nothing: a
@@ -91,17 +90,14 @@ nonisolated enum FeedRefusal {
     @discardableResult
     static func note(feedKey: String, _ answer: Answer, now: Double,
                      defaults: UserDefaults = .standard) -> Record? {
-        let stored = defaults.object(forKey: AppStorageKeys.podcastFeedRefusals)
         var map = defaults.dictionary(forKey: AppStorageKeys.podcastFeedRefusals) ?? [:]
         let before = all(defaults: defaults)[feedKey]
         let after = next(before, answer, now: now)
         guard after != before else { return after }
-        // A stored value that is no table is kept for the build that reads
-        // it: nothing is written over it.
-        guard stored == nil || stored is [String: Any] else {
-            Logger.rss.error("FEEDREFUSAL not written: stored value unreadable")
-            return after
-        }
+        // A stored value that is no table is set aside before the write, by
+        // the decided rule: it stays recoverable, the refusal lands.
+        CorruptStore.setAsideUnlessTable(of: Any.self, defaultsKey: AppStorageKeys.podcastFeedRefusals,
+                                         defaults: defaults, label: "FEEDREFUSAL")
         if let after {
             map[feedKey] = [Double(after.count), after.firstAt, after.lastAt, Double(after.status)]
         } else {

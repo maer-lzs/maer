@@ -4,7 +4,6 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
-import OSLog
 
 /// Feeds that arrived over the account (subscription family) but could
 /// not be followed on this device: the feed demanded a sign-in, is gone,
@@ -144,13 +143,10 @@ nonisolated enum FeedAdoptionPending {
 
     static func mark(feedKey: String, feedURL: String, reason: Reason, status: Int? = nil,
                      statementT: Double? = nil, defaults: UserDefaults = .standard) {
-        // A stored value that is no table is not this rule's to replace:
-        // writing over it would drop every mark it may still carry.
-        let stored = defaults.object(forKey: AppStorageKeys.podcastFeedsNeedingSignIn)
-        guard stored == nil || stored is [String: Any] else {
-            Logger.rss.error("FEEDPENDING not written: stored value unreadable")
-            return
-        }
+        // A stored value that is no table is set aside before the write, by
+        // the decided rule: the marks it may carry stay recoverable.
+        CorruptStore.setAsideUnlessTable(of: Any.self, defaultsKey: AppStorageKeys.podcastFeedsNeedingSignIn,
+                                         defaults: defaults, label: "FEEDPENDING")
         var map = defaults.dictionary(forKey: AppStorageKeys.podcastFeedsNeedingSignIn) ?? [:]
         var entry = ["url": feedURL, "reason": reason.rawValue]
         if let status { entry["status"] = String(status) }
