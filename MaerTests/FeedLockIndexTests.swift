@@ -141,12 +141,15 @@ struct FeedLockFenceTests {
         #expect(missing.isEmpty, "a sign-in changes past the door, the tiles keep the old lock: \(missing)")
     }
 
-    @Test("Fence: the symbol of a tab takes no transition of its own when its colour changes", .needsTheSources)
+    /// Measured at the frames: with `.contentTransition(.identity)` alone the
+    /// target symbol still lacked a frame; without an animation of its colour
+    /// it stood in every one. The pill still glides.
+    @Test("Fence: the symbol of a tab changes its colour without an animation", .needsTheSources)
     func theTabSymbolHasNoTransition() throws {
         let bar = try Self.text("Sources/Views/MediaTabBar.swift")
         let symbol = bar.components(separatedBy: "let symbol = Image(systemName: cell.systemImage)").dropFirst().first?
             .components(separatedBy: "let word").first ?? ""
-        #expect(symbol.contains(".contentTransition(.identity)"), "the symbol fades out and in on every switch")
+        #expect(symbol.contains(".transaction { $0.animation = nil }"), "the symbol fades out and in on every switch")
     }
 }
 #endif
