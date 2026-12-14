@@ -57,7 +57,7 @@ struct FloatToWholeFenceTests {
         "AntennaPodDatabase.swift": (1, text),
         "AudiobookPreload.swift": (1, integer),
         "BookGridComponents.swift": (2, geometry),
-        "CarPlaySceneDelegate.swift": (19, constant),
+        "CarPlaySceneDelegate.swift": (22, constant),
         "CatalogGenreAxis.swift": (1, text),
         "CatalogMix.swift": (1, integer),
         "StableHash.swift": (3, integer),

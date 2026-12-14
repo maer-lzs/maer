@@ -951,23 +951,75 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             try await ItemRouter.live.provider(item.id).fetchItemDetail(itemId: item.id)
         }
         let tracks = answer.value.map { MusicAlbumView.trackList(of: $0).chapters } ?? []
-        let rows = tracks.prefix(Int(CPListTemplate.maximumItemCount)).map { track in
-            let row = CPListItem(text: track.title, detailText: nil)
-            row.handler = { [weak self] _, completion in
-                Task { @MainActor [weak self] in
-                    await self?.openThenShow(item.id) {
-                        await SharedRows.playAlbum(item, fromTrackAt: track.start,
-                                                   on: session.playerCoordinator)
-                    }
-                    completion()
-                }
-            }
-            return row
-        }
+        let rows = tracks.prefix(Int(CPListTemplate.maximumItemCount)).map { titleRow($0, of: item, session: session) }
         pushRows(item.title, Array(rows), failed: answer.failed, code: answer.code, empty: .albumTracks)
     }
 
-    /// The artists; an artist opens its albums, an album plays.
+    /// The row of one title of an album, on the album's page and on its
+    /// artist's page: a tap plays the album from that title.
+    private func titleRow(_ track: ABSChapter, of item: LibraryItem, session: AppSession) -> CPListItem {
+        let row = CPListItem(text: track.title, detailText: nil)
+        row.handler = { [weak self] _, completion in
+            Task { @MainActor [weak self] in
+                await self?.openThenShow(item.id) {
+                    await SharedRows.playAlbum(item, fromTrackAt: track.start,
+                                               on: session.playerCoordinator)
+                }
+                completion()
+            }
+        }
+        return row
+    }
+
+    /// The page of an artist: every title, a section per album in the order
+    /// of the artist's page in the app, two levels before the player as on
+    /// every way. Only the albums the list can show are asked; an album that
+    /// did not load is counted in one line at the end
+    /// (`CarPlayLayout.artistPage`). Without an album that loaded, the page
+    /// says what `pushRows` says.
+    private func pushArtistPage(_ name: String, _ albums: FetchAnswer<[LibraryItem]>) async {
+        let session = self.session
+        let asked = CarPlayRebuild.LateAsk(top: topTemplateId())
+        let shown = Array((albums.value ?? []).prefix(Int(CPListTemplate.maximumSectionCount)))
+        let titles = await InOrderLoads.all(shown.map(\.id), atMost: 8) { @MainActor id in
+            await Self.albumTitles(id)
+        }
+        guard CarPlayRebuild.lateAnswerShows(asked: asked, now: CarPlayRebuild.LateAsk(top: topTemplateId())) else {
+            Logger.player.notice("CARPLAY late list dropped: another screen is on top")
+            return
+        }
+        // Each title carries its album, so two albums of one name stay apart.
+        let page = CarPlayLayout.artistPage(zip(shown, titles).map { album, tracks in
+                                                (name: album.title, titles: tracks.map { $0.map { (album, $0) } }) },
+                                            maxItems: Int(CPListTemplate.maximumItemCount),
+                                            maxSections: Int(CPListTemplate.maximumSectionCount))
+        guard !page.sections.isEmpty else {
+            pushRows(name, [], failed: albums.failed || page.missing > 0, code: albums.code, empty: .artistAlbums)
+            return
+        }
+        var sections = page.sections.map { album in
+            CPListSection(items: album.titles.map { titleRow($0.1, of: $0.0, session: session) },
+                          header: album.name, sectionIndexTitle: nil)
+        }
+        if let line = CarPlayLayout.missingAlbums(page.missing) {
+            let row = CPListItem(text: line, detailText: nil)
+            row.isEnabled = false
+            sections.append(CPListSection(items: [row]))
+        }
+        push(CPListTemplate(title: name, sections: sections))
+    }
+
+    /// The titles of one album for the artist's page; nil when its fetch
+    /// failed, so the page counts it instead of dropping it.
+    private static func albumTitles(_ id: String) async -> [ABSChapter]? {
+        let answer = await FetchAnswer.of("carplay artist album titles", logger: .music) {
+            try await ItemRouter.live.provider(id).fetchItemDetail(itemId: id)
+        }
+        if answer.failed { return nil }
+        return answer.value.map { MusicAlbumView.trackList(of: $0).chapters } ?? []
+    }
+
+    /// The artists; an artist opens its page of every title.
     private func pushArtists() async {
         let session = self.session
         let provider = session.musicProvider
@@ -983,7 +1035,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                     let albums = await FetchAnswer.of("carplay artist albums", logger: .music) {
                         try await music.artistAlbums(artistId: artist.id)
                     }
-                    await self?.pushList(artist.name ?? "", albums.value ?? [], failed: albums.failed, code: albums.code, empty: .artistAlbums)
+                    await self?.pushArtistPage(artist.name ?? "", albums)
                     completion()
                 }
             }

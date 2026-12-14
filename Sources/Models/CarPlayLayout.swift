@@ -85,7 +85,21 @@ nonisolated enum CarPlayLayout {
     /// counts them, for the one line at the end of the page.
     static func artistPage<Title>(_ albums: [(name: String, titles: [Title]?)],
                                   maxItems: Int, maxSections: Int) -> (sections: [AlbumSection<Title>], missing: Int) {
-        ([], 0)
+        let missing = albums.filter { $0.titles == nil }.count
+        let loaded = albums.compactMap { album in album.titles.map { (name: album.name, titles: $0) } }
+            .filter { !$0.titles.isEmpty }
+        // The line of the missing albums is a section of one row of the list.
+        let line = missing > 0 ? 1 : 0
+        let kept = fit(counts: loaded.map(\.titles.count), maxItems: maxItems - line, maxSections: maxSections - line)
+        let sections = zip(loaded, kept).filter { $0.1 > 0 }
+            .map { AlbumSection(name: $0.0.name, titles: Array($0.0.titles.prefix($0.1))) }
+        return (sections, missing)
+    }
+
+    /// The last line of an artist's page while albums did not load; nil
+    /// while every album loaded.
+    static func missingAlbums(_ count: Int) -> String? {
+        count > 0 ? String(localized: "\(count) albums did not load.") : nil
     }
 
     /// The pages and tabs of the car that can hold nothing.

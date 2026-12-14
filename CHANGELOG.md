@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Every song of an artist in CarPlay.** An artist in the car now opens a
+page with all of their songs, one section per album in the order of the
+artist's page in the app, and a tap plays the album from that song.
+Before, an artist showed only their albums, and an album always started
+from its first song. If some albums cannot be loaded, the last line of the
+page says how many.
+
 **Browse fits on one screen.** The page behind Browse shows each area as
 one row with a tile per source, a mosaic of three covers from what the
 source holds with its name below, instead of a row of titles for every

@@ -143,7 +143,8 @@ struct CarPlayLayoutTests {
         let car = try FetchAnswerTests.squeezedSource("Sources/CarPlay/CarPlaySceneDelegate.swift")
         let fetches = car.components(separatedBy: "FetchAnswer.of(").count - 1
         let asked = car.components(separatedBy: ".failed").count - 1
-        #expect(fetches == 6, "the car's fetches: \(fetches)")
+        // Seven: the titles of each album on an artist's page are one more.
+        #expect(fetches == 7, "the car's fetches: \(fetches)")
         // Every fetch is asked once, the playlists twice: by the music
         // tab's row of covers and by the page of all playlists. The
         // rebuild asks the two kept answers once more, whether one failed
