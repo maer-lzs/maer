@@ -373,12 +373,20 @@ extension BrowseTile {
     func coverCandidate(_ coverURL: @MainActor (String) -> URL?) -> BrowseSourceCovers.Candidate {
         switch self {
         case .recommendation(let result):
-            BrowseSourceCovers.candidate(artworkURL: result.artworkURL, feedURL: result.feedURL)
+            result.coverCandidate
         case .catalog(.feed(let entry)):
-            BrowseSourceCovers.candidate(artworkURL: entry.artworkURL, feedURL: entry.feedURL)
+            // A curated feed becomes a show in one place, as on its tile.
+            PodcastSearchResult(curated: entry).coverCandidate
         case .music(let item), .catalog(.item(let item)):
             .cover(coverURL(item.id))
         }
+    }
+}
+
+extension PodcastSearchResult {
+    /// The show's cover as its tile draws it (`RecommendationTile`).
+    var coverCandidate: BrowseSourceCovers.Candidate {
+        BrowseSourceCovers.candidate(artworkURL: artworkURL, feedURL: feedURL)
     }
 }
 
