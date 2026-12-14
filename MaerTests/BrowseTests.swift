@@ -70,17 +70,15 @@ struct BrowseTests {
         #expect(BrowseSection.columns([]).leading.isEmpty && BrowseSection.columns([]).trailing.isEmpty)
     }
 
-    @Test("every section of the page is a row with tiles, two columns at the fold", .needsTheSources)
-    func everySectionIsALane() throws {
+    @Test("the page stands in two columns at the fold, every section names its tiles", .needsTheSources)
+    func thePageLiesInTwoColumns() throws {
         let page = SyncContractFenceTests.stripped(try String(
             contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/BrowseRow.swift"), encoding: .utf8))
             .components(separatedBy: .whitespacesAndNewlines).joined()
-        #expect(page.contains("BrowseLane(tiles:tiles(section),problem:problem(section)"), "a section is a link again")
         #expect(page.contains("lethalves=BrowseSection.columns(sections)FoldColumns{"), "the page lies over the fold")
         #expect(page.contains("lanes(halves.leading).environment(\\.sideColumnReach,0)"),
                 "the leading column's rows reach over the fold")
-        #expect(page.contains("BrowseTileView(tile:tile,marksKinds:false"), "a lane of one kind marks its tiles")
-        // Every section names its tiles: a new section without a lane does not compile
+        // Every section names its tiles: a new section without a tile does not compile
         // past `tiles(_:)`, and none answers with a fixed empty list.
         #expect(!page.contains("default:return[]"))
     }

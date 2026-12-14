@@ -132,6 +132,32 @@ nonisolated enum BrowseSection: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// The covers of a source's tile on the Browse page: the mosaic of the
+/// lists, from the first covers its content shows.
+nonisolated enum BrowseSourceCovers {
+    /// Where one title of the source has its cover.
+    enum Candidate: Equatable, Sendable {
+        case cover(URL?)
+        case feed(String)
+    }
+
+    static func candidate(artworkURL: String?, feedURL: String) -> Candidate {
+        .cover(nil)
+    }
+
+    static func covers(_ candidates: [Candidate], fetched: [String: URL?]) -> [URL] {
+        []
+    }
+
+    static func feedsToFetch(_ candidates: [Candidate], fetched: [String: URL?]) -> [String] {
+        []
+    }
+
+    static func glyph(for group: BrowseSection.Group) -> String {
+        "music.note.list"
+    }
+}
+
 /// The Browse offer of a media tab: which area of the Browse page it
 /// carries, and in which form. Without a server of the area the tab shows
 /// the area's sections under "From open catalogs"; with one they fold into
