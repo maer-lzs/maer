@@ -106,7 +106,7 @@ struct StandingTaskFenceTests {
         let right = """
             .task(id: token) {
                 let fresh = await Model.groupsOffMain(entries)
-                guard !Task.isCancelled else { return }
+                if Task.isCancelled { return }
                 groups = fresh
             }
             """
