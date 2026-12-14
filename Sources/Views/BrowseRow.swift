@@ -416,6 +416,9 @@ struct BrowseSourceTile<Destination: Hashable>: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        // Like every card in a row: past the first accessibility size the
+        // name breaks inside its words in the slot's width.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityElement(children: .combine)
         .task(id: BrowseSourceCovers.feedsToFetch(candidates, fetched: fetched)) {
             let asked = BrowseSourceCovers.feedsToFetch(candidates, fetched: fetched)
