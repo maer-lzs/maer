@@ -67,9 +67,15 @@ nonisolated enum RadioLogoReport {
         }
     }
 
-    /// The age of a row's logo in words. Pure.
-    static func ageText(seconds: Int) -> String {
-        ""
+    /// The age of a row's logo in words: just now below ten minutes, then
+    /// minutes below an hour, hours below a day, then days. Pure. Before,
+    /// ten to fifty nine minutes read as zero hours.
+    static func ageText(seconds: Double) -> String {
+        func whole(_ value: Double) -> String { WholeNumber.of(value).map(String.init) ?? "?" }
+        if seconds < 600 { return "gerade eben" }
+        if seconds < 3_600 { return "vor \(whole(seconds / 60)) min" }
+        if seconds < 86_400 { return "vor \(whole(seconds / 3_600)) h" }
+        return "vor \(whole(seconds / 86_400)) Tagen"
     }
 
     /// The summary line first, because it is the one that decides which of the
@@ -90,11 +96,7 @@ nonisolated enum RadioLogoReport {
 
         """
         for row in rows.sorted(by: { $0.name < $1.name }) {
-            let age = row.ageSeconds.map { seconds -> String in
-                seconds < 600 ? "gerade eben"
-                    : (seconds < 86_400 ? "vor \(WholeNumber.of(seconds / 3600).map(String.init) ?? "?") h"
-                       : "vor \(WholeNumber.of(seconds / 86_400).map(String.init) ?? "?") Tagen")
-            } ?? "—"
+            let age = row.ageSeconds.map(ageText(seconds:)) ?? "—"
             let chain = row.chainResolved ? "Logo"
                 : (row.chainAttempted ? "kein Treffer"
                    : "OHNE ERGEBNIS — \(row.sessionVerdict ?? "nie versucht")")

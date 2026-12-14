@@ -111,13 +111,20 @@ struct RestOnceTests {
     @Test("Fence: the shortcuts pick entities for their ids in one place", .needsTheSources)
     func theEntitiesOnce() throws {
         let shortcuts = try Self.text("Sources/AppShortcuts.swift")
-        #expect(!shortcuts.contains("identifiers.compactMap"), "every query picks its entities itself")
+        // The pick by the same id; the books and the episodes find theirs
+        // through their outward ids, a rule of their own.
+        #expect(!shortcuts.contains(".first { $0.id == id }") && shortcuts.contains("EntityPick.picked("),
+                "every query picks its entities itself")
     }
 
     @Test("Fence: the shortcuts suggest the first entries in one place", .needsTheSources)
     func theSuggestionsOnce() throws {
         let shortcuts = try Self.text("Sources/AppShortcuts.swift")
-        #expect(Self.count("suggestionLimit)", in: shortcuts) == 1, "every query cuts its suggestions itself")
+        // The cut itself; the answer to an ask is bounded by the same number
+        // and passes it on.
+        #expect(Self.count("prefix(BookQuery.suggestionLimit)", in: shortcuts)
+                + Self.count("prefix(suggestionLimit)", in: shortcuts) == 1,
+                "every query cuts its suggestions itself")
     }
 
     @Test("Fence: the shortcuts order episodes newest first in one place", .needsTheSources)

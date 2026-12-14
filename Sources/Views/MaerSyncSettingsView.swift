@@ -315,11 +315,11 @@ struct MaerSyncSettingsView: View {
         }
     }
 
-    @ViewBuilder
     /// The password in force, then the new one typed twice. The first field
     /// is the form's password field, moved here while the section is open;
     /// which of the two travels how is the sign-in's business, and the
     /// footer says the part a person must know.
+    @ViewBuilder
     private var newPasswordSection: some View {
         Section {
             CredentialField.secret("Password in force", text: $secret, id: "maer-sync-password")

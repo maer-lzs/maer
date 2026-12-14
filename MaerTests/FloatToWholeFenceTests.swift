@@ -56,7 +56,7 @@ struct FloatToWholeFenceTests {
     nonisolated static let stock: [String: (count: Int, reason: String)] = [
         "AntennaPodDatabase.swift": (1, text),
         "AudiobookPreload.swift": (1, integer),
-        "BookGridComponents.swift": (2, geometry),
+        "BookGridComponents.swift": (1, geometry),
         "CarPlaySceneDelegate.swift": (22, constant),
         "CatalogGenreAxis.swift": (1, text),
         "CatalogMix.swift": (1, integer),

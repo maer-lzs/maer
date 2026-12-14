@@ -102,19 +102,17 @@ struct AudiobookEntity: AppEntity {
 
 @available(iOS 27, *)
 struct AudiobookQuery: EntityStringQuery {
+    // The book query, in the form of the audio domain.
     func entities(for identifiers: [String]) async throws -> [AudiobookEntity] {
-        let now = await BookQuery.current()
-        return BookQuery.books(for: identifiers, in: now.items, tagOf: now.tagOf).map(AudiobookEntity.init)
+        try await BookQuery().entities(for: identifiers).map(AudiobookEntity.init)
     }
 
     func entities(matching string: String) async throws -> [AudiobookEntity] {
-        let now = await BookQuery.current()
-        return BookQuery.matching(string, in: BookQuery.books(from: now.items, tagOf: now.tagOf)).map(AudiobookEntity.init)
+        try await BookQuery().entities(matching: string).map(AudiobookEntity.init)
     }
 
     func suggestedEntities() async throws -> [AudiobookEntity] {
-        let now = await BookQuery.current()
-        return BookQuery.suggested(in: BookQuery.books(from: now.items, tagOf: now.tagOf)).map(AudiobookEntity.init)
+        try await BookQuery().suggestedEntities().map(AudiobookEntity.init)
     }
 }
 
@@ -237,9 +235,10 @@ struct BookQuery: EntityStringQuery {
         AudioAsk.books(for: .search(text), in: books, lastPlayedId: nil)
     }
 
-    /// The books a shortcut and Siri suggest.
-    nonisolated static func suggested(in books: [BookEntity]) -> [BookEntity] {
-        Array(books.prefix(suggestionLimit))
+    /// What a shortcut and Siri suggest of any kind: the first entries, at
+    /// most `suggestionLimit`.
+    nonisolated static func suggested<Item>(in items: [Item]) -> [Item] {
+        Array(items.prefix(suggestionLimit))
     }
 
     func entities(matching string: String) async throws -> [BookEntity] {
@@ -258,6 +257,19 @@ struct BookQuery: EntityStringQuery {
 /// What Siri asks for when it asks this app to play: nothing named (the
 /// person said only "play something"), a search, or what the app does not
 /// answer (an address).
+/// The entities a query hands back for the identifiers it is asked: the one
+/// pick of every query whose entities carry their id. Pure.
+nonisolated enum EntityPick {
+    /// The items the identifiers name, in the order of the identifiers; an
+    /// identifier that names none is left out, and of two items with one id
+    /// the first answers, as the search over the list did.
+    static func picked<Item>(_ identifiers: [String], from items: [Item], id: (Item) -> String) -> [Item] {
+        var byId: [String: Item] = [:]
+        for item in items where byId[id(item)] == nil { byId[id(item)] = item }
+        return identifiers.compactMap { byId[$0] }
+    }
+}
+
 nonisolated enum AudioAsk: Equatable, Sendable {
     case unnamed
     case search(String)
@@ -335,11 +347,17 @@ nonisolated struct EpisodeOffer: Equatable, Sendable {
     /// Whether a show has an episode on offer.
     static func hasOffer(_ show: PodcastShow) -> Bool { show.episodes.contains(where: isOffered) }
 
+    /// The episodes of a show on offer, newest first: the one order of
+    /// what Siri starts and what it is offered.
+    static func offeredNewestFirst(_ show: PodcastShow) -> [PodcastEpisode] {
+        show.episodes.filter(isOffered).sorted { $0.pubDate > $1.pubDate }
+    }
+
     /// What Siri starts for a whole show: the episode on offer that is
     /// begun (the newest begun, when there are several), else the newest
     /// one not heard; nil when every one is heard.
     static func showStart(_ show: PodcastShow, state: (PodcastEpisode) -> EpisodePlayState) -> String? {
-        let offered = show.episodes.filter(isOffered).sorted { $0.pubDate > $1.pubDate }
+        let offered = offeredNewestFirst(show)
         if let begun = offered.first(where: { if case .inProgress = state($0) { true } else { false } }) {
             return begun.guid
         }
@@ -360,9 +378,7 @@ nonisolated struct EpisodeOffer: Equatable, Sendable {
         shows.flatMap { show in
             // The title belongs to the show: worked out once for its episodes.
             let showTitle = OutwardShowTitle.of(title: show.title, feedURL: show.feedURL)
-            return show.episodes
-                .filter(isOffered)
-                .sorted { $0.pubDate > $1.pubDate }
+            return offeredNewestFirst(show)
                 .map { episode in
                     EpisodeOffer(itemId: episode.guid, title: episode.title, showId: show.id,
                                  showTitle: showTitle,
@@ -424,8 +440,7 @@ struct PodcastShowQuery: EntityStringQuery {
     }
 
     func entities(for identifiers: [String]) async throws -> [PodcastShowEntity] {
-        let shows = await Self.shows()
-        return identifiers.compactMap { id in shows.first { $0.id == id } }
+        EntityPick.picked(identifiers, from: await Self.shows(), id: \.id)
     }
 
     func entities(matching string: String) async throws -> [PodcastShowEntity] {
@@ -434,7 +449,7 @@ struct PodcastShowQuery: EntityStringQuery {
     }
 
     func suggestedEntities() async throws -> [PodcastShowEntity] {
-        Array(await Self.shows().prefix(BookQuery.suggestionLimit))
+        BookQuery.suggested(in: await Self.shows())
     }
 }
 
@@ -497,9 +512,8 @@ struct PodcastEpisodeQuery: EntityStringQuery {
 
     func suggestedEntities() async throws -> [PodcastEpisodeEntity] {
         let newest = await Self.offMain { shows in
-            Array(EpisodeOffer.episodes(from: shows)
-                .sorted { ($0.released ?? .distantPast) > ($1.released ?? .distantPast) }
-                .prefix(BookQuery.suggestionLimit))
+            BookQuery.suggested(in: EpisodeOffer.episodes(from: shows)
+                .sorted { ($0.released ?? .distantPast) > ($1.released ?? .distantPast) })
         }
         return newest.map(PodcastEpisodeEntity.init)
     }
@@ -532,8 +546,7 @@ struct RadioStationQuery: EntityStringQuery {
     static func stations() -> [RadioStation] { RadioStore.onHand() }
 
     func entities(for identifiers: [String]) async throws -> [RadioStationEntity] {
-        let stations = Self.stations()
-        return identifiers.compactMap { id in stations.first { $0.id == id } }.map(RadioStationEntity.init)
+        EntityPick.picked(identifiers, from: Self.stations(), id: \.id).map(RadioStationEntity.init)
     }
 
     func entities(matching string: String) async throws -> [RadioStationEntity] {
@@ -541,7 +554,7 @@ struct RadioStationQuery: EntityStringQuery {
     }
 
     func suggestedEntities() async throws -> [RadioStationEntity] {
-        Self.stations().prefix(BookQuery.suggestionLimit).map(RadioStationEntity.init)
+        BookQuery.suggested(in: Self.stations()).map(RadioStationEntity.init)
     }
 }
 
@@ -587,8 +600,7 @@ struct PlaylistQuery: EntityStringQuery {
     static func lists() -> MaerPlaylists { RoutineQuery.lists() }
 
     func entities(for identifiers: [String]) async throws -> [PlaylistEntity] {
-        let lists = await Self.lists().playlists
-        return identifiers.compactMap { id in lists.first { $0.id == id } }.map(PlaylistEntity.init)
+        EntityPick.picked(identifiers, from: await Self.lists().playlists, id: \.id).map(PlaylistEntity.init)
     }
 
     func entities(matching string: String) async throws -> [PlaylistEntity] {
@@ -596,7 +608,7 @@ struct PlaylistQuery: EntityStringQuery {
     }
 
     func suggestedEntities() async throws -> [PlaylistEntity] {
-        await Self.lists().playlists.prefix(BookQuery.suggestionLimit).map(PlaylistEntity.init)
+        BookQuery.suggested(in: await Self.lists().playlists).map(PlaylistEntity.init)
     }
 }
 
@@ -769,33 +781,29 @@ struct PlayAudioIntent: AppIntent {
         switch audioEntity.start {
         case .item(let itemId):
             try await ResumeListeningIntent.run(itemId: itemId) {
-                try await continueInForeground(nil, alwaysConfirm: false)
-                return true
+                try await bringsAppToFront()
             }
         case .episode(let id):
             let itemId = await PodcastEpisodeQuery.offMain { EpisodeOffer.inner(of: id, in: $0) }
             try await ResumeListeningIntent.run(itemId: itemId) {
-                try await continueInForeground(nil, alwaysConfirm: false)
-                return true
+                try await bringsAppToFront()
             }
         case .list(let listId):
             try await PlaylistStart.run(listId: listId, shuffled: playbackAttributes.contains(.shuffle), in: PlaylistQuery.lists()) {
-                try await continueInForeground(nil, alwaysConfirm: false)
-                return true
+                try await bringsAppToFront()
             }
         case .show(let showId):
             let show = PodcastShowSources.active().first { $0.id == showId }
             let store = PodcastProgressStore.shared
             guard let pick = show.flatMap({ EpisodeOffer.showStart($0) { store.state(guid: $0.guid, duration: $0.duration) } }) else {
                 Logger.library.notice("SIRI show starts nothing found=\(show != nil)")
-                try await continueInForeground(nil, alwaysConfirm: false)
+                _ = try await bringsAppToFront()
                 // Said the way a list that starts nothing says it.
                 PlaylistStart.say(String(localized: "This show has nothing to play right now."), .nothingYet)
                 return .result()
             }
             try await ResumeListeningIntent.run(itemId: pick) {
-                try await continueInForeground(nil, alwaysConfirm: false)
-                return true
+                try await bringsAppToFront()
             }
         }
         return .result()
@@ -1156,8 +1164,7 @@ struct RoutineQuery: EntityStringQuery {
     }
 
     func entities(for identifiers: [String]) async throws -> [RoutineEntity] {
-        let routines = await allRoutines()
-        return identifiers.compactMap { id in routines.first { $0.id == id } }
+        EntityPick.picked(identifiers, from: await allRoutines(), id: \.id)
     }
 
     func entities(matching string: String) async throws -> [RoutineEntity] {

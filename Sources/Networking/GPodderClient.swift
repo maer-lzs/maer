@@ -204,10 +204,10 @@ final class GPodderClient {
         return req
     }
 
-    @discardableResult
     /// `repeatable: false` for a write the server stores each time it
     /// arrives: no second round after a dropped connection or a 5xx. The
     /// login retry after a 401 stays, nothing was stored there.
+    @discardableResult
     private func send(_ req: URLRequest, allowAuthRetry: Bool = true, attempt: Int = 0,
                       repeatable: Bool = true) async throws -> Data {
         // Nothing goes to a public plain address without the consent: the

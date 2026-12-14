@@ -947,15 +947,17 @@ final class ListeningStatsStore: ObservableObject {
     }
 
     /// The day offsets of the last `days` days, oldest first, today 0. Pure.
+    /// Zero or a negative count is no day: a range with its upper bound
+    /// below its lower one stops the app.
     nonisolated static func dayOffsets(lastDays days: Int) -> [Int] {
-        []
+        Array((0..<max(0, days)).reversed())
     }
 
     /// Oldest first. Ready to render as a bar row.
     func dailySeconds(lastDays days: Int) -> [(date: Date, seconds: Int)] {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
-        return (0..<days).reversed().compactMap { offset in
+        return Self.dayOffsets(lastDays: days).compactMap { offset in
             guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
             return (day, seconds(on: day))
         }

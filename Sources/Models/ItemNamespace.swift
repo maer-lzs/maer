@@ -142,6 +142,25 @@ nonisolated enum ItemNamespace {
     static func isLocal(_ itemId: String) -> Bool { itemId.hasPrefix("local:") }
     static func isCatalog(_ itemId: String) -> Bool { FreeCatalog.allPrefixes.contains(where: itemId.hasPrefix) }
 
+    /// The source an id belongs to by its namespace, in the order the
+    /// session asks; nil for every other id (the library server's own and an
+    /// unknown namespace, which the session tells apart itself). The one
+    /// rule the session routes a provider and an item by.
+    enum Source: Equatable, Sendable {
+        case local, absPodcast, rss, subsonic, jellyfin, radio, catalog
+    }
+
+    static func source(of itemId: String) -> Source? {
+        if isLocal(itemId) { return .local }
+        if isABSPodcast(itemId) { return .absPodcast }
+        if isRSS(itemId) { return .rss }
+        if isSubsonic(itemId) { return .subsonic }
+        if isJellyfin(itemId) { return .jellyfin }
+        if isRadio(itemId) { return .radio }
+        if isCatalog(itemId) { return .catalog }
+        return nil
+    }
+
     /// The two music servers' namespaces, for the questions that go across
     /// both: a single song, and a download that holds songs.
     static let subsonicNamespace = "sub:"

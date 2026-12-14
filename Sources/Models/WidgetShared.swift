@@ -8,6 +8,17 @@ import Foundation
 import OSLog
 import WidgetKit
 
+@available(iOS 26.0, *)
+extension AppIntent {
+    /// Brings the app to the front without asking: the one way every command
+    /// of the app comes to the front. True once it is there.
+    @MainActor
+    func bringsAppToFront() async throws -> Bool {
+        try await continueInForeground(nil, alwaysConfirm: false)
+        return true
+    }
+}
+
 /// The command behind the play button of the wide widget, the round widget
 /// and the control: continue the last played title without opening the
 /// app, or the title a row of the large or medium widget names. As an audio
@@ -47,8 +58,7 @@ struct ResumeListeningIntent: AudioPlaybackIntent {
     /// Brings the app to the front; a witness stands in for the system.
     @MainActor static var opensApp: (@MainActor (ResumeListeningIntent) async throws -> Bool) = { intent in
         guard #available(iOS 26.0, *) else { return false }
-        try await intent.continueInForeground(nil, alwaysConfirm: false)
-        return true
+        return try await intent.bringsAppToFront()
     }
 
     @MainActor

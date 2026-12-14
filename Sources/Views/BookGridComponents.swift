@@ -289,6 +289,29 @@ struct BookGridCell: View {
 
 // MARK: - Browse grid
 
+/// The columns and the cell width of a cover grid of books, one rule for
+/// both grids that measure their own width. Pure.
+nonisolated enum BookGridMetrics {
+    static let minColumnWidth: CGFloat = 108
+    static let gridSpacing: CGFloat = 16
+    static let horizontalPadding: CGFloat = 16
+
+    /// Three columns before the width is measured; never fewer than one.
+    static func columnCount(width: CGFloat) -> Int {
+        guard width > 0 else { return 3 }
+        let available = width - horizontalPadding * 2
+        return max(Int((available + gridSpacing) / (minColumnWidth + gridSpacing)), 1)
+    }
+
+    /// 132 pt before the width is measured.
+    static func cellWidth(width: CGFloat) -> CGFloat {
+        guard width > 0 else { return 132 }
+        let columns = columnCount(width: width)
+        let available = width - horizontalPadding * 2
+        return (available - gridSpacing * CGFloat(columns - 1)) / CGFloat(columns)
+    }
+}
+
 /// Cover grid of a group. Measures its own width and uses the same column math
 /// as the library (see the LibraryView comment).
 struct BrowseBooksScreen: View {
@@ -299,22 +322,9 @@ struct BrowseBooksScreen: View {
 
     @State private var measuredWidth: CGFloat = 0
 
-    private let minColumnWidth: CGFloat = 108
-    private let gridSpacing: CGFloat = 16
-    private let horizontalPadding: CGFloat = 16
-
-    private var columnCount: Int {
-        guard measuredWidth > 0 else { return 3 }
-        let available = measuredWidth - horizontalPadding * 2
-        return max(Int((available + gridSpacing) / (minColumnWidth + gridSpacing)), 1)
-    }
-
-    private var cellWidth: CGFloat {
-        guard measuredWidth > 0 else { return 132 }
-        let available = measuredWidth - horizontalPadding * 2
-        let totalSpacing = gridSpacing * CGFloat(columnCount - 1)
-        return (available - totalSpacing) / CGFloat(columnCount)
-    }
+    private let gridSpacing = BookGridMetrics.gridSpacing
+    private var columnCount: Int { BookGridMetrics.columnCount(width: measuredWidth) }
+    private var cellWidth: CGFloat { BookGridMetrics.cellWidth(width: measuredWidth) }
 
     var body: some View {
         ScrollView {
@@ -429,22 +439,9 @@ struct AudiobookStockGrid: View {
     /// full.
     static let previewLimit = 24
 
-    private let minColumnWidth: CGFloat = 108
-    private let gridSpacing: CGFloat = 16
-    private let horizontalPadding: CGFloat = 16
-
-    private var columnCount: Int {
-        guard measuredWidth > 0 else { return 3 }
-        let available = measuredWidth - horizontalPadding * 2
-        return max(Int((available + gridSpacing) / (minColumnWidth + gridSpacing)), 1)
-    }
-
-    private var cellWidth: CGFloat {
-        guard measuredWidth > 0 else { return 132 }
-        let available = measuredWidth - horizontalPadding * 2
-        let totalSpacing = gridSpacing * CGFloat(columnCount - 1)
-        return (available - totalSpacing) / CGFloat(columnCount)
-    }
+    private let gridSpacing = BookGridMetrics.gridSpacing
+    private var columnCount: Int { BookGridMetrics.columnCount(width: measuredWidth) }
+    private var cellWidth: CGFloat { BookGridMetrics.cellWidth(width: measuredWidth) }
 
     /// Display window: the preview cap, or the staged-paging window.
     private var window: Int { limit ?? visibleCount }

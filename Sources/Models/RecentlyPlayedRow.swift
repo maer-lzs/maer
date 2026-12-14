@@ -32,7 +32,14 @@ nonisolated enum RecentlyPlayedRow {
 
         /// The place of the kind among undated entries of the same source
         /// position: album, station, catalogue title, own list.
-        var kindRank: Int { 0 }
+        var kindRank: Int {
+            switch self {
+            case .album: 0
+            case .station: 1
+            case .catalogTrack: 2
+            case .ownList: 3
+            }
+        }
     }
 
     /// Merge by time. Entries WITHOUT a known time keep their source order
@@ -79,8 +86,10 @@ nonisolated enum RecentlyPlayedRow {
         }
         let dated = ranked.filter { $0.time != nil }
             .sorted { ($0.time ?? 0) > ($1.time ?? 0) }
+        // The same source position of two kinds ties; the kind decides, so
+        // the order does not rest on the sort keeping its input.
         let undated = ranked.filter { $0.time == nil }
-            .sorted { $0.order < $1.order }
+            .sorted { ($0.order, $0.entry.kindRank) < ($1.order, $1.entry.kindRank) }
         return (dated + undated).prefix(limit).map(\.entry)
     }
 

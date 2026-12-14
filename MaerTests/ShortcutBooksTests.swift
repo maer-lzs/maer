@@ -415,7 +415,8 @@ struct ShortcutBooksTests {
         let shortcuts = try FetchAnswerTests.squeezedSource("Sources/AppShortcuts.swift")
         #expect(!shortcuts.contains("title.localizedCaseInsensitiveContains"), "a book query searches on its own")
         #expect(!shortcuts.contains("prefix(12)"), "the limit stands twice")
-        #expect(shortcuts.contains("return BookQuery.matching(string, in: BookQuery.books(from: now.items, tagOf: now.tagOf)).map(AudiobookEntity.init)"))
+        // The audiobook query is the book query, in the audio domain's form.
+        #expect(shortcuts.contains("try await BookQuery().entities(matching: string).map(AudiobookEntity.init)"))
         #expect(shortcuts.contains("return Self.matching(string, in: Self.books(from: now.items, tagOf: now.tagOf))"))
     }
 

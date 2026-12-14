@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 
 /// CONTAINER feeds (the public-broadcast radio-play pools) carry
 /// many different works in one feed. "Palmer Eldritch (1/2)", "(2/2)",
@@ -40,8 +41,11 @@ nonisolated enum PodcastWorkOrder {
         let total: Int?
     }
 
-    private static func numberMatch(in title: String) -> NumberMatch? {
-        let patterns: [(String, Bool)] = [
+    /// The patterns of a part number, built once. A pattern that does not
+    /// build says so in a line and is left out; before, each title built all
+    /// four again, and a broken one was silent.
+    static let numberPatterns: [(regex: NSRegularExpression, hasTotal: Bool)] = {
+        let spelled: [(String, Bool)] = [
             // n/m. The dominant spelling, with or without brackets.
             ("\\(\\s*(\\d{1,3})\\s*/\\s*(\\d{1,3})\\s*\\)", true),
             ("\\b(\\d{1,3})\\s*/\\s*(\\d{1,3})\\b", true),
@@ -50,9 +54,19 @@ nonisolated enum PodcastWorkOrder {
             // "Teil 3" / "Folge 3". No total known.
             ("\\b(?:Teil|Folge)\\s+(\\d{1,3})\\b", false),
         ]
-        for (pattern, hasTotal) in patterns {
-            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-                  let match = regex.firstMatch(in: title, range: NSRange(title.startIndex..., in: title)),
+        return spelled.compactMap { pattern, hasTotal in
+            do {
+                return (try NSRegularExpression(pattern: pattern, options: [.caseInsensitive]), hasTotal)
+            } catch {
+                Logger.library.error("WORKORDER pattern not built: \(pattern, privacy: .public)")
+                return nil
+            }
+        }
+    }()
+
+    private static func numberMatch(in title: String) -> NumberMatch? {
+        for (regex, hasTotal) in numberPatterns {
+            guard let match = regex.firstMatch(in: title, range: NSRange(title.startIndex..., in: title)),
                   let full = Range(match.range, in: title),
                   let first = Range(match.range(at: 1), in: title),
                   let index = Int(title[first]), index > 0

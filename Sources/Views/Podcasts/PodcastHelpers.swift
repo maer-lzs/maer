@@ -29,11 +29,11 @@ func podcastUnsubscribe(_ show: PodcastShow) {
 extension View {
     /// Unified episode context menu (Force Touch / long-press). The same
     /// everywhere: play, into the queue, played/unplayed, download/delete.
-    @ViewBuilder
     /// `showsContinueHide` is set by the CONTINUE row only. On an
     /// ordinary episode row the entry would have nothing to act on.
     /// `router` answers the source of the episode: an extension has no
     /// environment of its own, so it is handed in, the live one by default.
+    @ViewBuilder
     func podcastEpisodeMenu(item: LibraryItem, playerCoordinator: PlayerCoordinator,
                             showsContinueHide: Bool = false,
                             coListened: CoListened.Show? = nil,

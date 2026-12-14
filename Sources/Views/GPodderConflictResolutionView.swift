@@ -39,12 +39,15 @@ struct GPodderConflictResolutionView: View {
         guard let s = snapshot else { return ([], []) }
         return GPodderConflictResolution.conflictingFeeds(local: s.localNorms, server: s.serverNorms)
     }
-    private var localOnly: [String] { conflicts.localOnly }
-    private var serverOnly: [String] { conflicts.serverOnly }
-    private var hasConflict: Bool { !localOnly.isEmpty || !serverOnly.isEmpty }
 
     var body: some View {
         Form {
+            // The feeds of either side, compared once per drawing; each read
+            // of either side compared them again.
+            let sides = conflicts
+            let localOnly = sides.localOnly
+            let serverOnly = sides.serverOnly
+            let hasConflict = !localOnly.isEmpty || !serverOnly.isEmpty
             if loading {
                 Section { WorkingLine("Loading subscriptions…") }
             } else if let loadErrorText {
@@ -154,8 +157,9 @@ struct GPodderConflictResolutionView: View {
     }
 
     private func setAll(localKeep: Bool, serverKeep: Bool) {
-        for f in localOnly { keep[f] = localKeep }
-        for f in serverOnly { keep[f] = serverKeep }
+        let sides = conflicts
+        for f in sides.localOnly { keep[f] = localKeep }
+        for f in sides.serverOnly { keep[f] = serverKeep }
     }
 
     private func load() async {
@@ -189,10 +193,11 @@ struct GPodderConflictResolutionView: View {
         snapshot = s
         // Map the per-feed "keep" toggles to the pure resolution choices.
         var choices: [String: GPodderConflictResolution.Choice] = [:]
-        for feed in localOnly {   // local-only: keep = keepLocal (push), else takeServer (drop)
+        let sides = GPodderConflictResolution.conflictingFeeds(local: s.localNorms, server: s.serverNorms)
+        for feed in sides.localOnly {   // local-only: keep = keepLocal (push), else takeServer (drop)
             choices[feed] = (keep[feed] ?? true) ? .keepLocal : .takeServer
         }
-        for feed in serverOnly {  // server-only: keep = takeServer (subscribe), else keepLocal (drop)
+        for feed in sides.serverOnly {  // server-only: keep = takeServer (subscribe), else keepLocal (drop)
             choices[feed] = (keep[feed] ?? true) ? .takeServer : .keepLocal
         }
         let actions = GPodderConflictResolution.resolve(

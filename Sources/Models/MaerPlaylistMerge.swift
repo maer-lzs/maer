@@ -184,8 +184,10 @@ nonisolated enum MaerPlaylistMerge {
             marks[item] = at
         }
         var ids: [String] = []
+        // A set answers whether an entry is in; the list keeps the order.
+        var seen = Set<String>()
         for item in newer.itemIds + older.itemIds
-        where !ids.contains(item) && marks[item] == nil {
+        where marks[item] == nil && seen.insert(item).inserted {
             // One rule per show, as adding keeps it. Two devices can each
             // add one; the newer side's stands first and stays.
             if RoutineRule.clashes(item, in: ids) {

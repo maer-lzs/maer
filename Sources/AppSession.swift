@@ -202,17 +202,17 @@ final class AppSession: ObservableObject {
     func provider(for itemId: String) -> any AudioProvider {
         // A chapter entry is its book's.
         if let entry = ItemNamespace.chapterEntry(itemId) { return provider(for: entry.bookId) }
-        if itemId.hasPrefix("local:") { return localProvider }
-        if itemId.hasPrefix("abspod:") { return absPodcastProvider }
-        if itemId.hasPrefix("rss:") { return rssProvider }
-        if itemId.hasPrefix("sub:") { return subsonicProvider }
-        if itemId.hasPrefix("jf:") { return jellyfinProvider }
-        if itemId.hasPrefix("radio:") { return radioProvider }
-        // Ask the SOURCE for its namespaces instead of repeating them
-        // here. The literal list is exactly what went stale when Gutenberg
-        // arrived.
-        if FreeCatalog.allPrefixes.contains(where: itemId.hasPrefix) {
-            return FreeCatalogProvider.shared
+        // The one rule of the namespaces; the catalogue asks its SOURCE for
+        // its namespaces, a literal list went stale when Gutenberg arrived.
+        switch ItemNamespace.source(of: itemId) {
+        case .local: return localProvider
+        case .absPodcast: return absPodcastProvider
+        case .rss: return rssProvider
+        case .subsonic: return subsonicProvider
+        case .jellyfin: return jellyfinProvider
+        case .radio: return radioProvider
+        case .catalog: return FreeCatalogProvider.shared
+        case nil: break
         }
         // The ROUTER now follows the rule too, not just the two
         // callers that asked. An id whose namespace belongs to nobody gets a
@@ -258,7 +258,7 @@ final class AppSession: ObservableObject {
     /// every other source derives a cover from the id. True when something
     /// was learned, so a surface draws its covers again.
     func learnCovers(forItemIds itemIds: [String]) async -> Bool {
-        let songs = itemIds.filter { $0.hasPrefix("sub:") }
+        let songs = itemIds.filter { ItemNamespace.source(of: $0) == .subsonic }
         guard !songs.isEmpty else { return false }
         return await subsonicProvider.learnSongCovers(itemIds: songs)
     }
@@ -274,23 +274,15 @@ final class AppSession: ObservableObject {
         if ItemNamespace.chapterEntry(itemId) != nil {
             return bookChapters.entryItem(itemId)
         }
-        if itemId.hasPrefix("rss:") {
-            return rssProvider.libraryItem(forEpisodeId: itemId)   // O(1) via the guid index
-        }
-        if itemId.hasPrefix("abspod:") {
-            return absPodcastProvider.libraryItem(forEpisodeId: itemId)
-        }
-        if itemId.hasPrefix("sub:") {
-            return subsonicProvider.libraryItem(forId: itemId)
-        }
-        if itemId.hasPrefix("jf:") {
-            return jellyfinProvider.libraryItem(forId: itemId)
-        }
-        if itemId.hasPrefix("radio:") {
-            return radioProvider.libraryItem(forId: itemId)
-        }
-        if FreeCatalog.allPrefixes.contains(where: itemId.hasPrefix) {
-            return FreeCatalogProvider.shared.libraryItem(forId: itemId)
+        switch ItemNamespace.source(of: itemId) {
+        case .rss: return rssProvider.libraryItem(forEpisodeId: itemId)   // O(1) via the guid index
+        case .absPodcast: return absPodcastProvider.libraryItem(forEpisodeId: itemId)
+        case .subsonic: return subsonicProvider.libraryItem(forId: itemId)
+        case .jellyfin: return jellyfinProvider.libraryItem(forId: itemId)
+        case .radio: return radioProvider.libraryItem(forId: itemId)
+        case .catalog: return FreeCatalogProvider.shared.libraryItem(forId: itemId)
+        // A local title stands in the library list, below.
+        case .local, nil: break
         }
         // An unknown namespace is nobody's, and a routine's rule or a show
         // in a folder is no title. Do not look either up in the library.
