@@ -29,6 +29,10 @@ nonisolated enum RecentlyPlayedRow {
         case catalogTrack(id: String)
         /// An own list whose home is music, by the moment it was last heard.
         case ownList(id: String)
+
+        /// The place of the kind among undated entries of the same source
+        /// position: album, station, catalogue title, own list.
+        var kindRank: Int { 0 }
     }
 
     /// Merge by time. Entries WITHOUT a known time keep their source order

@@ -946,6 +946,11 @@ final class ListeningStatsStore: ObservableObject {
         dailySeconds(lastDays: days).reduce(0) { $0 + $1.seconds }
     }
 
+    /// The day offsets of the last `days` days, oldest first, today 0. Pure.
+    nonisolated static func dayOffsets(lastDays days: Int) -> [Int] {
+        []
+    }
+
     /// Oldest first. Ready to render as a bar row.
     func dailySeconds(lastDays days: Int) -> [(date: Date, seconds: Int)] {
         let calendar = Calendar.current

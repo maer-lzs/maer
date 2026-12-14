@@ -67,6 +67,11 @@ nonisolated enum RadioLogoReport {
         }
     }
 
+    /// The age of a row's logo in words. Pure.
+    static func ageText(seconds: Int) -> String {
+        ""
+    }
+
     /// The summary line first, because it is the one that decides which of the
     /// three causes it is.
     static func text(_ rows: [Row]) -> String {
