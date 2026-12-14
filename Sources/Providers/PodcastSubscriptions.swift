@@ -769,11 +769,13 @@ final class PodcastSubscriptions: ObservableObject {
     /// hatch for unknown patterns; one truth feeds management, tab
     /// grouping, badges, the replace dialog AND the OPML-export guard).
     /// The premium feeds among these addresses, for the podcast sections'
-    /// snapshot. The snapshot is taken in `taskOnPodcastChange`, whose scope
-    /// observes this store, so a changed marking recomputes it.
-    nonisolated static func premiumFeeds(among feedURLs: [String],
-                                         defaults: UserDefaults = .standard) -> Set<String> {
-        Set(feedURLs.filter { isPremiumFeed($0, defaults: defaults) })
+    /// snapshot, from the index of the locks: the snapshot is taken on the
+    /// main thread, and before it read the keychain once per show (the last
+    /// keychain reads at a tab switch, measured on the simulator). The snapshot is
+    /// taken in `taskOnPodcastChange`, whose scope observes this store, so a
+    /// changed marking recomputes it.
+    func premiumFeeds(among feedURLs: [String]) -> Set<String> {
+        Set(feedURLs.filter { isPremium(feedURL: $0) })
     }
 
     nonisolated static func isPremiumFeed(_ feedURL: String,

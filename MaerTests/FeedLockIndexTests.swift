@@ -112,7 +112,11 @@ struct FeedLockFenceTests {
         where file.pathExtension == "swift" {
             let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
             let name = SourceTree.relativePath(of: file)
-            if text.contains("isPremiumFeed(") || text.contains("premiumAnswer(") { premium.append(name) }
+            // The static questions read the keychain per feed; a view asks
+            // the store, which reads its index. `premiumFeeds` came in after
+            // the measurement found the snapshot of the podcast sections.
+            if text.contains("isPremiumFeed(") || text.contains("premiumAnswer(")
+                || text.contains("PodcastSubscriptions.premiumFeeds(") { premium.append(name) }
             let reads = text.components(separatedBy: "PodcastFeedAuth.access(").count - 1
             if reads > 0 { access.append("\(name): \(reads)") }
         }

@@ -92,7 +92,7 @@ enum PodcastSections {
             equivalents: equivalents,
             downloadedIds: DownloadManager.shared.downloadedItemIds,
             inboxOff: inboxOff,
-            premiumFeeds: PodcastSubscriptions.premiumFeeds(among: shows.map(\.feedURL)),
+            premiumFeeds: PodcastSubscriptions.shared.premiumFeeds(among: shows.map(\.feedURL)),
             fold: SubscriptionFold.current
         )
     }

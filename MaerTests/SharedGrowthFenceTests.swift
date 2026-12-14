@@ -106,7 +106,10 @@ struct SharedGrowthFenceTests {
     /// 387: the music tab observes the late music values as Start does, so
     /// its Recently Played draws again when Start resolves a heard playlist
     /// (one, `MusicView.lateMusic`).
-    nonisolated static let stock = 387
+    /// 388: the snapshot of the podcast sections asks the store's index of
+    /// the locks for the paid feeds, where it read the keychain once per
+    /// show (one, `PodcastSections.snapshot`).
+    nonisolated static let stock = 388
 
     /// The same count over all of `Sources`, measured 747 (the car's Up Next
     /// lists the rest of what was started behind the orders, one grip on the
@@ -265,7 +268,9 @@ struct SharedGrowthFenceTests {
     /// stock once, when it is due and asked (`ReviewPromptBook.asksNow`).
     /// 802: the music tab observes the late music values as Start does
     /// (one, `MusicView.lateMusic`).
-    nonisolated static let sourcesStock = 802
+    /// 803: the snapshot of the podcast sections asks the store's index of
+    /// the locks (one, `PodcastSections.snapshot`).
+    nonisolated static let sourcesStock = 803
 
     /// A line that names `.shared` as the browser session of the system's
     /// sign-in window (`preferredBrowserSession: .shared`) chooses a policy,
