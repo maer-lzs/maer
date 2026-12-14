@@ -244,31 +244,33 @@ final class CarrierRows<Value: Codable & Equatable & Sendable> {
         Logger.library.notice("\(self.spec.label, privacy: .public) move owners=\(found.count) entries=\(found.values.map(\.count).reduce(0, +))")
     }
 
-    /// The rows landed: the old keys go. Off the main thread, because the
-    /// clearing walks the whole defaults (measured on the simulator: about
-    /// 108 ms for 200 blobs); `awaitPendingWrites` waits for it. Until the
-    /// mark is set a start finds the blobs again and merges, the rows win.
+    /// The rows landed: the old keys go. The app's standard defaults off the
+    /// main thread, because the clearing walks the whole defaults (measured
+    /// on the simulator: about 108 ms for 200 blobs); `awaitPendingWrites`
+    /// waits for it. A witness's own defaults at once. Until the mark is set
+    /// a start finds the blobs again and merges, the rows win.
     private func finishMove(keys: [String]) {
         keeper.mark = nil
-        let handoff = DefaultsHandoff(defaults: defaults), spec = spec
-        let previous = clearing
-        clearing = Task {
-            await previous?.value
-            await Self.clearOffMain(keys: keys, spec: spec, handoff: handoff)
+        let spec = spec
+        switch CarrierMoveClearing.place(isStandard: defaults === UserDefaults.standard) {
+        case .offMain:
+            let previous = clearing
+            clearing = Task {
+                await previous?.value
+                await Self.clearOffMain(keys: keys, spec: spec)
+            }
+        case .here:
+            spec.clearLegacy(keys: keys, in: defaults)
         }
     }
 
-    /// The clearing itself, off the main thread.
+    /// The clearing of the standard defaults, off the main thread. It takes
+    /// them itself: `UserDefaults` is not `Sendable`, and before, a box with
+    /// an unchecked conformance carried the store's defaults across.
     @concurrent
-    private nonisolated static func clearOffMain(keys: [String], spec: CarrierRowsSpec, handoff: DefaultsHandoff) async {
-        spec.clearLegacy(keys: keys, in: handoff.defaults)
+    private nonisolated static func clearOffMain(keys: [String], spec: CarrierRowsSpec) async {
+        spec.clearLegacy(keys: keys, in: .standard)
     }
-
-    /// Hands the defaults to the clearing off the main thread. `@unchecked Sendable`
-    /// is unchecked because `UserDefaults` is a reference type the SDK
-    /// does not mark Sendable, but Apple documents it as safe to use from any
-    /// thread, and the clearing only removes and sets keys.
-    private nonisolated struct DefaultsHandoff: @unchecked Sendable { let defaults: UserDefaults }
 
     /// What a move found in the defaults: the entries by owner, and the keys
     /// they came from, which go once the rows landed.
@@ -438,7 +440,9 @@ nonisolated enum CarrierMoveClearing: Equatable, Sendable {
     /// At once, on the store's thread.
     case here
 
-    static func place(isStandard: Bool) -> CarrierMoveClearing { .here }
+    /// The app's standard defaults hold every key of the app, and walking
+    /// them takes long enough to stall a frame; a witness's own are small.
+    static func place(isStandard: Bool) -> CarrierMoveClearing { isStandard ? .offMain : .here }
 }
 
 /// The stands, `[position, moment, duration?, form?]` per title.
