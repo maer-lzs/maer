@@ -21,25 +21,29 @@ struct PremiumFeedsSection: View {
     @State private var removeTarget: PodcastShow?
     @State private var showMarkPicker = false
 
-    private var premiumShows: [PodcastShow] {
-        subs.shows.filter { subs.isPremium(feedURL: $0.feedURL) }
-    }
-
-    private var freeShows: [PodcastShow] {
-        subs.shows.filter { !subs.isPremium(feedURL: $0.feedURL) }
+    /// The paid and the free shows in one pass, taken once per drawing.
+    /// Before, each read of either list filtered all shows again, and the
+    /// groups of the providers were built twice.
+    private func splitShows() -> (premium: [PodcastShow], free: [PodcastShow]) {
+        var premium: [PodcastShow] = []
+        var free: [PodcastShow] = []
+        for show in subs.shows {
+            if subs.isPremium(feedURL: show.feedURL) { premium.append(show) } else { free.append(show) }
+        }
+        return (premium, free)
     }
 
     /// A→Z instead of subscription order. With 30+ feeds the
     /// stock order is a finger hunt. Locale-aware, case/diacritic folded.
-    private var sortedFreeShows: [PodcastShow] {
-        freeShows.sorted {
+    private static func sortedByTitle(_ shows: [PodcastShow]) -> [PodcastShow] {
+        shows.sorted {
             $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
         }
     }
 
     /// Provider grouping: comparable host, alphabetical, stable.
-    private var providerGroups: [(host: String, shows: [PodcastShow])] {
-        let grouped = Dictionary(grouping: premiumShows) {
+    private static func providerGroups(_ premium: [PodcastShow]) -> [(host: String, shows: [PodcastShow])] {
+        let grouped = Dictionary(grouping: premium) {
             PodcastIdentity.feedHost($0.feedURL)
         }
         return grouped.keys.sorted().map { (host: $0, shows: grouped[$0] ?? []) }
@@ -58,6 +62,8 @@ struct PremiumFeedsSection: View {
 
     var body: some View {
         Section {
+            let split = splitShows()
+            let groups = Self.providerGroups(split.premium)
             // The suppressed state says so instead of showing
             // nothing. A pair on the device with no way to it was the
             // finding, not the missing detection.
@@ -84,12 +90,12 @@ struct PremiumFeedsSection: View {
                 }
             }
 
-            if premiumShows.isEmpty {
+            if split.premium.isEmpty {
                 Text("No premium feeds yet. Feeds with a login, an access token in the URL or a members host are detected automatically, or mark one manually below.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            ForEach(providerGroups, id: \.host) { group in
-                if providerGroups.count > 1 || !group.host.isEmpty {
+            ForEach(groups, id: \.host) { group in
+                if groups.count > 1 || !group.host.isEmpty {
                     Text(verbatim: group.host)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -106,7 +112,7 @@ struct PremiumFeedsSection: View {
             // line. And the owner of the app did not recognise WHAT the
             // list was. So: a sheet with heading + purpose sentence and the
             // plain sorted list, without a new concept.
-            if !freeShows.isEmpty {
+            if !split.free.isEmpty {
                 Button {
                     showMarkPicker = true
                 } label: {
@@ -119,7 +125,7 @@ struct PremiumFeedsSection: View {
                 // (the new journey caught it on the first run). The row is a
                 // stable presentation anchor.
                 .sheet(isPresented: $showMarkPicker) {
-                    PremiumMarkPicker(shows: sortedFreeShows) { show in
+                    PremiumMarkPicker(shows: Self.sortedByTitle(split.free)) { show in
                         PodcastSubscriptions.setManualPremium(true, feedURL: show.feedURL)
                         showMarkPicker = false
                     }

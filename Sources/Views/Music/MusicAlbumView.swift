@@ -130,6 +130,8 @@ struct MusicAlbumView: View {
             header
         } rows: {
             if !tracks.isEmpty {
+                // The bars once per drawing; each row read them twice.
+                let bars = popularity
                 Section {
                     ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
                         Button {
@@ -146,7 +148,7 @@ struct MusicAlbumView: View {
                                           playing: TrackPlaying.Row(entryId: item.id, start: track.start,
                                                                     ownId: songItemId(index)),
                                           coordinator: playerCoordinator,
-                                          bars: popularity.indices.contains(index) ? popularity[index] : 0)
+                                          bars: bars.indices.contains(index) ? bars[index] : 0)
                         }
                         .buttonStyle(.plain)
                         // Playlist basics: remove THIS row (index-precise.

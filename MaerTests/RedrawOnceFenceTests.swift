@@ -33,7 +33,7 @@ struct RedrawOnceFenceTests {
     func theSplitOnce() throws {
         let section = try Self.text("Sources/Views/Podcasts/PremiumFeedsSection.swift")
         #expect(!section.contains("private var premiumShows") && !section.contains("private var freeShows")
-                && section.components(separatedBy: "splitShows()").count - 1 == 1,
+                && section.components(separatedBy: "= splitShows()").count - 1 == 1,
                 "the shows are filtered again at every read")
     }
 

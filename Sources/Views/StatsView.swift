@@ -70,8 +70,11 @@ struct StatsView: View {
 
             Section {
                 LabeledContent("Days in a Row") {
-                    Label("\(stats.currentStreak())", systemImage: "flame.fill")
-                        .foregroundStyle(stats.currentStreak() > 0 ? AppTheme.accent : .secondary)
+                    // Counted once per drawing: the walk over the days ran
+                    // twice, for the number and for its colour.
+                    let streak = stats.currentStreak()
+                    Label("\(streak)", systemImage: "flame.fill")
+                        .foregroundStyle(streak > 0 ? AppTheme.accent : .secondary)
                 }
                 if let libraryViewModel {
                     LabeledContent("Finished Books") {

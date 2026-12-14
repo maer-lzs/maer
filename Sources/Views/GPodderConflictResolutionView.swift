@@ -59,6 +59,9 @@ struct GPodderConflictResolutionView: View {
                         .foregroundStyle(.green)
                 }
             } else {
+                // The titles of the subscribed shows by feed, once per
+                // drawing; each row searched all subscriptions before.
+                let titles = Self.titlesByFeed(PodcastSubscriptions.shared.shows)
                 Section {
                     Button("Keep everything (union)") { setAll(localKeep: true, serverKeep: true) }
                     Button("Keep only this device's") { setAll(localKeep: true, serverKeep: false) }
@@ -72,14 +75,14 @@ struct GPodderConflictResolutionView: View {
                 if !localOnly.isEmpty {
                     Section("Only on this device") {
                         ForEach(localOnly, id: \.self) { feed in
-                            feedToggle(feed, raw: snapshot?.localRaw[feed])
+                            feedToggle(feed, raw: snapshot?.localRaw[feed], titles: titles)
                         }
                     }
                 }
                 if !serverOnly.isEmpty {
                     Section("Only on the server") {
                         ForEach(serverOnly, id: \.self) { feed in
-                            feedToggle(feed, raw: snapshot?.serverRaw[feed])
+                            feedToggle(feed, raw: snapshot?.serverRaw[feed], titles: titles)
                         }
                     }
                 }
@@ -117,21 +120,29 @@ struct GPodderConflictResolutionView: View {
         }
     }
 
-    private func feedToggle(_ feed: String, raw: String?) -> some View {
+    private func feedToggle(_ feed: String, raw: String?, titles: [String: String]) -> some View {
         AppSwitch(isOn: Binding(
             get: { keep[feed] ?? true },
             set: { keep[feed] = $0 }
         )) {
-            Text(displayName(feed: feed, raw: raw)).lineLimit(2)
+            Text(displayName(feed: feed, raw: raw, titles: titles)).lineLimit(2)
         }
     }
 
+    /// The title of each subscribed show under its normalized feed; the
+    /// first show of a feed wins, as the search over the list did.
+    nonisolated static func titlesByFeed(_ shows: [PodcastShow]) -> [String: String] {
+        var titles: [String: String] = [:]
+        for show in shows {
+            let feed = PodcastIdentity.normalizeFeedURL(show.feedURL)
+            if titles[feed] == nil { titles[feed] = show.title }
+        }
+        return titles
+    }
+
     /// Prefer a subscribed show's title (local feeds); else a compact URL.
-    private func displayName(feed: String, raw: String?) -> String {
-        let title = PodcastSubscriptions.shared.shows.first(where: {
-            PodcastIdentity.normalizeFeedURL($0.feedURL) == feed
-        })?.title
-        return Self.shownName(feed: feed, raw: raw, title: title)
+    private func displayName(feed: String, raw: String?, titles: [String: String]) -> String {
+        Self.shownName(feed: feed, raw: raw, title: titles[feed])
     }
 
     /// The name a feed of the conflict shows: the show's title, else the

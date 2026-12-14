@@ -127,7 +127,7 @@ struct MusicPopularityTests {
     func thePageWiresTheBars() throws {
         let flat = try FetchAnswerTests.squeezedSource("Sources/Views/Music/MusicAlbumView.swift")
         #expect(flat.contains("MusicPopularity.bars(playCounts: music.trackPlayCounts(forItemId: item.id))"))
-        #expect(flat.contains("bars: popularity.indices.contains(index) ? popularity[index] : 0)"))
+        #expect(flat.contains("let bars = popularity") && flat.contains("bars: bars.indices.contains(index) ? bars[index] : 0)"))
         #expect(!flat.contains("Your most played"), "the section above the list is back")
         #expect(PopularityBars.label(3) != PopularityBars.label(1), "the level is said in words")
     }
