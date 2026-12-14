@@ -219,8 +219,8 @@ struct TokenRenewalTests {
 /// An Audiobookshelf stand-in on the loopback for the renewal: `api/libraries`
 /// answers the access `new` and refuses every other, `auth/refresh` answers
 /// by its mode. Each request is written down with its path, its
-/// Authorization, its renewal header and the length of its body. Unchecked
-/// because one lock guards the state.
+/// Authorization, its renewal header and the length of its body.
+/// Unchecked because one lock guards the state.
 nonisolated final class RenewalLoopback: @unchecked Sendable {
     enum Mode: Sendable {
         /// Takes `r1` and answers the access `new` and the renewal token `r2`.
