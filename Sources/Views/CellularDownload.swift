@@ -35,7 +35,7 @@ extension EnvironmentValues {
 
 /// The one place a download started by hand asks before it may use
 /// cellular data: the setting „Warn When Not on Wi-Fi“ holds on every way
-/// that starts one (decided 13.12.2026).
+/// that starts one.
 enum CellularDownload {
     /// Whether to ask first.
     nonisolated static func asksFirst(warnOn: Bool, onWiFi: Bool) -> Bool {

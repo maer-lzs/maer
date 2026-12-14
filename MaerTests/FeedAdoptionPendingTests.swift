@@ -244,7 +244,8 @@ struct FeedAdoptionPendingTests {
         #expect(rule.lowerBound < withdrawal.lowerBound)
     }
 
-    /// Set aside before the mark, by the decided rule b of 11.10.2026.
+    /// Set aside before the mark, as every store that is read whole and
+    /// written back keeps a value it cannot read.
     @Test("a stored value that is no table is set aside before a mark")
     func anUnreadableValueIsNotOverwritten() {
         let (d, name) = suite()

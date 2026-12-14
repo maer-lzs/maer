@@ -686,7 +686,7 @@ struct BookDownloadMenuItems: View {
                         let id = itemId
                         Task {
                             await CellularDownload.start(hold: holdDownload) {
-                                await DownloadManager.shared.startDownload(itemId: id, kind: .audiobooks)
+                                await downloadManager.startDownload(itemId: id, kind: .audiobooks)
                             }
                         }
                     } label: {

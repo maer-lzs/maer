@@ -9,7 +9,7 @@ import Foundation
 @testable import Maer
 
 /// The setting „Warn When Not on Wi-Fi“ holds on every way that starts a
-/// download by hand (decided 13.12.2026), through one shared question.
+/// download by hand, through one shared question.
 struct CellularDownloadTests {
     @Test("the question comes only with the warning on and no Wi-Fi")
     func theRuleAsksOnlyOffWiFi() {

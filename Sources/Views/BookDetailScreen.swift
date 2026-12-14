@@ -807,12 +807,12 @@ struct BookDetailScreen: View {
             EmptyView()
         } else {
             BookDownloadCapsule(itemId: entry.id, canStart: detail != nil && isOnline, compact: compact) {
-                await startDownload()
+                await askAndDownload()
             }
         }
     }
 
-    private func startDownload() async {
+    private func askAndDownload() async {
         guard let detail else { return }
         // The provider that PRODUCED this detail, not the one that happens to
         // play. `detailProvider` already routes a catalog title by its id for

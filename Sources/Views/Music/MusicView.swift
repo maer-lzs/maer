@@ -802,7 +802,7 @@ struct MusicDownloadMenuItems: View {
                 let id = itemId
                 Task {
                     await CellularDownload.start(hold: holdDownload) {
-                        await DownloadManager.shared.startDownload(itemId: id, kind: .music)
+                        await downloads.startDownload(itemId: id, kind: .music)
                     }
                 }
             } label: { Label("Download", systemImage: "arrow.down.circle") }

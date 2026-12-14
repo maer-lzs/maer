@@ -358,8 +358,8 @@ struct FeedRefusalTests {
     }
 
     /// A stored value that is no table of refusals is set aside before the
-    /// next refusal is written (the decided rule b of 11.10.2026): the value
-    /// stays recoverable, the refusal lands.
+    /// next refusal is written: the value stays recoverable, the refusal
+    /// lands.
     @Test("an unreadable store of refusals is set aside before the next refusal")
     func anUnreadableStoreStays() throws {
         let suite = "feed-refusal-\(UUID().uuidString)"
