@@ -430,6 +430,17 @@ nonisolated struct CarrierRowsSpec: Sendable {
         movedKey: "bookmarkCacheMoved", legacyPrefixes: ["bookmarkCache."])
 }
 
+/// Where the old keys of a move are cleared.
+nonisolated enum CarrierMoveClearing: Equatable, Sendable {
+    /// Off the main thread, in a function that takes the standard defaults
+    /// itself.
+    case offMain
+    /// At once, on the store's thread.
+    case here
+
+    static func place(isStandard: Bool) -> CarrierMoveClearing { .here }
+}
+
 /// The stands, `[position, moment, duration?, form?]` per title.
 typealias CarrierStandRows = CarrierRows<[Double]>
 /// The records of the choices, playlists and statistics, each as the row
