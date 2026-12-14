@@ -15,8 +15,6 @@ import Foundation
 struct DefaultsTableFenceTests {
     /// Files that keep the other form, with the reason.
     static let otherForm: [String: String] = [
-        "FeedRefusal.swift": "refuses the write over a value it cannot read, as its sibling does",
-        "FeedAdoptionPending.swift": "refuses the write over a value it cannot read, decided in the review of 6b",
         "StandCarrier.swift": "the iCloud store, no UserDefaults; the rule takes the defaults",
         "ChoiceCarrier.swift": "the iCloud store, no UserDefaults; the rule takes the defaults",
     ]

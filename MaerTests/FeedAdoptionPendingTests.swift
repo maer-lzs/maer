@@ -244,14 +244,16 @@ struct FeedAdoptionPendingTests {
         #expect(rule.lowerBound < withdrawal.lowerBound)
     }
 
-    @Test("a stored value that is no table is not written over by a mark")
+    /// Set aside before the mark, by the decided rule b of 11.10.2026.
+    @Test("a stored value that is no table is set aside before a mark")
     func anUnreadableValueIsNotOverwritten() {
         let (d, name) = suite()
         defer { UserDefaults().removePersistentDomain(forName: name) }
         d.set("not a table", forKey: AppStorageKeys.podcastFeedsNeedingSignIn)
         FeedAdoptionPending.mark(feedKey: "k", feedURL: "https://example.org/f.xml", reason: .signIn, defaults: d)
-        #expect(d.string(forKey: AppStorageKeys.podcastFeedsNeedingSignIn) == "not a table")
-        #expect(FeedAdoptionPending.pending(defaults: d).isEmpty)
+        #expect(d.string(forKey: CorruptStore.asideKey(AppStorageKeys.podcastFeedsNeedingSignIn)) == "not a table",
+                "the mark wrote over a value it could not read")
+        #expect(FeedAdoptionPending.pending(defaults: d).count == 1, "the mark did not land")
     }
 
     @Test("a stored value that is no table is not removed by a clear")
