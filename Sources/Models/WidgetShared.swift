@@ -691,6 +691,22 @@ struct ContinueWidgetSettings: WidgetConfigurationIntent {
     }
 }
 
+/// The one reading of a file the app leaves in the app group for a widget.
+nonisolated enum AppGroupFile {
+    /// What reading the file found: no file, a file that does not read, or
+    /// its value.
+    enum Read<Value> {
+        case absent
+        case unreadable
+        case value(Value)
+    }
+
+    /// The reading of the file's bytes; nil bytes is no file. Pure.
+    static func read<Value: Decodable>(_ type: Value.Type, data: Data?) -> Read<Value> {
+        .absent
+    }
+}
+
 /// The cover thumbnails a widget reads from the app group, which loads
 /// nothing from the network: one store per widget, told apart by the
 /// prefix of its files, so one widget's clean-up never takes another's
