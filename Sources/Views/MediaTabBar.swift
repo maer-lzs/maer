@@ -223,11 +223,14 @@ nonisolated private struct TabRowCandidate: View {
                         .font(.system(size: form == .symbol && !upright ? TabBarMetrics.symbolOnlyGlyphSize
                                                                          : SideColumnStyle.glyphSize,
                                       weight: .semibold))
-                        // The colour changes with the selection inside an
-                        // animation; a symbol's own transition then took it
-                        // out and in again, and the target tab had no glyph
-                        // for a frame or two (GT-MINIBAR, measured frames).
+                        // The colour changes with the selection, and inside
+                        // the switch's animation the symbol was drawn not at
+                        // all for a frame at its start (GT-MINIBAR, measured
+                        // frames); with no transition of its own it still
+                        // lacked one. It takes its new colour at once, as in
+                        // the system's bars; the pill still glides.
                         .contentTransition(.identity)
+                        .transaction { $0.animation = nil }
                     // Whole or not at all: a cut-off word is a defect, a
                     // small word only a metric. Refusing to compress is
                     // what lets the ladder's probe see that this rung does
