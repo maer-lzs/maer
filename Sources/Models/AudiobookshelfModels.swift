@@ -19,14 +19,14 @@ nonisolated struct LoginUser: Decodable {
     let accessToken: Secret?
     /// The renewal token that comes with an expiring `accessToken`.
     let refreshToken: Secret?
-    enum CodingKeys: String, CodingKey { case token, accessToken }
+    enum CodingKeys: String, CodingKey { case token, accessToken, refreshToken }
 
-    /// Both tokens are read as strings into secrets: an entry, not a door.
+    /// The tokens are read as strings into secrets: an entry, not a door.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         token = try container.decodeIfPresent(String.self, forKey: .token).map(Secret.init)
         accessToken = try container.decodeIfPresent(String.self, forKey: .accessToken).map(Secret.init)
-        refreshToken = nil
+        refreshToken = try container.decodeIfPresent(String.self, forKey: .refreshToken).map(Secret.init)
     }
 }
 
@@ -36,10 +36,15 @@ nonisolated struct SignInTokens: Equatable, Sendable {
     let access: Secret
     let renewal: Secret?
 
-    /// The tokens of a sign-in answer; nil when it carries no access.
+    /// The tokens of a sign-in answer; nil when it carries no access. The
+    /// long-lived `token` wins while the server gives it, and then no
+    /// renewal token is held: it neither expires nor needs one. Only an
+    /// expiring `accessToken` brings its `refreshToken` along.
     static func of(_ user: LoginUser) -> SignInTokens? {
-        guard let access = user.token ?? user.accessToken, !access.isEmpty else { return nil }
-        return SignInTokens(access: access, renewal: nil)
+        if let token = user.token, !token.isEmpty { return SignInTokens(access: token, renewal: nil) }
+        guard let access = user.accessToken, !access.isEmpty else { return nil }
+        let renewal = user.refreshToken.flatMap { $0.isEmpty ? nil : $0 }
+        return SignInTokens(access: access, renewal: renewal)
     }
 }
 

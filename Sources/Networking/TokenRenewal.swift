@@ -4,16 +4,104 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 
-/// The renewal of an expiring access to an Audiobookshelf server.
+/// The renewal of an expiring access to an Audiobookshelf server, measured
+/// at 2.37.2: the access lasts an hour, the renewal token thirty days;
+/// `POST /auth/refresh` takes the renewal token only in the header
+/// `x-refresh-token`, answers with both tokens in the body when asked by
+/// `x-return-tokens`, and turns the renewal token over each time. An access
+/// that expired is known only by its 401.
+///
+/// A server that still gives the long-lived `token` needs none of this
+/// (`SignInTokens.of`): the renewal runs only for an access that expires.
 nonisolated enum TokenRenewal {
-    /// Where the renewal token and a renewed access are kept.
+    /// Where the renewal token and a renewed access are kept: the one door
+    /// of the renewal token into the keychain, a seam for the witness.
     struct Door: Sendable {
         var read: @Sendable () -> Secret?
         var saveRenewal: @Sendable (Secret) -> Void
         var deleteRenewal: @Sendable () -> Void
         var saveAccess: @Sendable (Secret) -> Void
 
-        static let keychain = Door(read: { nil }, saveRenewal: { _ in }, deleteRenewal: {}, saveAccess: { _ in })
+        static let keychain = Door(
+            read: {
+                if case .value(let value) = KeychainStore.read(forKey: KeychainKey.apiRefreshToken), !value.isEmpty {
+                    return value
+                }
+                return nil
+            },
+            saveRenewal: { _ = KeychainStore.save($0.reveal(), forKey: KeychainKey.apiRefreshToken) },
+            deleteRenewal: { KeychainStore.delete(forKey: KeychainKey.apiRefreshToken) },
+            saveAccess: {
+                _ = TokenStore.store($0.reveal(), save: { KeychainStore.save($0, forKey: KeychainKey.apiToken) },
+                                     read: { KeychainStore.read(forKey: KeychainKey.apiToken) })
+            })
+    }
+
+    /// What a renewal brought: new tokens, a refusal of the renewal token
+    /// (it expired or was revoked), or no answer to go by.
+    enum Outcome: Equatable, Sendable {
+        case renewed(SignInTokens)
+        case refused
+        case failed
+    }
+
+    /// The request of a renewal: to the server of the sign-in, the renewal
+    /// token in its header, no body.
+    static func request(base: URL, renewal: Secret) -> URLRequest {
+        var request = URLRequest(url: base.appendingPathComponent("auth/refresh"))
+        request.httpMethod = "POST"
+        request.setValue(renewal.reveal(), forHTTPHeaderField: "x-refresh-token")
+        request.setValue("true", forHTTPHeaderField: "x-return-tokens")
+        request.timeoutInterval = 15
+        return request
+    }
+
+    /// The outcome of the server's answer. A refusal by sign-in (the one
+    /// rule of a status, `StatusMeaning`) refuses the renewal token; a
+    /// redirect is no answer, it is not followed; an answer that does not
+    /// read renews nothing. Pure.
+    static func outcome(status: Int, body: Data) -> Outcome {
+        if (200...299).contains(status) {
+            let user: LoginUser
+            do {
+                user = try JSONDecoder().decode(LoginResponse.self, from: body).user
+            } catch {
+                return .failed
+            }
+            guard let tokens = SignInTokens.of(user) else { return .failed }
+            return .renewed(tokens)
+        }
+        return StatusMeaning.from(status: status) == .signIn ? .refused : .failed
+    }
+
+    /// Asks the server of the sign-in for new tokens, in a session of its
+    /// own that keeps no cookie and follows no redirect: the renewal token
+    /// reaches only this host.
+    static func ask(base: URL, renewal: Secret) async -> Outcome {
+        let flow = HTTP.SignInFlow(followsRedirects: false)
+        defer { flow.close() }
+        let host = base.host ?? "-"
+        do {
+            let (data, http) = try await flow.data(for: request(base: base, renewal: renewal))
+            let outcome = outcome(status: http.statusCode, body: data)
+            Logger.library.notice("AUTH renewal host=\(host, privacy: .public) status=\(http.statusCode) outcome=\(outcome.word, privacy: .public)")
+            return outcome
+        } catch {
+            Logger.library.notice("AUTH renewal host=\(host, privacy: .public) outcome=failed reason=\(FailureReason.of(error), privacy: .public)")
+            return .failed
+        }
+    }
+}
+
+nonisolated extension TokenRenewal.Outcome {
+    /// The outcome in a word for the log line; never a token.
+    var word: String {
+        switch self {
+        case .renewed(let tokens): tokens.renewal == nil ? "renewed without renewal token" : "renewed"
+        case .refused: "refused"
+        case .failed: "failed"
+        }
     }
 }

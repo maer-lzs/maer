@@ -82,11 +82,11 @@ struct ABSSSOSignInTests {
         #expect(!after.isEmpty && after.allSatisfy { $0.cookie == nil }, "a later request carried \(after.map(\.cookie))")
     }
 
-    @Test("Without a token SSO does not sign in and says the server needs the renewal")
+    @Test("With an expiring access and no renewal token SSO does not sign in and says the server needs the renewal")
     func noLongLivedTokenNoSignIn() async throws {
         let stand = ABSSignInSwitchTests.Stand()
         defer { stand.restore() }
-        let server = try await ABSLoopback.start(login: .refuse, libraries: .accept, singleSignOn: .expiringOnly)
+        let server = try await ABSLoopback.start(login: .refuse, libraries: .accept, singleSignOn: .accessOnly)
         defer { server.stop() }
         let auth = signedIn(to: "https://abs.a.example")
         auth.serverURLString = server.address

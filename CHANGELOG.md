@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**A server whose sign-in expires keeps you signed in.** An Audiobookshelf
+server that signs in only with an access that expires after an hour, by
+password or by single sign-on, no longer asks you to sign in again: the app
+keeps the renewal token the server gives and renews the access when the
+server refuses it. Servers that still give the long-lived token work as
+before. Signing out removes the renewal token too.
+
 **Switching tabs is calmer.** The lock on a paid podcast's tile is now
 known before the tile is drawn, so a tab switch no longer reads the
 keychain once for every tile with a lock. The symbol of the tab you switch

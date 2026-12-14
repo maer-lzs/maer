@@ -122,35 +122,35 @@ struct ABSSingleSignOnTests {
     @Test("The exchange takes the long-lived token")
     func exchangeTakesTheLongLivedToken() throws {
         let body = Data(#"{"user":{"id":"u1","token":"legacy","accessToken":"short","refreshToken":"long"},"userDefaultLibraryId":"l1"}"#.utf8)
-        #expect(try ABSSSO.token(status: 200, location: nil, body: body) == "legacy")
+        #expect(try ABSSSO.tokens(status: 200, location: nil, body: body) == SignInTokens(access: "legacy", renewal: nil))
     }
 
-    @Test("Without a token the exchange does not sign in: the server needs the renewal")
+    @Test("An expiring access without its renewal token does not sign in: the server needs the renewal")
     func exchangeWithoutTokenSignsNobodyIn() {
-        let body = Data(#"{"user":{"id":"u1","accessToken":"short","refreshToken":"long"}}"#.utf8)
-        #expect(throws: ABSSSO.Failure.needsRenewal) { try ABSSSO.token(status: 200, location: nil, body: body) }
+        let body = Data(#"{"user":{"id":"u1","accessToken":"short"}}"#.utf8)
+        #expect(throws: ABSSSO.Failure.needsRenewal) { try ABSSSO.tokens(status: 200, location: nil, body: body) }
         #expect(throws: ABSSSO.Failure.exchangeUnanswered(status: 200)) {
-            try ABSSSO.token(status: 200, location: nil, body: Data(#"{"user":{"id":"u1"}}"#.utf8))
+            try ABSSSO.tokens(status: 200, location: nil, body: Data(#"{"user":{"id":"u1"}}"#.utf8))
         }
         #expect(throws: ABSSSO.Failure.exchangeUnanswered(status: 200)) {
-            try ABSSSO.token(status: 200, location: nil, body: Data("<html>".utf8))
+            try ABSSSO.tokens(status: 200, location: nil, body: Data("<html>".utf8))
         }
     }
 
     @Test("No session: the server no longer knows the flow")
     func exchangeWithoutTheFlowCookie() {
         #expect(throws: ABSSSO.Failure.flowUnknown) {
-            try ABSSSO.token(status: 400, location: nil, body: Data("No session".utf8))
+            try ABSSSO.tokens(status: 400, location: nil, body: Data("No session".utf8))
         }
     }
 
     @Test("An error in the exchange comes as a redirect to the sign-in page with a reason")
     func exchangeFailureAsRedirect() {
         #expect(throws: ABSSSO.Failure.refusedBySignIn("Unauthorized")) {
-            try ABSSSO.token(status: 302, location: "/login?error=Unauthorized&autoLaunch=0", body: Data())
+            try ABSSSO.tokens(status: 302, location: "/login?error=Unauthorized&autoLaunch=0", body: Data())
         }
         #expect(throws: ABSSSO.Failure.exchangeUnanswered(status: 500)) {
-            try ABSSSO.token(status: 500, location: nil, body: Data())
+            try ABSSSO.tokens(status: 500, location: nil, body: Data())
         }
     }
 
@@ -184,8 +184,8 @@ struct ABSSingleSignOnTests {
         let requests = Requests()
         let window = FakeWindow { _ in URL(string: "maer://oauth?code=c0de&state=state-value")! }
         let body = Data(#"{"user":{"token":"legacy","accessToken":"short"}}"#.utf8)
-        let token = try await flow(window: window, requests: requests, exchange: body).run(server: server)
-        #expect(token == "legacy")
+        let tokens = try await flow(window: window, requests: requests, exchange: body).run(server: server)
+        #expect(tokens == SignInTokens(access: "legacy", renewal: nil))
         let urls = await requests.urls
         #expect(urls.count == 2)
         let challenge = query(urls.first, "code_challenge")

@@ -613,6 +613,9 @@ nonisolated final class ABSLoopback: @unchecked Sendable {
         case token(String)
         /// The exchange answers only with tokens that expire.
         case expiringOnly
+        /// The exchange answers with an access that expires and no renewal
+        /// token.
+        case accessOnly
     }
     struct Seen: Sendable {
         let path: String
@@ -784,6 +787,7 @@ nonisolated final class ABSLoopback: @unchecked Sendable {
             let json = switch singleSignOn {
             case .token(let token): #"{"user":{"id":"u","token":""# + token + #"","accessToken":"short","refreshToken":"long"}}"#
             case .expiringOnly: #"{"user":{"id":"u","accessToken":"short","refreshToken":"long"}}"#
+            case .accessOnly: #"{"user":{"id":"u","accessToken":"short"}}"#
             }
             send(connection, status: "200 OK", headers: [
                 "Content-Type: application/json",

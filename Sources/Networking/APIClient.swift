@@ -117,30 +117,90 @@ final class APIClient {
 
     func updateBaseURL(_ url: URL) {
         self.baseURL = url
+        signIn += 1
     }
 
     func updateToken(_ token: Secret) {
         self.token = token
+        signIn += 1
     }
 
     /// Where a renewed access and the next renewal token are kept.
     var renewalDoor: TokenRenewal.Door = .keychain
 
     /// The renewal token of the access this client holds; nil for an
+    /// access that does not expire (`SignInTokens.of`).
+    private(set) var renewal: Secret?
+    /// The renewal token the server refused: it is not asked again, and
+    /// it stays where it is kept (only a sign-in replaces it, only the
+    /// sign-out deletes it).
+    private var refusedRenewal: Secret?
+    /// The renewal that runs; a second refused request waits for it.
+    private var renewing: Task<String?, Never>?
+    /// Counts the changes of the sign-in this client holds (address,
+    /// token, renewal token, sign-out): a renewal that answers after one
+    /// keeps nothing.
+    private var signIn = 0
+
+    /// The renewal token of the access this client holds; nil for an
     /// access that does not expire.
-    func updateRenewal(_ renewal: Secret?) {}
+    func updateRenewal(_ renewal: Secret?) {
+        self.renewal = renewal.flatMap { $0.isEmpty ? nil : $0 }
+        refusedRenewal = nil
+        signIn += 1
+    }
 
     /// Logout empties the client. `isAvailable` flips with it.
     func clearToken() {
         self.token = nil
+        signIn += 1
+    }
+
+    /// The authorization a refused request is asked again with, or nil
+    /// when there is none to ask with. A request sent before a renewal
+    /// that has since run takes the renewed access; one renewal serves
+    /// every request refused while it runs. The renewal goes to the server
+    /// of the sign-in (`TokenRenewal.ask`); what it brings is kept only
+    /// while the sign-in it ran for still holds.
+    private func renewedAuthorization(sentWith sent: String?) async -> String? {
+        if let sent, let current = authorization, sent != current { return current }
+        if let renewing { return await renewing.value }
+        guard let renewal, renewal != refusedRenewal else { return nil }
+        let base = baseURL, door = renewalDoor, started = signIn
+        let task = Task { [weak self] () -> String? in
+            let outcome = await TokenRenewal.ask(base: base, renewal: renewal)
+            guard let self else { return nil }
+            self.renewing = nil
+            guard self.signIn == started else {
+                Logger.library.notice("AUTH renewal answer kept nothing: the sign-in changed while it ran")
+                return nil
+            }
+            switch outcome {
+            case .renewed(let tokens):
+                self.token = tokens.access
+                door.saveAccess(tokens.access)
+                if let next = tokens.renewal {
+                    self.renewal = next
+                    door.saveRenewal(next)
+                }
+                return self.authorization
+            case .refused:
+                self.refusedRenewal = renewal
+                return nil
+            case .failed:
+                return nil
+            }
+        }
+        renewing = task
+        return await task.value
     }
 
     // MARK: Login
 
-    /// Exchanges username/password for a token (POST /login, at the root, not
-    /// under /api). Prefers the long-lived legacy token; newer JWT servers only
-    /// return `accessToken` (which expires. The existing 401 handling then
-    /// leads back to setup).
+    /// Exchanges username/password for the tokens of the answer (POST /login,
+    /// at the root, not under /api), by the one rule of `SignInTokens.of`:
+    /// the long-lived legacy token while it comes, else the expiring
+    /// `accessToken` with its renewal token.
     ///
     /// The server sets a cookie with a renewal token unless the request asks
     /// for its tokens in the answer (`x-return-tokens: true`). The request
@@ -151,7 +211,7 @@ final class APIClient {
     /// (`HTTP.SignInFlow.retryingData`, `RequestRetryPolicy`): a server that
     /// restarts answers 502 or 503 for a moment, and the sign-in creates
     /// nothing on the server that a second try would double.
-    func login(username: String, password: String) async throws -> Secret {
+    func login(username: String, password: String) async throws -> SignInTokens {
         guard !accessUnknown else { throw APIError.accessUnknown }
         // The password goes to a public plain address only with the
         // person's consent, at this door too, not only in the form before it.
@@ -170,15 +230,10 @@ final class APIClient {
             throw APIError.http(http.statusCode, String(data: data, encoding: .utf8) ?? "")
         }
         let response = try await decode(LoginResponse.self, from: data)
-        guard let token = response.user.token ?? response.user.accessToken, !token.isEmpty else {
+        guard let tokens = SignInTokens.of(response.user) else {
             throw APIError.decoding("Login-Antwort enthält keinen Token")
         }
-        return token
-    }
-
-    /// The sign-in with the tokens of its answer.
-    func loginTokens(username: String, password: String) async throws -> SignInTokens {
-        SignInTokens(access: try await login(username: username, password: password), renewal: nil)
+        return tokens
     }
 
     /// The ways of signing in the server offers (`GET /status`, at the root,
@@ -671,6 +726,19 @@ final class APIClient {
         let (data, http) = try await HTTP.data(for: request, lane: .api, repeatable: repeatable)
         guard let http else { throw APIError.invalidResponse }
         if (200...299).contains(http.statusCode) { return data }
+        // A confirmed 401 of an access that expires is renewed once and the
+        // request asked again with the new access: the server stored
+        // nothing for a refused request, so a write is asked again too.
+        if http.statusCode == 401, request.value(forHTTPHeaderField: "Authorization") != nil,
+           let renewed = await renewedAuthorization(sentWith: request.value(forHTTPHeaderField: "Authorization")) {
+            var again = request
+            again.setValue(renewed, forHTTPHeaderField: "Authorization")
+            let (againData, againHTTP) = try await HTTP.data(for: again, lane: .api, repeatable: repeatable)
+            guard let againHTTP else { throw APIError.invalidResponse }
+            if (200...299).contains(againHTTP.statusCode) { return againData }
+            if againHTTP.statusCode == 401 { onUnauthorized?() }
+            throw APIError.http(againHTTP.statusCode, String(data: againData, encoding: .utf8) ?? "")
+        }
         // Only a CONFIRMED 401 (survived the probe retry) logs out.
         if http.statusCode == 401 { onUnauthorized?() }
         throw APIError.http(http.statusCode, String(data: data, encoding: .utf8) ?? "")

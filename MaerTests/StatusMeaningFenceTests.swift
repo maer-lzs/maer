@@ -28,6 +28,7 @@ struct StatusMeaningFenceTests {
         "SyncRules.swift": "a progress write refused for its content (an absence, or 403 apart from the access) is neither queued nor kept in the queue",
         "PodcastSubscriptions.swift": "a feed pull that survived the ladder is marked with the meaning, the number beside it",
         "GPodderClient.swift": "a refusal that survived the login retry gets its own sentence, every other answer keeps its number",
+        "TokenRenewal.swift": "a renewal refused by sign-in marks the renewal token as refused; every other answer renews nothing and refuses nothing",
         "RadioLogoService.swift": "only an absence is a clean no for the logo chain; a refusal books nothing for 14 days",
         "RadioLogoLookup.swift": "the root of the host is asked after a refusal or an absence of the page, never after a pause or a failing host",
         "RadioBrowserClient.swift": "a pause that survived the ladder stops the walk over the mirrors, every other answer tries the next",

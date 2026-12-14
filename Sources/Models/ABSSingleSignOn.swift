@@ -136,22 +136,19 @@ nonisolated enum ABSSSO {
         return components.url
     }
 
-    /// The token from the server's answer to the exchange.
-    static func token(_ response: HTTPURLResponse, body: Data) throws(Failure) -> Secret {
-        try token(status: response.statusCode, location: response.value(forHTTPHeaderField: "Location"), body: body)
+    /// The tokens from the server's answer to the exchange.
+    static func tokens(_ response: HTTPURLResponse, body: Data) throws(Failure) -> SignInTokens {
+        try tokens(status: response.statusCode, location: response.value(forHTTPHeaderField: "Location"), body: body)
     }
 
-    /// The token from the server's answer to the exchange. A success is the
-    /// answer of a password sign-in; the long-lived `token` is taken, as
-    /// there. An answer with only the expiring `accessToken` signs nobody
-    /// in. The server answers a flow it does not know with 400 `No session`;
-    /// a failure further on comes back as a redirect to its own sign-in page
-    /// with the reason in `error`.
+    /// The tokens from the server's answer to the exchange. A success is the
+    /// answer of a password sign-in, read by the same rule
+    /// (`SignInTokens.of`): the long-lived `token` while it comes, else the
+    /// expiring `accessToken` with its renewal token. An expiring access
+    /// without a renewal token signs nobody in. The server answers a flow it
+    /// does not know with 400 `No session`; a failure further on comes back
+    /// as a redirect to its own sign-in page with the reason in `error`.
     static func tokens(status: Int, location: String?, body: Data) throws(Failure) -> SignInTokens {
-        SignInTokens(access: try token(status: status, location: location, body: body), renewal: nil)
-    }
-
-    static func token(status: Int, location: String?, body: Data) throws(Failure) -> Secret {
         if (200...299).contains(status) {
             let answer: LoginResponse
             do {
@@ -159,9 +156,9 @@ nonisolated enum ABSSSO {
             } catch {
                 throw .exchangeUnanswered(status: status)
             }
-            if let token = answer.user.token, !token.isEmpty { return token }
-            if let access = answer.user.accessToken, !access.isEmpty { throw .needsRenewal }
-            throw .exchangeUnanswered(status: status)
+            guard let tokens = SignInTokens.of(answer.user) else { throw .exchangeUnanswered(status: status) }
+            if tokens.access != answer.user.token, tokens.renewal == nil { throw .needsRenewal }
+            return tokens
         }
         if status == 400, String(decoding: body, as: UTF8.self).contains("No session") {
             throw .flowUnknown

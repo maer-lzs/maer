@@ -132,6 +132,7 @@ struct SecretRevealFenceTests {
         "SubsonicClient.swift": (1, "the Subsonic secrets: the password into the token, or the key of every request"),
         "SubsonicSourceView.swift": (1, "the stored Subsonic API key into the field the person edits"),
         "SyncHistoryStore.swift": (1, "the id of the device in the sync history"),
+        "TokenRenewal.swift": (3, "the renewal token in the header of its renewal, and the renewal token and a renewed access into the keychain"),
     ]
 
     @Test("Ratchet: a secret comes out only where the stock names it", .needsTheSources)

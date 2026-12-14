@@ -256,6 +256,9 @@ nonisolated enum KeychainRead: Equatable, Sendable {
 nonisolated enum KeychainKey {
     static let serverURL = "serverURL"
     static let apiToken = "apiToken"
+    /// The renewal token of an expiring `apiToken`; read and written only
+    /// by its door (`TokenRenewal.Door`).
+    static let apiRefreshToken = "apiRefreshToken"
     static let podcastIndexSecret = "podcastIndexSecret"
     static let gpodderPassword = "gpodderPassword"
     static let subsonicPassword = "subsonicPassword"

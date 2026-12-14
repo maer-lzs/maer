@@ -109,6 +109,10 @@ final class AuthViewModel: ObservableObject {
         self.isLoggedIn = state.signedIn
         self.accessUnknown = state.unknown
         apiClient.accessUnknown = state.unknown
+        // The renewal token of an expiring access, beside its address only, as
+        // the token.
+        apiClient.renewalDoor = renewalDoor
+        apiClient.updateRenewal(storedAddress == nil ? nil : renewalDoor.read())
         if state.unknown {
             Logger.library.notice("ABS access unreadable at start: signed in kept, read again on return")
         }
@@ -154,6 +158,7 @@ final class AuthViewModel: ObservableObject {
         if let url = Self.normalizedURL(from: storedURLString) {
             apiClient.updateBaseURL(url)
             if let token = storedToken.secret { apiClient.updateToken(token) }
+            apiClient.updateRenewal(renewalDoor.read())
         }
         apiClient.accessUnknown = false
         accessUnknown = false
@@ -271,7 +276,7 @@ final class AuthViewModel: ObservableObject {
         defer { running = nil }
         let trial = Self.makeClient(baseURL: url, token: nil)
 
-        let token: Secret
+        let tokens: SignInTokens
         switch loginMode {
         case .password:
             let user = SourcePageWrite.typed(username)
@@ -280,7 +285,7 @@ final class AuthViewModel: ObservableObject {
                 return
             }
             do {
-                token = try await trial.login(username: user, password: password)
+                tokens = try await trial.login(username: user, password: password)
             } catch APIError.http(401, _) {
                 errorMessage = await AccessGuard.sentence(after: String(localized: "Login failed. Please check username and password."),
                                                           address: serverURLString)
@@ -295,9 +300,9 @@ final class AuthViewModel: ObservableObject {
                 errorMessage = String(localized: "Please enter an API token.")
                 return
             }
-            token = Secret(trimmedToken)
+            tokens = SignInTokens(access: Secret(trimmedToken), renewal: nil)
         }
-        await adopt(token, at: url, trial: trial)
+        await adopt(tokens, at: url, trial: trial)
     }
 
     /// Signs in through the server's single sign-on (`ABSSSOFlow`) in the
@@ -321,9 +326,9 @@ final class AuthViewModel: ObservableObject {
         defer { running = nil }
         let flow = HTTP.SignInFlow()
         defer { flow.close() }
-        let token: Secret
+        let tokens: SignInTokens
         do {
-            token = try await ABSSSOFlow(fetch: { try await flow.data(for: $0) },
+            tokens = try await ABSSSOFlow(fetch: { try await flow.data(for: $0) },
                                          window: window).run(server: url)
         } catch let failure as ABSSSO.Failure {
             Logger.library.notice("AUTH sso failed host=\(url.host ?? "-", privacy: .public) step=\(String(describing: failure), privacy: .public)")
@@ -338,7 +343,7 @@ final class AuthViewModel: ObservableObject {
             errorMessage = await AccessGuard.sentence(after: Self.friendlyMessage(for: error), address: serverURLString)
             return
         }
-        await adopt(token, at: url, trial: Self.makeClient(baseURL: url, token: nil))
+        await adopt(tokens, at: url, trial: Self.makeClient(baseURL: url, token: nil))
     }
 
     /// What a failed single sign-on tells the person.
@@ -366,7 +371,8 @@ final class AuthViewModel: ObservableObject {
     /// Hands a token a sign-in obtained to the shared client once the server
     /// answered with it. Every way of signing in ends here, so the rule of
     /// an account switch holds for each of them.
-    private func adopt(_ token: Secret, at url: URL, trial: APIClient) async {
+    private func adopt(_ tokens: SignInTokens, at url: URL, trial: APIClient) async {
+        let token = tokens.access
         trial.updateToken(token)
         do {
             _ = try await trial.fetchLibraries()
@@ -467,6 +473,12 @@ final class AuthViewModel: ObservableObject {
             // The shared client takes the server only now that it answered.
             apiClient.updateBaseURL(url)
             apiClient.updateToken(token)
+            // The renewal token comes with an expiring access and replaces
+            // the one of the sign-in before; a sign-in with the long-lived
+            // token holds none, so none of an earlier sign-in is left for
+            // the next start. The sign-in is the person's act.
+            if let renewal = tokens.renewal { renewalDoor.saveRenewal(renewal) } else { renewalDoor.deleteRenewal() }
+            apiClient.updateRenewal(tokens.renewal)
             // A WORKING address goes into the known-server register.
             // Only on success, never credentials, never logged.
             KnownServers.remember(url.absoluteString, service: .audiobookshelf)
@@ -575,6 +587,7 @@ final class AuthViewModel: ObservableObject {
         // Signing out forgets the consent to send to a plain public address.
         CleartextConsent.forget(serverAddress)
         deleteKey(KeychainKey.apiToken)
+        renewalDoor.deleteRenewal()
         // Empty the client too. `isAvailable` (tab visibility, search
         // fan-out) must flip with the logout, not only the root switch.
         apiClient.clearToken()
