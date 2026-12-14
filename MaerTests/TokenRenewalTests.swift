@@ -18,7 +18,8 @@ extension SignOutSuites {
 @MainActor
 @Suite(.serialized)
 struct TokenRenewalTests {
-    /// A door in memory, in place of the keychain.
+    /// A door in memory, in place of the keychain. Unchecked because one
+    /// lock guards what it holds.
     nonisolated final class MemoryDoor: @unchecked Sendable {
         private let lock = NSLock()
         private var heldRenewal: Secret?
