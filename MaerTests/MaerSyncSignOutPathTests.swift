@@ -76,6 +76,11 @@ struct MaerSyncSignOutPathTests {
         #expect(MaerSyncSignedOutMark.isSet(root), "no mark at the root")
     }
 
+    @Test("signing out at an address with a path forgets the feed key, also over a service access an earlier run left in the app's store")
+    func signingOutOverALeftoverAccess() async throws {
+        try await Leftover.maerSyncAccess { try signingOutForgetsTheFeedKey() }
+    }
+
     @Test("the start under that mark deletes a feed key that stayed, and reads it back")
     func theStartDeletesItAgain() throws {
         let stand = try storedWithPath()

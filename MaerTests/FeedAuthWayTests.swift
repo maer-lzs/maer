@@ -160,6 +160,11 @@ struct FeedAuthWayTests {
         MaerSyncSignIn.signOut()
     }
 
+    @Test("sign-in and sign-out rewrite the credentials, also over a service access an earlier run left in the app's store") @MainActor
+    func rewriteOverALeftoverAccess() async throws {
+        try await Leftover.maerSyncAccess { try signInAndSignOutRewriteTheCredentials() }
+    }
+
     /// The three occasions call the rewrite, named: a fence over the two
     /// files, so a sign-in, a sign-out or a switch that forgets the rewrite
     /// is red here and not only on a device with old twins.

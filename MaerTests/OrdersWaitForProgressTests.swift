@@ -163,6 +163,11 @@ struct OrdersWaitForProgressTests {
         #expect(coordinator.unstartable.isEmpty, "a change of the network asks the dead stream again")
     }
 
+    @Test("the dead stream is passed to the next order over Up Next an earlier run left in the app's store")
+    func aDeadStreamOverALeftoverQueue() async throws {
+        try await Leftover.queue { try await aDeadStreamStaysAndIsPassed() }
+    }
+
     /// A title that fails in its load fails before the coordinator hears
     /// its model: the model is attached after the load. The failure said
     /// then must still reach the order.

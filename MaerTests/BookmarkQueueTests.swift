@@ -71,6 +71,19 @@ struct BookmarkQueueTests {
         }
     }
 
+    /// Every key of the queue, put back after a witness of a leftover.
+    static let queueKeys = [AppStorageKeys.pendingBookmarkOps, AppStorageKeys.refusedBookmarkOps,
+                            CorruptStore.asideKey(AppStorageKeys.pendingBookmarkOps),
+                            AppStorageKeys.unreadableBookmarkOps, AppStorageKeys.rescuedBookmarkAside]
+
+    @Test("a bookmark refused for good stays home, also over a queue an earlier run left aside in the app's store")
+    func aRefusedBookmarkOverALeftoverAside() async throws {
+        let leftover = try JSONEncoder().encode([BookmarkQueue.Operation.create(
+            itemId: "leftover-\(UUID().uuidString)", time: 1, title: "leftover")])
+        await Leftover.defaults([CorruptStore.asideKey(AppStorageKeys.pendingBookmarkOps): leftover],
+                                keeping: Self.queueKeys) { await aBookmarkRefusedForGoodStaysHome() }
+    }
+
     /// Each refusal is heard once, so Notices
     /// says it once per bookmark; a refused bookmark is not sent again.
     @Test("each bookmark refused for good is heard once, a second run hears none")

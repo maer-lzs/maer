@@ -54,5 +54,10 @@ struct MarkPlayedAdvanceTests {
         #expect(coord.viewModel == nil)    // playback stopped
         #expect(coord.activeItem == nil)   // session ended; advanceAfterFinish ran
     }
+
+    @Test("marking the active item ends the session over a context an earlier run left in the app's store")
+    func activeEndsOverALeftoverContext() async {
+        await Leftover.context { activeEndsAndAdvances() }
+    }
 }
 #endif

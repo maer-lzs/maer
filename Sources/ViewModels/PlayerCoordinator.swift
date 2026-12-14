@@ -107,7 +107,7 @@ final class PlayerCoordinator: ObservableObject {
     /// is not remembered as the one before it.
     private var goingBack = false
     /// The orders, reached in one place.
-    private var orders: PlayQueue { PlayQueue.shared }
+    var orders: PlayQueue { PlayQueue.shared }
     /// The context, reached in one place; the car reads it here too.
     var context: PlaybackContext { PlaybackContext.shared }
     private var session: AppSession { AppSession.shared }
@@ -209,7 +209,9 @@ final class PlayerCoordinator: ObservableObject {
     private let musopenPrefetch = MusopenPrefetch()
 
     /// `notices`: a witness hands in a channel of its own (own log file).
-    init(provider: any AudioProvider, notices: PlaybackNotices? = nil) {
+    /// `orders` and `context`: the app's own when not given.
+    init(provider: any AudioProvider, notices: PlaybackNotices? = nil,
+         orders: PlayQueue? = nil, context: PlaybackContext? = nil) {
         self.provider = provider
         if let notices {
             self.notices = notices

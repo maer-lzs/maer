@@ -336,6 +336,17 @@ struct ProviderTokenChainTests {
         #expect(offers.isEmpty)
     }
 
+    @Test("the mirrored feed witness leaves no moment of a sign-in in the app's store")
+    func theMirroredWitnessLeavesNoStamp() {
+        let key = PodcastIdentity.feedKey("https://tube.example/sources/abc/feed.xml")
+        func stamp() -> Double? {
+            (UserDefaults.standard.dictionary(forKey: PodcastFeedAuth.stampsKey) as? [String: Double])?[key]
+        }
+        let before = stamp()
+        mirroredFeedIsNeverPremium()
+        #expect(stamp() == before, "the witness left a moment of a sign-in under \(PodcastFeedAuth.stampsKey)")
+    }
+
     @Test("mirrored feed NEVER carries premium, also with host credentials")
     func mirroredFeedIsNeverPremium() {
         let feedURL = "https://tube.example/sources/abc/feed.xml"

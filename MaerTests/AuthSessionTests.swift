@@ -34,6 +34,14 @@ struct AuthSessionTests {
         #expect(KeychainStore.load(forKey: key) == "SECRET-TOKEN")
     }
 
+    @Test("the 401 witness leaves the app's stored access as it found it")
+    func theDownpourWitnessLeavesTheAccess() async {
+        await Leftover.apiToken { planted in
+            await unauthorizedNeverDeletesTheToken()
+            #expect(KeychainStore.load(forKey: KeychainKey.apiToken) == Secret(planted), "the witness deleted the app's access")
+        }
+    }
+
     @Test("the probe separates 'server not there' from 'server says no'")
     func probeSeparatesUnreachableFromRejected() async {
         // Without a token the question is answered without asking the network.

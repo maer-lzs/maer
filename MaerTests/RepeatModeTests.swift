@@ -88,6 +88,11 @@ struct RepeatModeTests {
         #expect(coordinator.resolveAdvance(after: second) == nil, "off: the end")
     }
 
+    @Test("the repeat holds over Up Next an earlier run left in the app's store")
+    func repeatOverALeftoverQueue() async {
+        await Leftover.queue { coordinatorFollowsRepeat() }
+    }
+
     @Test("Fence: the player's music row carries the repeat button beside the sound, the system's command and the car follow it", .needsTheSources)
     func surfaces() throws {
         func code(_ path: String) throws -> String {

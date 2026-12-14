@@ -56,6 +56,11 @@ struct PodcastGeneralRuleTests {
         #expect(PodcastGeneralField.allCases.allSatisfy { $0.stored(showId) == nil }, "nothing was written")
     }
 
+    @Test("without a change the old defaults apply, also over a general value an earlier run left in the app's store")
+    func nothingChangesOverALeftoverGeneralValue() async throws {
+        try await Leftover.defaults([AppStorageKeys.podcastInboxModeAll: "off"]) { try nothingChangesWithoutAChoice() }
+    }
+
     @Test("New episodes and the direction travel, on/off and count of the automation stay on the device", .needsTheSources)
     func whatTravels() throws {
         #expect(UserChoiceCatalog.statics[AppStorageKeys.podcastInboxModeAll] == .travels)

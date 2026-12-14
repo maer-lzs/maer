@@ -76,6 +76,11 @@ struct MaerSyncSignOutReadBackTests {
         #expect(MaerSyncAccess.stored() == MaerSyncAccess(baseURL: base, token: "token-of-a"))
     }
 
+    @Test("a sign-in stores its token, also over a service access an earlier run left in the app's store")
+    func aSignInOverALeftoverAccess() async throws {
+        try await Leftover.maerSyncAccess { try aSignInStoresTheToken() }
+    }
+
     @Test("a token the seam leaves standing is read back as standing, in the result and in the log")
     func aTokenThatStaysIsReadBack() throws {
         let stand = try signedIn()
