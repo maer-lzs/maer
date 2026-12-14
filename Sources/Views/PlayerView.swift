@@ -248,9 +248,11 @@ struct PlayerView: View {
         // IMMEDIATELY (off drops cached web lyrics, no app restart).
         .task(id: "\(viewModel.currentMusicSong?.id ?? "-")-\(lyricsOnline)") {
             guard let song = viewModel.currentMusicSong else { songLyrics = nil; return }
-            songLyrics = await LyricsService.shared.lyrics(
+            let lyrics = await LyricsService.shared.lyrics(
                 songId: song.id, itemId: song.itemId, artist: song.artist, title: song.title,
                 duration: song.duration)
+            guard !Task.isCancelled else { return }
+            songLyrics = lyrics
         }
         .sheet(isPresented: $showLyrics) {
             Group {
@@ -281,7 +283,9 @@ struct PlayerView: View {
             guard let id = viewModel.item?.id, PlayerSourceTargets.isPodcast(id),
                   let url = PodcastSubscriptions.shared.episode(guid: id)?.episode.transcriptURL,
                   !url.isEmpty else { return }
-            transcript = await PodcastTranscriptService.shared.transcript(for: url)
+            let read = await PodcastTranscriptService.shared.transcript(for: url)
+            guard !Task.isCancelled else { return }
+            transcript = read
         }
         .sheet(isPresented: $showBookmarks) {
             BookmarksSheet(viewModel: viewModel)

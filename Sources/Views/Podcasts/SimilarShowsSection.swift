@@ -36,7 +36,9 @@ struct SimilarShowsSection: View {
             }
         }
         .task(id: show.feedURL) {
-            answer = await SimilarShowsLoader.answer(for: show, subscribed: subscribed)
+            let similar = await SimilarShowsLoader.answer(for: show, subscribed: subscribed)
+            guard !Task.isCancelled else { return }
+            answer = similar
         }
     }
 }

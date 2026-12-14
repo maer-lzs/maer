@@ -58,7 +58,9 @@ struct ListenHistoryScreen: View {
             guard readAt != revision.value else { return }
             readAt = revision.value
             let history = ListenHistory.shared
-            entries = await history.historyOffMain(family)
+            let read = await history.historyOffMain(family)
+            guard !Task.isCancelled else { return }
+            entries = read
             unread = history.rowsUnread
             loaded = true
         }

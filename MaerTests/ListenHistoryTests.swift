@@ -166,7 +166,7 @@ struct ListenHistoryRuleTests {
         // not at every appearance; one continuous list without steps or a
         // spinner.
         let screen = FetchAnswerTests.squeezed(try code("Sources/Views/ListenHistoryScreen.swift"))
-        #expect(screen.contains(".task(id: revision.value) { guard readAt != revision.value else { return } readAt = revision.value let history = ListenHistory.shared entries = await history.historyOffMain(family)"),
+        #expect(screen.contains(".task(id: revision.value) { guard readAt != revision.value else { return } readAt = revision.value let history = ListenHistory.shared let read = await history.historyOffMain(family) guard !Task.isCancelled else { return } entries = read"),
                 "the page does not read off the main thread, or reads again whenever it appears")
         #expect(!screen.contains(".history(family)"), "the page reads on the main thread again")
         #expect(!screen.contains("ProgressView") && !screen.contains("prefix("), "the page loads in steps again")

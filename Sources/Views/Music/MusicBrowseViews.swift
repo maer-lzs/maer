@@ -193,10 +193,14 @@ struct MusicArtistView: View {
             // The artist's own server answers, whichever the device uses.
             let music = AppSession.shared.musicProvider(for: artist.itemId)
             await loadAlbums()
-            info = await music.artistInfo(artistId: artist.id)
+            let read = await music.artistInfo(artistId: artist.id)
+            guard !Task.isCancelled else { return }
+            info = read
             Logger.music.notice(
                 "MUSICART surface=detail source=\(info?.imageURL == nil ? "none" : "server", privacy: .public) host=\(info?.imageURL?.host ?? "-", privacy: .public)")
-            topSongs = await music.topSongs(artistId: artist.id)
+            let songs = await music.topSongs(artistId: artist.id)
+            guard !Task.isCancelled else { return }
+            topSongs = songs
             // Similar artists limited to those present in the own library.
             // Foreign names without library content would dead-end.
             if let similar = info?.similarArtistNames, !similar.isEmpty {
@@ -204,6 +208,7 @@ struct MusicArtistView: View {
                     ((try? await music.allArtists()) ?? [])
                         .compactMap { a in a.name.map { ($0.lowercased(), a) } },
                     uniquingKeysWith: { a, _ in a })
+                guard !Task.isCancelled else { return }
                 similarInLibrary = similar.compactMap { libraryNames[$0.lowercased()] }
             }
         }

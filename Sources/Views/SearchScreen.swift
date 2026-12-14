@@ -146,7 +146,9 @@ struct SearchScreen: View {
             drillCameWithScope = false
             showCatalog = false
             if scope == .music || scope == .library {
-                deck.artistCount = await SearchDoor.artistCount()
+                let count = await SearchDoor.artistCount()
+                guard !Task.isCancelled else { return }
+                deck.artistCount = count
             }
         }
         .task(id: SearchDoor.deckToken(entries: libraryViewModel.entries)) {

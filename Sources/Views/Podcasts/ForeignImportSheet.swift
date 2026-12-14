@@ -503,9 +503,11 @@ struct ForeignImportSheet: View {
     }
 
     private func apply() {
+        // Nothing is locked while there is no library to apply: the lock is
+        // set only where the run that releases it begins.
+        guard let library else { return }
         isApplying = true
         Task {
-            guard let library else { return }
             let outcome = await PodcastSubscriptions.shared.importForeignLibrary(library) { progress = $0 }
             progress = nil
             result = outcome

@@ -346,13 +346,18 @@ struct MusicAlbumView: View {
                 mosaicCoverURLs = ids.compactMap { music.coverURL(coverArtId: $0) }
             }
             if isAlbum {
-                starred = await music.isStarred(itemId: item.id)
+                let isStarred = await music.isStarred(itemId: item.id)
+                guard !Task.isCancelled else { return }
+                starred = isStarred
                 // Notes + (via release MBID) a high-res cover. Both
                 // best-effort, on demand only.
                 let info = await music.albumInfo(itemId: item.id)
+                guard !Task.isCancelled else { return }
                 albumNotes = htmlPlainTextOrNil(info?.notes)
                 if let mbid = info?.musicBrainzId, !mbid.isEmpty {
-                    highResCover = await CoverArtArchive.shared.frontCover(mbid: mbid)
+                    let cover = await CoverArtArchive.shared.frontCover(mbid: mbid)
+                    guard !Task.isCancelled else { return }
+                    highResCover = cover
                 }
             }
         }

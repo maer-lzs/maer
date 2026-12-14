@@ -130,7 +130,9 @@ struct FreeCatalogBookTile: View {
                   item.id.hasPrefix(FreeCatalog.archivePrefix) else { return }
             let identifier = FreeCatalog.archiveIdentifier(of: item.id) ?? item.id
             // The tile stays a moment before the runtime is asked (`TileDwell`).
-            resolvedDuration = await TileDwell.standing { await ArchiveRuntimeService.shared.runtimeSeconds(identifier: identifier) }
+            let seconds = await TileDwell.standing { await ArchiveRuntimeService.shared.runtimeSeconds(identifier: identifier) }
+            guard !Task.isCancelled else { return }
+            resolvedDuration = seconds
         }
     }
 }

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Three small fixes.** The foreign podcast import no longer locks its
+buttons when it has nothing to apply. A short radio row keeps its seats for
+stations beyond the country's best known ones. A page that loads something,
+such as the groups of the library, the artist page or the lyrics, no longer
+shows an older answer when a newer one arrived first.
+
 **A damaged list in the settings is kept.** When a stored list, such as
 blocked feeds, consents or recent searches, holds something the app cannot
 read, the app now sets it aside before it writes the list again, instead of

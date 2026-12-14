@@ -136,7 +136,9 @@ struct JellyfinSourceView: View {
                 quickConnectOffered = false
                 return
             }
-            quickConnectOffered = await client.quickConnectOffered()
+            let offered = await client.quickConnectOffered()
+            guard !Task.isCancelled else { return }
+            quickConnectOffered = offered
         }
         // Prefill the LAST stored state; a transiently empty
         // field must never erase a stored value.

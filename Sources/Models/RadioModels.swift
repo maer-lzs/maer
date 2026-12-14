@@ -1025,20 +1025,16 @@ nonisolated enum RadioRotation {
                            limit: limit, socket: socket, minTrendVotes: minTrendVotes)
         }
         let coreSeats = min(core.count, max(0, limit - fillMinimum))
-        var out = Array(core.prefix(socketSize))
+        // The fixed head never takes more than the core's seats: a short row
+        // keeps the fill its minimum (before, the head always took three).
+        let head = min(socketSize, coreSeats)
+        var out = Array(core.prefix(head))
         // Remaining core seats: day-seeded weighted draw by published rank.
-        var candidates = Array(core.dropFirst(socketSize))
+        var candidates = Array(core.dropFirst(head))
         var generator = RediscoverSections.SplitMix64(seed: seed ^ 0x1_9a8b_4c)
         while out.count < coreSeats, !candidates.isEmpty {
             let poolMax = candidates.count + 1
-            let weights = candidates.indices.map { UInt64(poolMax - $0) }
-            let total = weights.reduce(0, +)
-            var pick = generator.next() % max(total, 1)
-            var chosen = 0
-            for (index, weight) in weights.enumerated() {
-                if pick < weight { chosen = index; break }
-                pick -= weight
-            }
+            let chosen = drawIndex(weights: candidates.indices.map { UInt64(poolMax - $0) }, generator: &generator)
             out.append(candidates.remove(at: chosen))
         }
         // Fill pot: the existing rotation over the pools, core rows excluded.
@@ -1059,6 +1055,18 @@ nonisolated enum RadioRotation {
             seed: seed, limit: limit - out.count,
             socket: socket, minTrendVotes: minTrendVotes)
         return out + fill
+    }
+
+    /// The one weighted draw of both pots: one number from the generator, the
+    /// index whose weight it falls into. A greater weight is drawn more often.
+    static func drawIndex(weights: [UInt64], generator: inout RediscoverSections.SplitMix64) -> Int {
+        let total = weights.reduce(0, +)
+        var pick = generator.next() % max(total, 1)
+        for (index, weight) in weights.enumerated() {
+            if pick < weight { return index }
+            pick -= weight
+        }
+        return 0
     }
 
     static func compose(votes: [RadioStation], clicktrend: [RadioStation],
@@ -1100,14 +1108,8 @@ nonisolated enum RadioRotation {
         var generator = RediscoverSections.SplitMix64(seed: seed)
         let poolMax = (candidates.map { rank[$0] ?? 0 }.max() ?? 0) + 1
         while out.count < limit, !candidates.isEmpty {
-            let weights = candidates.map { UInt64(poolMax - (rank[$0] ?? 0)) }
-            let total = weights.reduce(0, +)
-            var pick = generator.next() % max(total, 1)
-            var chosen = 0
-            for (index, weight) in weights.enumerated() {
-                if pick < weight { chosen = index; break }
-                pick -= weight
-            }
+            let chosen = drawIndex(weights: candidates.map { UInt64(poolMax - (rank[$0] ?? 0)) },
+                                   generator: &generator)
             let key = candidates.remove(at: chosen)
             if let station = byKey[key] { out.append(station) }
         }
