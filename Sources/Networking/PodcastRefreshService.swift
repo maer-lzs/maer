@@ -153,6 +153,8 @@ enum PodcastRefreshService {
             lastSeen[key] = ["newest": max(seen?.newest ?? 0, newest),
                              "guids": show.episodes.map(\.guid)] as [String: Any]
         }
+        CorruptStore.setAsideUnlessTable(of: Any.self, defaultsKey: lastSeenKey,
+                                         defaults: AppStorageKeys.store, label: "PODCAST last seen")
         AppStorageKeys.set(lastSeen, for: lastSeenKey)
 
         guard let message = NewEpisodeDigest.message(for: perShow) else { return }

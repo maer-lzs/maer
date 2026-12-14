@@ -89,6 +89,7 @@ nonisolated enum DeadCatalogItems {
             guard store.removeValue(forKey: identifier) != nil else { return }
             Logger.library.notice("CATALOG item alive again: \(identifier, privacy: .public)")
         }
+        CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: storeKey, defaults: defaults, label: "CATALOG dead items")
         defaults.set(store, forKey: storeKey)
     }
 

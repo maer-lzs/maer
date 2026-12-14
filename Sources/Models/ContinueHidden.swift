@@ -55,6 +55,7 @@ enum ContinueHiddenStore {
 
     static func hide(id: String, lastUpdate: Double, defaults: UserDefaults = .standard) {
         let next = ContinueHidden.hiding(id: id, lastUpdate: lastUpdate, in: markers(defaults: defaults))
+        CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: key, defaults: defaults, label: "CONTINUE hidden")
         defaults.set(next, forKey: key)
         UserChoiceCloudSync.shared.noteHidden(id: id, marker: next[id])
         NotificationCenter.default.post(name: .continueHiddenChanged, object: nil)
@@ -63,6 +64,7 @@ enum ContinueHiddenStore {
     static func show(id: String, defaults: UserDefaults = .standard) {
         var next = markers(defaults: defaults)
         next.removeValue(forKey: id)
+        CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: key, defaults: defaults, label: "CONTINUE hidden")
         defaults.set(next, forKey: key)
         UserChoiceCloudSync.shared.noteHidden(id: id, marker: nil)
         NotificationCenter.default.post(name: .continueHiddenChanged, object: nil)

@@ -360,6 +360,7 @@ nonisolated enum PodcastFeedAuth {
                               defaults: UserDefaults) {
         var stamps = (defaults.dictionary(forKey: stampsKey) as? [String: Double]) ?? [:]
         if let atMs { stamps[feedKey] = atMs } else { stamps[feedKey] = nil }
+        CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: stampsKey, defaults: defaults, label: "FEEDAUTH stamps")
         defaults.set(stamps, forKey: stampsKey)
     }
 

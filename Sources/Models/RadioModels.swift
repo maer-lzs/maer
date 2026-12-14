@@ -551,6 +551,7 @@ nonisolated enum RadioStore {
         var stamps = storedRecentTimes(defaults: defaults)
         stamps[station.id] = Date().timeIntervalSince1970
         let live = Set(recents(defaults: defaults).map(\.id))
+        CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: recentTimesKey, defaults: defaults, label: "RADIO recent times")
         defaults.set(stamps.filter { live.contains($0.key) }, forKey: recentTimesKey)
     }
 
@@ -568,6 +569,7 @@ nonisolated enum RadioStore {
                                defaults: UserDefaults = .standard) {
         save(Array(list.prefix(recentsCap)), recentsKey, defaults: defaults)
         let live = Set(list.prefix(recentsCap).map(\.id))
+        CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: recentTimesKey, defaults: defaults, label: "RADIO recent times")
         defaults.set(times.filter { live.contains($0.key) }, forKey: recentTimesKey)
     }
 
@@ -575,7 +577,9 @@ nonisolated enum RadioStore {
         var list = recents(defaults: defaults)
         list.removeAll { $0.id == id }
         save(list, recentsKey, defaults: defaults)
-        defaults.set(storedRecentTimes(defaults: defaults).filter { $0.key != id }, forKey: recentTimesKey)
+        let times = storedRecentTimes(defaults: defaults).filter { $0.key != id }
+        CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: recentTimesKey, defaults: defaults, label: "RADIO recent times")
+        defaults.set(times, forKey: recentTimesKey)
     }
 
     /// "Remove from Listen Again": the removal is a statement that travels
@@ -759,6 +763,7 @@ nonisolated enum RadioStore {
         var dict = variantSelections(defaults: defaults)
         let key = RadioMapping.variantKey(for: station)
         if streamURL == station.streamURL { dict[key] = nil } else { dict[key] = streamURL }
+        CorruptStore.setAsideUnlessTable(of: String.self, defaultsKey: variantSelectionKey, defaults: defaults, label: "RADIO variant choice")
         defaults.set(dict, forKey: variantSelectionKey)
         UserChoiceCloudSync.shared.noteVariant(key: key, streamURL: dict[key])
     }
@@ -769,6 +774,7 @@ nonisolated enum RadioStore {
                                           defaults: UserDefaults = .standard) {
         var dict = variantSelections(defaults: defaults)
         dict[key] = streamURL
+        CorruptStore.setAsideUnlessTable(of: String.self, defaultsKey: variantSelectionKey, defaults: defaults, label: "RADIO variant choice")
         defaults.set(dict, forKey: variantSelectionKey)
     }
 

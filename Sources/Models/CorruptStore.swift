@@ -132,6 +132,11 @@ nonisolated enum CorruptStore {
     /// a value under `key` is set aside before the write.
     static func setAsideUnlessTable<V>(of value: V.Type, defaultsKey key: String, defaults: UserDefaults,
                                        label: String, log: Logger = Logger.library) {
+        guard let stored = defaults.object(forKey: key), !(stored is [String: V]) else { return }
+        let aside = asideKey(key)
+        let replaces = defaults.object(forKey: aside) != nil
+        defaults.set(stored, forKey: aside)
+        log.error("\(label, privacy: .public) unreadable, set aside under \(aside, privacy: .public)\(replaces ? " (replaces the earlier aside copy)" : "", privacy: .public), the new state is written")
     }
 
     /// Move the unreadable file aside, replacing an older backup: the LAST

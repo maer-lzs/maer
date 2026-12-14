@@ -202,6 +202,8 @@ final class PodcastSubscriptions: ObservableObject {
                                       isPremium: { Self.isPremiumFeed($0, defaults: defaults) })
             searched = defaults.dictionary(forKey: AppStorageKeys.podcastFreeTwinSearched) as? [String: [String]] ?? [:]
             searched[show.id] = index.map { [hits[$0].feedURL, hits[$0].title] } ?? []
+            CorruptStore.setAsideUnlessTable(of: [String].self, defaultsKey: AppStorageKeys.podcastFreeTwinSearched,
+                                             defaults: defaults, label: "PODCAST free twin searched")
             defaults.set(searched, forKey: AppStorageKeys.podcastFreeTwinSearched)
             freeTwinRevision += 1
             Logger.rss.notice("PODCAST free twin show=\(show.id, privacy: .private(mask: .hash)) searched hits=\(hits.count) found=\(index != nil)")
@@ -230,6 +232,8 @@ final class PodcastSubscriptions: ObservableObject {
         let carried = carryOver(from: paid, to: free)
         var paidTwins = defaults.dictionary(forKey: AppStorageKeys.podcastPaidTwin) as? [String: String] ?? [:]
         paidTwins[free.id] = paid.feedURL
+        CorruptStore.setAsideUnlessTable(of: String.self, defaultsKey: AppStorageKeys.podcastPaidTwin,
+                                         defaults: defaults, label: "PODCAST paid twin")
         defaults.set(paidTwins, forKey: AppStorageKeys.podcastPaidTwin)
         unsubscribe(id: paid.id, notesCloud: notesCloud)
         reloadProgress()
@@ -2756,6 +2760,8 @@ final class PodcastSubscriptions: ObservableObject {
         guard searched[showId] != nil || declined.contains(showId) else { return }
         searched[showId] = nil
         declined.removeAll { $0 == showId }
+        CorruptStore.setAsideUnlessTable(of: [String].self, defaultsKey: AppStorageKeys.podcastFreeTwinSearched,
+                                         defaults: defaults, label: "PODCAST free twin searched")
         defaults.set(searched, forKey: AppStorageKeys.podcastFreeTwinSearched)
         defaults.set(declined, forKey: AppStorageKeys.podcastFreeTwinDeclined)
         freeTwinRevision += 1

@@ -940,7 +940,27 @@ Verschieben). Seit 07.12.2026 dieselbe Regel fuer eine Ablage, die eine
 schlichte Liste von Texten haelt (`setAsideUnlessTexts`; `stringArray`
 liest alles andere als keine): Rufer `ForeignMarks`, deren naechste Marke
 vorher die ganze Menge ueber einen unlesbaren Wert schrieb (Zeuge
-`ModelsKeepTests.unreadableMarksAreKept`).
+`ModelsKeepTests.unreadableMarksAreKept`). Seit 14.12.2026 dieselbe Regel
+fuer eine Ablage, die eine Tabelle haelt (`setAsideUnlessTable(of:defaultsKey:defaults:label:)`;
+`dictionary(forKey:)` mit `?? [:]` liest alles andere als keine, auch eine
+Tabelle der falschen Werte): Rufer vor jedem Schrieb die Stempel der
+Feed-Anmeldungen (`PodcastFeedAuth`), die Ziele der Downloads
+(`FileDownloader`), das zuletzt Gesehene der Sendungen (`PodcastRefreshService`),
+die Fehlschlaege der Senderlogos (`RadioLogoService`), die freien und bezahlten
+Zwillinge (`PodcastSubscriptions`), das Gefaltete und die Entfernungen der
+Wahl (`CloudKitChoiceCarrier`, `UserChoiceCloudSync`), die verborgenen Titel
+von Pinchflat, die toten Katalogtitel (`DeadCatalogItems`), die offenen
+Gehoert-Marken von Audiobookshelf (`ABSPodcastProvider`), die Stempel der
+Musikserver (`MusicServerStamps`), die Zeiten und Varianten der Sender
+(`RadioStore`) und die verborgenen Weiterhoeren-Marken (`ContinueHidden`);
+vorher schrieb der naechste Schrieb einen unlesbaren Wert still ueber.
+Zeugen `CorruptStoreTests.aTableThatDoesNotReadIsSetAside`,
+`PodcastFeedAuthApplyTests.anUnreadableStampStoreIsSetAside`; Zaun
+`DefaultsTableFenceTests` (jeder Schluessel, den eine Datei so liest und
+zurueckschreibt, fragt die Regel; Ausnahmen mit Grund: die iCloud-Ablage
+in `StandCarrier` und `ChoiceCarrier`, und `FeedRefusal` und
+`FeedAdoptionPending`, die einen Schrieb ueber einen unlesbaren Wert noch
+verweigern statt ihn beiseite zu legen).
 
 **Der Beiseite-Schluessel (W-Sammel 4004, 11.10.2026):** `CorruptStore.asideKey(key)`
 ist `corrupt.<key>` und die EINE Stelle, die ihn baut (`load` und

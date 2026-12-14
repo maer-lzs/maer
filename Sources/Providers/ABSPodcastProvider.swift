@@ -502,7 +502,11 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// catalog refresh (tab entry / reconnect path).
     private var pendingPlayedWrites: [String: Bool] {
         get { (AppStorageKeys.dictionary(AppStorageKeys.absPendingPlayedWrites) as? [String: Bool]) ?? [:] }
-        set { AppStorageKeys.set(newValue, for: AppStorageKeys.absPendingPlayedWrites) }
+        set {
+            CorruptStore.setAsideUnlessTable(of: Bool.self, defaultsKey: AppStorageKeys.absPendingPlayedWrites,
+                                             defaults: AppStorageKeys.store, label: "ABS pending played writes")
+            AppStorageKeys.set(newValue, for: AppStorageKeys.absPendingPlayedWrites)
+        }
     }
 
     /// Retry queued played-writes; successful ones leave the queue.

@@ -90,6 +90,7 @@ nonisolated enum MusicServerStampBook {
     }
 
     private static func save(_ stamps: MusicServerStamps, in defaults: UserDefaults) {
+        CorruptStore.setAsideUnlessTable(of: [String: String].self, defaultsKey: storageKey, defaults: defaults, label: "MUSIC server stamps")
         defaults.set(stamps.stamps, forKey: storageKey)
     }
 

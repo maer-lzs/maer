@@ -200,6 +200,7 @@ actor RadioLogoService {
     nonisolated static func registerDisplayFailure(stationID: String,
                                                    defaults: UserDefaults = .standard) -> Bool {
         var fails = defaults.dictionary(forKey: displayFailsKey) as? [String: Int] ?? [:]
+        CorruptStore.setAsideUnlessTable(of: Int.self, defaultsKey: displayFailsKey, defaults: defaults, label: "RADIO logo strikes")
         let count = (fails[stationID] ?? 0) + 1
         if count >= displayFailsBeforeDiscard {
             fails.removeValue(forKey: stationID)
@@ -217,6 +218,7 @@ actor RadioLogoService {
                                                 defaults: UserDefaults = .standard) {
         var fails = defaults.dictionary(forKey: displayFailsKey) as? [String: Int] ?? [:]
         guard fails.removeValue(forKey: stationID) != nil else { return }
+        CorruptStore.setAsideUnlessTable(of: Int.self, defaultsKey: displayFailsKey, defaults: defaults, label: "RADIO logo strikes")
         defaults.set(fails, forKey: displayFailsKey)
     }
 

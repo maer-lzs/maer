@@ -167,7 +167,11 @@ enum PinchflatSync {
 
     private static var hiddenTitles: [String: String] {
         get { AppStorageKeys.dictionary(hiddenTitlesKey) as? [String: String] ?? [:] }
-        set { AppStorageKeys.set(newValue, for: hiddenTitlesKey) }
+        set {
+            CorruptStore.setAsideUnlessTable(of: String.self, defaultsKey: hiddenTitlesKey,
+                                             defaults: AppStorageKeys.store, label: "PINCHFLAT hidden titles")
+            AppStorageKeys.set(newValue, for: hiddenTitlesKey)
+        }
     }
 
     /// Hidden channels with their remembered display titles (management list).

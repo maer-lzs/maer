@@ -1386,6 +1386,7 @@ final class UserChoiceCloudSync {
     }
 
     private func saveRemovalRecords(_ records: [String: Double]) {
+        CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: Self.removalRecordKey, defaults: defaults, label: "CHOICE removal records")
         defaults.set(records, forKey: Self.removalRecordKey)
     }
 

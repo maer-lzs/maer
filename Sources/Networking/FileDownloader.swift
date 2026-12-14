@@ -271,6 +271,8 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
             }
             var map = AppStorageKeys.dictionary(destinationsKey) as? [String: String] ?? [:]
             map[String(task.taskIdentifier)] = destination.path
+            CorruptStore.setAsideUnlessTable(of: String.self, defaultsKey: destinationsKey,
+                                             defaults: AppStorageKeys.store, label: "DOWNLOAD destinations")
             AppStorageKeys.set(map, for: destinationsKey)
             lock.unlock()
             #if DEBUG
@@ -342,6 +344,8 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
         defer { lock.unlock() }
         var map = AppStorageKeys.dictionary(destinationsKey) as? [String: String] ?? [:]
         guard let path = map.removeValue(forKey: String(id)) else { return nil }
+        CorruptStore.setAsideUnlessTable(of: String.self, defaultsKey: destinationsKey,
+                                         defaults: AppStorageKeys.store, label: "DOWNLOAD destinations")
         AppStorageKeys.set(map, for: destinationsKey)
         return URL(fileURLWithPath: path)
     }

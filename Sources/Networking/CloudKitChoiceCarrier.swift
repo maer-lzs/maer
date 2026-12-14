@@ -466,6 +466,7 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
         carrierRows.set(Self.mirrorKey, Self.rows(of: mirror))
         carrierRows.set(Self.queueKey, Self.rows(of: queue))
         defaults.set(Array(removals).sorted(), forKey: Self.removalsKey)
+        CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: Self.foldedKey, defaults: defaults, label: "CHOICE folded")
         defaults.set(folded, forKey: Self.foldedKey)
         round.saveToken()
     }
