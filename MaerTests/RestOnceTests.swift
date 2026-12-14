@@ -59,9 +59,11 @@ struct RestOnceTests {
 
     @Test("the age of a logo: minutes below an hour, hours below a day, then days")
     func theAgeInWords() {
+        // Minutes and hours in the one form of a duration, which only its
+        // rule writes.
         #expect(RadioLogoReport.ageText(seconds: 300) == "gerade eben"
-                && RadioLogoReport.ageText(seconds: 1_200) == "vor 20 min"
-                && RadioLogoReport.ageText(seconds: 7_200) == "vor 2 h"
+                && RadioLogoReport.ageText(seconds: 1_200) == "vor " + DurationText.length(minutes: 20)
+                && RadioLogoReport.ageText(seconds: 7_200) == "vor " + DurationText.length(minutes: 120)
                 && RadioLogoReport.ageText(seconds: 172_800) == "vor 2 Tagen")
     }
 

@@ -68,14 +68,12 @@ nonisolated enum RadioLogoReport {
     }
 
     /// The age of a row's logo in words: just now below ten minutes, then
-    /// minutes below an hour, hours below a day, then days. Pure. Before,
-    /// ten to fifty nine minutes read as zero hours.
+    /// its length below a day in the one form of a duration (`DurationText`),
+    /// then days. Pure. Before, ten to fifty nine minutes read as zero hours.
     static func ageText(seconds: Double) -> String {
-        func whole(_ value: Double) -> String { WholeNumber.of(value).map(String.init) ?? "?" }
         if seconds < 600 { return "gerade eben" }
-        if seconds < 3_600 { return "vor \(whole(seconds / 60)) min" }
-        if seconds < 86_400 { return "vor \(whole(seconds / 3_600)) h" }
-        return "vor \(whole(seconds / 86_400)) Tagen"
+        if seconds < 86_400 { return "vor " + DurationText.length(seconds: seconds) }
+        return "vor \(WholeNumber.of(seconds / 86_400).map(String.init) ?? "?") Tagen"
     }
 
     /// The summary line first, because it is the one that decides which of the
