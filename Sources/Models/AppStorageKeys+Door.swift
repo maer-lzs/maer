@@ -51,6 +51,11 @@ nonisolated extension AppStorageKeys {
         UserDefaults.standard.stringArray(forKey: key)
     }
 
+    /// A list of texts from the given defaults.
+    static func stringArray(_ key: String, defaults: UserDefaults) -> [String]? {
+        defaults.stringArray(forKey: key)
+    }
+
     static func array(_ key: String) -> [Any]? {
         UserDefaults.standard.array(forKey: key)
     }

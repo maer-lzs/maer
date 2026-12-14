@@ -29,6 +29,11 @@ enum UITestSeed {
     /// radio logo chain is its own actor).
     nonisolated static var isHarness: Bool { ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-uitest") } }
 
+    /// Whether a start comes up on the tab it last showed.
+    nonisolated static func restoresLastTab(arguments: [String]) -> Bool {
+        !(arguments.contains("-uitest") && !arguments.contains("-uitest-keeptab"))
+    }
+
     /// Seeded recommendations. The harness must never reach the
     /// directory. Otherwise the row's HEIGHT depends on network latency and
     /// a journey's precondition becomes a coin toss. Seeded rather than
