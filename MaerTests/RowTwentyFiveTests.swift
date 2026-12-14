@@ -45,7 +45,10 @@ struct JourneyMapFenceTests {
             for body in text.components(separatedBy: "func test").dropFirst() {
                 guard let map = body.range(of: "\"source-map-") else { continue }
                 let before = body[..<map.lowerBound]
-                if before.contains("\"open-settings\"") || body.contains("-uitest-setup") { continue }
+                // The gear by its name, or the one helper of the server
+                // journeys that taps it (`ServerJourneys.openSettings`).
+                if before.contains("\"open-settings\"") || before.contains("openSettings(app)")
+                    || body.contains("-uitest-setup") { continue }
                 offenders.append("\(SourceTree.relativePath(of: file)): test\(body.prefix(while: { $0 != "(" }))")
             }
         }

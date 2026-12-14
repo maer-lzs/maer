@@ -151,7 +151,13 @@ journeys keep the deterministic Home start unless they pass `-uitest-keeptab`
 keeps it, through the pure rule `UITestSeed.restoresLastTab(arguments:)` the
 tab bar asks; before, a bare start (`SubsonicChoiceJourney`) opened on the
 tab the journey before it left and failed after the full order, green alone.
-Witness `HarnessStartTabTests`.
+Witness `HarnessStartTabTests`. Start is still not empty after the seeded
+journeys (their content stays in the simulator's store), and the map of
+sources stands on Start only while nothing is set up: every journey that
+looks for the map opens the settings first, where it always stands
+(`SettingsView`), or starts the setup with `-uitest-setup`. Fence
+`JourneyMapFenceTests` over the five bare starts; the three server journeys
+run only with their servers.
 
 **Convention — tab selection vs availability (01.08, Y37 hardening):** the
 tab SELECTION is user intent and only a user act moves it — the tab's master

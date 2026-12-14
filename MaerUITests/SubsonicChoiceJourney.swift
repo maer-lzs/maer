@@ -21,6 +21,11 @@ nonisolated final class SubsonicChoiceJourney: XCTestCase {
         app.launchArguments += ["-uitest-harness", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "launch")
+        // The map through the settings, where it stands whatever Start
+        // holds: the seeded journeys before this one leave their content.
+        let gear = app.buttons["open-settings"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 30), "settings gear")
+        gear.tap()
         let area = app.buttons["source-map-music"].firstMatch
         XCTAssertTrue(area.waitForExistence(timeout: 30), "map")
         area.tap()

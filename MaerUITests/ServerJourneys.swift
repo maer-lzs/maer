@@ -36,8 +36,10 @@ nonisolated final class ServerJourneys: XCTestCase {
         let server = try instance("abs")
         let app = launchFresh()
 
-        // A fresh app opens on the map of areas; the form lies behind the
-        // audiobook area, on some sizes behind its source row.
+        // The map of areas through the settings, where it stands whatever
+        // Start holds; the form lies behind the audiobook area, on some
+        // sizes behind its source row.
+        openSettings(app)
         let area = app.buttons["source-map-audiobooks"].firstMatch
         XCTAssertTrue(area.waitForExistence(timeout: 30), "a fresh app must show the map of sources")
         area.tap()
@@ -82,6 +84,7 @@ nonisolated final class ServerJourneys: XCTestCase {
         let server = try instance("abs")
         let app = launchFresh()
 
+        openSettings(app)
         let area = app.buttons["source-map-audiobooks"].firstMatch
         XCTAssertTrue(area.waitForExistence(timeout: 30), "a fresh app must show the map of sources")
         area.tap()
@@ -125,6 +128,7 @@ nonisolated final class ServerJourneys: XCTestCase {
         let server = try instance("gonic")
         let app = launchFresh()
 
+        openSettings(app)
         let area = app.buttons["source-map-music"].firstMatch
         XCTAssertTrue(area.waitForExistence(timeout: 30), "a fresh app must show the map of sources")
         area.tap()
@@ -224,6 +228,14 @@ nonisolated final class ServerJourneys: XCTestCase {
                 return
             }
         }
+    }
+
+    /// Opens the settings, where the map of sources stands whatever Start
+    /// holds: a journey before this one may have left content on Start.
+    private func openSettings(_ app: XCUIApplication) {
+        let gear = app.buttons["open-settings"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 30), "the start page must carry the settings gear")
+        gear.tap()
     }
 
     private func launchFresh() -> XCUIApplication {
