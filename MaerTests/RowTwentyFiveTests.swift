@@ -30,6 +30,29 @@ struct HarnessStartTabTests {
     }
 }
 
+/// No journey depends on what the journeys before it left on Start: the map
+/// of sources stands on Start only while nothing is set up, and the seeded
+/// journeys leave their content behind. A journey reaches the map through
+/// the settings, where it always stands, or starts with `-uitest-setup`.
+struct JourneyMapFenceTests {
+    @Test("Fence: every journey that looks for the map of sources opens the settings first or starts the setup", .needsTheSources)
+    func theMapIsReachedThroughTheSettings() throws {
+        let journeys = SourceTree.files(under: SourceTree.root.appendingPathComponent("MaerUITests"))
+            .filter { $0.pathExtension == "swift" }
+        var offenders: [String] = []
+        for file in journeys {
+            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
+            for body in text.components(separatedBy: "func test").dropFirst() {
+                guard let map = body.range(of: "\"source-map-") else { continue }
+                let before = body[..<map.lowerBound]
+                if before.contains("\"open-settings\"") || body.contains("-uitest-setup") { continue }
+                offenders.append("\(SourceTree.relativePath(of: file)): test\(body.prefix(while: { $0 != "(" }))")
+            }
+        }
+        #expect(offenders.isEmpty, "a journey looks for the map on Start, where it stands only while nothing is set up: \(offenders)")
+    }
+}
+
 /// A list of texts in the settings that holds something else is set aside
 /// at its read, so the write after it cannot replace it in silence
 /// (the rule of `CorruptStore.setAsideUnlessTexts`, at the one door).
