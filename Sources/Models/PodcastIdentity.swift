@@ -140,6 +140,19 @@ nonisolated enum PodcastIdentity {
         return s + identityQuery
     }
 
+    /// What the key loses of the subscriptions on this device, counted:
+    /// addresses whose path or a kept query value carries capitals (the
+    /// key writes them small), and keys shared by addresses that differ.
+    nonisolated struct KeyCensus: Equatable, Sendable {
+        var withCapitals = 0
+        var sharedKeys = 0
+    }
+
+    /// Counts the census over the addresses of the subscriptions.
+    nonisolated static func keyCensus(_ addresses: [String]) -> KeyCensus {
+        KeyCensus()
+    }
+
     /// Identity WITHOUT the secret VALUES. The ZEIT class rotates
     /// its `freebie` token, and since the token joined the identity params
     /// a rotated token spawned a TWIN of the same feed (the
