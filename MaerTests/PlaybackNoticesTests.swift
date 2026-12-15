@@ -276,7 +276,7 @@ struct PlaybackNoticesTests {
         let media = LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: nil)
         let (notices, folder) = channel(expiry: 60)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let coordinator = PlayerCoordinator(provider: MockProvider(), notices: notices)
+        let coordinator = CoordinatorRig.make(provider: MockProvider(), notices: notices)
         coordinator._seedActivePlayerForUITest(item: LibraryItem(id: id, media: media, addedAt: nil),
                                                detail: LibraryItemDetail(id: id, media: media, userMediaProgress: nil),
                                                chapters: [], currentChapterIndex: 0, isFallback: false)
@@ -321,7 +321,7 @@ struct PlaybackNoticesTests {
         let media = LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: nil)
         let (notices, folder) = channel(expiry: 60)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let coordinator = PlayerCoordinator(provider: MockProvider(), notices: notices)
+        let coordinator = CoordinatorRig.make(provider: MockProvider(), notices: notices)
         func seed(_ id: String, _ notice: PlaybackNotice?) {
             coordinator._seedActivePlayerForUITest(item: LibraryItem(id: id, media: media, addedAt: nil),
                                                    detail: LibraryItemDetail(id: id, media: media, userMediaProgress: nil),
@@ -340,7 +340,7 @@ struct PlaybackNoticesTests {
         let media = LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: nil)
         let (notices, folder) = channel(expiry: 60)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let coordinator = PlayerCoordinator(provider: MockProvider(), notices: notices)
+        let coordinator = CoordinatorRig.make(provider: MockProvider(), notices: notices)
         coordinator._seedActivePlayerForUITest(item: LibraryItem(id: id, media: media, addedAt: nil),
                                                detail: LibraryItemDetail(id: id, media: media, userMediaProgress: nil),
                                                chapters: [], currentChapterIndex: 0, isFallback: false,
@@ -366,7 +366,7 @@ struct PlaybackNoticesTests {
     func aFailedOpenIsThePill() {
         let (notices, folder) = channel(expiry: 60)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let coordinator = PlayerCoordinator(provider: MockProvider(), notices: notices)
+        let coordinator = CoordinatorRig.make(provider: MockProvider(), notices: notices)
         coordinator.sayOpenFailure("Offline. Nicht geladen.", cause: .network, title: "Buch")
         #expect(notices.shown == .openFailed("Offline. Nicht geladen.", .network))
         #expect(notices.shown?.icon == "wifi.exclamationmark")
@@ -422,7 +422,7 @@ struct PlaybackNoticesTests {
     func theRealOpenSaysOfflineWithTheNetwork() async {
         let (notices, folder) = channel(expiry: 60)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let coordinator = PlayerCoordinator(provider: MockProvider(), notices: notices)
+        let coordinator = CoordinatorRig.make(provider: MockProvider(), notices: notices)
         let item = LibraryItem(id: "notice-open-\(UUID().uuidString)", media: Self.media, addedAt: nil)
         await Reachability.$assumed.withValue(false) {
             await coordinator.open(item: item, origin: .restore)

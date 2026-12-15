@@ -106,10 +106,11 @@ final class PlayerCoordinator: ObservableObject {
     /// Set while the way back opens its song, so that song's leaving title
     /// is not remembered as the one before it.
     private var goingBack = false
-    /// The orders, reached in one place.
-    var orders: PlayQueue { PlayQueue.shared }
+    /// The orders, reached in one place: the app's Up Next, or a witness's
+    /// own (`init`), so a witness never reads what an earlier run left.
+    let orders: PlayQueue
     /// The context, reached in one place; the car reads it here too.
-    var context: PlaybackContext { PlaybackContext.shared }
+    let context: PlaybackContext
     private var session: AppSession { AppSession.shared }
     /// The source an open asks for a title: the session's router. A witness
     /// that plays a file of its own puts its source here.
@@ -213,6 +214,8 @@ final class PlayerCoordinator: ObservableObject {
     init(provider: any AudioProvider, notices: PlaybackNotices? = nil,
          orders: PlayQueue? = nil, context: PlaybackContext? = nil) {
         self.provider = provider
+        self.orders = orders ?? PlayQueue.shared
+        self.context = context ?? PlaybackContext.shared
         if let notices {
             self.notices = notices
         } else {

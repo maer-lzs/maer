@@ -25,25 +25,20 @@ struct MaerSyncSignOutReadBackTests {
     /// The host's own access, put back afterwards, with the mark of this
     /// case's address lifted.
     final class Stand {
-        let url = AppStorageKeys.maerSyncURLValue
-        let owner = AppStorageKeys.maerSyncOwnerValue
-        let token = AppStorageKeys.maerSyncTokenRead.secret?.reveal() ?? ""
+        /// The host's whole access, item included, as it stood.
+        let host = MaerSyncAccessStand()
         func restore(_ base: URL) {
             if let account = FeedKeyStore.account(for: base) { KeychainStore.delete(forKey: account) }
             MaerSyncSignedOutMark.lift(base)
-            AppStorageKeys.maerSyncURLValue = url
-            AppStorageKeys.maerSyncOwnerValue = owner
-            AppStorageKeys.setMaerSyncToken(token)
-            // The one item of the access a sign-in here wrote goes too.
-            AppStorageKeys.setMaerSyncAccess(nil)
-            MaerSyncCarriers.session.reloadAccess()
+            host.putBack()
         }
     }
 
-    /// Signed in at `base`, with a token and a feed key in the keychain.
+    /// Signed in at `base`, with a token and a feed key in the keychain,
+    /// from no access: the host's goes for the case and comes back after.
     private func signedIn() throws -> Stand {
         let stand = Stand()
-        try #require(MaerSyncAccess.stored() == nil, "the test host carries a service access")
+        stand.host.clear()
         MaerSyncSignIn.store(MaerSyncAccess(baseURL: base, token: "token-of-a"), owner: owner)
         FeedKeyStore.keep(Data(repeating: 7, count: 32), for: base)
         return stand

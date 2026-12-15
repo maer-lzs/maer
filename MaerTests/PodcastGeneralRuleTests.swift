@@ -43,10 +43,17 @@ struct PodcastGeneralRuleTests {
 
     @Test("A user without a change notices nothing: without a general value the old defaults apply")
     func nothingChangesWithoutAChoice() throws {
-        try #require(UserDefaults.standard.object(forKey: AppStorageKeys.podcastInboxModeAll) == nil)
-        for key in ["podcastAutoDownloadModeAll", "podcastAutoDownloadOnAll",
-                    "podcastAutoDownloadDirectionAll", "podcastAutoDownloadKeepAll", UpNextAuto.generalKey] {
-            try #require(UserDefaults.standard.object(forKey: key) == nil, "\(key) is set, the case measures nothing")
+        // The case sets the absence it measures: the general values an
+        // earlier run or the host left go for the case and come back after.
+        let keys = [AppStorageKeys.podcastInboxModeAll, "podcastAutoDownloadModeAll", "podcastAutoDownloadOnAll",
+                    "podcastAutoDownloadDirectionAll", "podcastAutoDownloadKeepAll", UpNextAuto.generalKey]
+        let standard = UserDefaults.standard
+        let kept = keys.map { standard.object(forKey: $0) }
+        for key in keys { standard.removeObject(forKey: key) }
+        defer {
+            for (key, value) in zip(keys, kept) {
+                if let value { standard.set(value, forKey: key) } else { standard.removeObject(forKey: key) }
+            }
         }
         let showId = "rss:unchosen-\(UUID().uuidString)"
         #expect(AppStorageKeys.podcastInboxModeValue(showId) == "all")

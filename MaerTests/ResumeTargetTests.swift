@@ -53,7 +53,7 @@ struct ResumeTargetTests {
                     == ["item", "no last played", "last played not found"])
         // The door keeps its answer, so the view and the command say the
         // case they met.
-        let coordinator = PlayerCoordinator(provider: MockProvider())
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
         let library = LibraryViewModel(provider: MockProvider())
         let target = await coordinator.resume(namedItemId: nil, by: .view, library: library, lastPlayedId: nil)
         #expect(target == .nothing(missing: .noLastPlayed))
@@ -100,7 +100,7 @@ struct ResumeTargetTests {
         for (lastPlayed, want) in [(unknown, ResumeTarget.nothing(missing: .lastPlayedNotFound)), (known, .lastPlayed(known))] {
             var targets: [ResumeTarget] = []
             for caller in [PlayerCoordinator.ResumeCaller.view, .command] {
-                let coordinator = PlayerCoordinator(provider: MockProvider())
+                let coordinator = CoordinatorRig.make(provider: MockProvider())
                 // The open after the decision asks a server this host has
                 // not; it fails without touching the queue or the context.
                 await Reachability.$assumed.withValue(true) {
@@ -125,7 +125,7 @@ struct ResumeTargetTests {
             var asked: [String] = []
             var targets: [ResumeTarget] = []
             for caller in [PlayerCoordinator.ResumeCaller.view, .command] {
-                let coordinator = PlayerCoordinator(provider: MockProvider())
+                let coordinator = CoordinatorRig.make(provider: MockProvider())
                 await Reachability.$assumed.withValue(true) {
                     targets.append(await coordinator.resume(namedItemId: nil, by: caller, library: library, lastPlayedId: id,
                                                             resolve: { lastId, _, allowsShowNewest in
@@ -147,7 +147,7 @@ struct ResumeTargetTests {
         let newest = LibraryItem(id: "rss:feed:\(suffix)#newest", media: nil, addedAt: nil)
         var targets: [ResumeTarget] = []
         for caller in [PlayerCoordinator.ResumeCaller.view, .command] {
-            let coordinator = PlayerCoordinator(provider: MockProvider())
+            let coordinator = CoordinatorRig.make(provider: MockProvider())
             await Reachability.$assumed.withValue(true) {
                 targets.append(await coordinator.resume(namedItemId: nil, by: caller, library: library, lastPlayedId: gone,
                                                         resolve: { _, _, allowsShowNewest in
@@ -171,7 +171,7 @@ struct ResumeTargetTests {
             var asked: [String] = []
             var targets: [ResumeTarget] = []
             for caller in [PlayerCoordinator.ResumeCaller.view, .command] {
-                let coordinator = PlayerCoordinator(provider: MockProvider())
+                let coordinator = CoordinatorRig.make(provider: MockProvider())
                 await Reachability.$assumed.withValue(true) {
                     targets.append(await coordinator.resume(namedItemId: id, by: caller, library: library,
                                                             lastPlayedId: "resume-last-\(suffix)",
@@ -194,7 +194,7 @@ struct ResumeTargetTests {
         ResumeRequest.pendingItemId = nil
         let library = LibraryViewModel(provider: MockProvider())
         library.entries = [LibraryEntry(item: LibraryItem(id: "known", media: nil, addedAt: nil), progress: nil)]
-        let coordinator = PlayerCoordinator(provider: MockProvider())
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
         let target = await coordinator.resume(namedItemId: nil, by: .command, library: library,
                                               lastPlayedId: "resume-none-\(UUID().uuidString)")
         #expect(target == .nothing(missing: .lastPlayedNotFound))
@@ -353,7 +353,7 @@ struct ResumeTargetTests {
     /// meanwhile wins over it (`WaitWindow`), and the door opens nothing.
     @Test("the door to resuming opens nothing if another title was opened during the resolving")
     func theDoorYieldsToATitleOpenedMeanwhile() async {
-        let coordinator = PlayerCoordinator(provider: MockProvider())
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
         let library = LibraryViewModel(provider: MockProvider())
         let other = LibraryItem(id: "opened-meanwhile-\(UUID().uuidString)", media: nil, addedAt: nil)
         let named = LibraryItem(id: "named-\(UUID().uuidString)", media: nil, addedAt: nil)

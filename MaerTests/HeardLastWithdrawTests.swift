@@ -35,7 +35,7 @@ struct HeardLastWithdrawTests {
     @Test("a title heard to its end, then an open that fails: the title is heard last again and the bar names it")
     func aFailedOpenKeepsHeardLast() async {
         await with(pointer: nil, heard: "mso:ended") {
-            let coord = PlayerCoordinator(provider: MockProvider())
+            let coord = CoordinatorRig.make(provider: MockProvider())
             // MockProvider throws on the detail fetch: the real failure path.
             await coord.open(item: item("abspod:never-opens"), autoplay: false)
             #expect(AppStorageKeys.heardLastItemIdValue == "mso:ended")
@@ -48,7 +48,7 @@ struct HeardLastWithdrawTests {
     @Test("an overtaking gesture that fails gives back the title heard before the first")
     func anOvertakingGestureKeepsHeardLast() async {
         await with(pointer: nil, heard: "mso:ended") {
-            let coord = PlayerCoordinator(provider: MockProvider())
+            let coord = CoordinatorRig.make(provider: MockProvider())
             coord.beginOwnSession(item("abspod:B-tapped"), origin: .gesture)
             coord.beginOwnSession(item("abspod:C-overtakes"), origin: .gesture)
             coord.withdrawOwnSession()
@@ -60,7 +60,7 @@ struct HeardLastWithdrawTests {
     @Test("a start that stands forgets the title heard last; nothing is left to take back")
     func aStartThatStandsChoosesAnew() async {
         await with(pointer: nil, heard: "mso:ended") {
-            let coord = PlayerCoordinator(provider: MockProvider())
+            let coord = CoordinatorRig.make(provider: MockProvider())
             coord.beginOwnSession(item("abspod:B-opens"), origin: .gesture)
             coord.confirmOwnSession()
             coord.withdrawOwnSession()

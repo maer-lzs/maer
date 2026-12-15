@@ -182,7 +182,7 @@ struct RemoteCommandRuleTests {
         // Next after Back: the id is remembered BEFORE opening (afterwards
         // the running title is already the fetched-back one) and then handed to the one
         // door of the orders.
-        #expect(coordinator.contains("privatevarorders:PlayQueue{PlayQueue.shared}"))
+        #expect(coordinator.contains("letorders:PlayQueue") && coordinator.contains("self.orders=orders??PlayQueue.shared"))
         let remember = try #require(coordinator.range(of: "letleft=self.activeItem?.id"))
         let open = try #require(coordinator.range(of: "awaitself.open(item:previous,restart:true,preservesContext:true)"))
         let hand = try #require(coordinator.range(of: "self.orders.returnForNext(leaving:left)"))

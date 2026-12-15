@@ -63,7 +63,7 @@ struct StandbyLiveRefreshTests {
             ListeningStore.clearBackup(id, in: defaults)
             defaults.removeObject(forKey: AppStorageKeys.lastPlayedItemId)
         }
-        let coord = PlayerCoordinator(provider: MockProvider())
+        let coord = CoordinatorRig.make(provider: MockProvider())
         coord._seedActivePlayerForUITest(item: item(id), detail: detail(id),
                                          chapters: [], currentChapterIndex: 0, isFallback: false)
         defaults.set(id, forKey: AppStorageKeys.lastPlayedItemId)
@@ -124,7 +124,7 @@ struct StandbyLiveRefreshTests {
             defaults.removeObject(forKey: AppStorageKeys.lastPlayedItemId)
             choices._seedStampsForWitness(stampsBefore)
         }
-        let coord = PlayerCoordinator(provider: MockProvider())
+        let coord = CoordinatorRig.make(provider: MockProvider())
         coord._seedActivePlayerForUITest(item: item(own), detail: detail(own),
                                          chapters: [], currentChapterIndex: 0, isFallback: false)
         coord.beginOwnSession(item(own), origin: .gesture)
@@ -154,7 +154,7 @@ struct StandbyLiveRefreshTests {
         }
         defaults.set(foreign, forKey: AppStorageKeys.lastPlayedItemId)
         let stampsSeen = choices.localStamps()
-        let coord = PlayerCoordinator(provider: MockProvider())
+        let coord = CoordinatorRig.make(provider: MockProvider())
         for origin in [PlayerCoordinator.OpenOrigin.mirror, .restore] {
             coord.beginOwnSession(item("rss:standby-test:own-\(UUID().uuidString)"), origin: origin)
             #expect(coord.ownOpenedAtMs == nil, "\(origin) must not stamp an own open")
@@ -175,7 +175,7 @@ struct StandbyLiveRefreshTests {
             ListeningStore.clearBackup(id, in: defaults)
             defaults.removeObject(forKey: AppStorageKeys.lastPlayedItemId)
         }
-        let coord = PlayerCoordinator(provider: MockProvider())
+        let coord = CoordinatorRig.make(provider: MockProvider())
         coord._seedActivePlayerForUITest(item: item(id), detail: detail(id),
                                          chapters: [], currentChapterIndex: 0, isFallback: false)
         coord.viewModel?.isPlaying = true
@@ -196,7 +196,7 @@ struct StandbyLiveRefreshTests {
             ListeningStore.clearBackup(id, in: defaults)
             defaults.removeObject(forKey: AppStorageKeys.lastPlayedItemId)
         }
-        let coord = PlayerCoordinator(provider: MockProvider())
+        let coord = CoordinatorRig.make(provider: MockProvider())
         coord._seedActivePlayerForUITest(item: item(id), detail: detail(id),
                                          chapters: [], currentChapterIndex: 0, isFallback: false)
         coord.viewModel?.eventSinceLoad = true   // touched — but paused
@@ -216,7 +216,7 @@ struct StandbyLiveRefreshTests {
         let id = "rss:standby-test:\(UUID().uuidString)"
         let defaults = UserDefaults.standard
         defer { defaults.removeObject(forKey: AppStorageKeys.lastPlayedItemId) }
-        let coord = PlayerCoordinator(provider: MockProvider())
+        let coord = CoordinatorRig.make(provider: MockProvider())
         coord._seedActivePlayerForUITest(item: item(id), detail: detail(id),
                                          chapters: [], currentChapterIndex: 0, isFallback: false)
         defaults.removeObject(forKey: AppStorageKeys.lastPlayedItemId)   // adopted tombstone
@@ -235,7 +235,7 @@ struct StandbyLiveRefreshTests {
             ListeningStore.clearBackup(id, in: defaults)
             defaults.removeObject(forKey: AppStorageKeys.lastPlayedItemId)
         }
-        let coord = PlayerCoordinator(provider: MockProvider())
+        let coord = CoordinatorRig.make(provider: MockProvider())
         defaults.set(id, forKey: AppStorageKeys.lastPlayedItemId)
         ListeningStore.store(id, entry: [100.0, 1000.0, 100.0], in: defaults)
 
@@ -255,7 +255,7 @@ struct StandbyLiveRefreshTests {
         AppStorageKeys.lastPlayedItemIdValue = before
         defer { AppStorageKeys.lastPlayedItemIdValue = restore }
 
-        let coord = PlayerCoordinator(provider: MockProvider())
+        let coord = CoordinatorRig.make(provider: MockProvider())
         // MockProvider throws on the detail fetch, so the failure path is the
         // real path of this run and not a replica.
         await coord.open(item: item("abspod:never-opens"), autoplay: false)
@@ -275,7 +275,7 @@ struct StandbyLiveRefreshTests {
         AppStorageKeys.lastPlayedItemIdValue = played
         defer { AppStorageKeys.lastPlayedItemIdValue = restore }
 
-        let coord = PlayerCoordinator(provider: MockProvider())
+        let coord = CoordinatorRig.make(provider: MockProvider())
         coord.beginOwnSession(item("abspod:B-tapped"), origin: .gesture)
         coord.beginOwnSession(item("abspod:C-overtakes"), origin: .gesture)
         coord.withdrawOwnSession()
@@ -309,7 +309,7 @@ struct StandbyLiveRefreshTests {
         AppStorageKeys.lastPlayedItemIdValue = played
         defer { AppStorageKeys.lastPlayedItemIdValue = restore }
 
-        let coord = PlayerCoordinator(provider: MockProvider())
+        let coord = CoordinatorRig.make(provider: MockProvider())
         coord.beginOwnSession(item("abspod:B-opens"), origin: .gesture)
         coord.confirmOwnSession()
         coord.withdrawOwnSession()

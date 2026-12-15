@@ -175,7 +175,7 @@ struct QueueTrackEndTests {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("notices-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let notices = PlaybackNotices(ablage: Ablage(directory: folder))
-        let coordinator = PlayerCoordinator(provider: MockProvider(), notices: notices)
+        let coordinator = CoordinatorRig.make(provider: MockProvider(), notices: notices)
         coordinator._seedActivePlayerForUITest(item: LibraryItem(id: id, media: media, addedAt: nil),
                                                detail: LibraryItemDetail(id: id, media: media, userMediaProgress: nil),
                                                chapters: [], currentChapterIndex: 0, isFallback: false)

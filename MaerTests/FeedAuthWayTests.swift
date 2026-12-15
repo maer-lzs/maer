@@ -106,7 +106,11 @@ struct FeedAuthWayTests {
         // The host's own service access, if any, is put back afterwards.
         let heldURL = AppStorageKeys.maerSyncURLValue, heldOwner = AppStorageKeys.maerSyncOwnerValue
         let heldToken = AppStorageKeys.maerSyncTokenRead.secret?.reveal() ?? ""
-        try #require(MaerSyncAccess.stored() == nil, "der Test-Wirt traegt einen Dienst-Zugang; der Fall braucht keinen als Ausgang")
+        // The case measures from no service access: the host's goes for the
+        // case and comes back whole after it.
+        let hostAccess = MaerSyncAccessStand()
+        hostAccess.clear()
+        defer { hostAccess.putBack() }
         let suiteName = "feed-auth-way-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         let run = UUID().uuidString.prefix(8)

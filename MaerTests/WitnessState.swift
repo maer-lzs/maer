@@ -84,7 +84,7 @@ enum Leftover {
         defer {
             if case .value(let value) = before {
                 KeychainStore.save(value.reveal(), forKey: KeychainKey.apiToken)
-            } else {
+            } else if before == .missing {
                 KeychainStore.delete(forKey: KeychainKey.apiToken)
             }
         }
@@ -96,19 +96,29 @@ enum Leftover {
 /// the one item of the access, read raw and put back exactly.
 @MainActor
 struct MaerSyncAccessStand {
-    let url = AppStorageKeys.maerSyncURLValue
-    let owner = AppStorageKeys.maerSyncOwnerValue
+    let url = UserDefaults.standard.object(forKey: AppStorageKeys.maerSyncURL)
+    let owner = UserDefaults.standard.object(forKey: AppStorageKeys.maerSyncOwner)
     let token = KeychainStore.read(forKey: KeychainKey.maerSyncToken)
     let item = KeychainStore.read(forKey: KeychainKey.maerSyncAccess)
 
-    /// Every part of the access back to what it was.
+    /// No access at all, for a case that measures from none.
+    func clear() {
+        UserDefaults.standard.removeObject(forKey: AppStorageKeys.maerSyncURL)
+        UserDefaults.standard.removeObject(forKey: AppStorageKeys.maerSyncOwner)
+        KeychainStore.delete(forKey: KeychainKey.maerSyncToken)
+        KeychainStore.delete(forKey: KeychainKey.maerSyncAccess)
+        MaerSyncCarriers.session.reloadAccess()
+    }
+
+    /// Every part of the access back to what it was, an absent part absent.
     func putBack() {
-        AppStorageKeys.maerSyncURLValue = url
-        AppStorageKeys.maerSyncOwnerValue = owner
+        for (key, value) in [(AppStorageKeys.maerSyncURL, url), (AppStorageKeys.maerSyncOwner, owner)] {
+            if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        }
         for (key, read) in [(KeychainKey.maerSyncToken, token), (KeychainKey.maerSyncAccess, item)] {
             if case .value(let value) = read {
                 KeychainStore.save(value.reveal(), forKey: key)
-            } else {
+            } else if read == .missing {
                 KeychainStore.delete(forKey: key)
             }
         }

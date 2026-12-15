@@ -104,7 +104,7 @@ struct ListenAgainPlaylistsTests {
         // A catalogue id plays from itself, without a server.
         _ = store.add(itemId: "jam:1", to: list.id)
         let current = try #require(store.playlist(id: list.id))
-        let coordinator = PlayerCoordinator(provider: MockProvider())
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
         let since = Date().timeIntervalSince1970 * 1000
         let started = await RoutinePlayback.start(current, in: store, on: coordinator)
         try #require(started, "the list did not start: the case measures nothing")

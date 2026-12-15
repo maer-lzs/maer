@@ -19,13 +19,27 @@ extension BookmarkQueueSuites {
 /// optimistic view (cache + pending) and order preservation.
 /// Pure logic without network. Flush() is deliberately not tested here.
 @MainActor
-struct BookmarkQueueTests {
+final class BookmarkQueueTests {
     private let itemId = "bookmark-test-item"
+    /// What the app's queue held when the case began; every key of it comes
+    /// back after the case, an absent one as absent.
+    private let kept: [String: Any?]
 
-    /// The queue uses UserDefaults. Clean up properly before every test.
+    init() {
+        kept = Dictionary(uniqueKeysWithValues: Self.queueKeys.map { ($0, UserDefaults.standard.object(forKey: $0)) })
+    }
+
+    isolated deinit {
+        for (key, value) in kept {
+            if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+    }
+
+    /// The queue uses UserDefaults. Every key of it is cleared before every
+    /// test, the queue lying aside and its raw remnants among them: what an
+    /// earlier run left there would be read as queued.
     private func reset() {
-        UserDefaults.standard.removeObject(forKey: AppStorageKeys.pendingBookmarkOps)
-        UserDefaults.standard.removeObject(forKey: AppStorageKeys.refusedBookmarkOps)
+        for key in Self.queueKeys { UserDefaults.standard.removeObject(forKey: key) }
         BookmarkQueue.shared.cache([], forItemId: itemId)
         // No server signed in, whatever another suite running beside this
         // one signed in: the operations here name none.

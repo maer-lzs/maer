@@ -91,7 +91,7 @@ struct GPodderConflictResolutionTests {
             let snapshot = GPodderSync.ConflictSnapshot(localNorms: [], serverNorms: Set(raw.keys), localRaw: [:], serverRaw: raw)
             let actions = GPodderConflictResolution.resolve(local: [], server: Set(raw.keys), choices: [:])
             #expect(actions.subscribeLocally == Set(raw.keys), "the precondition: every feed is taken from the server")
-            let error = await GPodderSync.shared.applyConflictResolution(actions, snapshot: snapshot) { _, _ in }
+            let error = await GPodderSync.shared.applyConflictResolution(actions, snapshot: snapshot, rest: .runs) { _, _ in }
             #expect(error == nil)
             let synced = Set(UserDefaults.standard.stringArray(forKey: AppStorageKeys.gpodderLastSyncedFeeds) ?? [])
             #expect(synced.isDisjoint(with: raw.keys), "a feed that did not land here counts as synced: \(synced)")

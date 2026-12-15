@@ -25,7 +25,7 @@ struct OpenThenSeekTests {
 
     @Test("a rejected opening without a session does not seek and leaves the session empty")
     func aRefusedOpenJumpsNowhere() async {
-        let coordinator = PlayerCoordinator(provider: MockProvider())
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
         let title = LibraryItem(id: "open-seek-\(UUID().uuidString)", media: nil, addedAt: nil)
         // Offline and not downloaded: the open is refused before anything is
         // taken down.

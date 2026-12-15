@@ -100,21 +100,16 @@ struct UserEdgeErrorTests {
     func aFailedFetchLeavesTheLists() async {
         let id = "jf:album:w4010-\(UUID().uuidString)"
         let other = "jf:album:w4010-other-\(UUID().uuidString)"
-        let context = PlaybackContext.shared
-        let before = (ids: context.ids, title: context.sourceTitle)
-        defer {
-            context.replace(ids: before.ids, source: before.title)
-            PlayQueue.shared.remove(id)
-        }
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
+        let context = coordinator.context
         context.replace(ids: [other, id], source: "witness")
-        PlayQueue.shared.playLast(id)
-        let coordinator = PlayerCoordinator(provider: MockProvider())
+        coordinator.orders.playLast(id)
         let media = LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: nil)
         await Reachability.$assumed.withValue(true) {
             await coordinator.open(item: LibraryItem(id: id, media: media, addedAt: nil))
         }
         #expect(coordinator.viewModel == nil && coordinator.loadError != nil, "the precondition: the open failed at the fetch")
-        #expect(PlayQueue.shared.contains(id), "a failed open took the title out of Up Next")
+        #expect(coordinator.orders.contains(id), "a failed open took the title out of Up Next")
         #expect(context.ids == [other, id], "a failed open changed the context: \(context.ids)")
     }
 

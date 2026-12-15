@@ -22,7 +22,7 @@ struct ShuffleEmptyPoolTests {
             (.empty, false, String(localized: "No tracks")),
         ]
         for (pool, online, sentence) in cases {
-            let coordinator = PlayerCoordinator(provider: MockProvider())
+            let coordinator = CoordinatorRig.make(provider: MockProvider())
             await ShufflePlayButton.start(pool: { pool }, isOnline: online, coordinator: coordinator)
             #expect(coordinator.loadError == sentence, "\(pool) online=\(online) said \(coordinator.loadError ?? "nothing")")
         }

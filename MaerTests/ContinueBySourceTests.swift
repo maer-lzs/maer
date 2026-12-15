@@ -407,7 +407,7 @@ struct ContinueBySourceTests {
                                        passAtMs: Date().timeIntervalSince1970 * 1000)
         #expect(ContinueRows.load()?.rows.isEmpty == false, "the precondition: rows of the server")
         let signedOutAt = Date().timeIntervalSince1970 * 1000
-        await AuthViewModel.forgetFormerServer(player: PlayerCoordinator(provider: MockProvider()))
+        await AuthViewModel.forgetFormerServer(player: CoordinatorRig.make(provider: MockProvider()))
         let after = try #require(ContinueRows.load())
         #expect(after.rows.isEmpty, "the rows of the signed-out server stand: \(after.rows.map(\.itemId))")
         #expect((after.passAtMs ?? 0) >= signedOutAt, "the moment of the sign-out keeps an older snapshot out")
@@ -437,7 +437,7 @@ struct ContinueBySourceTests {
             _ = rows?.save()
         }
         for (id, gone) in [("li_old-server", true), ("radio:rb:station", false)] {
-            let player = PlayerCoordinator(provider: MockProvider())
+            let player = CoordinatorRig.make(provider: MockProvider())
             player._seedActivePlayerForUITest(item: LibraryItem(id: id, media: nil, addedAt: nil),
                                               detail: LibraryItemDetail(id: id, media: LibraryItemMedia(metadata: nil, duration: 60, chapters: nil, tracks: nil),
                                                                         userMediaProgress: nil),
@@ -486,7 +486,7 @@ struct ContinueBySourceTests {
              { SubsonicProvider.forgetAccessOnSwitch(to: $0, player: $1) }),
         ]
         func playing(_ id: String) -> PlayerCoordinator {
-            let player = PlayerCoordinator(provider: MockProvider())
+            let player = CoordinatorRig.make(provider: MockProvider())
             player._seedActivePlayerForUITest(item: LibraryItem(id: id, media: nil, addedAt: nil),
                                               detail: LibraryItemDetail(id: id, media: LibraryItemMedia(metadata: nil, duration: 60, chapters: nil, tracks: nil),
                                                                         userMediaProgress: nil),

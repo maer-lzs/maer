@@ -67,13 +67,9 @@ struct RepeatModeTests {
     @Test("the coordinator names and plays what repeat says: the same song, then the list from its start")
     func coordinatorFollowsRepeat() {
         let keptMode = AppStorageKeys.musicRepeatModeValue
-        let context = PlaybackContext.shared
-        let keptIds = context.ids, keptWhole = context.whole, keptSource = context.sourceTitle
-        defer {
-            AppStorageKeys.musicRepeatModeValue = keptMode
-            context.replace(ids: keptIds, source: keptSource, whole: keptWhole)
-        }
-        let coordinator = PlayerCoordinator(provider: RSSProvider.shared)
+        defer { AppStorageKeys.musicRepeatModeValue = keptMode }
+        let coordinator = CoordinatorRig.make(provider: RSSProvider.shared)
+        let context = coordinator.context
         coordinator.known = { Self.song($0) }
         let run = "repeat-\(UUID().uuidString.prefix(6))"
         let first = "sub:song:\(run)-1", second = "sub:song:\(run)-2"

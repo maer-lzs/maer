@@ -336,7 +336,22 @@ struct ProviderTokenChainTests {
         #expect(offers.isEmpty)
     }
 
-    @Test("the mirrored feed witness leaves no moment of a sign-in in the app's store")
+    /// Whether a feed sign-in lands in the keychain of this test host. A
+    /// moment is booked only beside a sign-in that landed; where none lands,
+    /// the witness below would measure nothing and stands aside.
+    nonisolated static func aFeedSignInLands() -> Bool {
+        let key = "probe-lands-\(UUID().uuidString)"
+        let suite = "probe-lands-\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return false }
+        defer {
+            PodcastFeedAuth.remove(feedKey: key)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        return PodcastFeedAuth.set(feedKey: key, user: "probe", password: "pw", defaults: defaults)
+    }
+
+    @Test("the mirrored feed witness leaves no moment of a sign-in in the app's store",
+          .enabled(if: aFeedSignInLands(), "a feed sign-in does not land in this test host's keychain, no moment would be booked"))
     func theMirroredWitnessLeavesNoStamp() {
         let key = PodcastIdentity.feedKey("https://tube.example/sources/abc/feed.xml")
         func stamp() -> Double? {
@@ -352,10 +367,11 @@ struct ProviderTokenChainTests {
         let feedURL = "https://tube.example/sources/abc/feed.xml"
         let key = PodcastIdentity.feedKey(feedURL)
         // Host credentials from the server setup. Exactly the class the
-        // premium heuristic used to trip over.
-        PodcastFeedAuth.set(feedKey: key, user: "probe", password: "pw")
-        defer { PodcastFeedAuth.remove(feedKey: key) }
+        // premium heuristic used to trip over. The moment of the sign-in goes
+        // into the witness's own store, never the app's.
         let defaults = UserDefaults(suiteName: "t2-zaun-\(UUID().uuidString)")!
+        PodcastFeedAuth.set(feedKey: key, user: "probe", password: "pw", defaults: defaults)
+        defer { PodcastFeedAuth.remove(feedKey: key) }
         // Without membership the credentials DO mark premium (heuristic works)…
         #expect(PodcastSubscriptions.isPremiumFeed(feedURL, defaults: defaults))
         // …with origin-membership the ONE truth answers false. So the tile

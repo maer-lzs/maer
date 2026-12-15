@@ -232,9 +232,16 @@ struct GPodderMergeTests {
         #expect(localSingle.apply == ["feedX"])
     }
 
-    /// The subscriptions the wipe guard is tried on.
+    /// The subscriptions the wipe guard is tried on: a store of its own in a
+    /// folder of its own, never the app's rows.
     @MainActor
-    static func wipeSubject() -> PodcastSubscriptions { PodcastSubscriptions.shared }
+    static func wipeSubject() -> PodcastSubscriptions {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wipe-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) // bearable, because a folder that is not made fails the witness at its first write
+        return PodcastSubscriptions(fileURL: folder.appendingPathComponent("podcast_subscriptions.json"),
+                                    database: MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path),
+                                    defaults: UserDefaults(suiteName: "wipe-\(UUID().uuidString)")!, isTheApp: false)
+    }
 
     @Test("the wipe guard is tried on subscriptions of its own, never on the app's") @MainActor
     func theWipeGuardLeavesTheAppsRows() {

@@ -82,7 +82,7 @@ struct CatalogAlbumSongsTests {
 
         let fresh = Self.freshAlbum()
         let title = LibraryItem(id: fresh, media: nil, addedAt: nil)
-        let menu = CollectionMenuItems.catalog(title, playerCoordinator: PlayerCoordinator(provider: MockProvider())) {
+        let menu = CollectionMenuItems.catalog(title, playerCoordinator: CoordinatorRig.make(provider: MockProvider())) {
             await ArchiveMusicLoader.albumSongs(albumId: $0) { _ in throw URLError(.notConnectedToInternet) }
         }
         #expect(menu.offersShuffle)

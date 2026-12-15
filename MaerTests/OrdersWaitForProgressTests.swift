@@ -64,7 +64,7 @@ struct OrdersWaitForProgressTests {
     /// knows the witness's titles.
     private static func coordinator(_ file: URL) -> PlayerCoordinator {
         let source = DeadOrAliveProvider(file: file)
-        let coordinator = PlayerCoordinator(provider: source)
+        let coordinator = CoordinatorRig.make(provider: source)
         coordinator.route = { _ in source }
         coordinator.known = { title($0) }
         return coordinator
@@ -76,15 +76,15 @@ struct OrdersWaitForProgressTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let coordinator = Self.coordinator(file)
         let id = "order-\(UUID().uuidString)"
-        PlayQueue.shared.playLast(id)
-        defer { PlayQueue.shared.remove(id); coordinator.viewModel?.stop() }
+        coordinator.orders.playLast(id)
+        defer { coordinator.orders.remove(id); coordinator.viewModel?.stop() }
         await Reachability.$assumed.withValue(true) {
             await coordinator.open(item: Self.title(id), autoplay: false)
         }
         #expect(coordinator.activeItem?.id == id, "the precondition: the open stands")
-        #expect(PlayQueue.shared.contains(id), "the order left before its title played")
+        #expect(coordinator.orders.contains(id), "the order left before its title played")
         coordinator.viewModel?.firstProgress.send(id)
-        #expect(!PlayQueue.shared.contains(id), "the order stays after its title played")
+        #expect(!coordinator.orders.contains(id), "the order stays after its title played")
     }
 
     /// The same model plays the title again after a failure in its load
@@ -96,16 +96,16 @@ struct OrdersWaitForProgressTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let coordinator = Self.coordinator(file)
         let id = "retry-\(UUID().uuidString)"
-        PlayQueue.shared.playLast(id)
-        defer { PlayQueue.shared.remove(id); coordinator.viewModel?.stop() }
+        coordinator.orders.playLast(id)
+        defer { coordinator.orders.remove(id); coordinator.viewModel?.stop() }
         await Reachability.$assumed.withValue(true) {
             await coordinator.open(item: Self.title(id), autoplay: false)
         }
         #expect(coordinator.activeItem?.id == id, "the precondition: the open stands")
         coordinator.viewModel?.failedBeforeProgress.send(id)
-        #expect(PlayQueue.shared.contains(id), "the failed order left Up Next")
+        #expect(coordinator.orders.contains(id), "the failed order left Up Next")
         coordinator.viewModel?.firstProgress.send(id)
-        #expect(!PlayQueue.shared.contains(id), "the order stays in Up Next after its title played on the second try")
+        #expect(!coordinator.orders.contains(id), "the order stays in Up Next after its title played on the second try")
         #expect(!coordinator.unstartable.contains(id), "the title that played still counts as dead")
     }
 
@@ -118,8 +118,8 @@ struct OrdersWaitForProgressTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let coordinator = Self.coordinator(file)
         let id = "network-\(UUID().uuidString)"
-        PlayQueue.shared.playLast(id)
-        defer { PlayQueue.shared.remove(id); coordinator.viewModel?.stop() }
+        coordinator.orders.playLast(id)
+        defer { coordinator.orders.remove(id); coordinator.viewModel?.stop() }
         await Reachability.$assumed.withValue(true) {
             await coordinator.open(item: Self.title(id), autoplay: false)
         }
@@ -128,9 +128,9 @@ struct OrdersWaitForProgressTests {
         #expect(coordinator.unstartable.contains(id), "the precondition: the advance passes the failed title")
         coordinator.networkChanged()
         #expect(!coordinator.unstartable.contains(id), "the network's return no longer asks the passed stream again")
-        #expect(PlayQueue.shared.contains(id), "the failed order left Up Next before it played")
+        #expect(coordinator.orders.contains(id), "the failed order left Up Next before it played")
         coordinator.viewModel?.firstProgress.send(id)
-        #expect(!PlayQueue.shared.contains(id), "the order stays in Up Next after its title played once the network returned")
+        #expect(!coordinator.orders.contains(id), "the order stays in Up Next after its title played once the network returned")
     }
 
     @Test("a stream that fails before it progresses stays in Up Next, the advance passes it and opens the next order")
@@ -141,10 +141,10 @@ struct OrdersWaitForProgressTests {
         let first = "first-\(UUID().uuidString)"
         let dead = "dead-\(UUID().uuidString)"
         let next = "next-\(UUID().uuidString)"
-        PlayQueue.shared.playLast(dead)
-        PlayQueue.shared.playLast(next)
+        coordinator.orders.playLast(dead)
+        coordinator.orders.playLast(next)
         defer {
-            for id in [dead, next] { PlayQueue.shared.remove(id) }
+            for id in [dead, next] { coordinator.orders.remove(id) }
             coordinator.viewModel?.stop()
         }
         await Reachability.$assumed.withValue(true) {
@@ -156,7 +156,7 @@ struct OrdersWaitForProgressTests {
             }
         }
         #expect(coordinator.activeItem?.id == next, "the advance stopped at the dead stream: \(coordinator.activeItem?.id ?? "-")")
-        #expect(PlayQueue.shared.contains(dead), "the dead stream left Up Next")
+        #expect(coordinator.orders.contains(dead), "the dead stream left Up Next")
         #expect(coordinator.unstartable.contains(dead))
         #expect(coordinator.resolveAdvance(after: next)?.id != dead, "the advance offers the dead stream again")
         coordinator.networkChanged()
@@ -179,10 +179,10 @@ struct OrdersWaitForProgressTests {
         let first = "first-\(UUID().uuidString)"
         let void = "void-\(UUID().uuidString)"
         let next = "next-\(UUID().uuidString)"
-        PlayQueue.shared.playLast(void)
-        PlayQueue.shared.playLast(next)
+        coordinator.orders.playLast(void)
+        coordinator.orders.playLast(next)
         defer {
-            for id in [void, next] { PlayQueue.shared.remove(id) }
+            for id in [void, next] { coordinator.orders.remove(id) }
             coordinator.viewModel?.stop()
         }
         await Reachability.$assumed.withValue(true) {
@@ -194,7 +194,7 @@ struct OrdersWaitForProgressTests {
             }
         }
         #expect(coordinator.activeItem?.id == next, "the advance stopped at the title that failed in its load: \(coordinator.activeItem?.id ?? "-")")
-        #expect(PlayQueue.shared.contains(void), "the title that failed in its load left Up Next")
+        #expect(coordinator.orders.contains(void), "the title that failed in its load left Up Next")
         #expect(coordinator.unstartable.contains(void))
     }
 

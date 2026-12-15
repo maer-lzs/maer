@@ -99,7 +99,7 @@ struct OpenGateTests {
 struct OvertakenOpenTests {
     @Test("an open overtaken during its network question leaves the newer open's player as it is")
     func anOvertakenOpenTearsNothingDown() async {
-        let coordinator = PlayerCoordinator(provider: MockProvider())
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
         let newer = "overtake-newer-\(UUID().uuidString)"
         let older = "overtake-older-\(UUID().uuidString)"
         let media = LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: nil)
@@ -165,7 +165,7 @@ struct LeavingDuringOpenTests {
     /// detail waits, then lets the detail go.
     private func openWhileLeaving(_ itemId: String, autoplay: Bool) async throws -> PlayerCoordinator {
         let provider = HeldDetailProvider()
-        let coordinator = PlayerCoordinator(provider: provider)
+        let coordinator = CoordinatorRig.make(provider: provider)
         coordinator.route = { _ in provider }
         let item = LibraryItem(id: itemId, media: provider.media, addedAt: nil)
         let opening = Task { @MainActor in

@@ -19,11 +19,16 @@ struct AuthSessionTests {
         KeychainStore.save("SECRET-TOKEN", forKey: key)
         defer { KeychainStore.delete(forKey: key) }
 
-        let auth = AppSession.shared.authViewModel
-        // This test changes a SINGLETON. It restores
-        // the initial state afterwards, otherwise the next
-        // test in the same suite carries the doubt on.
-        defer { auth.logout() }   // no real access is set in the test run
+        // A sign-in of its own, signed in from a read of its own: the app's
+        // sign-in, its token and its doubt stay untouched, and nothing is
+        // signed out afterwards.
+        let auth = AuthViewModel(read: { key in
+            switch key {
+            case KeychainKey.serverURL: return .value("https://abs.a.example")
+            case KeychainKey.apiToken: return .value("token-of-a")
+            default: return .missing
+            }
+        }, deleteKey: { _ in })
         // The downpour: many 401s in a row, as the start-up
         // of the reverse proxy delivers them.
         for _ in 0..<25 { auth.markSessionSuspect() }

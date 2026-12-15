@@ -41,7 +41,7 @@ struct BookFinishMarkTests {
         #expect(ListeningStore.mark(id) == nil, "the title carries a mark before the gesture, the case measures nothing")
         let outcome = await BookFinishMark.apply(entry, target: true, progress: progress,
                                                  provider: FreeCatalogProvider.shared,
-                                                 coordinator: PlayerCoordinator(provider: MockProvider()),
+                                                 coordinator: CoordinatorRig.make(provider: MockProvider()),
                                                  libraryViewModel: nil)
         #expect(outcome.step == .local(position: 600, duration: 600))
         #expect(outcome.reason == nil)
@@ -68,7 +68,7 @@ struct BookFinishMarkTests {
         #expect(library.continueAll.contains { $0.id == id }, "the started book is not in the list, the case measures nothing")
         let outcome = await BookFinishMark.apply(LibraryEntry(item: item, progress: started), target: true,
                                                  progress: started, provider: provider,
-                                                 coordinator: PlayerCoordinator(provider: provider),
+                                                 coordinator: CoordinatorRig.make(provider: provider),
                                                  libraryViewModel: library)
         #expect(outcome.step == .queue(currentTime: 100, duration: 100), "offline the mark is queued")
         #expect(!library.continueAll.contains { $0.id == id }, "the finished book still stands in the list")
@@ -163,7 +163,7 @@ struct BookFinishMarkTests {
         let entry = book("jf:book")
         let provider = AnsweringProvider()
         let outcome = await BookFinishMark.apply(entry, target: true, progress: nil, provider: provider,
-                                                 coordinator: PlayerCoordinator(provider: provider), libraryViewModel: nil)
+                                                 coordinator: CoordinatorRig.make(provider: provider), libraryViewModel: nil)
         await clearQueued(entry.id)
         #expect(outcome.step == .send(currentTime: 900, duration: 900), "the mark stayed on the device")
         #expect(provider.writes == 1)
@@ -176,7 +176,7 @@ struct BookFinishMarkTests {
         PlayQueue.shared.playLast(entry.id)
         let provider = AnsweringProvider(writeError: APIError.http(403, "forbidden"))
         let outcome = await BookFinishMark.apply(entry, target: true, progress: nil, provider: provider,
-                                                 coordinator: PlayerCoordinator(provider: provider), libraryViewModel: nil)
+                                                 coordinator: CoordinatorRig.make(provider: provider), libraryViewModel: nil)
         let queued = SyncQueue.shared.hasPendingUpdate(itemId: entry.id)
         let stillNext = PlayQueue.shared.contains(entry.id)
         await clearQueued(entry.id)
@@ -193,7 +193,7 @@ struct BookFinishMarkTests {
         PlayQueue.shared.playLast(entry.id)
         let provider = AnsweringProvider(writeError: APIError.http(503, "busy"))
         let outcome = await BookFinishMark.apply(entry, target: true, progress: nil, provider: provider,
-                                                 coordinator: PlayerCoordinator(provider: provider), libraryViewModel: nil)
+                                                 coordinator: CoordinatorRig.make(provider: provider), libraryViewModel: nil)
         let queued = SyncQueue.shared.pendingUpdate(itemId: entry.id)
         let stillNext = PlayQueue.shared.contains(entry.id)
         await clearQueued(entry.id)
@@ -208,7 +208,7 @@ struct BookFinishMarkTests {
         defer { ListeningStore.forgetUserDeleted(entry.id) }
         let provider = AnsweringProvider(keepsMarksOnDevice: true)
         let outcome = await BookFinishMark.apply(entry, target: true, progress: nil, provider: provider,
-                                                 coordinator: PlayerCoordinator(provider: provider), libraryViewModel: nil)
+                                                 coordinator: CoordinatorRig.make(provider: provider), libraryViewModel: nil)
         #expect(outcome.step == .local(position: 900, duration: 900))
         #expect(provider.writes == 0, "the mark went to a source that writes nothing")
         #expect(ListeningStore.mark(entry.id)?.position == 900, "the mark is gone at the next start")
@@ -222,7 +222,7 @@ struct BookFinishMarkTests {
         model.item = LibraryItemDetail(id: entry.id, media: Self.media(entry.id), userMediaProgress: nil)
         model.duration = 900
         model.currentTime = 300
-        let coordinator = PlayerCoordinator(provider: refusing)
+        let coordinator = CoordinatorRig.make(provider: refusing)
         let refusal = await model.markWithTheBookDoor(entry.item, coordinator: coordinator, libraryViewModel: nil)
         let queuedAfterRefusal = SyncQueue.shared.hasPendingUpdate(itemId: entry.id)
         #expect(refusal != nil, "the person hears nothing")
@@ -234,7 +234,7 @@ struct BookFinishMarkTests {
         written.item = LibraryItemDetail(id: entry.id, media: Self.media(entry.id), userMediaProgress: nil)
         written.duration = 900
         written.currentTime = 300
-        let answer = await written.markWithTheBookDoor(entry.item, coordinator: PlayerCoordinator(provider: writing),
+        let answer = await written.markWithTheBookDoor(entry.item, coordinator: CoordinatorRig.make(provider: writing),
                                                        libraryViewModel: nil)
         await clearQueued(entry.id)
         #expect(answer == nil)
