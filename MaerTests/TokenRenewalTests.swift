@@ -166,7 +166,7 @@ struct TokenRenewalTests {
     @Test("the client keeps the renewal token through the rule of the renewal", .needsTheSources)
     func theClientKeepsThroughTheRule() throws {
         let client = try FetchAnswerTests.squeezedSource("Sources/Networking/APIClient.swift")
-        #expect(client.contains("let kept = TokenRenewal.kept(old: renewal, answered: tokens.renewal)"),
+        #expect(client.contains("let kept = TokenRenewal.kept(old: self.renewal, answered: tokens.renewal)"),
                 "the client decides itself what stays of the renewal token")
     }
 
