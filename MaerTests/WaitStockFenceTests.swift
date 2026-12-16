@@ -75,7 +75,6 @@ struct WaitStockFenceTests {
         "PlaylistOwnerTests.swift": (1, "begruendet 1"),
         "PodcastNotesTests.swift": (1, "begruendet 1"),
         "PodcastsRecomputeScopeTests.swift": (6, "begruendet 2, F? 4"),
-        "PremiumMarkNotifiesTests.swift": (1, "F 1"),
         "ReconcileStaleTests.swift": (2, "F 1, F? 1"),
         "ResumeStandTests.swift": (3, "begruendet 2, F? 1"),
         "RowKeeperTests.swift": (1, "begruendet 1"),
