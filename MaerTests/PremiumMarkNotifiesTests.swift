@@ -20,20 +20,21 @@ import Combine
 struct PremiumMarkNotifiesTests {
     /// On BEHAVIOR: the change reports itself. The case holds the
     /// promise that was previously kept by hand in four places.
-    @Test("The mark notifies by itself")
+    @Test("The mark notifies by itself", .timeLimit(.minutes(1)))
     func themarkNotifiesItself() async {
         let defaults = UserDefaults(suiteName: "premium-mark-test")!
         defaults.removePersistentDomain(forName: "premium-mark-test")
         var seen = 0
-        let token = PodcastSubscriptions.shared.objectWillChange.sink { _ in seen += 1 }
+        let (heard, mark) = AsyncStream.makeStream(of: Void.self)
+        let token = PodcastSubscriptions.shared.objectWillChange.sink { _ in seen += 1; mark.yield(()) }
         defer { token.cancel() }
 
         PodcastSubscriptions.setManualPremium(true, feedURL: "https://example.org/feed.xml",
                                               defaults: defaults)
         // The notification runs through a MainActor task, like the cloud
-        // note beside it; one pass suffices to let it arrive.
-        await Task.yield()
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        // note beside it: the case waits for it to arrive, not for a time;
+        // the time limit makes a missing one fail instead of hang.
+        for await _ in heard { break }
         #expect(seen > 0, "die Markierung aendert etwas, ohne dass eine Flaeche davon erfaehrt")
 
         // And the thing itself really happened, otherwise the case would check
