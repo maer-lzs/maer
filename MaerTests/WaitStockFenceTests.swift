@@ -23,7 +23,7 @@ struct WaitStockFenceTests {
     nonisolated static let stock: [String: (count: Int, reason: String)] = [
         "AbsCoverFormsTests.swift": (1, "begruendet 1"),
         "AccessFollowersTests.swift": (1, "begruendet 1"),
-        "ArtworkVerdictTests.swift": (4, "begruendet 3, F 1"),
+        "ArtworkVerdictTests.swift": (3, "begruendet 3"),
         "BackgroundRefreshHandlerTests.swift": (1, "begruendet 1"),
         "BottomBarStateTests.swift": (2, "begruendet 2"),
         "BrowseTests.swift": (1, "begruendet 1"),
