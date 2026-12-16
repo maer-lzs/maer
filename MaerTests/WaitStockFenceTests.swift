@@ -79,7 +79,7 @@ struct WaitStockFenceTests {
         "RowKeeperTests.swift": (1, "begruendet 1"),
         "SecondarySourcesParallelTests.swift": (1, "begruendet 1"),
         "ServerConflictWordsTests.swift": (1, "begruendet 1"),
-        "ServerHeadersTests.swift": (12, "begruendet 10, F 1, F? 1"),
+        "ServerHeadersTests.swift": (10, "begruendet 9, F? 1 (nach stop(), die Naht im StreamPlanner folgt)"),
         "ShownAndReportedTests.swift": (1, "begruendet 1"),
         "SignInStreamTests.swift": (9, "begruendet 1, F 5, F? 3"),
         "SizingGateTests.swift": (2, "P 2 (until, das Abfragen der Freigabe)"),
