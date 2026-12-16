@@ -56,6 +56,21 @@ struct MaerSyncPullTests {
         return (transport.fetches.count - fetches, transport.listings - listings)
     }
 
+    @Test("the rule: only the pull against a carrying socket leaves out a kind the socket announces")
+    func theRuleOverItsFourInputs() {
+        let announced: Set<String> = [MaerSyncSession.standsKind]
+        for isPull in [false, true] {
+            for carries in [false, true] {
+                for kind in [MaerSyncSession.standsKind, "not-announced"] {
+                    let leftOut = isPull && carries && kind == MaerSyncSession.standsKind
+                    #expect(MaerSyncLiveness.reads(kind: kind, isPull: isPull, socketCarries: carries, announcedKinds: announced)
+                            == !leftOut, "pull \(isPull) carries \(carries) kind \(kind)")
+                }
+            }
+        }
+        #expect(MaerSyncSession.pullCaller == PodcastCloudSync.pullCaller, "the session knows the pull by another name")
+    }
+
     @Test("a pull while the socket carries reads nothing")
     func aCarryingPullReadsNothing() async throws {
         let rig = rig()

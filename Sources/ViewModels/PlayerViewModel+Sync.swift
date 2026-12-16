@@ -62,7 +62,7 @@ extension PlayerViewModel {
                 // every tick on the iCloud carriers (a stand the other
                 // device pushed reaches the rows within the tick, measured),
                 // less often on a carrier that delivers by itself.
-                if self.isPlaying { await PodcastCloudSync.shared.pullIfDue(tick: tick, by: "tick") }
+                if self.isPlaying { await PodcastCloudSync.shared.pullIfDue(tick: tick, by: PodcastCloudSync.pullCaller) }
             }
         }
     }

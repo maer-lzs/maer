@@ -27,6 +27,10 @@ import OSLog
 /// and fetch what was missed.
 @MainActor
 final class MaerSyncSession {
+    /// The occasion of the pull while playing (`PodcastCloudSync.pullIfDue`
+    /// from the player's tick): against a carrying socket it reads none of
+    /// the announced kinds.
+    nonisolated static let pullCaller = PodcastCloudSync.pullCaller
     nonisolated static let standsKind = "stands"
     nonisolated static let claimKind = "claim"
     nonisolated static let statsKind = "stats"
@@ -1014,6 +1018,15 @@ final class MaerSyncSession {
             guard let access = self.access, !self.halted else { return }
             self.askedThisRound = []
             self.checkEchoes(insideRound: true)
+            // Whether the socket carries now: open after the echo check, so
+            // its echoes came in the window. A socket this round opens
+            // itself did not carry; the round reads everything it missed.
+            let isPull = caller == Self.pullCaller
+            let carries = self.announcer.isOpen
+            func reads(_ kind: String) -> Bool {
+                MaerSyncLiveness.reads(kind: kind, isPull: isPull, socketCarries: carries,
+                                       announcedKinds: self.announcedKinds)
+            }
             if !self.announcer.isOpen { self.openSocket(access) }
             // After an identity change the new account is read first; its
             // writes wait for that (`unreadKinds`) and go out right after.
@@ -1027,13 +1040,19 @@ final class MaerSyncSession {
             await self.flushStands(by: caller)
             for whole in self.wholeFamilies { await self.flushWhole(whole, by: caller) }
             for family in self.families { await self.flush(family, by: caller) }
-            await self.takeStands(by: caller)
-            for whole in self.wholeFamilies {
+            // The pull against a carrying socket leaves out the kinds the
+            // socket announces (`MaerSyncLiveness.reads`); writing above
+            // went as at every round.
+            if reads(Self.standsKind) { await self.takeStands(by: caller) }
+            for whole in self.wholeFamilies where reads(whole.kind) {
                 if await self.takeWhole(whole, by: caller) { whole.onChange?() }
             }
-            for family in self.families { await self.take(family, by: caller) }
-            // A way this round did not ask cannot keep a row that fails.
-            self.failing.keep(only: self.askedThisRound)
+            for family in self.families where reads(family.kind) { await self.take(family, by: caller) }
+            // A way this round did not ask cannot keep a row that fails;
+            // a round that left reads out asked them not, so it keeps all.
+            let leftOut = !reads(Self.standsKind) || self.wholeFamilies.contains { !reads($0.kind) }
+                || self.families.contains { !reads($0.kind) }
+            if !leftOut { self.failing.keep(only: self.askedThisRound) }
         }
         refreshRun = run
         await run.value
@@ -1777,9 +1796,12 @@ final class MaerSyncStandCarrier: StandCarrier {
     var name: String { session.name }
     var hasRoomLimit: Bool { false }
     var historyService: SyncHistoryEntry.Service { .maerSync }
-    /// Every third tick: the socket is the promise here, the pull only
-    /// reopens a dead socket and catches up. Chosen, not measured; the
-    /// host measurement may move it.
+    /// Every thirty seconds while playing. Against a socket that carries,
+    /// the pull reads none of the kinds the socket announces
+    /// (`MaerSyncLiveness.reads`): it finds a silent socket by its missing
+    /// echo, opens a dead one, and sends what waits. After a drop, or with
+    /// a socket it opens itself, the round reads everything it missed.
+    /// Chosen, not measured; the host measurement may move it.
     var pullSeconds: Double { 30 }
     /// Once a minute, like the iCloud carriers: a whole-pot write is a
     /// compare-and-set of the document, and a second per second of

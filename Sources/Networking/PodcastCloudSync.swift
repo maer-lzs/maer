@@ -116,6 +116,10 @@ final class PodcastCloudSync {
         PlaybackClaimRules.due(tick: tick, everySeconds: carrier.pullSeconds)
     }
 
+    /// The name of the pull while playing, the occasion a carrier knows it
+    /// by: a carrier whose socket carries reads less at it.
+    nonisolated static let pullCaller = "tick"
+
     /// The tick's pull, when the carrier's cadence says so.
     func pullIfDue(tick: Int, by caller: String) async {
         guard pullDue(tick: tick) else { return }
