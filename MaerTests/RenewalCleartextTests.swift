@@ -48,6 +48,25 @@ struct RenewalCleartextTests {
         #expect(encrypted != nil, "https asked for a consent")
     }
 
+    /// The stream and the downloads of a person with an own http server
+    /// hang on this header: with the consent, and over https, it goes as
+    /// before, for the server's own addresses.
+    @Test("with the consent, or over https, the stream carries the access as before")
+    func theStreamCarriesTheAccessWithTheConsent() throws {
+        let base = try Self.publicPlain("stream-given")
+        CleartextConsent.give(base.absoluteString)
+        defer { CleartextConsent.forget(base.absoluteString) }
+        let plain = APIClient(baseURL: base, token: "token-9")
+        let track = base.appendingPathComponent("api/items/b/file/1")
+        #expect(plain.streamAuthHeaders == ["Authorization": "Bearer token-9"], "the consent gave no header")
+        #expect(plain.streamAuthHeaders(forItemId: "b", to: track) == ["Authorization": "Bearer token-9"])
+        let safeBase = try #require(URL(string: "https://stream-safe-\(UUID().uuidString.prefix(8).lowercased()).example.com"))
+        let safe = APIClient(baseURL: safeBase, token: "token-9")
+        #expect(safe.streamAuthHeaders == ["Authorization": "Bearer token-9"], "https asked for a consent")
+        #expect(safe.streamAuthHeaders(forItemId: "b", to: safeBase.appendingPathComponent("api/items/b/file/1"))
+                == ["Authorization": "Bearer token-9"])
+    }
+
     @Test("an upload sends nothing to a public plain address without the consent")
     func theUploadAsksTheConsent() async throws {
         let client = APIClient(baseURL: try Self.publicPlain("upload"), token: "token-7")

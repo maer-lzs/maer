@@ -12,7 +12,7 @@ import Testing
 /// server's own headers travel to a public plain http address only with it.
 struct CleartextDoorTests {
     /// What sends from a source's code.
-    static let sendingCalls = ["HTTP.data(", "HTTP.SignInFlow(", "RequestRetryPolicy.fetch(", "URLSession("]
+    static let sendingCalls = ["HTTP.data(", "HTTP.SignInFlow(", "HTTP.upload(", "RequestRetryPolicy.fetch(", "URLSession("]
 
     /// Every function of a text with its head (from `func` to the opening
     /// brace) and its body, read to its matching brace.
@@ -92,10 +92,12 @@ struct CleartextDoorTests {
         #expect(safe.streamURL(forContentPath: "/api/items/b/file/1") != nil, "https asked for a consent")
     }
 
-    /// The code of the sources that send, and the sign-in of the form.
+    /// The code of the sources that send, the sign-in of the form, and the
+    /// renewal of the account's access.
     static let doors = ["Sources/Networking/APIClient.swift", "Sources/Networking/SubsonicClient.swift",
                         "Sources/Networking/JellyfinClient.swift", "Sources/Networking/GPodderClient.swift",
-                        "Sources/Networking/PinchflatClient.swift", "Sources/ViewModels/AuthViewModel.swift"]
+                        "Sources/Networking/PinchflatClient.swift", "Sources/ViewModels/AuthViewModel.swift",
+                        "Sources/Networking/TokenRenewal.swift"]
 
     @Test("every function of a source that sends asks for the consent in its own body", .needsTheSources)
     func everySendingFunctionAsks() throws {

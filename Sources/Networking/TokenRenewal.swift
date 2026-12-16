@@ -81,7 +81,10 @@ nonisolated enum TokenRenewal {
     /// reaches only this host.
     static func ask(base: URL, renewal: Secret) async -> Outcome {
         let host = base.host ?? "-"
-        guard let built = Self.request(base: base, renewal: renewal) else {
+        // The door is asked where the request is sent, as at every way out,
+        // and again where it is built, so no other sender of it passes.
+        guard CleartextConsent.mayReach(base.absoluteString),
+              let built = Self.request(base: base, renewal: renewal) else {
             Logger.library.notice("AUTH renewal host=\(host, privacy: .public) outcome=failed reason=noCleartextConsent")
             return .failed
         }
