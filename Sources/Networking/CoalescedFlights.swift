@@ -197,4 +197,11 @@ actor CoalescedFlights<Value: Sendable> {
 
     /// For the witnesses: how many answers the store holds.
     var storedCount: Int { stored.count }
+
+    #if DEBUG
+    /// For the witnesses: how many callers wait on the flight of `key`.
+    func waiterCount(for key: String) -> Int { waiters[key]?.count ?? 0 }
+    /// For the witnesses: whether a flight of `key` is on its way.
+    func isFlying(_ key: String) -> Bool { running.contains(key) }
+    #endif
 }

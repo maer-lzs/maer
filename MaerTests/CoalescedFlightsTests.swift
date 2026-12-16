@@ -10,6 +10,9 @@ import Foundation
 
 /// The flights of the catalogue lookups, without the network: a stand-in
 /// work counts how often it ran and waits for the witness to let it land.
+/// The witnesses wait for the flights' own counts, not for a time; the limit
+/// makes a count that never comes fail instead of hang.
+@Suite(.timeLimit(.minutes(1)))
 struct CoalescedFlightsTests {
     /// Counts the work and holds it until `open()`.
     actor Stand {
@@ -39,10 +42,9 @@ struct CoalescedFlightsTests {
 
     struct Failed: Error {}
 
-    /// Lets queued work reach its wait before the witness looks.
-    static func settle() async {
-        for _ in 0..<20 { await Task.yield() }
-        try? await Task.sleep(for: .milliseconds(20))
+    /// Returns once `condition` holds; every step hands the turn on.
+    static func until(_ condition: () async -> Bool) async {
+        while !(await condition()) { await Task.yield() }
     }
 
     @Test("six simultaneous callers yield one fetch, and all get the same answer")
@@ -53,7 +55,7 @@ struct CoalescedFlightsTests {
             for _ in 0..<6 {
                 group.addTask { try? await flights.value(for: "k") { await stand.work(); return (42, 1) } }
             }
-            await Self.settle()
+            await Self.until { await flights.waiterCount(for: "k") == 6 }
             await stand.open()
             var out: [Int?] = []
             for await answer in group { out.append(answer) }
@@ -69,9 +71,9 @@ struct CoalescedFlightsTests {
         let flights = CoalescedFlights<Int>(capacity: .none, onLeft: { _ in left.add() })
         let stand = Stand()
         let first = Task { try await flights.value(for: "k") { await stand.work(); return (7, 1) } }
-        await Self.settle()
+        await Self.until { await flights.waiterCount(for: "k") == 1 }
         let second = Task { try await flights.value(for: "k") { await stand.work(); return (7, 1) } }
-        await Self.settle()
+        await Self.until { await flights.waiterCount(for: "k") == 2 }
         first.cancel()
         await #expect(throws: CancellationError.self) { try await first.value }
         #expect(left.count == 1, "der gegangene Anrufer wird einmal gezaehlt")
@@ -108,11 +110,12 @@ struct CoalescedFlightsTests {
         let flights = CoalescedFlights<Int>(capacity: FlightCapacity(entries: 8, bytes: 100))
         let stand = Stand()
         let first = Task { try await flights.value(for: "k") { await stand.work(); return (9, 1) } }
-        await Self.settle()
+        await Self.until { await flights.waiterCount(for: "k") == 1 }
         first.cancel()
         _ = try? await first.value
         await stand.open()
-        await Self.settle()
+        // The flight ends in the same turn that keeps its answer.
+        await Self.until { await !flights.isFlying("k") }
         #expect(await flights.storedCount == 1)
         #expect(try await flights.value(for: "k") { await stand.work(); return (0, 1) } == 9)
         #expect(await stand.runs == 1, "die wieder erscheinende Zelle fragt nicht neu")
@@ -188,9 +191,9 @@ struct CoalescedFlightsTests {
                 }
             }
         }
-        await Self.settle()
+        await Self.until { await flights.waiterCount(for: "k") == 1 }
         let second = Task { try await flights.value(for: "k", work: work) }
-        await Self.settle()
+        await Self.until { await flights.waiterCount(for: "k") == 2 }
         await stand.open()
         #expect(try await first.value == 5)
         #expect(try await second.value == 5)

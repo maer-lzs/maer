@@ -164,6 +164,17 @@ struct WaitStockFenceTests {
         #expect(outside.isEmpty, "the count of the cover flight is told outside DEBUG at lines \(outside)")
     }
 
+    /// The seam of the flights: their waiters and whether one flies are told
+    /// only in DEBUG, to a witness.
+    @Test("the flights tell their waiters and whether one flies only in DEBUG, for a witness", .needsTheSources)
+    func theFlightCountsAreDebugOnly() throws {
+        for token in ["func waiterCount(for key: String)", "func isFlying(_ key: String)"] {
+            let (named, outside) = try Self.debugOnly(token, in: "Sources/Networking/CoalescedFlights.swift")
+            #expect(named == 1, "\(token) is not where it was read: \(named) lines")
+            #expect(outside.isEmpty, "\(token) stands outside DEBUG at lines \(outside)")
+        }
+    }
+
     /// The lines outside comments that name `token`, and those of them that
     /// stand outside an `#if DEBUG` block.
     private static func debugOnly(_ token: String, in path: String) throws -> (named: Int, outside: [Int]) {
