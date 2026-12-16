@@ -25,15 +25,32 @@ struct TokenRenewalTests {
         private var heldRenewal: Secret?
         private var heldAccess: Secret?
         private var deletes = 0
+        /// Reads that cannot be read yet, as a keychain before the first
+        /// unlock: the first ones answer nothing readable.
+        private var unreadable: Int
 
-        init(renewal: Secret? = nil) { heldRenewal = renewal }
+        init(renewal: Secret? = nil, unreadableReads: Int = 0) {
+            heldRenewal = renewal
+            unreadable = unreadableReads
+        }
 
         var renewal: Secret? { lock.withLock { heldRenewal } }
         var access: Secret? { lock.withLock { heldAccess } }
         var deleted: Int { lock.withLock { deletes } }
 
+        /// One read of the door: nothing while reads are unreadable, then what it holds.
+        private func read() -> Secret? {
+            lock.withLock {
+                if unreadable > 0 {
+                    unreadable -= 1
+                    return nil
+                }
+                return heldRenewal
+            }
+        }
+
         var door: TokenRenewal.Door {
-            TokenRenewal.Door(read: { self.renewal },
+            TokenRenewal.Door(read: { self.read() },
                               saveRenewal: { value in self.lock.withLock { self.heldRenewal = value } },
                               deleteRenewal: { self.lock.withLock { self.heldRenewal = nil; self.deletes += 1 } },
                               saveAccess: { value in self.lock.withLock { self.heldAccess = value } })
@@ -146,6 +163,44 @@ struct TokenRenewalTests {
         let client = try client(server, door: MemoryDoor(), renewal: nil)
         _ = try? await client.fetchLibraries()
         #expect(!server.requests.contains { $0.path == "/auth/refresh" })
+    }
+
+    /// A keychain before the first unlock reads as unknown, not as no
+    /// renewal token: the refused access that needs it reads it again.
+    @Test("a renewal token that could not be read at the start is read again when a refused access needs it")
+    func anUnreadRenewalIsReadAgain() async throws {
+        let server = try await RenewalLoopback.start(.rotate)
+        defer { server.stop() }
+        let stand = SignOutSuites.ABSSignInSwitchTests.Stand()
+        defer { stand.restore() }
+        let door = MemoryDoor(renewal: "r1", unreadableReads: 1)
+        let address = server.address
+        let auth = AuthViewModel(read: { key in
+            switch key {
+            case KeychainKey.serverURL: return .value(Secret(address))
+            case KeychainKey.apiToken: return .value("old")
+            default: return .missing
+            }
+        }, deleteKey: { _ in }, renewalDoor: door.door)
+        _ = try? await auth.apiClient.fetchLibraries()
+        let renewals = server.requests.filter { $0.path == "/auth/refresh" }
+        #expect(renewals.count == 1 && renewals.first?.renewal == "r1", "\(server.requests)")
+    }
+
+    /// A sign-out empties the client of the whole sign-in: the access, the
+    /// renewal token and a refused one; a later access is never renewed
+    /// with the token of the account that left.
+    @Test("a sign-out takes the renewal token out of the client: a later access is never renewed with it")
+    func theSignOutEmptiesTheClientsRenewal() async throws {
+        let server = try await RenewalLoopback.start(.rotate)
+        defer { server.stop() }
+        let client = try client(server, door: MemoryDoor(renewal: "r1"))
+        client.clearToken()
+        #expect(client.renewal == nil, "the renewal token of the account that left stayed in the client")
+        client.updateToken("old")
+        _ = try? await client.fetchLibraries()
+        #expect(!server.requests.contains { $0.path == "/auth/refresh" },
+                "a later access was renewed with the token of the account that left: \(server.requests)")
     }
 
     @Test("the sign-out deletes the renewal token")
