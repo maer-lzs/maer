@@ -545,6 +545,9 @@ struct FailedLoadTests {
         #expect(!model.isPlaying, "playback stops at the failed track")
         #expect(abs(model.currentTime - 1) < 0.01, "the position is the start of the failed track: \(model.currentTime)")
         #expect(furthest < 2, "the position never reached the track behind it: \(furthest)")
+        // A negative window with its reason (F? of row 35): no event marks
+        // that nothing more comes; the window catches a mover of the held
+        // position nobody named, beside the ones read (the queue, a play).
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         #expect(abs(model.currentTime - 1) < 0.01, "the held position stays: \(model.currentTime)")
         model.stop()
@@ -620,6 +623,9 @@ struct FailedLoadTests {
         #expect(model.sourceHint?.kind == .loadFailed, "after the one try the stream failure says so: \(String(describing: model.sourceHint))")
         #expect(!model.isPlaying, "playback stops")
         let queue = model.player.map(ObjectIdentifier.init)
+        // A negative window with its reason (F? of row 35): no event marks
+        // that no rebuild comes; the window catches one from a source nobody
+        // named, beside the failures of an item in the queue.
         try? await Task.sleep(nanoseconds: 1_000_000_000)
         #expect(model.player.map(ObjectIdentifier.init) == queue, "nothing builds the track again by itself")
         model.stop()

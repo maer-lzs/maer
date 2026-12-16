@@ -46,7 +46,7 @@ struct WaitStockFenceTests {
         "DeviceSwitchTests.swift": (4, "begruendet 3, F 1"),
         "DownloadSilenceTests.swift": (2, "begruendet 2"),
         "EmptyStateViewTests.swift": (1, "F 1"),
-        "FailedLoadTests.swift": (4, "begruendet 2, F? 2"),
+        "FailedLoadTests.swift": (4, "begruendet 2, F? 2 mit Grund im Code (kein Ereignis fuer eine Bewegung oder einen Neubau, die nicht kommen; nicht jede spaetere Quelle ist gelesen)"),
         "FeedAdoptionPendingTests.swift": (3, "P 3"),
         "FreeCatalogTests.swift": (2, "begruendet 2"),
         "GlobalSearchTests.swift": (5, "begruendet 4, F? 1"),
