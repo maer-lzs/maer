@@ -155,7 +155,12 @@ struct SubscriptionOwnerTests {
         #expect(restAgain.unread?.episodes.map(\.guid) == ["later-1"], "an episode whose show is gone rested with A")
         #expect(try await handOver(to: "account-a"))
         await subs.awaitPendingWrites()
-        try await Task.sleep(for: .milliseconds(100))
+        // The mark lands inside the write; turns bounded by their count cover
+        // a write handed over after the wait began. If the holding never
+        // settles, the expectation below fails.
+        for _ in 0..<100 where (try? shelf.holding(of: PodcastSubscriptions.shelfFamily)) != .init(owner: "account-a") {
+            await Task.yield()
+        }
         #expect(try shelf.holding(of: PodcastSubscriptions.shelfFamily) == .init(owner: "account-a"),
                 "the replacement of the way back did not land")
         #expect(try undecoded().shows.map(\.id) == ["feed:later"] && undecoded().episodes.map(\.guid) == ["later-1"],
