@@ -290,13 +290,14 @@ struct PlannedQueueTests {
         return (hold, quick, model)
     }
 
-    @Test("the track of a jump is asked at once, not behind the advance asks that hold all slots")
+    @Test("the track of a jump is asked at once, not behind the advance asks that hold all slots", .timeLimit(.minutes(1)))
     func aJumpIsNotAskedBehindTheAsksAhead() async throws {
         let (hold, quick, model) = try await heldTurns()
         defer { hold.stop(); quick.stop() }
-        // Tracks 7 to 9 wait for a turn behind the held asks.
+        // Tracks 7 to 9 wait for a turn behind the held asks: track 8 stands
+        // in the line and cannot ask until a held ask ends.
         model._testPlanWindow(from: 7)
-        try await Task.sleep(for: .milliseconds(200))
+        while !model._testWaitsForTurn(track: 8) { await Task.yield() }
         try #require(Self.asks(quick, "/track-8.") == 0, "the precondition: track 8 waits for its turn")
         // A track not asked yet.
         var began = Date()

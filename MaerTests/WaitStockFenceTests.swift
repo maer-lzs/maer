@@ -217,6 +217,20 @@ struct WaitStockFenceTests {
         #expect(sync.contains("func noteLocalChange() {"), "noting a change has another form for the app's callers")
     }
 
+    /// The seam of the line of turns: whether an ask waits for its turn is
+    /// told only in DEBUG, to a witness, in the line, the planner and the player.
+    @Test("whether an ask waits for its turn is told only in DEBUG, for a witness", .needsTheSources)
+    func theWaitForATurnIsDebugOnly() throws {
+        let places = [("func isWaiting(_ key: Key)", "Sources/Models/TurnLine.swift"),
+                      ("func _testWaitsForTurn(_ url: URL)", "Sources/ViewModels/StreamPlanner.swift"),
+                      ("func _testWaitsForTurn(track index: Int)", "Sources/ViewModels/PlayerViewModel.swift")]
+        for (token, path) in places {
+            let (named, outside) = try Self.debugOnly(token, in: path)
+            #expect(named == 1, "\(token) is not where it was read: \(named) lines")
+            #expect(outside.isEmpty, "\(token) stands outside DEBUG at lines \(outside)")
+        }
+    }
+
     /// The lines outside comments that name `token`, and those of them that
     /// stand outside an `#if DEBUG` block.
     private static func debugOnly(_ token: String, in path: String) throws -> (named: Int, outside: [Int]) {

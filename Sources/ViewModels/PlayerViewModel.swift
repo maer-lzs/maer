@@ -2446,6 +2446,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
     }
     /// For witnesses: playback reached the track at `index`.
     func _testPlanWindow(from index: Int) { planWindow(from: index) }
+    /// For witnesses: the ask of the track at `index` stands in the line,
+    /// waiting for its turn.
+    func _testWaitsForTurn(track index: Int) -> Bool {
+        resolveTrackURL(index: index).map { streamPlanner?._testWaitsForTurn($0) ?? false } ?? false
+    }
     /// For witnesses: every plan asked ahead has landed and joined, or ended.
     func _testPlansSettled() async { await streamPlanner?._testSettled() }
     #endif

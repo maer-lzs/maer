@@ -131,6 +131,10 @@ final class StreamPlanner {
     }
 
     #if DEBUG
+    /// For witnesses: whether the ask of `url` stands in the line, waiting
+    /// for its turn.
+    func _testWaitsForTurn(_ url: URL) -> Bool { line.isWaiting(url) }
+
     /// For witnesses: returns once every plan asked ahead has landed (its
     /// `landed` ran) or ended, and every ask on its way has ended, so a
     /// witness reads the queue after the plans instead of after a time.

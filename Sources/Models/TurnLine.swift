@@ -47,6 +47,11 @@ nonisolated struct TurnLine<Key: Equatable, Waiter> {
         return line.removeFirst().waiter
     }
 
+    #if DEBUG
+    /// For a witness: whether `key` stands in the line, waiting for a place.
+    func isWaiting(_ key: Key) -> Bool { line.contains { $0.key == key } }
+    #endif
+
     /// The waiter of `key` takes a place now, beside the ones running.
     mutating func jump(_ key: Key) -> Waiter? {
         guard let at = line.firstIndex(where: { $0.key == key }) else { return nil }
