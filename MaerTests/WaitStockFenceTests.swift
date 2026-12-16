@@ -1,0 +1,143 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import Foundation
+import Testing
+@testable import Maer
+
+/// The waits of the tests, counted per file. A wait is a call that lets
+/// time pass (`Task.sleep(`, `usleep(`, `Thread.sleep(`). The reading of
+/// row 32 sorted each into justified ones (bounded polling P, a delay a
+/// stand-in plants L, real time the code measures T) and fixed waits F that
+/// are to go, or F? (a negative window without an event). The stock holds
+/// each file at its count with that split; it only falls, a package at a
+/// time, and the fence locks both directions.
+struct WaitStockFenceTests {
+    /// What lets time pass.
+    static let waits = ["Task.sleep(", "usleep(", "Thread.sleep("]
+
+    /// Each file with its count and its split from the reading of row 32.
+    nonisolated static let stock: [String: (count: Int, reason: String)] = [
+        "AbsCoverFormsTests.swift": (1, "begruendet 1"),
+        "AccessFollowersTests.swift": (1, "begruendet 1"),
+        "ArtworkVerdictTests.swift": (4, "begruendet 3, F 1"),
+        "BackgroundRefreshHandlerTests.swift": (1, "begruendet 1"),
+        "BottomBarStateTests.swift": (2, "begruendet 2"),
+        "BrowseTests.swift": (1, "begruendet 1"),
+        "BulkImportTests.swift": (9, "begruendet 8, F? 1"),
+        "CarPlayCostTests.swift": (3, "begruendet 1, F 1, F? 1"),
+        "CatalogAreaShuffleTests.swift": (3, "begruendet 1, F 2"),
+        "CatalogCoverAddressTests.swift": (3, "begruendet 2, F? 1"),
+        "CatalogDatabaseTests.swift": (2, "begruendet 2"),
+        "CatalogIndexTests.swift": (1, "begruendet 1"),
+        "CatalogLoaderWitnessTests.swift": (2, "begruendet 1, F 1"),
+        "ChapterEntryEndTests.swift": (1, "F? 1"),
+        "ChapterEntrySourceTests.swift": (1, "F 1"),
+        "ChapterEntryTests.swift": (2, "P 2"),
+        "CoalescedFlightsTests.swift": (1, "F 1"),
+        "ContinueBySourceTests.swift": (2, "begruendet 2"),
+        "ContinueFollowsListeningTests.swift": (3, "begruendet 2, F? 1"),
+        "CoverFetchLeaveTests.swift": (4, "begruendet 1, F 3"),
+        "CoverMemoryTests.swift": (1, "begruendet 1"),
+        "CoverPeakMeasureTests.swift": (1, "begruendet 1"),
+        "DeviceSwitchTests.swift": (4, "begruendet 3, F 1"),
+        "DownloadSilenceTests.swift": (2, "begruendet 2"),
+        "EmptyStateViewTests.swift": (1, "F 1"),
+        "FailedLoadTests.swift": (4, "begruendet 2, F? 2"),
+        "FeedAdoptionPendingTests.swift": (3, "P 3"),
+        "FreeCatalogTests.swift": (2, "begruendet 2"),
+        "GlobalSearchTests.swift": (5, "begruendet 4, F? 1"),
+        "GutenbergFirstSoundTests.swift": (2, "begruendet 2"),
+        "GutenbergPlaceTests.swift": (4, "begruendet 3, F? 1"),
+        "HaltStandTests.swift": (4, "begruendet 3, F 1"),
+        "HomeSectionsTests.swift": (3, "begruendet 3"),
+        "HostCourtesyTests.swift": (5, "begruendet 1, F 4"),
+        "IdentityCarryTests.swift": (1, "F 1"),
+        "ImageCacheKeyTests.swift": (1, "F? 1"),
+        "InOrderLoadsTests.swift": (3, "begruendet 3"),
+        "LocalSubscribeDoorTests.swift": (1, "begruendet 1"),
+        "MaerPlaylistCloudSyncTests.swift": (2, "F 1, F? 1"),
+        "MaerSyncAnswerTests.swift": (2, "begruendet 2"),
+        "MaerSyncCarrierTests.swift": (2, "begruendet 1, F 1"),
+        "MaerUITests.swift": (3, "begruendet 3"),
+        "MusicViewModelTests.swift": (1, "begruendet 1"),
+        "MusopenPrefetchTests.swift": (1, "begruendet 1"),
+        "NoticeExpiryOwnTests.swift": (1, "begruendet 1"),
+        "NoticeTimerTests.swift": (1, "begruendet 1"),
+        "OpenGenerationTests.swift": (1, "begruendet 1"),
+        "OrdersWaitForProgressTests.swift": (2, "begruendet 2"),
+        "OutwardItemRefTests.swift": (1, "begruendet 1"),
+        "PlannedQueueTests.swift": (2, "begruendet 1, F? 1"),
+        "PlaybackNoticesTests.swift": (1, "begruendet 1"),
+        "PlaylistOwnerTests.swift": (1, "begruendet 1"),
+        "PodcastNotesTests.swift": (1, "begruendet 1"),
+        "PodcastsRecomputeScopeTests.swift": (6, "begruendet 2, F? 4"),
+        "PremiumMarkNotifiesTests.swift": (1, "F 1"),
+        "ReconcileStaleTests.swift": (2, "F 1, F? 1"),
+        "ResumeStandTests.swift": (3, "begruendet 2, F? 1"),
+        "RowKeeperTests.swift": (1, "begruendet 1"),
+        "SecondarySourcesParallelTests.swift": (1, "begruendet 1"),
+        "ServerConflictWordsTests.swift": (1, "begruendet 1"),
+        "ServerHeadersTests.swift": (12, "begruendet 10, F 1, F? 1"),
+        "ShownAndReportedTests.swift": (1, "begruendet 1"),
+        "SignInStreamTests.swift": (9, "begruendet 1, F 5, F? 3"),
+        "SizingGateTests.swift": (5, "begruendet 2, F 3"),
+        "SourceBudgetTests.swift": (3, "begruendet 3"),
+        "StallHintTests.swift": (1, "begruendet 1"),
+        "StandCarrierTests.swift": (1, "begruendet 1"),
+        "StandOwnerTests.swift": (1, "F 1"),
+        "StatsFirstStandTests.swift": (2, "begruendet 2"),
+        "StoppedStaysStoppedTests.swift": (1, "begruendet 1"),
+        "SubscriptionFamilyServerTests.swift": (1, "begruendet 1"),
+        "SubscriptionOwnerTests.swift": (6, "begruendet 5, F 1"),
+        "SubsonicChoiceJourney.swift": (2, "F 2"),
+        "TickWorkTests.swift": (2, "begruendet 2"),
+        "TileDwellTests.swift": (5, "begruendet 3, F? 2"),
+        "TokenRenewalTests.swift": (1, "begruendet 1"),
+        "TrackEndPublishTests.swift": (1, "begruendet 1"),
+        "TrackFileSizeTests.swift": (2, "begruendet 2"),
+        "TrackGapTests.swift": (1, "begruendet 1"),
+        "TwoTilesAskOnceTests.swift": (1, "begruendet 1"),
+        "WidgetLineTests.swift": (1, "begruendet 1"),
+    ]
+
+    /// The waits in a text: lines outside comments that call one, a name in
+    /// a string literal left out (the fences name them as text).
+    static func count(in text: String) -> Int {
+        text.components(separatedBy: "\n").filter { line in
+            guard !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") else { return false }
+            guard let hit = Self.waits.compactMap({ line.range(of: $0) }).min(by: { $0.lowerBound < $1.lowerBound }) else {
+                return false
+            }
+            return line[line.startIndex..<hit.lowerBound].filter { $0 == "\"" }.count % 2 == 0
+        }.count
+    }
+
+    @Test("the counter counts a call and leaves a comment and a string alone")
+    func theCounterIsCalibrated() {
+        // Built from parts, so this file's own lines name no wait as a call.
+        let wait = "Task." + "sleep("
+        #expect(Self.count(in: "        try await \(wait)for: .milliseconds(100))") == 1)
+        #expect(Self.count(in: "    // try await \(wait)for: .seconds(1))") == 0)
+        #expect(Self.count(in: "        #expect(code.contains(\"\(wait)\"))") == 0)
+        #expect(Self.count(in: "u" + "sleep(1000)\nThread." + "sleep(forTimeInterval: 1)") == 2)
+    }
+
+    @Test("Fence: the waits of the tests stand at their stock, file by file, and only fall", .needsTheSources)
+    func theWaitsStandAtTheirStock() throws {
+        var counts: [String: Int] = [:]
+        for folder in ["MaerTests", "MaerUITests"] {
+            for file in SourceTree.files(under: SourceTree.root.appendingPathComponent(folder)) where file.pathExtension == "swift" {
+                let found = Self.count(in: try SourceTree.text(file))
+                if found > 0 { counts[file.lastPathComponent, default: 0] += found }
+            }
+        }
+        let drift = StockDrift.findings(counts: counts, stock: Self.stock.mapValues(\.count))
+        #expect(drift.isEmpty, "waits past the stock, or a stock above the count: \(drift)")
+        #expect(Self.stock.values.allSatisfy { !$0.reason.isEmpty })
+    }
+}
+#endif
