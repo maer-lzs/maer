@@ -46,6 +46,8 @@ struct TickWorkTests {
         var publications = 0
         var clockPublications = 0
         var statsMerges = 0
+        /// The title that played.
+        var itemId = ""
     }
 
     func quietWork(seconds: Double) async throws -> Work {
@@ -53,13 +55,15 @@ struct TickWorkTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: false),
                                     localTracks: { _ in [:] }, isOnline: { true })
-        await model.load(item: TrackFileSizeTests.book("tick-\(UUID().uuidString)", path: file.path, size: 1, seconds: seconds + 4))
+        let itemId = "tick-\(UUID().uuidString)"
+        await model.load(item: TrackFileSizeTests.book(itemId, path: file.path, size: 1, seconds: seconds + 4))
         model.artworkImage = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { _ in }
         model.play()
         await waitFor { model.currentTime >= 1 }
         try #require(model.isPlaying && model.currentTime >= 1, "the precondition: the tone plays")
 
         var work = Work()
+        work.itemId = itemId
         var publications = 0
         var clockPublications = 0
         let watch = model.objectWillChange.sink { _ in publications += 1 }
@@ -163,6 +167,16 @@ struct TickWorkTests {
         #expect(StockDrift.findings(counts: counts, stock: Self.directTimeReads.mapValues(\.count)) == [],
                 "a view reads the model's time past the clock, or a stock above the count")
         #expect(Self.directTimeReads.values.allSatisfy { !$0.reason.isEmpty })
+    }
+
+    /// The seconds a witness plays count into statistics of its own: the
+    /// app's statistics outlive the run and are the person's listening time.
+    @Test("quiet playback of a witness leaves no second in the app's statistics", .needsAudio)
+    func aWitnessPlaysIntoItsOwnStatistics() async throws {
+        let work = try await quietWork(seconds: 2)
+        #expect(work.ticks >= 1, "the precondition: the tone played on: \(work)")
+        #expect(ListeningStatsStore.shared.seconds(forItemId: work.itemId) == 0,
+                "the seconds of the witness went into the app's statistics")
     }
 
     @Test("quiet playback: the statistics do not merge the pots every second", .needsAudio)
