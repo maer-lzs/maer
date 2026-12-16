@@ -169,15 +169,19 @@ struct JamendoLoaderWitnessTests {
     @Test("Jamendo shelves: a cancelled page cancels every query and waits for none")
     func shelvesFollowTheCancelledPage() async {
         let asked = Mutex(0)
+        // The query says when it began; the page is left after that.
+        let (began, beginning) = AsyncStream.makeStream(of: Void.self)
+        var queryBegan = began.makeAsyncIterator()
         var clients = W.answering()
         clients.jamendo.popularTracks = { _, _, _, _ in
             asked.withLock { $0 += 1 }
+            beginning.yield(())
             try await Task.sleep(for: .seconds(30))
             return [W.track()]
         }
         let started = ContinuousClock.now
         let page = Task { await JamendoLoader.shelves(using: clients) }
-        try? await Task.sleep(for: .milliseconds(200))
+        _ = await queryBegan.next()
         page.cancel()
         let shelves = await page.value
         #expect(ContinuousClock.now - started < .seconds(10), "a cancelled page waited for its asks")
