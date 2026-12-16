@@ -189,6 +189,15 @@ struct WaitStockFenceTests {
         #expect(readers.isEmpty, "app code reads the search's run: \(readers)")
     }
 
+    /// The seam of the stands hand-over: the last one is kept only in DEBUG,
+    /// for `settleStands`; the app hands over as before.
+    @Test("the session keeps its last stands hand-over only in DEBUG, for a witness", .needsTheSources)
+    func theStandsHandOverIsDebugOnly() throws {
+        let (named, outside) = try Self.debugOnly("lastStandsHandOver", in: "Sources/Networking/MaerSyncCarriers.swift")
+        #expect(named >= 3, "the seam is not where it was read: \(named) lines name it")
+        #expect(outside.isEmpty, "the last hand-over is named outside DEBUG at lines \(outside)")
+    }
+
     /// The lines outside comments that name `token`, and those of them that
     /// stand outside an `#if DEBUG` block.
     private static func debugOnly(_ token: String, in path: String) throws -> (named: Int, outside: [Int]) {

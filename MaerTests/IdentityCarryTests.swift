@@ -211,8 +211,8 @@ struct IdentityCarryTests {
                                       access: { box.access }, identity: { box.identity }, accessUnknown: { box.unknown },
                                       deviceId: { "dev-a" }, defaults: defaults)
         session.enqueue(upserts: ["rss:n:1": [5, 5_000]], removing: [], by: "witness")
-        for _ in 0..<50 { await Task.yield() }
-        try await Task.sleep(for: .milliseconds(200))
+        // The stands write handed over has gone out or been refused.
+        await session.settleStands()
         let wroteStands = transport.writes.contains { $0.kind == MaerSyncSession.standsKind }
         #expect(!wroteStands || transport.fetches.contains(MaerSyncSession.standsKind),
                 "a stands write went out before the stands were read")

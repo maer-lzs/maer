@@ -1156,8 +1156,24 @@ final class MaerSyncSession {
             queuedRemovals.insert(id)
         }
         persist()
-        Task { await self.flushStands(by: caller) }
+        let handOver = Task { await self.flushStands(by: caller) }
+        #if DEBUG
+        lastStandsHandOver = handOver
+        #else
+        _ = handOver
+        #endif
     }
+
+    #if DEBUG
+    /// The last hand-over of the stands to their write, for a witness. The
+    /// writes form a chain (`flushStands`), so the last one ends after every
+    /// one before it.
+    private var lastStandsHandOver: Task<Void, Never>?
+
+    /// For a witness: every stands write handed over so far has run or been
+    /// refused.
+    func settleStands() async { await lastStandsHandOver?.value }
+    #endif
 
     /// Sends the queue as the whole document with the version this device
     /// knows. A version that moved is taken in and the write repeated; a
