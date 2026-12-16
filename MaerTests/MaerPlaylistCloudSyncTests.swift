@@ -50,7 +50,7 @@ struct MaerPlaylistCloudSyncTests {
         _ = store.add(itemId: "rss:a", to: list.id)
         _ = store.add(itemId: "rss:b", to: list.id)
         #expect(carrier.stores.count == sentAtStart, "the send runs on the next turn, three edits become one")
-        try await Task.sleep(for: .milliseconds(300))
+        await runner.sendTask?.value
         #expect(carrier.stores.count == sentAtStart + 1, "the change travelled without a restart, once")
         #expect(carrier.snapshot.lists[list.id]?.itemIds == ["rss:a", "rss:b"])
 
@@ -64,9 +64,13 @@ struct MaerPlaylistCloudSyncTests {
         far.lists[list.id] = renamed
         carrier.snapshot = far
         let sentBefore = carrier.stores.count
+        let sendBefore = runner.sendTask
         runner.reconcile()
         #expect(store.playlist(id: list.id)?.name == "Unterwegs (iPad)", "the far side's name was applied")
-        try await Task.sleep(for: .milliseconds(300))
+        // No send was scheduled by the apply, and the last one has ended
+        // before the stores are counted.
+        #expect(runner.sendTask == sendBefore, "applying the far side scheduled a send")
+        await runner.sendTask?.value
         #expect(carrier.stores.count == sentBefore, "applying the far side sends nothing back")
         withExtendedLifetime(runner) {}
     }

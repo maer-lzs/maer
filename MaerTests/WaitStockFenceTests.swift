@@ -206,6 +206,17 @@ struct WaitStockFenceTests {
         #expect(outside.isEmpty, "the kept event is told outside DEBUG at lines \(outside)")
     }
 
+    /// The seam of the playlist send: the send of a local change is kept,
+    /// only readable from outside, and the app notes its changes as before.
+    @Test("the playlist sync keeps the send of a local change for a witness, and the app notes changes as before", .needsTheSources)
+    func thePlaylistSendIsKept() throws {
+        let sync = FetchAnswerTests.squeezed(try SourceTree.text(
+            SourceTree.root.appendingPathComponent("Sources/Networking/MaerPlaylistCloudSync.swift")))
+        #expect(sync.contains("private(set) var sendTask: Task<Void, Never>?"))
+        #expect(sync.contains("sendTask = Task { [weak self] in"), "the send kept is not the one started")
+        #expect(sync.contains("func noteLocalChange() {"), "noting a change has another form for the app's callers")
+    }
+
     /// The lines outside comments that name `token`, and those of them that
     /// stand outside an `#if DEBUG` block.
     private static func debugOnly(_ token: String, in path: String) throws -> (named: Int, outside: [Int]) {

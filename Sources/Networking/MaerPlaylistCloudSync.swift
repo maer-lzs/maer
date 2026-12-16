@@ -44,6 +44,9 @@ final class MaerPlaylistCloudSync {
     private var didStart = false
     private var reconciling = false
     private var sendScheduled = false
+    /// The send of the last local change, kept so a witness can wait for
+    /// it; the app does not.
+    private(set) var sendTask: Task<Void, Never>?
 
     /// The carrier is chosen at start-up and again when the access changes
     /// (`follow`); a witness hands in a recording carrier and a store of
@@ -99,7 +102,7 @@ final class MaerPlaylistCloudSync {
     func noteLocalChange() {
         guard !reconciling, !sendScheduled else { return }
         sendScheduled = true
-        Task { [weak self] in
+        sendTask = Task { [weak self] in
             self?.sendScheduled = false
             self?.reconcile()
         }
