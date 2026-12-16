@@ -54,7 +54,7 @@ struct WaitStockFenceTests {
         "GutenbergPlaceTests.swift": (3, "begruendet 3"),
         "HaltStandTests.swift": (4, "begruendet 3, F 1"),
         "HomeSectionsTests.swift": (3, "begruendet 3"),
-        "HostCourtesyTests.swift": (5, "begruendet 1, F 4"),
+        "HostCourtesyTests.swift": (1, "P 1 (isOwn mit Grenze abgefragt)"),
         "IdentityCarryTests.swift": (1, "F 1"),
         "ImageCacheKeyTests.swift": (1, "F? 1"),
         "InOrderLoadsTests.swift": (3, "begruendet 3"),
