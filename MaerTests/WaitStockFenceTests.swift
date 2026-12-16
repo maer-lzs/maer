@@ -35,7 +35,6 @@ struct WaitStockFenceTests {
         "CatalogIndexTests.swift": (1, "begruendet 1"),
         "CatalogLoaderWitnessTests.swift": (1, "begruendet 1 (L: die gepflanzte Antwort, die nie kommt)"),
         "ChapterEntryTests.swift": (2, "P 2"),
-        "CoalescedFlightsTests.swift": (1, "F 1"),
         "ContinueBySourceTests.swift": (2, "begruendet 2"),
         "ContinueFollowsListeningTests.swift": (3, "begruendet 2, F? 1"),
         "CoverFetchLeaveTests.swift": (1, "L 1 (der gepflanzte Abruf)"),
