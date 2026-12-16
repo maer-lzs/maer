@@ -33,7 +33,7 @@ struct WaitStockFenceTests {
         "CatalogCoverAddressTests.swift": (3, "begruendet 2, F? 1 mit Grund im Code (das Cover laedt in zwei Tasks, die der Player nicht zurueckgibt)"),
         "CatalogDatabaseTests.swift": (2, "begruendet 2"),
         "CatalogIndexTests.swift": (1, "begruendet 1"),
-        "CatalogLoaderWitnessTests.swift": (2, "begruendet 1, F 1"),
+        "CatalogLoaderWitnessTests.swift": (1, "begruendet 1 (L: die gepflanzte Antwort, die nie kommt)"),
         "ChapterEntryEndTests.swift": (1, "F? 1"),
         "ChapterEntrySourceTests.swift": (1, "F 1"),
         "ChapterEntryTests.swift": (2, "P 2"),
