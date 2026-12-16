@@ -573,6 +573,12 @@ enum CoverFetchCoalescer {
             task.cancel()
         }
     }
+
+    #if DEBUG
+    /// For a witness: how many tiles wait on the flight of this cover now,
+    /// so it waits for a tile to join instead of a time.
+    static func waiting(for url: URL) -> Int { inFlight[ImageCache.fileKey(for: url)]?.waiting ?? 0 }
+    #endif
 }
 
 /// The chain's own voice. Main-actor bound because every caller sits on

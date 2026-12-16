@@ -37,25 +37,27 @@ struct CoverFetchLeaveTests {
         }
     }
 
-    @Test("a tile that waits alone and leaves cancels the fetch")
+    @Test("a tile that waits alone and leaves cancels the fetch", .timeLimit(.minutes(1)))
     func theOnlyTileThatLeavesCancelsTheFetch() async throws {
         let address = url()
         let started = ContinuousClock.now
         let tile = Task { @MainActor in await CoverFetchCoalescer.fetch(address, work: slow(.seconds(3))) }
-        try await Task.sleep(for: .milliseconds(50))
+        // The tile has entered its flight, then it leaves.
+        while CoverFetchCoalescer.waiting(for: address) < 1 { await Task.yield() }
         tile.cancel()
         let answer = await tile.value
         #expect(name(answer) == "unanswered", "the fetch ran on for a tile that left: \(name(answer))")
         #expect(ContinuousClock.now - started < .seconds(2), "the tile that left waited for the whole fetch")
     }
 
-    @Test("two tiles share the fetch, one leaves: the other gets the answer")
+    @Test("two tiles share the fetch, one leaves: the other gets the answer", .timeLimit(.minutes(1)))
     func aSharedFetchGoesOnWhileATileWaits() async throws {
         let address = url()
         let left = Task { @MainActor in await CoverFetchCoalescer.fetch(address, work: slow(.milliseconds(300))) }
-        try await Task.sleep(for: .milliseconds(20))
+        // The first tile's flight stands, so the second joins it; then both wait on it.
+        while CoverFetchCoalescer.waiting(for: address) < 1 { await Task.yield() }
         let visible = Task { @MainActor in await CoverFetchCoalescer.fetch(address, work: slow(.milliseconds(300))) }
-        try await Task.sleep(for: .milliseconds(20))
+        while CoverFetchCoalescer.waiting(for: address) < 2 { await Task.yield() }
         left.cancel()
         #expect(name(await visible.value) == "absent", "the visible tile got the answer of the one that left")
         _ = await left.value

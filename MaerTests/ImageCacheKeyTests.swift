@@ -265,7 +265,7 @@ struct ImageCacheKeyTests {
         }
     }
 
-    @Test("two addresses of the same cover with a different salt are the same name and one fetch")
+    @Test("two addresses of the same cover with a different salt are the same name and one fetch", .timeLimit(.minutes(1)))
     func oneCoverWithTwoSaltsIsOneFetch() async throws {
         let one = URL(string: "https://music.example.lan/rest/getCoverArt.view?id=al-9&size=600&t=T1&s=S1")!
         let two = URL(string: "https://music.example.lan/rest/getCoverArt.view?id=al-9&size=600&t=T2&s=S2")!
@@ -273,7 +273,9 @@ struct ImageCacheKeyTests {
         let runs = Runs()
         let first = Task { await CoverFetchCoalescer.fetch(one) { await runs.run() } }
         let second = Task { await CoverFetchCoalescer.fetch(two) { await runs.run() } }
-        try await Task.sleep(nanoseconds: 50_000_000)
+        // Both tiles joined the one flight, or a second fetch ran (the fault
+        // this case guards; `runs.count == 1` below then fails).
+        while CoverFetchCoalescer.waiting(for: one) < 2 && runs.count < 2 { await Task.yield() }
         runs.open()
         _ = await (first.value, second.value)
         #expect(runs.count == 1, "two salts fetched twice")

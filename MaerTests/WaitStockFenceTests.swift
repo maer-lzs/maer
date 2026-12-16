@@ -151,8 +151,24 @@ struct WaitStockFenceTests {
     /// only in DEBUG, for `_testSettled`; the app's stop is as before.
     @Test("the planner keeps the tasks its stop lets go only in DEBUG, for a witness", .needsTheSources)
     func theStoppedTasksAreDebugOnly() throws {
-        let lines = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/StreamPlanner.swift"))
-            .components(separatedBy: "\n")
+        let (named, outside) = try Self.debugOnly("stoppedTasks", in: "Sources/ViewModels/StreamPlanner.swift")
+        #expect(named >= 3, "the seam is not where it was read: \(named) lines name it")
+        #expect(outside.isEmpty, "the stopped tasks are named outside DEBUG at lines \(outside)")
+    }
+
+    /// The seam of the cover flight: how many tiles wait on it is told only
+    /// in DEBUG, to a witness.
+    @Test("the cover flight tells how many tiles wait on it only in DEBUG, for a witness", .needsTheSources)
+    func theCoverFlightCountIsDebugOnly() throws {
+        let (named, outside) = try Self.debugOnly("func waiting(for url: URL)", in: "Sources/Networking/Artwork.swift")
+        #expect(named == 1, "the seam is not where it was read: \(named) lines name it")
+        #expect(outside.isEmpty, "the count of the cover flight is told outside DEBUG at lines \(outside)")
+    }
+
+    /// The lines outside comments that name `token`, and those of them that
+    /// stand outside an `#if DEBUG` block.
+    private static func debugOnly(_ token: String, in path: String) throws -> (named: Int, outside: [Int]) {
+        let lines = try SourceTree.text(SourceTree.root.appendingPathComponent(path)).components(separatedBy: "\n")
         var inDebug = false
         var outside: [Int] = []
         var named = 0
@@ -160,12 +176,11 @@ struct WaitStockFenceTests {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed == "#if DEBUG" { inDebug = true }
             if trimmed == "#endif" { inDebug = false }
-            guard !trimmed.hasPrefix("//"), line.contains("stoppedTasks") else { continue }
+            guard !trimmed.hasPrefix("//"), line.contains(token) else { continue }
             named += 1
             if !inDebug { outside.append(index + 1) }
         }
-        #expect(named >= 3, "the seam is not where it was read: \(named) lines name it")
-        #expect(outside.isEmpty, "the stopped tasks are named outside DEBUG at lines \(outside)")
+        return (named, outside)
     }
 
     @Test("Fence: the waits of the tests stand at their stock, file by file, and only fall", .needsTheSources)
