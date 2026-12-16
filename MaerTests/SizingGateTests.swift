@@ -71,17 +71,19 @@ struct SizingGateTests {
                 worked.withLock { $0.append("gave up") }
             }
         }
-        try await Task.sleep(for: .milliseconds(20))
+        // Each step waits for the gate to count it (`asked`: at work plus
+        // waiting), not for a time.
+        try #require(try await Self.until { await gate.asked == 2 }, "the precondition: left waits")
         let next = Task {
             try await gate.enter()
             worked.withLock { $0.append("next") }
             await gate.leave()
         }
-        try await Task.sleep(for: .milliseconds(20))
+        try #require(try await Self.until { await gate.asked == 3 }, "the precondition: next waits")
         left.cancel()
-        try await Task.sleep(for: .milliseconds(20))
-        await gate.leave()
+        // `left` ends only after it wrote that it gave up.
         _ = await left.result
+        await gate.leave()
         try await next.value
         #expect(worked.withLock { $0 } == ["gave up", "next"], "a cell that left decoded, or the line stopped")
     }
