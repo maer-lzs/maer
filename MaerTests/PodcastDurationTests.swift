@@ -65,7 +65,11 @@ struct PodcastDurationTests {
             PodcastIndexEpisode(guid: "minus", title: "Minus", enclosureUrl: "https://length.example/m.mp3",
                                 datePublished: 1, duration: -5, description: nil, image: nil),
         ]
-        let added = try #require(await PodcastSubscriptions.historyAdditions(of: show, browsed: true) { _ in answer })
+        // The witness's own store and own servers, and no sign-in from the keychain.
+        let own = try #require(UserDefaults(suiteName: "length-\(UUID().uuidString)"))
+        let added = try #require(await PodcastFeedAuth.$reading.withValue({ _ in .missing }) {
+            await PodcastSubscriptions.historyAdditions(of: show, browsed: true, defaults: own, ownHosts: []) { _ in answer }
+        })
         #expect(added.map(\.duration) == [0, 0])
     }
 

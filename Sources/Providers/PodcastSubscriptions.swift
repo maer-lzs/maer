@@ -789,8 +789,9 @@ final class PodcastSubscriptions: ObservableObject {
     }
 
     nonisolated static func isPremiumFeed(_ feedURL: String,
-                                          defaults: UserDefaults = .standard) -> Bool {
-        premiumAnswer(feedURL, defaults: defaults) ?? false
+                                          defaults: UserDefaults = .standard,
+                                          access: (String) -> PodcastFeedAuth.Access = { PodcastFeedAuth.access(feedKey: $0) }) -> Bool {
+        premiumAnswer(feedURL, defaults: defaults, access: access) ?? false
     }
 
     /// Why a feed stays with the device, one reason: a user or password
@@ -820,7 +821,7 @@ final class PodcastSubscriptions: ObservableObject {
         case .absent: break
         }
         if PodcastFeedAddress.carriesAccess(feedURL) { return .accessInAddress }
-        return premiumAnswer(feedURL, defaults: defaults) != false ? .premium : nil
+        return premiumAnswer(feedURL, defaults: defaults, access: access) != false ? .premium : nil
     }
 
     /// Whether a feed address stays with the device and its own source:
@@ -832,7 +833,8 @@ final class PodcastSubscriptions: ObservableObject {
     /// the directory and the export ask here before they send.
     nonisolated static func staysHome(_ feedURL: String,
                                       defaults: UserDefaults = AppStorageKeys.store,
-                                      ownHosts: Set<String>? = nil) -> Bool {
+                                      ownHosts: Set<String>? = nil,
+                                      access: (String) -> PodcastFeedAuth.Access = { PodcastFeedAuth.access(feedKey: $0) }) -> Bool {
         if PodcastFeedAddress.carriesAccess(feedURL) { return true }
         if mirroredFeedKeys(defaults: defaults).contains(PodcastIdentity.feedKey(feedURL)) { return true }
         let trimmed = feedURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -840,7 +842,7 @@ final class PodcastSubscriptions: ObservableObject {
            (ownHosts ?? KnownServers.ownHosts()).contains(host) {
             return true
         }
-        return premiumAnswer(feedURL, defaults: defaults) != false
+        return premiumAnswer(feedURL, defaults: defaults, access: access) != false
     }
 
     /// Whether the directory may be asked for the older episodes of this
@@ -853,16 +855,19 @@ final class PodcastSubscriptions: ObservableObject {
     /// The premium rule with its third answer: nil while no other sign
     /// says paid and the feed's stored sign-in cannot be read now. A
     /// surface reads nil as free (the next pass after the unlock shows it
-    /// right); a writer that would keep something waits.
+    /// right); a writer that would keep something waits. `access` is the
+    /// read of the sign-in, the keychain unless a witness hands in its own;
+    /// a caller that asked with its own access asks this step with it too.
     nonisolated static func premiumAnswer(_ feedURL: String,
-                                          defaults: UserDefaults = AppStorageKeys.store) -> Bool? {
+                                          defaults: UserDefaults = AppStorageKeys.store,
+                                          access: (String) -> PodcastFeedAuth.Access = { PodcastFeedAuth.access(feedKey: $0) }) -> Bool? {
         // The one rule (`FeedLockIndex.answer`), asked here with what the
         // keychain and the settings say now. A mirrored feed is answered
         // before the keychain is read, as it always was.
         let key = PodcastIdentity.feedKey(feedURL)
         if mirroredFeedKeys(defaults: defaults).contains(key) { return false }
         let signIn: FeedLockIndex.SignIn
-        switch PodcastFeedAuth.access(feedKey: key) {
+        switch access(key) {
         case .present: signIn = .present
         case .absent: signIn = .absent
         case .unknown: signIn = .unknown
@@ -1824,9 +1829,11 @@ final class PodcastSubscriptions: ObservableObject {
     /// followed show merges them into the store, a browsed one into the page
     /// for the visit. Same `rss:<feedKey>:<guid>` ids as the feed, so they
     /// dedup and share the progress key. `ask` is the directory; a witness
-    /// answers it without the network.
+    /// answers it without the network, and hands in the own servers it set
+    /// (`ownHosts`, the servers set up on the device when nil).
     static func historyAdditions(
         of show: PodcastShow, browsed: Bool, defaults: UserDefaults = AppStorageKeys.store,
+        ownHosts: Set<String>? = nil,
         ask: (String) async throws -> [PodcastIndexEpisode] = { feedURL in
             try await PodcastIndexDirectory(key: AppStorageKeys.podcastIndexEffectiveKey,
                                             secret: AppStorageKeys.podcastIndexEffectiveSecret)
@@ -1835,7 +1842,7 @@ final class PodcastSubscriptions: ObservableObject {
     ) async -> [PodcastEpisode]? {
         // The directory is a third party: an address that carries access
         // or belongs to a private feed is never sent to it.
-        guard !staysHome(show.feedURL, defaults: defaults) else {
+        guard !staysHome(show.feedURL, defaults: defaults, ownHosts: ownHosts) else {
             Logger.library.notice("PODCAST full history not asked reason=privateFeed\(browsed ? " browsed" : "", privacy: .public) show=\(show.id, privacy: .private(mask: .hash))")
             return nil
         }

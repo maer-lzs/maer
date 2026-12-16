@@ -120,12 +120,14 @@ struct SharedLinkTests {
         #expect(!SharedLink.offers(Self.show, staysHome: home))
         // The real question of the export: a token, a user before the host.
         for feed in ["https://feeds.example.org/show.xml?token=abc", "https://user:pw@feeds.example.org/show.xml"] {
-            #expect(PodcastSubscriptions.staysHome(feed, ownHosts: []))
-            #expect(!SharedLink.offers(.show(feedURL: feed, .init()), staysHome: { PodcastSubscriptions.staysHome($0, ownHosts: []) }))
+            #expect(PodcastSubscriptions.staysHome(feed, ownHosts: [], access: { _ in .absent }))
+            #expect(!SharedLink.offers(.show(feedURL: feed, .init()),
+                                       staysHome: { PodcastSubscriptions.staysHome($0, ownHosts: [], access: { _ in .absent }) }))
         }
         // An own server's host stays home with nothing in the address.
         #expect(!SharedLink.offers(.show(feedURL: "https://pod.home.example/feed", .init()),
-                                   staysHome: { PodcastSubscriptions.staysHome($0, ownHosts: ["pod.home.example"]) }))
+                                   staysHome: { PodcastSubscriptions.staysHome($0, ownHosts: ["pod.home.example"],
+                                                                               access: { _ in .absent }) }))
     }
 
     @Test("An address with access or a foreign scheme opens nothing, per kind")

@@ -22,7 +22,12 @@ struct SubscriptionMirrorSeamTests {
         let body = text[open.upperBound...]
         #expect(!body.contains("ABSPodcastProvider.shared"), "the pass reaches the server by itself")
         #expect(!body.contains("PodcastSubscriptions.shared"), "the pass reaches the subscriptions by itself")
+        #expect(!body.contains("PodcastSubscriptions.homeReason("), "the pass asks the device's store, servers and keychain by itself")
     }
+
+    /// The reason of a witness for its feeds: free, set here, so no marking,
+    /// own server or sign-in an earlier run left decides the pass.
+    private static func free(_ feedURL: String) -> PodcastSubscriptions.HomeReason? { nil }
 
     /// A server held in memory: the shows it holds, the archived ones, and
     /// what the pass asked of it.
@@ -55,7 +60,7 @@ struct SubscriptionMirrorSeamTests {
     func oneFeedIsCreatedOnce() async {
         let server = Server()
         let local = [show("a", "https://Feed.Example/show.xml"), show("b", "https://feed.example/show.xml?utm_source=app")]
-        let report = await PodcastSubscriptionSync.reconcile(server: server, localShows: { local })
+        let report = await PodcastSubscriptionSync.reconcile(server: server, localShows: { local }, reason: Self.free)
         #expect(server.created.count == 1, "one feed was created \(server.created.count) times")
         #expect(report.pushed == 1)
     }
@@ -65,7 +70,8 @@ struct SubscriptionMirrorSeamTests {
         let server = Server()
         server.shows = [show("srv-1", "https://feed.example/kept.xml")]
         server.archivedShowIds = ["srv-1"]
-        let report = await PodcastSubscriptionSync.reconcile(server: server, localShows: { [show("l", "https://feed.example/kept.xml")] })
+        let report = await PodcastSubscriptionSync.reconcile(server: server, localShows: { [show("l", "https://feed.example/kept.xml")] },
+                                                             reason: Self.free)
         #expect(server.reactivated == ["srv-1"] && server.created.isEmpty, "the archived show was created anew")
         #expect(report.reactivated == 1)
     }
@@ -75,9 +81,10 @@ struct SubscriptionMirrorSeamTests {
         let server = Server()
         server.shows = [show("srv-2", "https://feed.example/there.xml")]
         let local = [show("l", "https://feed.example/there.xml")]
-        let quiet = await PodcastSubscriptionSync.reconcile(server: server, localShows: { local })
+        let quiet = await PodcastSubscriptionSync.reconcile(server: server, localShows: { local }, reason: Self.free)
         #expect(quiet.alreadySynced == 1 && server.covers.isEmpty, "a cover went without being asked")
-        _ = await PodcastSubscriptionSync.reconcile(refreshExistingCovers: true, server: server, localShows: { local })
+        _ = await PodcastSubscriptionSync.reconcile(refreshExistingCovers: true, server: server, localShows: { local },
+                                                    reason: Self.free)
         #expect(server.covers == ["srv-2"], "the asked cover did not go")
     }
 
@@ -85,7 +92,8 @@ struct SubscriptionMirrorSeamTests {
     func nothingIsCreatedAfterAMissedRefresh() async {
         let server = Server()
         server.lastRefreshMissed = 1
-        let report = await PodcastSubscriptionSync.reconcile(server: server, localShows: { [show("n", "https://feed.example/new.xml")] })
+        let report = await PodcastSubscriptionSync.reconcile(server: server, localShows: { [show("n", "https://feed.example/new.xml")] },
+                                                             reason: Self.free)
         #expect(server.created.isEmpty, "a show was created after a refresh that missed one")
         #expect(report.heldBack == 1)
     }

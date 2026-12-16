@@ -264,11 +264,19 @@ struct EpisodeLimitRetiredTests {
             PodcastIndexEpisode(guid: "old-b", title: "Old B", enclosureUrl: "https://limit.example/b.mp3",
                                 datePublished: 0.25, duration: 60, description: nil, image: nil),
         ]
-        let added = try #require(await PodcastSubscriptions.historyAdditions(of: browsed, browsed: true) { _ in answer })
+        // The witness's own store and own servers, and no sign-in from the keychain.
+        let own = try #require(UserDefaults(suiteName: "limit-\(UUID().uuidString)"))
+        let added = try #require(await PodcastFeedAuth.$reading.withValue({ _ in .missing }) {
+            await PodcastSubscriptions.historyAdditions(of: browsed, browsed: true, defaults: own, ownHosts: []) { _ in answer }
+        })
         #expect(added.map(\.guid) == ["rss:\(key):old-a", "rss:\(key):old-b"], "only what the show lacks, newest first")
 
         struct DirectoryDown: Error {}
-        let failed = await PodcastSubscriptions.historyAdditions(of: browsed, browsed: true) { _ in throw DirectoryDown() }
+        let failed = await PodcastFeedAuth.$reading.withValue({ _ in .missing }) {
+            await PodcastSubscriptions.historyAdditions(of: browsed, browsed: true, defaults: own, ownHosts: []) { _ in
+                throw DirectoryDown()
+            }
+        }
         #expect(failed == nil, "a failed lookup is no finding")
     }
 

@@ -60,7 +60,7 @@ struct ExportStaysHomeTests {
             #expect(PodcastFeedAddress.carriesAccess(raw), "\(raw) left the device")
             #expect(!PodcastFeedAddress.isTokenFeedURL(raw), "a secret in the path made the feed premium")
         }
-        #expect(PodcastSubscriptions.staysHome(Self.secretPaths[0], defaults: suite(), ownHosts: []),
+        #expect(PodcastSubscriptions.staysHome(Self.secretPaths[0], defaults: suite(), ownHosts: [], access: { _ in .absent }),
                 "the directory and the export are asked past the path")
     }
 
@@ -109,11 +109,14 @@ struct ExportStaysHomeTests {
         let defaults = suite()
         let mirrored = "https://pinchflat.home.example/feeds/abc.xml"
         defaults.set([PodcastIdentity.feedKey(mirrored)], forKey: AppStorageKeys.pinchflatMirroredFeedKeys)
-        #expect(PodcastSubscriptions.staysHome(mirrored, defaults: defaults, ownHosts: []), "a mirrored feed went out")
+        #expect(PodcastSubscriptions.staysHome(mirrored, defaults: defaults, ownHosts: [], access: { _ in .absent }),
+                "a mirrored feed went out")
         #expect(PodcastSubscriptions.staysHome("http://abs.home.example/feed/1", defaults: defaults,
-                                               ownHosts: ["abs.home.example"]), "a feed on the own server went out")
+                                               ownHosts: ["abs.home.example"], access: { _ in .absent }),
+                "a feed on the own server went out")
         #expect(!PodcastSubscriptions.staysHome("https://feeds.open.example/show.xml", defaults: defaults,
-                                                ownHosts: ["abs.home.example"]), "an open feed was held back")
+                                                ownHosts: ["abs.home.example"], access: { _ in .absent }),
+                "an open feed was held back")
     }
 
     @Test("Export: the address of an episode with access does not travel along, the state with its guid does")

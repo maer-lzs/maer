@@ -26,13 +26,17 @@ struct SubscriptionMirrorTests {
 
     @Test("a feed with its access in the address stays home")
     func anAccessFeedStaysHome() {
-        #expect(PodcastSubscriptions.staysHome("https://user:secret@feeds.example.org/show.xml", defaults: UserDefaults(suiteName: "mirror-\(UUID().uuidString)")!))
+        #expect(PodcastSubscriptions.staysHome("https://user:secret@feeds.example.org/show.xml",
+                                               defaults: UserDefaults(suiteName: "mirror-\(UUID().uuidString)")!,
+                                               ownHosts: [], access: { _ in .absent }))
     }
 
     @Test("the pass asks the rule before it creates, the server downloads nothing by itself, a held back creation says so", .needsTheSources)
     func thePassAsksTheRule() throws {
         let sync = try FetchAnswerTests.squeezedSource("Sources/Providers/PodcastSubscriptionSync.swift")
-        #expect(sync.contains("switch decide(reason: PodcastSubscriptions.homeReason(show.feedURL), includePrivate: includePrivate, refreshMissed: abs.lastRefreshMissed) {"))
+        #expect(sync.contains("switch decide(reason: reason(show.feedURL), includePrivate: includePrivate, refreshMissed: abs.lastRefreshMissed) {"))
+        #expect(sync.contains("reason: @MainActor (String) -> PodcastSubscriptions.HomeReason? = { PodcastSubscriptions.homeReason($0) }"),
+                "the pass of the app asks another rule than the app's")
         #expect(sync.contains("autoDownload: false"))
         #expect(sync.contains("SUBSYNC create held"))
         let provider = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Providers/ABSPodcastProvider.swift"))

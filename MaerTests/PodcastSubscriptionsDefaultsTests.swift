@@ -32,14 +32,19 @@ struct PodcastSubscriptionsDefaultsTests {
         let suite = "premium-defaults-\(UUID().uuidString)"
         let own = UserDefaults(suiteName: suite)!
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        #expect(!PodcastSubscriptions.isPremiumFeed(feed, defaults: own), "the precondition: a free feed")
+        #expect(!PodcastSubscriptions.isPremiumFeed(feed, defaults: own, access: { _ in .absent }),
+                "the precondition: a free feed")
         await withStandardEntry(AppStorageKeys.blockedFeedKeys, key) {
-            #expect(PodcastSubscriptions.isPremiumFeed(feed), "the precondition: the app's domain holds the block")
-            #expect(!PodcastSubscriptions.isPremiumFeed(feed, defaults: own), "the block came from the app's domain")
+            #expect(PodcastSubscriptions.isPremiumFeed(feed, access: { _ in .absent }),
+                    "the precondition: the app's domain holds the block")
+            #expect(!PodcastSubscriptions.isPremiumFeed(feed, defaults: own, access: { _ in .absent }),
+                    "the block came from the app's domain")
         }
         await withStandardEntry(AppStorageKeys.premiumMarkedFeeds, key) {
-            #expect(PodcastSubscriptions.isPremiumFeed(feed), "the precondition: the app's domain holds the mark")
-            #expect(!PodcastSubscriptions.isPremiumFeed(feed, defaults: own), "the mark came from the app's domain")
+            #expect(PodcastSubscriptions.isPremiumFeed(feed, access: { _ in .absent }),
+                    "the precondition: the app's domain holds the mark")
+            #expect(!PodcastSubscriptions.isPremiumFeed(feed, defaults: own, access: { _ in .absent }),
+                    "the mark came from the app's domain")
         }
     }
 

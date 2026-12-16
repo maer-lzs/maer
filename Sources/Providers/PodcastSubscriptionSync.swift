@@ -105,10 +105,13 @@ enum PodcastSubscriptionSync {
     /// create nothing twice. Never runs two passes at once.
     /// - Parameter refreshExistingCovers: also re-push the high-resolution feed
     ///   cover for already-synced shows.
+    /// - Parameter reason: why a feed stays home, the app's rule with the
+    ///   device's store, servers and keychain; a witness hands in its own.
     @discardableResult
     static func reconcile(refreshExistingCovers: Bool = false,
                           server: any SubscriptionMirrorServer = ABSPodcastProvider.shared,
-                          localShows: @MainActor () -> [PodcastShow] = { PodcastSubscriptions.shared.shows }) async -> Report {
+                          localShows: @MainActor () -> [PodcastShow] = { PodcastSubscriptions.shared.shows },
+                          reason: @MainActor (String) -> PodcastSubscriptions.HomeReason? = { PodcastSubscriptions.homeReason($0) }) async -> Report {
         var report = Report()
         guard !isRunning else {
             report.alreadyRunning = true
@@ -149,7 +152,7 @@ enum PodcastSubscriptionSync {
                 }
                 continue
             }
-            switch decide(reason: PodcastSubscriptions.homeReason(show.feedURL), includePrivate: includePrivate,
+            switch decide(reason: reason(show.feedURL), includePrivate: includePrivate,
                           refreshMissed: abs.lastRefreshMissed) {
             case .create: break
             case .keptPrivate: report.keptPrivate += 1; report.keptHome += 1; continue

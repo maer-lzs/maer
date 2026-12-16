@@ -50,10 +50,10 @@ struct PrivateFeedsSwitchTests {
                                                 access: { _ in .present(user: "u", password: "p") }) == .login)
         #expect(PodcastSubscriptions.homeReason(free, defaults: defaults, ownHosts: own,
                                                 access: { _ in .unknown }) == .login)
-        // The same set as staysHome, where no keychain is asked.
+        // The same set as staysHome, both asked with the access of the witness.
         for (feed, _) in cases {
             #expect((PodcastSubscriptions.homeReason(feed, defaults: defaults, ownHosts: own, access: Self.none) != nil)
-                    == PodcastSubscriptions.staysHome(feed, defaults: defaults, ownHosts: own), "\(feed)")
+                    == PodcastSubscriptions.staysHome(feed, defaults: defaults, ownHosts: own, access: Self.none), "\(feed)")
         }
     }
 
@@ -128,7 +128,8 @@ struct PrivateFeedsSwitchTests {
     func thePassAndThePage() throws {
         let sync = try FetchAnswerTests.squeezedSource("Sources/Providers/PodcastSubscriptionSync.swift")
         #expect(sync.contains("AppStorageKeys.absPrivateFeeds(server:"), "the pass does not read the switch")
-        #expect(sync.contains("decide(reason: PodcastSubscriptions.homeReason(show.feedURL)"), "the pass does not decide by the reasons")
+        #expect(sync.contains("decide(reason: reason(show.feedURL)")
+                && sync.contains("= { PodcastSubscriptions.homeReason($0) }"), "the pass does not decide by the reasons")
         let page = try FetchAnswerTests.squeezedSource("Sources/Views/PodcastSourceView.swift")
         #expect(page.contains("AppSwitch(isOn: privateFeedsBinding) { Text(\"Also transfer private feeds\") }"),
                 "the page carries no switch of its own form")

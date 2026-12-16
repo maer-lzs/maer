@@ -8,6 +8,13 @@ import Testing
 import Foundation
 @testable import Maer
 
+/// The premium rule asked as a witness asks it: no sign-in, and a store of
+/// its own, so no marking or sign-in an earlier run left answers.
+nonisolated private func premiumHere(_ feedURL: String) -> Bool {
+    PodcastSubscriptions.isPremiumFeed(feedURL, defaults: UserDefaults(suiteName: "premium-\(UUID().uuidString)")!,
+                                       access: { _ in .absent })
+}
+
 /// Free→premium episode matching. Conservative by design (a missed match
 /// is cheap, a wrong match moves progress onto the wrong episode).
 struct PodcastPremiumMatchTests {
@@ -126,9 +133,9 @@ struct PodcastTokenFeedTests {
 
     @Test("premium test: token class counts even without stored credentials")
     func premiumIncludesTokenClass() {
-        #expect(PodcastSubscriptions.isPremiumFeed("https://h.example/feed?token=abc"))
-        #expect(PodcastSubscriptions.isPremiumFeed("https://www.patreon.com/rss/show"))
-        #expect(!PodcastSubscriptions.isPremiumFeed("https://h.example/feed"))
+        #expect(premiumHere("https://h.example/feed?token=abc"))
+        #expect(premiumHere("https://www.patreon.com/rss/show"))
+        #expect(!premiumHere("https://h.example/feed"))
     }
 
     @Test("twins in the stock — free+premium of the same show pair up")
@@ -267,9 +274,9 @@ struct PodcastFeedBlockTests {
         // The path-token class the query-param heuristic cannot see.
         #expect(!PodcastFeedAddress.isTokenFeedURL(feed))
         // Membership hosters are recognised by host alone.
-        #expect(PodcastSubscriptions.isPremiumFeed("https://steadyhq.com/feed/x"))
-        #expect(PodcastSubscriptions.isPremiumFeed("https://api.supportingcast.fm/feed/1"))
-        #expect(PodcastSubscriptions.isPremiumFeed("https://supercast.com/f/9"))
+        #expect(premiumHere("https://steadyhq.com/feed/x"))
+        #expect(premiumHere("https://api.supportingcast.fm/feed/1"))
+        #expect(premiumHere("https://supercast.com/f/9"))
         defaults.removePersistentDomain(forName: "feed-block-test")
     }
 }
@@ -289,15 +296,15 @@ struct ProviderTokenChainTests {
     @Test("a per-show podcatcher URL is recognised and protected without any new mechanism")
     func recognisedAndProtected() {
         #expect(PodcastFeedAddress.isTokenFeedURL(zeitPremium))
-        #expect(PodcastSubscriptions.isPremiumFeed(zeitPremium))
-        #expect(!PodcastSubscriptions.isPremiumFeed(zeitFree))
+        #expect(premiumHere(zeitPremium))
+        #expect(!premiumHere(zeitFree))
         // The token value never shows up unmasked.
         #expect(!PodcastIdentity.maskedFeedURL(zeitPremium).contains("PLACEHOLDER"))
         // OPML export leaves it out (the same guard gpodder sync uses).
         let split = OPMLExport.partition(
             shows: [(title: "Servus", feedURL: zeitPremium),
                     (title: "Servus frei", feedURL: zeitFree)],
-            staysHome: { PodcastSubscriptions.isPremiumFeed($0) })
+            staysHome: { premiumHere($0) })
         #expect(split.excluded.map(\.feedURL) == [zeitPremium])
         #expect(split.safe.map(\.feedURL) == [zeitFree])
     }
@@ -307,7 +314,7 @@ struct ProviderTokenChainTests {
         let offers = PodcastPremiumMatch.twins(
             shows: [(id: "free", title: "Servus. Grüezi. Hallo.", feedURL: zeitFree),
                     (id: "premium", title: "Servus. Grüezi. Hallo.", feedURL: zeitPremium)],
-            isPremium: { PodcastSubscriptions.isPremiumFeed($0) })
+            isPremium: { premiumHere($0) })
         #expect(offers.count == 1)
         #expect(offers.first?.freeId == "free")
         #expect(offers.first?.premiumId == "premium")
@@ -318,21 +325,21 @@ struct ProviderTokenChainTests {
         // TWO shows of the same provider with DIFFERENT tokens stay two
         // independent premium feeds. The measured ZEIT form.
         let other = "https://zeit.de/podcasts/wie-war-das-noch-mal/rss-podcatcher?freebie=OTHER"
-        #expect(PodcastSubscriptions.isPremiumFeed(other))
+        #expect(premiumHere(other))
         #expect(PodcastIdentity.feedKey(other) != PodcastIdentity.feedKey(zeitPremium))
         // …and the OPPOSITE form (Patreon: one membership token, several
         // shows) is not excluded either: the SAME token in two feed URLs
         // yields two feeds, no collision, no merge.
         let patreonA = "https://www.patreon.com/rss/creator?auth=SAMETOKEN&show=a"
         let patreonB = "https://www.patreon.com/rss/creator?auth=SAMETOKEN&show=b"
-        #expect(PodcastSubscriptions.isPremiumFeed(patreonA))
-        #expect(PodcastSubscriptions.isPremiumFeed(patreonB))
+        #expect(premiumHere(patreonA))
+        #expect(premiumHere(patreonB))
         #expect(PodcastIdentity.feedKey(patreonA) != PodcastIdentity.feedKey(patreonB))
         // Neither form is a twin of the other (different shows, no offer).
         let offers = PodcastPremiumMatch.twins(
             shows: [(id: "a", title: "Show A", feedURL: patreonA),
                     (id: "b", title: "Show B", feedURL: patreonB)],
-            isPremium: { PodcastSubscriptions.isPremiumFeed($0) })
+            isPremium: { premiumHere($0) })
         #expect(offers.isEmpty)
     }
 
@@ -373,12 +380,16 @@ struct ProviderTokenChainTests {
         PodcastFeedAuth.set(feedKey: key, user: "probe", password: "pw", defaults: defaults)
         defer { PodcastFeedAuth.remove(feedKey: key) }
         // Without membership the credentials DO mark premium (heuristic works)…
-        #expect(PodcastSubscriptions.isPremiumFeed(feedURL, defaults: defaults))
+        // The witness set the sign-in in the keychain itself: it asks the
+        // read of the app, named.
+        #expect(PodcastSubscriptions.isPremiumFeed(feedURL, defaults: defaults,
+                                                   access: { PodcastFeedAuth.access(feedKey: $0) }))
         // …with origin-membership the ONE truth answers false. So the tile
         // lock, the premium row and the premium page all drop it (the
         // double appearance dies with the same truth).
         defaults.set([key], forKey: AppStorageKeys.pinchflatMirroredFeedKeys)
-        #expect(!PodcastSubscriptions.isPremiumFeed(feedURL, defaults: defaults))
+        #expect(!PodcastSubscriptions.isPremiumFeed(feedURL, defaults: defaults,
+                                                    access: { PodcastFeedAuth.access(feedKey: $0) }))
     }
 
     @Test("78c5298 fence: origin survives the refresh merge, also when fresh becomes the base")

@@ -21,6 +21,10 @@ struct FeedAddressStaysHomeTests {
                     description: nil, feedURL: feedURL, episodes: [])
     }
 
+    /// The sign-ins of a witness: none, set here, not read from the keychain.
+    private static let noSignIn: (String) -> PodcastFeedAuth.Access = { _ in .absent }
+    private static let noKeychain: @Sendable (String) -> KeychainRead = { _ in .missing }
+
     @Test("a feed address with a secret does not go to the directory",
           arguments: ["https://paid.example/feed.xml?token=abc123",
                       "https://paid.example/feed.xml?show=7&freebie=xyz",
@@ -28,7 +32,7 @@ struct FeedAddressStaysHomeTests {
                       "https://user@paid.example/feed.xml"])
     func anAddressWithASecretIsNotSent(address: String) async {
         let asked = Asked()
-        let answer = await PodcastSubscriptions.historyAdditions(of: show(address), browsed: false) { sent in
+        let answer = await PodcastSubscriptions.historyAdditions(of: show(address), browsed: false, ownHosts: []) { sent in
             asked.addresses.append(sent)
             return []
         }
@@ -52,12 +56,19 @@ struct FeedAddressStaysHomeTests {
 
     /// The case of the free address, for the case and its witness.
     private func askFreeAddress() async throws {
+        let name = "stays-home-free-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
         let address = "https://free.example/feed.xml?page=2"
-        try #require(!PodcastSubscriptions.staysHome(address), "the free address counts as private here")
+        try #require(!PodcastSubscriptions.staysHome(address, defaults: defaults, ownHosts: [], access: Self.noSignIn),
+                     "the free address counts as private here")
         let asked = Asked()
-        let answer = await PodcastSubscriptions.historyAdditions(of: show(address), browsed: true) { sent in
-            asked.addresses.append(sent)
-            return []
+        let answer = await PodcastFeedAuth.$reading.withValue(Self.noKeychain) {
+            await PodcastSubscriptions.historyAdditions(of: show(address), browsed: true, defaults: defaults,
+                                                        ownHosts: []) { sent in
+                asked.addresses.append(sent)
+                return []
+            }
         }
         #expect(asked.addresses == [address])
         #expect(answer?.isEmpty == true)
@@ -70,17 +81,20 @@ struct FeedAddressStaysHomeTests {
         defer { defaults.removePersistentDomain(forName: name) }
         let free = "https://free.example/feed.xml"
         let marked = "https://marked.example/feed.xml"
-        #expect(!PodcastSubscriptions.staysHome(free, defaults: defaults))
-        #expect(PodcastSubscriptions.staysHome("https://paid.example/f?token=abc", defaults: defaults))
-        #expect(PodcastSubscriptions.staysHome("https://u:p@paid.example/f", defaults: defaults))
-        #expect(!PodcastSubscriptions.staysHome(marked, defaults: defaults))
+        func stays(_ feed: String) -> Bool {
+            PodcastSubscriptions.staysHome(feed, defaults: defaults, ownHosts: [], access: Self.noSignIn)
+        }
+        #expect(!stays(free))
+        #expect(stays("https://paid.example/f?token=abc"))
+        #expect(stays("https://u:p@paid.example/f"))
+        #expect(!stays(marked))
         defaults.set([PodcastIdentity.feedKey(marked)], forKey: AppStorageKeys.premiumMarkedFeeds)
-        #expect(PodcastSubscriptions.staysHome(marked, defaults: defaults))
-        #expect(!PodcastSubscriptions.staysHome(free, defaults: defaults), "a marking of one feed holds another back")
+        #expect(stays(marked))
+        #expect(!stays(free), "a marking of one feed holds another back")
         // A mirrored feed is never premium, but a secret in its address stays one.
         let mirrored = "https://mirror.example/feed.xml?token=abc"
         defaults.set([PodcastIdentity.feedKey(mirrored)], forKey: AppStorageKeys.pinchflatMirroredFeedKeys)
-        #expect(PodcastSubscriptions.staysHome(mirrored, defaults: defaults))
+        #expect(stays(mirrored))
     }
 
     @Test("the export also holds back an address with a sign-in before the host")
@@ -111,7 +125,7 @@ struct FeedAddressStaysHomeTests {
         let store = try String(contentsOf: root.appendingPathComponent("Providers/PodcastSubscriptions.swift"), encoding: .utf8)
         #expect(store.components(separatedBy: "try await ask(").count - 1 == 1, "the directory is asked in another place")
         let head = try #require(store.range(of: "static func historyAdditions("))
-        let guardAt = try #require(store.range(of: "guard !staysHome(show.feedURL, defaults: defaults) else {",
+        let guardAt = try #require(store.range(of: "guard !staysHome(show.feedURL, defaults: defaults, ownHosts: ownHosts) else {",
                                                range: head.upperBound..<store.endIndex))
         let askAt = try #require(store.range(of: "try await ask(show.feedURL)", range: head.upperBound..<store.endIndex))
         #expect(guardAt.lowerBound < askAt.lowerBound, "the address is sent before the rule is asked")

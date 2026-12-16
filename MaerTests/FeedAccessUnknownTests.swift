@@ -256,9 +256,15 @@ struct FeedAccessUnknownTests {
                                artworkURL: "https://cdn.example/cover.jpg", description: nil,
                                feedURL: feed, episodes: [])
         let answers: [(KeychainRead, Bool?)] = [(.unreadable, nil), (.value("anna\ngeheim"), true), (.missing, false)]
+        let name = "unread-picture-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
         for (read, premium) in answers {
+            // The read of the app (the keychain, here its seat for witnesses), named.
             PodcastFeedAuth.$reading.withValue(Self.keychain(key, read)) {
-                #expect(PodcastSubscriptions.premiumAnswer(feed, defaults: UserDefaults()) == premium, "\(read)")
+                #expect(PodcastSubscriptions.premiumAnswer(feed, defaults: defaults,
+                                                           access: { PodcastFeedAuth.access(feedKey: $0) }) == premium,
+                        "\(read)")
             }
         }
         let unread = try #require(RoutinePlayback.snapshot(id, show: show, premium: nil))
