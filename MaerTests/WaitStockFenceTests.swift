@@ -68,7 +68,7 @@ struct WaitStockFenceTests {
         "PlaybackNoticesTests.swift": (1, "begruendet 1"),
         "PlaylistOwnerTests.swift": (1, "begruendet 1"),
         "PodcastNotesTests.swift": (1, "begruendet 1"),
-        "PodcastsRecomputeScopeTests.swift": (6, "begruendet 2, F? 4"),
+        "PodcastsRecomputeScopeTests.swift": (2, "P 2 (settle, das Abfragen nach dem Schub)"),
         "ResumeStandTests.swift": (2, "P 2"),
         "RowKeeperTests.swift": (1, "begruendet 1"),
         "SecondarySourcesParallelTests.swift": (1, "begruendet 1"),
