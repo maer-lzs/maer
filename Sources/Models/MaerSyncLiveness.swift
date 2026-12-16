@@ -56,6 +56,16 @@ nonisolated enum MaerSyncLiveness {
         announcedKinds.contains(kind) && alreadyAnnounced != version
     }
 
+    /// Whether a round reads `kind` from the service. Only the pull while
+    /// playing, against a socket that carried at the start of the round
+    /// (open, its echoes within the window), leaves out the kinds the
+    /// socket announces: their changes arrive as announcements. Every other
+    /// occasion, a kind the socket does not announce, and a round after a
+    /// drop or with a socket it opens itself read as before.
+    static func reads(kind: String, isPull: Bool, socketCarries: Bool, announcedKinds: Set<String>) -> Bool {
+        !(isPull && socketCarries && announcedKinds.contains(kind))
+    }
+
     /// A failure that says the LINE may be gone, not the service: the socket
     /// that rode on the same line is then no proof of anything any more.
     static func isLineLoss(_ error: Error) -> Bool {
