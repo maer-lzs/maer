@@ -802,6 +802,11 @@ final class PodcastsRecomputeScope: ObservableObject {
 
     @Published private(set) var token: String = ""
     private var cancellables: Set<AnyCancellable> = []
+    #if DEBUG
+    /// For a witness: how many times the sink recomputed the token, so it
+    /// reads "the token stood" after a recompute, not after a time.
+    private(set) var recomputes = 0
+    #endif
 
     init() {
         token = Self.compute()
@@ -821,13 +826,18 @@ final class PodcastsRecomputeScope: ObservableObject {
         .receive(on: RunLoop.main)
         .sink { [weak self] _ in
             guard let self else { return }
+            #if DEBUG
+            self.recomputes += 1
+            #endif
             let fresh = Self.compute()
             if fresh != self.token { self.token = fresh }
         }
         .store(in: &cancellables)
     }
 
-    private static func compute() -> String {
+    /// The token as the stores stand now; internal so a witness compares
+    /// the scope's token with it.
+    static func compute() -> String {
         token(feedURLs: PodcastSubscriptions.shared.shows.map(\.feedURL),
               downloadedIds: DownloadManager.shared.downloadedItemIds,
               counters: ["\(PodcastProgressStore.shared.changeToken)", "\(ABSPodcastProvider.shared.changeToken)", "\(ListeningRevision.shared.value)"])

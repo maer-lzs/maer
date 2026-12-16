@@ -231,6 +231,17 @@ struct WaitStockFenceTests {
         }
     }
 
+    /// The seam of the podcasts' recompute scope: its recomputes are counted
+    /// only in DEBUG, for a witness, and its token rule is readable.
+    @Test("the recompute scope counts its recomputes only in DEBUG, and its token rule is readable for a witness", .needsTheSources)
+    func theRecomputeCountIsDebugOnly() throws {
+        let (named, outside) = try Self.debugOnly("recomputes", in: "Sources/Views/PodcastsView.swift")
+        #expect(named == 2, "the seam is not where it was read: \(named) lines name it")
+        #expect(outside.isEmpty, "the recomputes are counted outside DEBUG at lines \(outside)")
+        let view = FetchAnswerTests.squeezed(try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/PodcastsView.swift")))
+        #expect(view.contains("static func compute() -> String {") && !view.contains("private static func compute() -> String {"))
+    }
+
     /// The lines outside comments that name `token`, and those of them that
     /// stand outside an `#if DEBUG` block.
     private static func debugOnly(_ token: String, in path: String) throws -> (named: Int, outside: [Int]) {

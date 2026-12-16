@@ -14,6 +14,28 @@ import Foundation
 /// path as one the person subscribed by hand. Without a move the grid stands
 /// until the next app start.
 struct PodcastsRecomputeScopeTests {
+    /// Polls `condition` with a bound: at most two seconds.
+    @MainActor
+    private static func settle(_ condition: @MainActor () -> Bool) async throws {
+        for _ in 0..<100 where !condition() {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+
+    /// The red probe without a time: the token stands settled, then an
+    /// occasion without a change makes the scope recompute, and only after
+    /// that recompute the token is read.
+    @MainActor
+    private static func tokenStandsWithoutAChange(_ scope: PodcastsRecomputeScope) async throws -> String {
+        try await Self.settle { scope.token == PodcastsRecomputeScope.compute() }
+        let before = scope.token
+        let ran = scope.recomputes
+        PodcastSubscriptions.shared.objectWillChange.send()
+        try await Self.settle { scope.recomputes > ran }
+        try #require(scope.recomputes > ran, "the precondition: the scope recomputed")
+        return before
+    }
+
     @Test("Adoption from the account moves the recompute token like a manual subscribe; without a change it stays")
     @MainActor
     func adoptionMovesTheToken() async throws {
@@ -31,26 +53,19 @@ struct PodcastsRecomputeScopeTests {
             subs._testFeedFetcher = nil
             subs.removeMirrored(feedURL: feedURL)
         }
-        func settle(_ condition: @MainActor () -> Bool) async throws {
-            for _ in 0..<100 where !condition() {
-                try await Task.sleep(nanoseconds: 20_000_000)
-            }
-        }
         // Red probe: no change, no move (a settled token stays).
-        try await Task.sleep(nanoseconds: 50_000_000)
-        let before = scope.token
-        try await Task.sleep(nanoseconds: 100_000_000)
+        let before = try await Self.tokenStandsWithoutAChange(scope)
         #expect(scope.token == before, "a token without a change must stand")
 
         subs.adoptCloudSubscriptions(added: [(feedURL: feedURL, t: 1)], removed: [])
-        try await settle { subs.shows.contains { $0.feedURL == feedURL } }
-        try await settle { scope.token != before }
+        try await Self.settle { subs.shows.contains { $0.feedURL == feedURL } }
+        try await Self.settle { scope.token != before }
         #expect(scope.token != before, "an adopted subscription must move the token")
 
         // And the way back: the show leaves, the token moves again.
         let held = scope.token
         subs.removeMirrored(feedURL: feedURL)
-        try await settle { scope.token != held }
+        try await Self.settle { scope.token != held }
         #expect(scope.token != held)
     }
 
@@ -61,9 +76,7 @@ struct PodcastsRecomputeScopeTests {
     @MainActor
     func revisionBumpMovesTheToken() async throws {
         let scope = PodcastsRecomputeScope.shared
-        try await Task.sleep(nanoseconds: 50_000_000)
-        let before = scope.token
-        try await Task.sleep(nanoseconds: 100_000_000)
+        let before = try await Self.tokenStandsWithoutAChange(scope)
         #expect(scope.token == before, "no event, no move")
         ListeningRevision.shared.bump("test entry from outside")
         for _ in 0..<50 where scope.token == before {
