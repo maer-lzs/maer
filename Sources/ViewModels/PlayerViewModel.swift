@@ -417,6 +417,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// The further tries of a start's reconcile that did not answer in time
     /// (`SyncRules.reconcileRetryDelay`); one at a time.
     var reconcileRetry: Task<Void, Never>?
+    /// The sync round of the last stop, kept so a witness can read the
+    /// server after it; the app does not wait for it. A round already in
+    /// flight at the stop only queues a follow-up, which this does not
+    /// cover.
+    private(set) var stopRound: Task<Void, Never>?
 
     /// Last write time of the local position backup (throttle).
     private var lastLocalSaveAt: TimeInterval = 0
@@ -2590,7 +2595,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         updateWidgetSnapshot()
         // A title that was left asks no further track ahead.
         streamPlanner?.stop()
-        Task { await syncProgress(.stop) }
+        stopRound = Task { await syncProgress(.stop) }
         player?.pause()
         if let token = timeObserverToken {
             player?.removeTimeObserver(token)

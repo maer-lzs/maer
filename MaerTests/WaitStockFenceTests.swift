@@ -135,6 +135,17 @@ struct WaitStockFenceTests {
         #expect(subs.contains("for key in keys { retryAdoption(feedKey: key) }"), "the app's retry is called otherwise")
     }
 
+    /// The seam of the stop's round: the stop keeps the task it started,
+    /// only readable from outside, and the app calls `stop` as before.
+    @Test("the stop keeps its sync round for a witness, and the app stops as before", .needsTheSources)
+    func theStopKeepsItsRound() throws {
+        let player = FetchAnswerTests.squeezed(try SourceTree.text(
+            SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift")))
+        #expect(player.contains("private(set) var stopRound: Task<Void, Never>?"))
+        #expect(player.contains("stopRound = Task { await syncProgress(.stop) }"), "the stop's round is not the one kept")
+        #expect(player.contains("func stop(caller: String = #function) {"), "the stop's signature changed for the app's callers")
+    }
+
     @Test("Fence: the waits of the tests stand at their stock, file by file, and only fall", .needsTheSources)
     func theWaitsStandAtTheirStock() throws {
         var counts: [String: Int] = [:]

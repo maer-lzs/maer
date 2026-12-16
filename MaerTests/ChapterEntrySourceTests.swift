@@ -63,7 +63,8 @@ struct ChapterEntryStandModelTests {
         model.pauseRecordPending = true
         let before = server.writes
         model.stop()
-        for _ in 0..<30 { try await Task.sleep(nanoseconds: 100_000_000) }
+        // The stop's own sync round writes the waiting stand; it has ended.
+        await model.stopRound?.value
         try #require(server.writes > before, "the precondition: the stop wrote the waiting stand")
         #expect(server.lastFinished == true, "a later write of the same stand took the finish by hand back")
     }

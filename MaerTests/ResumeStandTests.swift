@@ -262,7 +262,9 @@ struct ResumeStandTests {
         let writes = server.writes
         await silent.syncProgress(.background)
         silent.stop()
-        try await Task.sleep(nanoseconds: 500_000_000)
+        // The silent device's stop round has ended: a write of its old stand
+        // would stand now.
+        await silent.stopRound?.value
         #expect(server.writes == writes && server.position == 25, "the silent device wrote its old stand: \(server.position)")
         Self.asOwnStore(playing, id)
         await playing.reconcileWithServer()

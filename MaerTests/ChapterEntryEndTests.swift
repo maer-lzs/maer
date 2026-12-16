@@ -77,7 +77,8 @@ struct ChapterEntryEndTests {
             // The next title takes the player over and stops this one.
             model.pauseRecordPending = waitingPause
             model.stop()
-            for _ in 0..<30 { try await Task.sleep(nanoseconds: 100_000_000) }
+            // The stop's own sync round has ended: what it would write stands.
+            await model.stopRound?.value
             #expect(server.finishedWrites == 0, "the stop told the server the book is finished (pause waiting: \(waitingPause))")
             if !waitingPause {
                 #expect(server.writes == before, "the stop wrote a stand the device did not owe")
