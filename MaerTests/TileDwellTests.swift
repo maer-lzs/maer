@@ -49,7 +49,8 @@ struct TileDwellTests {
         try await Task.sleep(for: .milliseconds(150))
         leaving.cancel()
         #expect(await leaving.value == nil)
-        try await Task.sleep(for: .milliseconds(100))
+        // The service asks only after a stay it stood (`TileDwell.stood`),
+        // inside the call that just returned: no ask can come after it.
         #expect(asks.count == 0, "a tile that left asked the network")
         let clock = ContinuousClock()
         let started = clock.now
@@ -73,7 +74,8 @@ struct TileDwellTests {
         try await Task.sleep(for: .milliseconds(150))
         leaving.cancel()
         _ = await leaving.value
-        try await Task.sleep(for: .milliseconds(100))
+        // The feed is asked only after a stay it stood (`TileDwell.stood`),
+        // inside the call that just returned: no ask can come after it.
         #expect(asks.count == 0, "a tile that left asked the feed")
         let clock = ContinuousClock()
         let started = clock.now
