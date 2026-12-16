@@ -61,7 +61,7 @@ struct WaitStockFenceTests {
         "LocalSubscribeDoorTests.swift": (1, "begruendet 1"),
         "MaerPlaylistCloudSyncTests.swift": (2, "F 1, F? 1"),
         "MaerSyncAnswerTests.swift": (2, "begruendet 2"),
-        "MaerSyncCarrierTests.swift": (2, "begruendet 1, F 1"),
+        "MaerSyncCarrierTests.swift": (1, "begruendet 1 (P: settle)"),
         "MaerUITests.swift": (3, "begruendet 3"),
         "MusicViewModelTests.swift": (1, "begruendet 1"),
         "MusopenPrefetchTests.swift": (1, "begruendet 1"),
