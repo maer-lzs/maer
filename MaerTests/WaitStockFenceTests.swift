@@ -30,7 +30,7 @@ struct WaitStockFenceTests {
         "BulkImportTests.swift": (9, "begruendet 8, F? 1 mit Grund im Code (settledCount: kein Ereignis fuer eine Anfrage, die nicht kommt)"),
         "CarPlayCostTests.swift": (1, "begruendet 1 (T: die Abtastung der Messung)"),
         "CatalogAreaShuffleTests.swift": (1, "begruendet 1 (L: die gepflanzte Verzoegerung der Ziehung)"),
-        "CatalogCoverAddressTests.swift": (3, "begruendet 2, F? 1"),
+        "CatalogCoverAddressTests.swift": (3, "begruendet 2, F? 1 mit Grund im Code (das Cover laedt in zwei Tasks, die der Player nicht zurueckgibt)"),
         "CatalogDatabaseTests.swift": (2, "begruendet 2"),
         "CatalogIndexTests.swift": (1, "begruendet 1"),
         "CatalogLoaderWitnessTests.swift": (2, "begruendet 1, F 1"),

@@ -347,6 +347,10 @@ struct CatalogCoverAddressTests {
         gate.open = true
         await wait(for: 600)
         #expect(width() == 600, "the feed's cover follows")
+        // A negative window with its reason (F? of row 35): the artwork
+        // loads in two tasks the player does not hand back
+        // (`loadNowPlayingArtwork`, then `loadArtwork`), so nothing marks
+        // that no step is left that could replace the cover.
         try? await Task.sleep(for: .milliseconds(200))
         #expect(width() == 600, "nothing replaces the feed's cover afterwards")
     }
