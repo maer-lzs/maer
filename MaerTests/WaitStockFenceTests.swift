@@ -87,7 +87,6 @@ struct WaitStockFenceTests {
         "SourceBudgetTests.swift": (3, "begruendet 3"),
         "StallHintTests.swift": (1, "begruendet 1"),
         "StandCarrierTests.swift": (1, "begruendet 1"),
-        "StandOwnerTests.swift": (1, "F 1"),
         "StatsFirstStandTests.swift": (2, "begruendet 2"),
         "StoppedStaysStoppedTests.swift": (1, "begruendet 1"),
         "SubscriptionFamilyServerTests.swift": (1, "begruendet 1"),
