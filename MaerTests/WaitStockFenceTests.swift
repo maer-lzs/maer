@@ -27,7 +27,7 @@ struct WaitStockFenceTests {
         "BackgroundRefreshHandlerTests.swift": (1, "begruendet 1"),
         "BottomBarStateTests.swift": (2, "begruendet 2"),
         "BrowseTests.swift": (1, "begruendet 1"),
-        "BulkImportTests.swift": (9, "begruendet 8, F? 1"),
+        "BulkImportTests.swift": (9, "begruendet 8, F? 1 mit Grund im Code (settledCount: kein Ereignis fuer eine Anfrage, die nicht kommt)"),
         "CarPlayCostTests.swift": (3, "begruendet 1, F 1, F? 1"),
         "CatalogAreaShuffleTests.swift": (3, "begruendet 1, F 2"),
         "CatalogCoverAddressTests.swift": (3, "begruendet 2, F? 1"),
