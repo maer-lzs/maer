@@ -302,15 +302,16 @@ struct GlobalSearchModelTests {
         let model = makeModel(providers: [slow])
         model.query = "first"
         model.queryChanged(activeTab: .home)
+        let first = model.runTask
         // Supersede before the slow provider answers: the first run's task is
         // cancelled and must never publish late.
         model.query = "second"
         model.queryChanged(activeTab: .home)
         await waitUntil { !model.isSearching && !model.sections.isEmpty }
-        // Let any (wrongly surviving) first run land too, then check stability:
-        // exactly ONE section with ONE hit. A late publish from the cancelled
-        // run would double the results or flip isSearching back.
-        try? await Task.sleep(for: .milliseconds(400))
+        // The first run has ended, landing what it (wrongly) would; then check
+        // stability: exactly ONE section with ONE hit. A late publish from the
+        // cancelled run would double the results or flip isSearching back.
+        await first?.value
         #expect(model.sections.count == 1)
         #expect(model.sections.first?.results.map(\.id) == ["hit"])
         #expect(!model.isSearching)

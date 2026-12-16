@@ -46,7 +46,9 @@ final class GlobalSearchModel: ObservableObject {
     private let catalog: @MainActor @Sendable (String, MediaType) async throws -> [SearchResult]
     /// Tests shrink the debounce to keep runs fast.
     var debounceOverride: Duration?
-    private var runTask: Task<Void, Never>?
+    /// The run of the last input; readable so a witness waits for a
+    /// superseded run to end instead of a time.
+    private(set) var runTask: Task<Void, Never>?
 
     init(providers: @escaping @MainActor () -> [any SearchableProvider],
          catalog: @escaping @MainActor @Sendable (String, MediaType) async throws -> [SearchResult]) {

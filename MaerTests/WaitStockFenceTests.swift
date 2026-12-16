@@ -175,6 +175,21 @@ struct WaitStockFenceTests {
         }
     }
 
+    /// The seam of the search: its run is readable, set only by the model,
+    /// and no app code beside the model reads it; only witnesses wait for it.
+    @Test("the search's run is readable for a witness, and no app code beside the model reads it", .needsTheSources)
+    func theSearchRunIsReadOnlyForWitnesses() throws {
+        let model = FetchAnswerTests.squeezed(try SourceTree.text(
+            SourceTree.root.appendingPathComponent("Sources/ViewModels/GlobalSearchModel.swift")))
+        #expect(model.contains("private(set) var runTask: Task<Void, Never>?"))
+        var readers: [String] = []
+        for file in SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources"))
+        where file.pathExtension == "swift" && file.lastPathComponent != "GlobalSearchModel.swift" {
+            if SyncContractFenceTests.stripped(try SourceTree.text(file)).contains(".runTask") { readers.append(file.lastPathComponent) }
+        }
+        #expect(readers.isEmpty, "app code reads the search's run: \(readers)")
+    }
+
     /// The lines outside comments that name `token`, and those of them that
     /// stand outside an `#if DEBUG` block.
     private static func debugOnly(_ token: String, in path: String) throws -> (named: Int, outside: [Int]) {
