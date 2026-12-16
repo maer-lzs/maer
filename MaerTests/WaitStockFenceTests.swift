@@ -90,7 +90,6 @@ struct WaitStockFenceTests {
         "StoppedStaysStoppedTests.swift": (1, "begruendet 1"),
         "SubscriptionFamilyServerTests.swift": (1, "begruendet 1"),
         "SubscriptionOwnerTests.swift": (5, "P 5 (follow mit Grenze abgefragt)"),
-        "SubsonicChoiceJourney.swift": (2, "F 2"),
         "TickWorkTests.swift": (2, "begruendet 2"),
         "TileDwellTests.swift": (5, "begruendet 3, F? 2"),
         "TokenRenewalTests.swift": (1, "begruendet 1"),
