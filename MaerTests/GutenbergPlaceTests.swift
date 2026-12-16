@@ -56,11 +56,14 @@ struct GutenbergPlaceTests {
         return false
     }
 
-    @Test("the witnesses' gate: while it is closed the read behind does not end and the durations stay estimated; opened, they become real")
+    @Test("the witnesses' gate: while it is closed the read behind does not end and the durations stay estimated; opened, they become real",
+          .timeLimit(.minutes(1)))
     func theHeldReadBehindKeepsTheEstimates() async throws {
         let (player, id, reads, _) = try await Self.playerWithEstimates(holdBehind: true)
         defer { reads.open(); player.stop() }
-        try await Task.sleep(for: .milliseconds(400))
+        // A read behind stands at the closed gate and cannot end; only then
+        // is the gate of the stands read.
+        for await _ in reads.atTheGate.stream { break }
         #expect(!StandWrite.allowed(itemId: id, provider: FreeCatalogProvider.shared),
                 "the read behind ended while its gate was closed")
         reads.open()

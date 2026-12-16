@@ -52,9 +52,19 @@ struct GutenbergFirstSoundTests {
         /// when the machine happens to get to it.
         var holdFrom: Int?
         private var opened = false
+        /// Says once that a read stands at the closed gate: a witness waits
+        /// for that, not for a time.
+        let atTheGate = AsyncStream.makeStream(of: Void.self)
+        private var announced = false
         func open() { lock.withLock { opened = true } }
         func read(_ url: URL) async -> GutenbergPartReading.Outcome {
             let index = Int(url.deletingPathExtension().lastPathComponent.split(separator: "-").last ?? "0") ?? 0
+            let firstAtTheGate = lock.withLock { () -> Bool in
+                guard holdFrom.map({ index >= $0 }) == true, !opened, !announced else { return false }
+                announced = true
+                return true
+            }
+            if firstAtTheGate { atTheGate.continuation.yield(()) }
             while lock.withLock({ holdFrom.map { index >= $0 } == true && !opened }) {
                 try? await Task.sleep(for: .milliseconds(5))
             }
