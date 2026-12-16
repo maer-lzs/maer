@@ -112,7 +112,11 @@ final class AuthViewModel: ObservableObject {
         // The renewal token of an expiring access, beside its address only, as
         // the token.
         apiClient.renewalDoor = renewalDoor
-        apiClient.updateRenewal(storedAddress == nil ? nil : renewalDoor.read())
+        if storedAddress == nil {
+            apiClient.updateRenewal(nil)
+        } else {
+            apiClient.updateRenewal(read: renewalDoor.read())
+        }
         if state.unknown {
             Logger.library.notice("ABS access unreadable at start: signed in kept, read again on return")
         }
@@ -158,7 +162,7 @@ final class AuthViewModel: ObservableObject {
         if let url = Self.normalizedURL(from: storedURLString) {
             apiClient.updateBaseURL(url)
             if let token = storedToken.secret { apiClient.updateToken(token) }
-            apiClient.updateRenewal(renewalDoor.read())
+            apiClient.updateRenewal(read: renewalDoor.read())
         }
         apiClient.accessUnknown = false
         accessUnknown = false
@@ -364,7 +368,7 @@ final class AuthViewModel: ObservableObject {
         case .flowUnknown:
             return String(localized: "The server no longer knows this sign-in. Please try again.")
         case .needsRenewal:
-            return String(localized: "This server signs in only with tokens that expire and must be renewed, which Mär cannot do yet. Please use an API key.")
+            return String(localized: "This server gave an access that expires without a way to renew it. Please use an API key.")
         }
     }
 

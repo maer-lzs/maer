@@ -19,18 +19,15 @@ nonisolated enum TokenRenewal {
     /// Where the renewal token and a renewed access are kept: the one door
     /// of the renewal token into the keychain, a seam for the witness.
     struct Door: Sendable {
-        var read: @Sendable () -> Secret?
+        /// The read as the keychain answers it: a keychain that cannot be
+        /// read now is unknown, never „no renewal token“.
+        var read: @Sendable () -> KeychainRead
         var saveRenewal: @Sendable (Secret) -> Void
         var deleteRenewal: @Sendable () -> Void
         var saveAccess: @Sendable (Secret) -> Void
 
         static let keychain = Door(
-            read: {
-                if case .value(let value) = KeychainStore.read(forKey: KeychainKey.apiRefreshToken), !value.isEmpty {
-                    return value
-                }
-                return nil
-            },
+            read: { KeychainStore.read(forKey: KeychainKey.apiRefreshToken) },
             saveRenewal: { _ = KeychainStore.save($0.reveal(), forKey: KeychainKey.apiRefreshToken) },
             deleteRenewal: { KeychainStore.delete(forKey: KeychainKey.apiRefreshToken) },
             saveAccess: {
@@ -48,8 +45,11 @@ nonisolated enum TokenRenewal {
     }
 
     /// The request of a renewal: to the server of the sign-in, the renewal
-    /// token in its header, no body.
-    static func request(base: URL, renewal: Secret) -> URLRequest {
+    /// token in its header, no body. Nil for a public plain address without
+    /// the person's consent: the renewal token goes there as little as the
+    /// access does (`CleartextConsent`).
+    static func request(base: URL, renewal: Secret) -> URLRequest? {
+        guard CleartextConsent.mayReach(base.absoluteString) else { return nil }
         var request = URLRequest(url: base.appendingPathComponent("auth/refresh"))
         request.httpMethod = "POST"
         request.setValue(renewal.reveal(), forHTTPHeaderField: "x-refresh-token")
@@ -80,11 +80,15 @@ nonisolated enum TokenRenewal {
     /// own that keeps no cookie and follows no redirect: the renewal token
     /// reaches only this host.
     static func ask(base: URL, renewal: Secret) async -> Outcome {
+        let host = base.host ?? "-"
+        guard let built = Self.request(base: base, renewal: renewal) else {
+            Logger.library.notice("AUTH renewal host=\(host, privacy: .public) outcome=failed reason=noCleartextConsent")
+            return .failed
+        }
         let flow = HTTP.SignInFlow(followsRedirects: false)
         defer { flow.close() }
-        let host = base.host ?? "-"
         do {
-            let (data, http) = try await flow.data(for: request(base: base, renewal: renewal))
+            let (data, http) = try await flow.data(for: built)
             let outcome = outcome(status: http.statusCode, body: data)
             Logger.library.notice("AUTH renewal host=\(host, privacy: .public) status=\(http.statusCode) outcome=\(outcome.word, privacy: .public)")
             return outcome

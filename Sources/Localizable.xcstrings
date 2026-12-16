@@ -40421,6 +40421,34 @@
         }
       }
     },
+    "This server gave an access that expires without a way to renew it. Please use an API key." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Server hat einen Zugang gegeben, der abläuft, ohne dass er sich erneuern lässt. Bitte einen API-Schlüssel nutzen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este servidor dio un acceso que caduca sin forma de renovarlo. Usa una clave de API."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur a donné un accès qui expire sans moyen de le renouveler. Utilisez une clé d’API."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questo server ha dato un accesso che scade senza modo di rinnovarlo. Usa una chiave API."
+          }
+        }
+      }
+    },
     "This server has no podcast library." : {
       "localizations" : {
         "de" : {
@@ -40531,34 +40559,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Questo server segnala solo %lld libreria. Mär non riesce a distinguere musica e audiolibri all'interno di una stessa libreria. Disattiva una modalità o separali sul server."
-          }
-        }
-      }
-    },
-    "This server signs in only with tokens that expire and must be renewed, which Mär cannot do yet. Please use an API key." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dieser Server meldet nur mit Tokens an, die ablaufen und erneuert werden müssen; das kann Mär noch nicht. Bitte einen API-Schlüssel nutzen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Este servidor solo inicia sesión con tokens que caducan y deben renovarse, algo que Mär aún no puede hacer. Usa una clave de API."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce serveur ne se connecte qu’avec des jetons qui expirent et doivent être renouvelés, ce que Mär ne sait pas encore faire. Utilisez une clé d’API."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Questo server consente l'accesso solo con token che scadono e devono essere rinnovati, cosa che Mär non sa ancora fare. Usa una chiave API."
           }
         }
       }

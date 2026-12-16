@@ -9,6 +9,15 @@ keeps the renewal token the server gives and renews the access when the
 server refuses it. Servers that still give the long-lived token work as
 before. Signing out removes the renewal token too.
 
+**The renewal follows your consent for plain http.** The renewal token, and
+an upload of an audiobook, go to a public server reached without
+encryption only when you agreed to that address, as every other request
+of the account does. A renewal token that cannot be read yet, before the
+first unlock of the phone, is read again when the access needs it, instead
+of counting as none. Signing out empties the renewal from memory too. A
+server that gives an access that expires but no way to renew it now says
+so: use an API key there.
+
 **Switching tabs is calmer.** The lock on a paid podcast's tile is now
 known before the tile is drawn, so a tab switch no longer reads the
 keychain once for every tile with a lock. The symbol of the tab you switch

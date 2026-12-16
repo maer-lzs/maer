@@ -17,8 +17,11 @@ extension APIClient: AudioProvider {
         [.progressSync, .bookmarks, .passwordLogin, .downloadable, .downloadsTheOriginalFile]
     }
 
+    /// The access as the header of a stream or a download: only for an
+    /// address the consent allows, as every address of the server is built
+    /// (`streamURL`), so no caller can carry it past the door.
     var streamAuthHeaders: [String: String] {
-        guard let authorization else { return [:] }
+        guard let authorization, CleartextConsent.mayReach(baseURL.absoluteString) else { return [:] }
         return ["Authorization": authorization]
     }
 

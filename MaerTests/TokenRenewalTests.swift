@@ -39,13 +39,13 @@ struct TokenRenewalTests {
         var deleted: Int { lock.withLock { deletes } }
 
         /// One read of the door: nothing while reads are unreadable, then what it holds.
-        private func read() -> Secret? {
+        private func read() -> KeychainRead {
             lock.withLock {
                 if unreadable > 0 {
                     unreadable -= 1
-                    return nil
+                    return .unreadable
                 }
-                return heldRenewal
+                return heldRenewal.map { .value($0) } ?? .missing
             }
         }
 

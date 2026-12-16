@@ -142,17 +142,41 @@ final class APIClient {
     /// keeps nothing.
     private var signIn = 0
 
+    /// Whether the renewal token could not be read when it was asked for
+    /// (a keychain before the first unlock): unknown, not none. A refused
+    /// access that needs it reads the door again.
+    private var renewalUnread = false
+
     /// The renewal token of the access this client holds; nil for an
     /// access that does not expire.
     func updateRenewal(_ renewal: Secret?) {
         self.renewal = renewal.flatMap { $0.isEmpty ? nil : $0 }
+        renewalUnread = false
         refusedRenewal = nil
         signIn += 1
     }
 
-    /// Logout empties the client. `isAvailable` flips with it.
+    /// The renewal token as its door read it: a token, none, or unknown
+    /// for now, which is kept apart from none (`renewalUnread`).
+    func updateRenewal(read: KeychainRead) {
+        switch read {
+        case .value(let value):
+            updateRenewal(value)
+        case .missing, .undecodable:
+            updateRenewal(nil)
+        case .unreadable:
+            updateRenewal(nil)
+            renewalUnread = true
+        }
+    }
+
+    /// Logout empties the client of the whole sign-in: the access, the
+    /// renewal token and a refused one. `isAvailable` flips with it.
     func clearToken() {
         self.token = nil
+        renewal = nil
+        refusedRenewal = nil
+        renewalUnread = false
         signIn += 1
     }
 
@@ -165,6 +189,16 @@ final class APIClient {
     private func renewedAuthorization(sentWith sent: String?) async -> String? {
         if let sent, let current = authorization, sent != current { return current }
         if let renewing { return await renewing.value }
+        // A renewal token that could not be read is read again now; still
+        // unreadable, the access is not renewed and nothing is refused.
+        if renewal == nil, renewalUnread {
+            let read = renewalDoor.read()
+            if case .unreadable = read {
+                Logger.library.notice("AUTH renewal token still unreadable: not renewed now")
+                return nil
+            }
+            updateRenewal(read: read)
+        }
         guard let renewal, renewal != refusedRenewal else { return nil }
         let base = baseURL, door = renewalDoor, started = signIn
         let task = Task { [weak self] () -> String? in
@@ -640,6 +674,11 @@ final class APIClient {
     func uploadAudiobook(libraryId: String, folderId: String,
                          title: String, author: String?, description: String?,
                          files: [(filename: String, url: URL)]) async throws {
+        // The access goes to a public plain address only with the person's
+        // consent, at this door too: the upload sends past `perform`.
+        guard CleartextConsent.mayReach(baseURL.absoluteString) else {
+            throw CleartextRefusal(host: baseURL.host ?? "")
+        }
         let boundary = "maer-upload-\(UUID().uuidString)"
         let bodyURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("upload-\(UUID().uuidString).body")
