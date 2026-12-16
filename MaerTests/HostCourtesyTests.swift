@@ -11,8 +11,18 @@ import Foundation
 /// Courtesy toward third-party services: at most four requests
 /// at once per host, MusicBrainz and the Cover Art Archive together
 /// at most one per second, and after 429 or 503 the whole host rests as
-/// long as it asks, an own server too.
+/// long as it asks, an own server too. The cases wait for the courtesy's own
+/// counter of held requests, not for a time; the limit makes a request that
+/// is never held fail instead of hang.
+@Suite(.timeLimit(.minutes(1)))
 struct HostCourtesyTests {
+    /// Turns until the courtesy counts at least `count` held requests of
+    /// the group of `host`.
+    private static func held(_ courtesy: HostCourtesy, host: String, atLeast count: Int) async {
+        let group = HostCourtesyRule.group(of: host)
+        while await courtesy.counts(group: group).held < count { await Task.yield() }
+    }
+
     // MARK: - The rule, pure
 
     @Test("Rule: MusicBrainz and the Cover Art Archive are one group, Wikidata and Commons a second, every other host its own")
@@ -135,12 +145,14 @@ struct HostCourtesyTests {
         await courtesy.leave(pressed, status: nil, retryAfter: nil, refused: true)
         #expect(await courtesy.counts(group: "new.example").asked == 2, "the press did not go out")
         let passed = Passed()
+        let heldBefore = await courtesy.counts(group: HostCourtesyRule.group(of: "new.example")).held
         let unmarked = Task {
             let pass = try await courtesy.enter(Self.url("new.example"))
             await passed.add()
             return pass
         }
-        try await Task.sleep(for: .milliseconds(300))
+        // The question is held: the decision not to send it is made.
+        await Self.held(courtesy, host: "new.example", atLeast: heldBefore + 1)
         #expect(await passed.count == 0, "an unmarked question went out during the rest")
         unmarked.cancel()
         _ = await unmarked.result
@@ -216,7 +228,7 @@ struct HostCourtesyTests {
             await passed.add()
             return pass
         }
-        try await Task.sleep(for: .milliseconds(300))
+        await Self.held(courtesy, host: "a.example", atLeast: 1)
         #expect(await passed.count == 0, "the fifth request went out beside four")
         #expect(await courtesy.counts(group: "a.example").inFlight == 4)
         await courtesy.leave(passes[0], status: 200, retryAfter: nil)
@@ -280,11 +292,14 @@ struct HostCourtesyTests {
                 return try await courtesy.enter(Self.url("www.wikidata.org"))
             }
         }
-        try await Task.sleep(for: .milliseconds(200))
+        await Self.held(courtesy, host: "www.wikidata.org", atLeast: 2)
         #expect(await ended.count == 0, "both wait behind the one slot")
         await courtesy.leave(first, status: 429, retryAfter: "120")
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(await ended.count == 2, "both end unasked in the long rest; the second must not wait for a leave that never comes")
+        // Both wake into the long rest and give up; a waiter left waiting
+        // for a leave that never comes holds this until the time limit.
+        for waiter in waiters {
+            if case .success = await waiter.result { Issue.record("a waiter was asked during the long rest") }
+        }
         for waiter in waiters { waiter.cancel() }
     }
 
