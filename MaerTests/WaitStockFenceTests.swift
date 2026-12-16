@@ -82,7 +82,7 @@ struct WaitStockFenceTests {
         "ServerHeadersTests.swift": (12, "begruendet 10, F 1, F? 1"),
         "ShownAndReportedTests.swift": (1, "begruendet 1"),
         "SignInStreamTests.swift": (9, "begruendet 1, F 5, F? 3"),
-        "SizingGateTests.swift": (5, "begruendet 2, F 3"),
+        "SizingGateTests.swift": (2, "P 2 (until, das Abfragen der Freigabe)"),
         "SourceBudgetTests.swift": (3, "begruendet 3"),
         "StallHintTests.swift": (1, "begruendet 1"),
         "StandCarrierTests.swift": (1, "begruendet 1"),
