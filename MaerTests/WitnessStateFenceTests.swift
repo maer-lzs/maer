@@ -32,6 +32,17 @@ struct WitnessStateFenceTests {
         #expect(coordinator.orders === PlayQueue.shared && coordinator.context === PlaybackContext.shared)
     }
 
+    /// The player of the app counts into the app's statistics, as before;
+    /// a witness's own statistics take their place only where it hands them in.
+    @Test("the player counts into the app's statistics unless a witness hands in its own")
+    func thePlayerCountsIntoTheAppsStatistics() {
+        let app = PlayerViewModel(provider: MockProvider(), localTracks: { _ in [:] }, isOnline: { true })
+        #expect(app.statsStore === ListeningStatsStore.shared)
+        let own = OwnStats.make()
+        let witness = PlayerViewModel(provider: MockProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: own)
+        #expect(witness.statsStore === own && witness.statsStore !== ListeningStatsStore.shared)
+    }
+
     @Test("the coordinator of a witness holds an Up Next and a context of its own")
     func theRigHoldsItsOwn() {
         let coordinator = CoordinatorRig.make(provider: MockProvider())

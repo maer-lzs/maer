@@ -36,6 +36,26 @@ enum OwnDatabase {
     }
 }
 
+/// Listening statistics of a witness's own: a carrier that keeps and
+/// delivers nothing and a database of its own, never the person's
+/// listening time in the app's statistics.
+enum OwnStats {
+    final class StillCarrier: StatsCarrier {
+        let name = "witness-still"
+        var hasRoomLimit = false
+        let hasDeliveredFirst = true
+        func publish(_ pot: ListeningStatsData, deviceId: String, by caller: String) {}
+        func pots() -> [String: ListeningStatsData] { [:] }
+        func start(onChange: @escaping @MainActor () -> Void) {}
+        func stop() {}
+        func refresh(by caller: String) async {}
+    }
+
+    static func make() -> ListeningStatsStore {
+        ListeningStatsStore(carrier: StillCarrier(), database: OwnDatabase.make())
+    }
+}
+
 /// State an earlier run leaves behind, planted in the app's own store for a
 /// witness and put back afterwards to exactly what it was before.
 @MainActor

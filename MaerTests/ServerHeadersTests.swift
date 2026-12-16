@@ -525,8 +525,9 @@ struct ServerHeadersWayTests {
         // seam, and would see a server without headers.
         let (origin, other, _, book) = try await fiftyTracks(seconds: 3)
         defer { origin.stop(); other.stop() }
+        // It plays: its seconds count into statistics of its own.
         let model = PlayerViewModel(provider: HostBoundProvider(host: "127.0.0.1"),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         try await ServerHeaders.$witness.withValue(MemoryKeys().keys()) {
             await model.load(item: book)
             await model._testPlansSettled()

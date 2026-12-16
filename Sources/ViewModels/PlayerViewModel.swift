@@ -220,6 +220,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Both are the shared ones; a witness hands in its own.
     private let localTracks: (String) -> [Int: URL]
     private let isOnline: () -> Bool
+    /// The listening statistics the tick counts into: the app's, which
+    /// outlive the run; a witness hands in its own.
+    let statsStore: ListeningStatsStore
     /// The feed cover of a LibriVox book, as its page shows it; a witness
     /// sets its own (`libriVoxCover`).
     var feedCover: (String) async -> URL? = { await LibriVoxCoverLoader.hiresCover(forItemId: $0) }
@@ -462,11 +465,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
     init(provider: any AudioProvider,
          localTracks: @escaping (String) -> [Int: URL] = { DownloadManager.shared.localTrackMap(forItemId: $0) },
          isOnline: @escaping () -> Bool = { NetworkMonitor.shared.isConnected },
-         estimatedPlaces: EstimatedPlace = .shared) {
+         estimatedPlaces: EstimatedPlace = .shared,
+         stats: ListeningStatsStore? = nil) {
         self.estimatedPlaces = estimatedPlaces
         self.provider = provider
         self.localTracks = localTracks
         self.isOnline = isOnline
+        self.statsStore = stats ?? ListeningStatsStore.shared
         super.init()
         configureAudioSession()
         observeInterruptions()
@@ -1670,7 +1675,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         }
         updateNowPlayingInfo()
         updateWidgetSnapshot()
-        ListeningStatsStore.shared.flush()
+        statsStore.flush()
         Haptics.tap()
         // Only a pause of a running piece has a stand on its way; the run
         // of `syncProgress` that writes it clears the mark when it ends.
@@ -1972,7 +1977,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
                                                      adding: Self.listenedSecondsPerTick(rate: self.playbackRate))
                     self.listenedCarry = counted.carry
                     if counted.whole > 0 {
-                        ListeningStatsStore.shared.addSeconds(counted.whole, itemId: self.item?.id)
+                        self.statsStore.addSeconds(counted.whole, itemId: self.item?.id)
                     }
                 }
                 // Absolute book time = start of the current track + position
@@ -2568,7 +2573,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     func stop(caller: String = #function) {
         holds += 1
         notePlayback("stop", from: caller)
-        ListeningStatsStore.shared.flush()
+        statsStore.flush()
         // Session end withdraws the claim like a pause does.
         if isPlaying, let item {
             recordHaltStand()

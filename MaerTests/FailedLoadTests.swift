@@ -348,7 +348,9 @@ struct FailedLoadTests {
         let first = try tone(seconds: 3)
         let second = try tone(seconds: 2)
         defer { for url in [first, second] { try? FileManager.default.removeItem(at: url) } }
-        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true })
+        // It plays: its seconds count into statistics of its own.
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true },
+                                    stats: OwnStats.make())
         await model.load(item: detail([(first.path, 3), (second.path, 2)]))
         model.play()
         await waitFor({ model.currentTime >= 1 }, seconds: 5)

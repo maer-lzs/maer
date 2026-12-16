@@ -53,8 +53,11 @@ struct TickWorkTests {
     func quietWork(seconds: Double) async throws -> Work {
         let file = try tone(seconds: seconds + 4)
         defer { try? FileManager.default.removeItem(at: file) }
+        // Statistics of the witness's own: the tick counts there, and the
+        // merges are read there.
+        let stats = OwnStats.make()
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: false),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: stats)
         let itemId = "tick-\(UUID().uuidString)"
         await model.load(item: TrackFileSizeTests.book(itemId, path: file.path, size: 1, seconds: seconds + 4))
         model.artworkImage = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { _ in }
@@ -69,7 +72,7 @@ struct TickWorkTests {
         let watch = model.objectWillChange.sink { _ in publications += 1 }
         let watchClock = model.clock.objectWillChange.sink { _ in clockPublications += 1 }
         let writes = model.nowPlayingWrites, artworks = model.artworkBuilds
-        let merges = ListeningStatsStore.shared.merges
+        let merges = stats.merges
         let start = model.currentTime
         try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         watch.cancel()
@@ -79,7 +82,7 @@ struct TickWorkTests {
         work.nowPlayingWrites = model.nowPlayingWrites - writes
         work.artworkBuilds = model.artworkBuilds - artworks
         work.publications = publications
-        work.statsMerges = ListeningStatsStore.shared.merges - merges
+        work.statsMerges = stats.merges - merges
         model.stop()
         return work
     }
