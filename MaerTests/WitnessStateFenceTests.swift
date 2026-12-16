@@ -184,9 +184,23 @@ struct WitnessStateFenceTests {
     /// statistics, which outlive the run.
     @Test("Fence: a witness builds a player on statistics of its own", .needsTheSources)
     func playersBringTheirStatistics() throws {
-        let sites = try Self.callsWithout("stats:", of: ["PlayerViewModel"])
-        #expect(sites.isEmpty, "\(sites.count) players count into the app's statistics: \(sites.prefix(12))")
+        var counts: [String: Int] = [:]
+        for file in try Self.callsWithout("stats:", of: ["PlayerViewModel"]) {
+            counts[String(file.prefix { $0 != ":" }), default: 0] += 1
+        }
+        // This file is read too: its strings name no call of the player.
+        let own = try SourceTree.text(SourceTree.root.appendingPathComponent("MaerTests/WitnessStateFenceTests.swift"))
+            .components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces).hasPrefix("//") ? "" : $0 }
+        let here = Self.calls(of: "PlayerViewModel", in: own).filter { !$0.arguments.contains("stats:") }.count
+        if here > 0 { counts["WitnessStateFenceTests.swift"] = here }
+        let drift = StockDrift.findings(counts: counts, stock: Self.appStatisticsStock.mapValues(\.count))
+        #expect(drift.isEmpty, "players counting into the app's statistics past the stock, or a stock above the count: \(drift)")
     }
+
+    /// The one player built on the app's statistics on purpose.
+    nonisolated static let appStatisticsStock: [String: (count: Int, reason: String)] = [
+        "WitnessStateFenceTests.swift": (1, "the guard `thePlayerCountsIntoTheAppsStatistics` builds the app's player without `stats:` to witness that it counts into the app's statistics; it plays nothing"),
+    ]
 
     /// Counts calls, not declarations: a library model a witness builds
     /// keeps and reads its library in a database of the witness's own
