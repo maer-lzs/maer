@@ -106,6 +106,20 @@ struct CatalogIndexShelfTests {
 
     @Test("a row with laden false is never kept on the device, even with a stated licence; with laden true the licence decides as before")
     @MainActor func ladenFalseIsNeverKept() throws {
+        try Self.ladenFalseCase()
+    }
+
+    /// A bar the case set stays in the app's document of bars for every
+    /// later run; the case lifts what it barred.
+    @Test("the case of a barred row leaves no bar of its id for the next run")
+    @MainActor func theBarredCaseLeavesNoBar() throws {
+        let id = try Self.ladenFalseCase()
+        #expect(FreeCatalogProvider.shared.mayKeep(itemId: id), "the bar of \(id) stays in the app's document for the next run")
+    }
+
+    /// The case of the barred row, for the case and its witness; the id it barred.
+    @discardableResult
+    @MainActor static func ladenFalseCase() throws -> String {
         let barred = try #require(CatalogIndexShelf.entry(Self.json("lva:index-laden-false", step: 1, licence: "http://creativecommons.org/licenses/by/3.0/",
                                                                     extra: ["laden": false])))
         let barredItem = try #require(FreeCatalogProvider.shared.remember(popular: CatalogIndexShelf.doc(barred, source: "schellack")))
@@ -113,6 +127,7 @@ struct CatalogIndexShelfTests {
         let free = try #require(CatalogIndexShelf.entry(Self.json("lva:index-laden-true", step: 1, licence: "http://creativecommons.org/licenses/by/3.0/")))
         let freeItem = try #require(FreeCatalogProvider.shared.remember(popular: CatalogIndexShelf.doc(free, source: "netlabel")))
         #expect(FreeCatalogProvider.shared.mayKeep(itemId: freeItem.id))
+        return barredItem.id
     }
 
     @Test("the bar of the index sticks: the same id from archive.org afterwards, with a licence, stays barred until the index lifts it")

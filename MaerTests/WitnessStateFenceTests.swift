@@ -167,6 +167,63 @@ struct WitnessStateFenceTests {
         #expect(sites.isEmpty, "\(sites.count) calls read the servers of the simulator: \(sites.prefix(12))")
     }
 
+    /// The test files that load a library model on the app's database. Both
+    /// load the library more than once in one case through a helper and
+    /// read what the load before kept; one database for the whole case is
+    /// not threaded through the helper yet.
+    nonisolated static let appDatabaseStock: [String: (count: Int, reason: String)] = [
+        "ABSServerSwitchTests.swift": (4, "loads the library of a server several times in one case through `load(_:)` and reads what the load before kept; one database for the case is not threaded through yet"),
+        "BookCleanupTests.swift": (1, "loads the library several times in one case through `load(_:)` and reads what the load before kept; one database for the case is not threaded through yet"),
+    ]
+
+    /// Counts calls, not declarations: a library model a witness builds
+    /// keeps and reads its library in a database of the witness's own
+    /// (`database:`); without it the model reads and writes the app's.
+    @Test("Fence: a witness builds a library model on a database of its own", .needsTheSources)
+    func libraryModelsBringTheirDatabase() throws {
+        var counts: [String: Int] = [:]
+        for (file, lines) in try Self.testTexts() {
+            for call in Self.calls(of: "LibraryViewModel", in: lines) where !call.arguments.contains("database:") {
+                counts[file, default: 0] += 1
+            }
+        }
+        let drift = StockDrift.findings(counts: counts, stock: Self.appDatabaseStock.mapValues(\.count))
+        #expect(drift.isEmpty, "library models on the app's database past the stock, or a stock above the count: \(drift)")
+    }
+
+    /// Counts occurrences: no witness reaches the runner of the stands that
+    /// travel between devices of the app. Started, it reads and writes the
+    /// app's listening store and the pot; a witness builds a runner of its
+    /// own with a carrier of its own.
+    @Test("Fence: no witness reaches the app's runner of the travelling stands", .needsTheSources)
+    func noWitnessStartsTheAppsCloudSync() throws {
+        var sites: [String] = []
+        for (file, lines) in try Self.testTexts() {
+            for (index, line) in lines.enumerated() where line.contains("PodcastCloudSync.shared") {
+                let before = line.components(separatedBy: "PodcastCloudSync.shared")[0]
+                guard before.filter({ $0 == "\"" }).count % 2 == 0 else { continue }
+                sites.append("\(file):\(index + 1)")
+            }
+        }
+        #expect(sites.isEmpty, "\(sites)")
+    }
+
+    /// The app asks whether a title of a music server plays with whether
+    /// that server is set up here; the rule answers both, so a witness sets
+    /// it itself instead of reading the simulator's sign-in.
+    @Test("a music title plays from its id only where its server is set up; the session asks the rule with the server's state", .needsTheSources)
+    func aMusicTitleAsksWhetherItsServerIsSetUp() throws {
+        for id in ["sub:never-seen", "jf:never-seen"] {
+            #expect(SyncCarried.resolve(itemId: id, carried: nil, known: nil, sourceConfigured: false).item == nil,
+                    "\(id) plays without its server")
+            #expect(SyncCarried.resolve(itemId: id, carried: nil, known: nil, sourceConfigured: true).item != nil,
+                    "\(id) does not play with its server set up")
+        }
+        let session = FetchAnswerTests.squeezed(try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/AppSession.swift")))
+        #expect(session.contains("sourceConfigured: provider(for: itemId).isAvailable)"),
+                "the session asks the rule with another state than its server's")
+    }
+
     @Test("Fence: the conflict witness resolves on a rest of its own, never the app's shelf", .needsTheSources)
     func theConflictWitnessHasItsOwnRest() throws {
         let text = SyncContractFenceTests.stripped(try SourceTree.text(

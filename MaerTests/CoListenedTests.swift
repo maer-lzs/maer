@@ -196,7 +196,30 @@ struct CoListenedTests {
     /// the subscription stock does not, and that stays so, whatever the rule says.
     @Test("Co-listened does not reach the subscription stock")
     @MainActor
-    func noSubscriptionThroughTheBackDoor() {
+    func noSubscriptionThroughTheBackDoor() async {
+        await Self.backDoorCase()
+    }
+
+    /// The key of the browsed episodes in the app's settings
+    /// (`BrowsedEpisodes.storeKey`, private there).
+    static let browsedKey = "browsedEpisodesListened"
+
+    /// What an earlier run left of the browsed episodes stays: the case
+    /// starts from none and puts back what it found.
+    @Test("the back-door case leaves the app's browsed episodes as it found them")
+    @MainActor
+    func theBackDoorCaseLeavesTheBrowsedEpisodes() async {
+        let planted = Data("{}".utf8)
+        let after = await Leftover.defaults([Self.browsedKey: planted]) { () -> Data? in
+            await Self.backDoorCase()
+            return UserDefaults.standard.data(forKey: Self.browsedKey)
+        }
+        #expect(after == planted, "the case removed what an earlier run left of the browsed episodes")
+    }
+
+    /// The case of the back door, for the case and its witness.
+    @MainActor
+    static func backDoorCase() async {
         BrowsedEpisodes.shared._testReset()
         defer { BrowsedEpisodes.shared._testReset() }
         let show = PodcastShow(id: "co-1", title: "Co", author: nil, artworkURL: nil, description: nil,
