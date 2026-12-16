@@ -87,8 +87,7 @@ struct PausedByHandTests {
         // The control holds its source weakly.
         defer { withExtendedLifetime(source) {} }
         manager._testHoldAsPaused(TrackFileSizeTests.book(id, path: "https://abs.example.invalid/\(id).mp3", size: 10), provider: source)
-        manager.resumeDownload(itemId: id)
-        try await Task.sleep(for: .milliseconds(300))
+        await manager.resumeDownload(itemId: id)?.value
         guard case .paused = manager.downloadPhase(itemId: id) else {
             Issue.record("the resume that sent nothing left the title without a phase: \(String(describing: manager.downloadPhase(itemId: id)))")
             return

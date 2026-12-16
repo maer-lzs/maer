@@ -126,6 +126,21 @@ struct WaitStockFenceTests {
         #expect(Self.count(in: "u" + "sleep(1000)\nThread." + "sleep(forTimeInterval: 1)") == 2)
     }
 
+    /// The tasks the witnesses waited for with a time are handed back; the
+    /// app calls as before and lets them run.
+    @Test("the three tasks a witness waits for are handed back, and the app calls as before", .needsTheSources)
+    func theTasksAreHandedBack() throws {
+        let subs = FetchAnswerTests.squeezed(try SourceTree.text(
+            SourceTree.root.appendingPathComponent("Sources/Providers/PodcastSubscriptions.swift")))
+        let downloads = FetchAnswerTests.squeezed(try SourceTree.text(
+            SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift")))
+        #expect(subs.contains("@discardableResult func adoptCloudSubscriptions(added: [(feedURL: String, t: Double)], removed: [String]) -> Task<Void, Never> {"))
+        #expect(subs.contains("@discardableResult func retryAdoption(feedKey: String) -> Task<Void, Never>? {"))
+        #expect(downloads.contains("@discardableResult func resumeDownload(itemId: String) -> Task<Void, Never>? {"))
+        #expect(subs.contains("self?.adoptCloudSubscriptions(added: added, removed: removed)"), "the app's adoption is called otherwise")
+        #expect(subs.contains("for key in keys { retryAdoption(feedKey: key) }"), "the app's retry is called otherwise")
+    }
+
     @Test("Fence: the waits of the tests stand at their stock, file by file, and only fall", .needsTheSources)
     func theWaitsStandAtTheirStock() throws {
         var counts: [String: Int] = [:]

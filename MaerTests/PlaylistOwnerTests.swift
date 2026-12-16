@@ -262,9 +262,7 @@ struct PlaylistOwnerTests {
             #expect(store.playlists.map(\.id) == ["b1"])
             #expect(try shelf.rest(MaerPlaylists.Resting.self, of: "playlists", owner: "account-a") == restOfA,
                     "the half replaced lists were laid over A's rest")
-            await store.awaitPendingWrites()
-            try await Task.sleep(for: .milliseconds(100))
-            #expect(try shelf.holding(of: "playlists") == .init(owner: "account-b"))
+            await store.awaitPendingWrites()            #expect(try shelf.holding(of: "playlists") == .init(owner: "account-b"))
         }
     }
 
@@ -290,9 +288,7 @@ struct PlaylistOwnerTests {
             #expect(store.startIncomplete && store.playlists.map(\.name) == ["Von A"], "the precondition: one row unread")
             #expect(store.follow(owner: "account-a"))
             #expect(store.follow(owner: "account-b"))
-            await store.awaitPendingWrites()
-            try await Task.sleep(for: .milliseconds(100))
-            let rest = try #require(try rig.shelf.rest(MaerPlaylists.Resting.self, of: "playlists", owner: "account-a"))
+            await store.awaitPendingWrites()            let rest = try #require(try rig.shelf.rest(MaerPlaylists.Resting.self, of: "playlists", owner: "account-a"))
             #expect(rest.unread == ["later-form": Self.laterForm], "A's unread row did not rest with A")
             #expect(try undecoded(database).isEmpty, "A's unread row stands under B")
             #expect(store.playlists.isEmpty)
@@ -305,9 +301,7 @@ struct PlaylistOwnerTests {
             let underB = MaerPlaylists(database: database)
             #expect(!underB.startIncomplete, "the precondition: the run under B read every row")
             #expect(underB.follow(owner: "account-a"))
-            await underB.awaitPendingWrites()
-            try await Task.sleep(for: .milliseconds(100))
-            #expect(try undecoded(database) == ["later-form": Self.laterForm], "A's unread row did not come back")
+            await underB.awaitPendingWrites()            #expect(try undecoded(database) == ["later-form": Self.laterForm], "A's unread row did not come back")
             #expect(underB.startIncomplete, "this run takes its rows for whole after a row came back unread")
             let again = MaerPlaylists(database: database)
             #expect(again.startIncomplete && again.playlists.map(\.name) == ["Von A"], "the way back lost A's list or its unread row")
@@ -346,9 +340,7 @@ struct PlaylistOwnerTests {
             let restOfB = try rig.shelf.rest(MaerPlaylists.Resting.self, of: "playlists", owner: "account-b")
             let carriedToB = restOfB?.unread?.keys.sorted() ?? []
             #expect(carriedToB.isEmpty, "A's unread row rested with B: \(carriedToB)")
-            await store.awaitPendingWrites()
-            try await Task.sleep(for: .milliseconds(100))
-            #expect(try undecoded(database) == ["later-form": Self.laterForm], "A's unread row did not come back")
+            await store.awaitPendingWrites()            #expect(try undecoded(database) == ["later-form": Self.laterForm], "A's unread row did not come back")
         }
     }
 
@@ -377,9 +369,7 @@ struct PlaylistOwnerTests {
 
             let store = MaerPlaylists(database: database)
             #expect(store.follow(owner: "account-b"))
-            await store.awaitPendingWrites()
-            try await Task.sleep(for: .milliseconds(100))
-            #expect(try shelf.rest(MaerPlaylists.Resting.self, of: "playlists", owner: "account-a") == restOfA,
+            await store.awaitPendingWrites()            #expect(try shelf.rest(MaerPlaylists.Resting.self, of: "playlists", owner: "account-a") == restOfA,
                     "A's rest with its unread row was lost or overwritten")
             #expect(try undecoded(database).isEmpty, "the unread row stands twice: on A's shelf and under B")
             #expect(store.playlists.map(\.id) == ["b1"])

@@ -110,8 +110,7 @@ struct FeedAdoptionPendingTests {
         #expect(subs.feedsNotFollowed[key]?.reason == .dismissed)
         // No tombstone, no user-removed mark: the account keeps the show.
         #expect(PodcastSubscriptions.userRemovedFeeds() == removedBefore)
-        subs.adoptCloudSubscriptions(added: [(feedURL: feedURL, t: 1000)], removed: [])
-        try await Task.sleep(nanoseconds: 300_000_000)
+        await subs.adoptCloudSubscriptions(added: [(feedURL: feedURL, t: 1000)], removed: []).value
         #expect(counter.calls == 1, "the dismissed statement is not fetched again")
         // The person subscribes again elsewhere: a newer statement is fetched.
         subs.adoptCloudSubscriptions(added: [(feedURL: feedURL, t: 2000)], removed: [])
@@ -168,8 +167,7 @@ struct FeedAdoptionPendingTests {
         #expect(counter.calls.count == 3)
 
         // The next reconcile offers all three again: no fetch.
-        subs.adoptCloudSubscriptions(added: added, removed: [])
-        try await Task.sleep(nanoseconds: 300_000_000)
+        await subs.adoptCloudSubscriptions(added: added, removed: []).value
         #expect(counter.calls.count == 3, "a marked feed is not fetched again")
 
         // Retry with a working feed: one attempt, followed, marker gone.
@@ -213,9 +211,7 @@ struct FeedAdoptionPendingTests {
         try await settle { subs.feedsNotFollowed[key] != nil }
         #expect(subs.feedsNotFollowed[key] != nil, "the precondition: the refused feed is marked")
         counter.unknown = true
-        subs.retryAdoption(feedKey: key)
-        try await settle { counter.calls >= 2 }
-        try await Task.sleep(nanoseconds: 200_000_000)
+        await subs.retryAdoption(feedKey: key)?.value
         #expect(counter.calls == 2, "the precondition: one attempt")
         #expect(subs.feedsNotFollowed[key] != nil, "the feed lost its mark on an attempt that was not asked")
     }

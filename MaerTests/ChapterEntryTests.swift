@@ -227,19 +227,20 @@ struct ChapterEntryQueueTests {
         model.currentTime = 1100
         var ended = 0
         model.watchChapterRange(chapter) { ended += 1 }
-        try await Task.sleep(nanoseconds: 1_300_000_000)
+        // The range is checked as the time moves (`currentTime.didSet`):
+        // each step is a movement of the clock, never a wait.
+        model.currentTime = 1150
         #expect(ended == 0, "the range ended inside the chapter")
         model.currentTime = 1200
-        try await Task.sleep(nanoseconds: 1_300_000_000)
         #expect(ended == 1)
-        try await Task.sleep(nanoseconds: 1_300_000_000)
+        model.currentTime = 1250
         #expect(ended == 1, "the range ended twice")
         // The person jumps out of the chapter: the book plays on as a book.
         model.currentTime = 700
         model.watchChapterRange(chapter) { ended += 1 }
         #expect(model.playsChapterEntry)
         model.currentTime = 2000
-        try await Task.sleep(nanoseconds: 2_300_000_000)
+        model.currentTime = 2100
         #expect(ended == 1, "a jump out of the chapter ended the entry")
         model.stop()
     }

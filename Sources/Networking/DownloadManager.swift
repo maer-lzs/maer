@@ -766,9 +766,12 @@ final class DownloadManager {
         control.currentTask?.cancel { _ in /* resume data arrives via delegate */ }
     }
 
-    /// Resume a paused download (continues mid-file via resume data).
-    func resumeDownload(itemId: String) {
-        guard case .paused = phase[itemId], let control = controls[itemId] else { return }
+    /// Resume a paused download (continues mid-file via resume data). The
+    /// resume's task is handed back (nil when nothing resumes): a witness
+    /// waits for it instead of a time; the app does not.
+    @discardableResult
+    func resumeDownload(itemId: String) -> Task<Void, Never>? {
+        guard case .paused = phase[itemId], let control = controls[itemId] else { return nil }
         Self.pausedByHand.remove(itemId)
         guard let provider = control.provider else {
             // The source this download began with is gone: the title says
@@ -776,13 +779,13 @@ final class DownloadManager {
             Logger.library.notice("DOWNLOAD resume without its source: \(itemId, privacy: .public)")
             controls[itemId] = nil
             phase[itemId] = .failed(String(localized: "Not available on this device: the source is not set up here"))
-            return
+            return nil
         }
         // Clear the paused phase so the isDownloading guard lets us restart.
         let paused = phase[itemId]
         phase[itemId] = nil
         // The kind recorded at the start carries over; resuming names none.
-        Task {
+        return Task {
             let ran = await download(item: control.detail, provider: provider, kind: kinds[itemId])
             noteOutcomeByHand(itemId)
             // A resume that sent nothing (the sign-in cannot be read now)

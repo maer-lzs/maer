@@ -1315,8 +1315,11 @@ final class PodcastSubscriptions: ObservableObject {
     /// the background, throttled like a refresh; no automatic download and
     /// no "new episode" notification for what merely arrives. The states
     /// already in the pot then apply to the episodes.
-    func adoptCloudSubscriptions(added: [(feedURL: String, t: Double)], removed: [String]) {
-        Task { [weak self] in
+    /// The adoption runs in its own task, which is handed back: a witness
+    /// waits for it instead of a time; the app does not.
+    @discardableResult
+    func adoptCloudSubscriptions(added: [(feedURL: String, t: Double)], removed: [String]) -> Task<Void, Never> {
+        return Task { [weak self] in
             guard let self else { return }
             await self.ensureLoaded()
             var removedTitles: [String] = []
@@ -1423,10 +1426,12 @@ final class PodcastSubscriptions: ObservableObject {
     /// A retry (the button, or a saved login) reopens the way: one fresh
     /// attempt, in the background. A second failure marks the feed again.
     /// No-op for unmarked feeds, so the login form may call this for every
-    /// save.
-    func retryAdoption(feedKey: String) {
-        guard let entry = feedsNotFollowed[feedKey] else { return }
-        Task { [weak self] in
+    /// save. The attempt's task is handed back (nil for an unmarked feed):
+    /// a witness waits for it instead of a time; the app does not.
+    @discardableResult
+    func retryAdoption(feedKey: String) -> Task<Void, Never>? {
+        guard let entry = feedsNotFollowed[feedKey] else { return nil }
+        return Task { [weak self] in
             guard let self else { return }
             let answer = await self.subscribeUnlessOnServer(urlString: entry.feedURL, notesCloud: false, adopting: true,
                                                             isSingleUserAct: false)
