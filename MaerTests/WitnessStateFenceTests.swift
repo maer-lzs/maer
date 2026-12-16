@@ -178,6 +178,16 @@ struct WitnessStateFenceTests {
         #expect(sites.isEmpty, "\(sites.count) calls read the servers of the simulator: \(sites.prefix(12))")
     }
 
+    /// Counts calls, not declarations: a player a witness builds counts the
+    /// seconds it plays into statistics of the witness's own (`stats:`);
+    /// without them they go into the person's listening time in the app's
+    /// statistics, which outlive the run.
+    @Test("Fence: a witness builds a player on statistics of its own", .needsTheSources)
+    func playersBringTheirStatistics() throws {
+        let sites = try Self.callsWithout("stats:", of: ["PlayerViewModel"])
+        #expect(sites.isEmpty, "\(sites.count) players count into the app's statistics: \(sites.prefix(12))")
+    }
+
     /// Counts calls, not declarations: a library model a witness builds
     /// keeps and reads its library in a database of the witness's own
     /// (`database:`); without it the model reads and writes the app's. A
