@@ -91,11 +91,17 @@ struct SignInStreamTests {
             try #require(model.player != nil, "the precondition: the load built a player")
             model.player?.volume = 0
             model.play()
-            try await Task.sleep(for: .seconds(2))
+            // The stream reaches the redirect's target, then asks again after
+            // the jump: the recorded heads say so, not a time.
+            await waitFor { other.recorded.contains { $0.contains("/final.caf") && !$0.contains("range: bytes=0-0") } }
+            let beforeJump = other.recorded.count
             await model.seek(to: 45, userInitiated: false)
-            try await Task.sleep(for: .seconds(2))
+            await waitFor { other.recorded.dropFirst(beforeJump).contains { $0.contains("/final.caf") } }
             model.stop()
         }
+        // A window with its reason (F? of row 35): a stopped AVPlayer names
+        // no moment after which it sends nothing more (stop() drops the
+        // player); the window lets a head already on its way be recorded.
         try await Task.sleep(for: .milliseconds(400))
         let atOrigin = origin.recorded.filter { $0.contains("/start-book.caf") }
         let atTarget = other.recorded.filter { $0.contains("/final.caf") }
@@ -117,7 +123,8 @@ struct SignInStreamTests {
             try #require(model.player != nil, "the precondition: the load built a player")
             model.player?.volume = 0
             model.play()
-            try await Task.sleep(for: .seconds(2))
+            // The stream asks its file at the own host.
+            await waitFor { origin.recorded.contains { $0.contains("/direct.caf") && !$0.contains("range: bytes=0-0") } }
             model.stop()
         }
         let asked = origin.recorded.filter { $0.contains("/direct.caf") }
@@ -146,7 +153,7 @@ struct SignInStreamTests {
         let asset = AVURLAsset(url: start, options: ["AVURLAssetHTTPHeaderFieldsKey": Self.signIn])
         // bearable, because the measured fact is the head the host recorded, not the asset
         _ = try? await asset.load(.duration)
-        try await Task.sleep(for: .milliseconds(400))
+        await waitFor { other.recorded.contains { $0.contains("/late-final.caf") } }
         let atTarget = other.recorded.filter { $0.contains("/late-final.caf") }
         let carried = atTarget.filter { $0.contains(Self.needle) }.count
         print("SIGNINLIMIT asked=\(atTarget.count) carried=\(carried)")
@@ -289,7 +296,8 @@ struct SignInStreamTests {
                                     localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         try await ServerHeaders.$witness.withValue(ServerHeadersWayTests.MemoryKeys().keys()) {
             let load = Task { await model.load(item: book("http://127.0.0.1:\(slow.port)/slow.caf", seconds: 1)) }
-            try await Task.sleep(for: .milliseconds(400))
+            // The load's plan question has reached the slow host.
+            await waitFor { slow.recorded.contains { $0.contains("/slow.caf") } }
             try #require(model.player == nil, "the precondition: the load still waits for its plan")
             model.stop()
             await load.value
@@ -321,7 +329,8 @@ struct SignInStreamTests {
         try await ServerHeaders.$witness.withValue(ServerHeadersWayTests.MemoryKeys().keys()) {
             await model.load(item: title)
             try #require(model.player != nil, "the precondition: the load built a player")
-            try await Task.sleep(for: .milliseconds(300))
+            // The planner has begun to ask ahead.
+            await waitFor { asksAhead() >= 1 }
             model.stop()
             try await Task.sleep(for: .seconds(5))
         }
