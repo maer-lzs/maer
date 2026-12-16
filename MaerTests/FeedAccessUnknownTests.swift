@@ -133,11 +133,11 @@ struct FeedAccessUnknownTests {
             id: "locked-\(UUID().uuidString)",
             media: LibraryItemMedia(metadata: nil, duration: 600, chapters: nil, tracks: [track]),
             userMediaProgress: nil)
-        let locked = PlayerViewModel(provider: LockedProvider(headers: nil))
+        let locked = PlayerViewModel(provider: LockedProvider(headers: nil), stats: OwnStats.make())
         await locked.load(item: detail)
         #expect(locked.player == nil, "no queue, so no stream was requested")
         #expect(locked.sourceHint?.kind == .cannotPlay, "the start says it cannot play")
-        let open = PlayerViewModel(provider: LockedProvider(headers: [:]))
+        let open = PlayerViewModel(provider: LockedProvider(headers: [:]), stats: OwnStats.make())
         await open.load(item: detail)
         #expect(open.player != nil, "with the sign-in read the queue is built")
     }
@@ -155,14 +155,14 @@ struct FeedAccessUnknownTests {
             id: "locked-\(UUID().uuidString)",
             media: LibraryItemMedia(metadata: nil, duration: 600, chapters: nil, tracks: [track]),
             userMediaProgress: nil)
-        let unknown = PlayerViewModel(provider: LockedProvider(headers: nil))
+        let unknown = PlayerViewModel(provider: LockedProvider(headers: nil), stats: OwnStats.make())
         await unknown.load(item: detail)
         #expect(Self.cannotPlaySentence(unknown) == String(localized: "Unlock this device once to play this book."),
                 "the start of a book names the book")
-        let absent = PlayerViewModel(provider: LockedProvider(headers: [:]))
+        let absent = PlayerViewModel(provider: LockedProvider(headers: [:]), stats: OwnStats.make())
         await absent.load(item: detail)
         #expect(Self.cannotPlaySentence(absent) == nil, "without a sign-in the start goes on as before")
-        let failed = PlayerViewModel(provider: LockedProvider(headers: [:], givesAddresses: false))
+        let failed = PlayerViewModel(provider: LockedProvider(headers: [:], givesAddresses: false), stats: OwnStats.make())
         await failed.load(item: detail)
         #expect(Self.cannotPlaySentence(failed) == String(localized: "Audiobook could not be loaded."),
                 "another failure keeps its sentence")

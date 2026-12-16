@@ -17,8 +17,8 @@ import MediaPlayer
 struct NowPlayingOwnerTests {
     @Test("an older model's stop leaves the lock screen of a newer one, the newer one's stop clears it")
     func anOlderStopLeavesTheNewerLockScreen() {
-        let older = PlayerViewModel(provider: MockProvider())
-        let newer = PlayerViewModel(provider: MockProvider())
+        let older = PlayerViewModel(provider: MockProvider(), stats: OwnStats.make())
+        let newer = PlayerViewModel(provider: MockProvider(), stats: OwnStats.make())
         older.updateNowPlayingInfo()
         newer.updateNowPlayingInfo()
         older.stop()

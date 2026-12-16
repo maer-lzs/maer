@@ -304,7 +304,7 @@ struct GutenbergFirstSoundTests {
         let id = FreeCatalog.gutenbergPrefix + String(number)
         let (works, _, _) = Self.works(number, sizes: [967_056] + Array(repeating: 2_000_000, count: 11))
         let detail = try await FreeCatalogProvider.shared.gutenbergDetail(itemId: id, works: works)
-        let player = PlayerViewModel(provider: FreeCatalogProvider.shared, localTracks: { _ in [:] }, isOnline: { true })
+        let player = PlayerViewModel(provider: FreeCatalogProvider.shared, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await player.load(item: detail)
         #expect(player.durationsEstimated, "the precondition: the player holds estimated durations")
         player.recordHaltStand()

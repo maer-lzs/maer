@@ -173,7 +173,7 @@ struct CatalogCoverAddressTests {
 
     @Test("Lock screen for LibriVox: the feed first, the large cover only without a feed, one answer")
     func theLockScreenAsksTheFeedFirst() async throws {
-        let model = PlayerViewModel(provider: FreeCatalogProvider.shared)
+        let model = PlayerViewModel(provider: FreeCatalogProvider.shared, stats: OwnStats.make())
         let feed = try #require(URL(string: "https://archive.org/download/book/feed-cover.jpg"))
         var asked: [String] = []
         model.feedCover = { id in asked.append(id); return feed }
@@ -324,7 +324,7 @@ struct CatalogCoverAddressTests {
         defer {
             for url in [source.large, feed] { _ = cache.testRemovePersistent(named: cache.testKey(for: url)) }
         }
-        let model = PlayerViewModel(provider: source)
+        let model = PlayerViewModel(provider: source, stats: OwnStats.make())
         // The feed answers only when the witness lets it.
         final class Gate { var open = false }
         let gate = Gate()

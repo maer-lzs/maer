@@ -31,7 +31,7 @@ struct ServerConflictWordsTests {
         let id = "conflict-\(UUID().uuidString)"
         let server = DeviceSwitchTests.Server(file: file.path, duration: 60, position: 40)
         server.itemId = id
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id))
         await model.reconcileWithServer()
         await model.seek(to: 10, userInitiated: false)
@@ -55,7 +55,7 @@ struct ServerConflictWordsTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let first = "conflict-a-\(UUID().uuidString)", second = "conflict-b-\(UUID().uuidString)"
         let server = DeviceSwitchTests.Server(file: file.path, duration: 60, position: 5)
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: first))
         model.pendingServerConflict = PlayerViewModel.ServerConflict(itemId: first, serverTime: 40, localTime: 10)
         await model.load(item: try await server.fetchItemDetail(itemId: second))

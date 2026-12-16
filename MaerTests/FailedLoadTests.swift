@@ -143,7 +143,7 @@ struct FailedLoadTests {
             media: LibraryItemMedia(metadata: nil, duration: 600, chapters: nil, tracks: [track]),
             userMediaProgress: MediaProgress(currentTime: 120, duration: 600, progress: 0.2,
                                              isFinished: false, lastUpdate: nil))
-        let model = PlayerViewModel(provider: DeadAddressProvider())
+        let model = PlayerViewModel(provider: DeadAddressProvider(), stats: OwnStats.make())
         await model.load(item: detail)
         let held = model.currentTime
         #expect(held == 120, "the start is the held position: \(held)")
@@ -267,7 +267,7 @@ struct FailedLoadTests {
             id: "loadfail-later-\(UUID().uuidString)",
             media: LibraryItemMedia(metadata: nil, duration: 3, chapters: nil, tracks: tracks),
             userMediaProgress: MediaProgress(currentTime: 0, duration: 3, progress: 0, isFinished: false, lastUpdate: nil))
-        let model = PlayerViewModel(provider: MixedProvider())
+        let model = PlayerViewModel(provider: MixedProvider(), stats: OwnStats.make())
         await model.load(item: detail)
         let queued = model.player?.items().count ?? 0
         #expect(queued == 3, "the precondition: all three files are queued")
@@ -316,7 +316,7 @@ struct FailedLoadTests {
             id: "loadfail-playing-\(UUID().uuidString)",
             media: LibraryItemMedia(metadata: nil, duration: 3, chapters: nil, tracks: tracks),
             userMediaProgress: MediaProgress(currentTime: 1, duration: 3, progress: 1.0 / 3, isFinished: false, lastUpdate: nil))
-        let model = PlayerViewModel(provider: MixedProvider())
+        let model = PlayerViewModel(provider: MixedProvider(), stats: OwnStats.make())
         await model.load(item: detail)
         let queued = model.player?.items().count ?? 0
         #expect(queued == 2, "the precondition: the queue starts at the failed file, the third behind it")
@@ -393,7 +393,7 @@ struct FailedLoadTests {
                 ABSAudioTrack(index: 0, startOffset: 0, duration: 5, contentUrl: stream.path, metadata: nil),
             ]),
             userMediaProgress: nil)
-        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: station)
         model.play()
         await waitFor({ model.currentTime >= 0.5 }, seconds: 5)
@@ -426,7 +426,7 @@ struct FailedLoadTests {
         defer { try? FileManager.default.removeItem(at: broken) }
         var hints: [Bool: PlaybackNotice] = [:]
         for online in [true, false] {
-            let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { online })
+            let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { online }, stats: OwnStats.make())
             await model.load(item: detail([(broken.path, 5)]))
             model.play()
             await waitFor { model.sourceHint?.kind == .loadFailed }
@@ -451,7 +451,7 @@ struct FailedLoadTests {
                 ABSAudioTrack(index: 0, startOffset: 0, duration: 5, contentUrl: broken.path, metadata: nil),
             ]),
             userMediaProgress: nil)
-        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: station)
         model.play()
         await waitFor { model.sourceHint != nil }
@@ -492,7 +492,7 @@ struct FailedLoadTests {
         defer { try? FileManager.default.removeItem(at: server) }
         let missing = FileManager.default.temporaryDirectory.appendingPathComponent("loadfail-missing-\(UUID().uuidString).caf")
         for local in [missing, try brokenFile()] {
-            let online = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [0: local] }, isOnline: { true })
+            let online = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [0: local] }, isOnline: { true }, stats: OwnStats.make())
             await online.load(item: detail([(server.path, 3)]))
             online.play()
             var seen: PlayerViewModel.SourceHint?
@@ -507,7 +507,7 @@ struct FailedLoadTests {
         }
         let broken = try brokenFile()
         defer { try? FileManager.default.removeItem(at: broken) }
-        let offline = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [0: broken] }, isOnline: { false })
+        let offline = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [0: broken] }, isOnline: { false }, stats: OwnStats.make())
         await offline.load(item: detail([(server.path, 3)]))
         offline.play()
         await waitFor { offline.sourceHint != nil }
@@ -530,7 +530,7 @@ struct FailedLoadTests {
         }
         let host = try await SlowFailHost.start(delay: 2)
         defer { host.stop() }
-        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: detail([(first.path, 1), ("http://127.0.0.1:\(host.port)/slow.mp3", 1), (third.path, 3)]))
         let started = Date()
         model.play()
@@ -560,7 +560,7 @@ struct FailedLoadTests {
         defer {
             for url in [first, server, broken] { try? FileManager.default.removeItem(at: url) }
         }
-        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [1: broken] }, isOnline: { true })
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [1: broken] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: detail([(first.path, 1), (server.path, 2)]))
         model.play()
         var seen: PlayerViewModel.SourceHint?
@@ -592,7 +592,7 @@ struct FailedLoadTests {
         }
         let network = NetworkSwitch()
         let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [1: broken] },
-                                    isOnline: { network.online })
+                                    isOnline: { network.online }, stats: OwnStats.make())
         await model.load(item: detail([(first.path, 1), (server.path, 2)]))
         model.play()
         await waitFor { !FileManager.default.fileExists(atPath: broken.path) }
@@ -613,7 +613,7 @@ struct FailedLoadTests {
     @Test("a local file and its server fail: after the one attempt the network hint, no loop")
     func oneAttemptThenTheNetworkHint() async throws {
         let missing = FileManager.default.temporaryDirectory.appendingPathComponent("loadfail-missing-\(UUID().uuidString).caf")
-        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [0: missing] }, isOnline: { true })
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [0: missing] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: detail([("dead.mp3", 3)]))
         model.play()
         await waitFor { model.sourceHint?.kind == .loadFailed }

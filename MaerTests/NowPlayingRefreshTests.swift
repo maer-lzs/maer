@@ -55,7 +55,7 @@ struct NowPlayingRefreshTests {
     @Test("the artwork is built once per image, a new image builds it anew")
     func aNewImageBuildsANewArtwork() {
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: false),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         let first = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { _ in }
         let second = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { _ in }
         model.artworkImage = first

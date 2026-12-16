@@ -19,7 +19,7 @@ struct TrackGapTests {
         let tone = try TickWorkTests().tone(seconds: 1)
         defer { try? FileManager.default.removeItem(at: tone) }
         // Tracks 0 and 2 lie here, track 1 has no address at all.
-        let model = PlayerViewModel(provider: MockProvider(), localTracks: { _ in [0: tone, 2: tone] }, isOnline: { true })
+        let model = PlayerViewModel(provider: MockProvider(), localTracks: { _ in [0: tone, 2: tone] }, isOnline: { true }, stats: OwnStats.make())
         let tracks = (0..<3).map { index in
             ABSAudioTrack(index: index, startOffset: Double(index), duration: 1,
                           contentUrl: "/gap/\(index)", metadata: nil)

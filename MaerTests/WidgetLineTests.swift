@@ -83,7 +83,7 @@ struct WidgetLineTests {
         if let url = WidgetSnapshot.snapshotURL { try? FileManager.default.removeItem(at: url) }
         let id = "widget-line-\(UUID().uuidString)"
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: false),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: TrackFileSizeTests.book(id, path: file.path, size: 1, seconds: 12))
         model.play()
         await ticks.waitFor { model.currentTime >= 2 }
@@ -114,7 +114,7 @@ struct WidgetLineTests {
                               contentUrl: "http://127.0.0.1:\(host.port)/stream", metadata: nil),
             ]),
             userMediaProgress: nil)
-        let model = PlayerViewModel(provider: FailedLoadTests.MixedProvider(), localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: FailedLoadTests.MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: station)
         model.play()
         let start = Date()

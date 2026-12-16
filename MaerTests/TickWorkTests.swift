@@ -230,7 +230,7 @@ struct TickWorkTests {
         let file = try tone(seconds: 10)
         defer { try? FileManager.default.removeItem(at: file) }
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: false),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         let book = LibraryItemDetail(
             id: "tick-chapters-\(UUID().uuidString)",
             media: LibraryItemMedia(metadata: nil, duration: 10, chapters: [

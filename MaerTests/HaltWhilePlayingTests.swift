@@ -17,7 +17,7 @@ import Foundation
 struct HaltWhilePlayingTests {
     private func model(_ id: String) async throws -> PlayerViewModel {
         let server = HaltStandTests.Server(file: "/dev/null", position: 5)
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id))
         return model
     }

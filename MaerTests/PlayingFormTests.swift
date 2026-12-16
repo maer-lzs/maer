@@ -26,7 +26,7 @@ struct PlayingFormTests {
         let id = try netlabelAlbum("maer-witness-playing-form-\(UUID().uuidString)")
         #expect(ListeningStore.startedForm(id) == nil, "the witness starts without a mark")
         #expect(!MediaFamily.isMusicByForm(id), "by the id alone the album reads as a book")
-        let model = PlayerViewModel(provider: FreeCatalogProvider.shared, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: FreeCatalogProvider.shared, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         model.item = LibraryItemDetail(
             id: id,
             media: LibraryItemMedia(

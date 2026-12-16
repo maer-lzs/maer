@@ -88,7 +88,7 @@ struct ChapterEntryRunningQueueTests {
     @Test("a jump out of the chapter calls the leave once and never the end")
     func aJumpOutCallsTheLeave() {
         let chapter = ABSChapter(id: 1, start: 600, end: 1200, title: "The Middle")
-        let model = PlayerViewModel(provider: MockProvider())
+        let model = PlayerViewModel(provider: MockProvider(), stats: OwnStats.make())
         model.currentTime = 700
         var left = 0
         var ended = 0

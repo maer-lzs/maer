@@ -17,7 +17,7 @@ struct CancelledJumpTests {
     func theJumpBackAsksNothing() async throws {
         let id = "cancelled-jump-\(UUID().uuidString)"
         let server = HaltStandTests.Server(file: "/dev/null", position: 5)
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id))
         defer { model.stop(); ListeningStore.clearBackup(id) }
         model.suppressConflictForNextSync = false

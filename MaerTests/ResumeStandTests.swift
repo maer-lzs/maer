@@ -33,7 +33,7 @@ struct ResumeStandTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let id = "rss:resume-\(UUID().uuidString):ep"
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: false),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: TrackFileSizeTests.book(id, path: file.path, size: 1, seconds: 12))
         model.isPlaying = true
         model.currentTime = 9
@@ -52,7 +52,7 @@ struct ResumeStandTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let id = "rss:resume-\(UUID().uuidString):ep"
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: false),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: TrackFileSizeTests.book(id, path: file.path, size: 1, seconds: 12))
         model.isPlaying = true
         model.currentTime = 9
@@ -71,7 +71,7 @@ struct ResumeStandTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let id = "rss:resume-\(UUID().uuidString):ep"
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: false),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: TrackFileSizeTests.book(id, path: file.path, size: 1, seconds: 12))
         model.currentTime = 9
         #expect(!model.isPlaying, "the precondition: the device only holds the item")
@@ -224,7 +224,7 @@ struct ResumeStandTests {
 
     /// A device that opened the title from the shared server and asked it.
     private static func device(_ server: SharedServer, _ id: String) async throws -> PlayerViewModel {
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id))
         await model.reconcileWithServer()
         #expect(model.startSourceResolved, "the precondition: the server answered the start")

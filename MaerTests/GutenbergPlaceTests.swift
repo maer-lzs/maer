@@ -42,7 +42,7 @@ struct GutenbergPlaceTests {
         let detail = try await FreeCatalogProvider.shared.gutenbergDetail(itemId: id, works: works)
         let places = EstimatedPlace(database: nil)
         let player = PlayerViewModel(provider: FreeCatalogProvider.shared, localTracks: { _ in [:] }, isOnline: { true },
-                                     estimatedPlaces: places)
+                                     estimatedPlaces: places, stats: OwnStats.make())
         await player.load(item: detail)
         return (player, id, reads, places)
     }
@@ -130,7 +130,7 @@ struct GutenbergPlaceTests {
         player.stop()
         places.note(id, track: 5, offset: 30, atMs: 1)
         let again = PlayerViewModel(provider: FreeCatalogProvider.shared, localTracks: { _ in [:] }, isOnline: { true },
-                                    estimatedPlaces: places)
+                                    estimatedPlaces: places, stats: OwnStats.make())
         await again.load(item: try await FreeCatalogProvider.shared.fetchItemDetail(itemId: id))
         #expect(again.durationsEstimated)
         #expect(abs(again.currentTime - 2_090.44) < 1, "the start began at \(again.currentTime)")
@@ -177,7 +177,7 @@ struct GutenbergPlaceTests {
         places.note(id, track: 5, offset: 30, atMs: 1)
         ListeningStore.record(id, position: 100, duration: 5_560, atMs: Date().timeIntervalSince1970 * 1000)
         let again = PlayerViewModel(provider: FreeCatalogProvider.shared, localTracks: { _ in [:] }, isOnline: { true },
-                                    estimatedPlaces: places)
+                                    estimatedPlaces: places, stats: OwnStats.make())
         await again.load(item: try await FreeCatalogProvider.shared.fetchItemDetail(itemId: id))
         #expect(abs(again.currentTime - 100) < 1)
         #expect(places.place(id) == nil)

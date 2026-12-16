@@ -123,7 +123,7 @@ struct CadenceTests {
         let file = try ticks.tone(seconds: 12)
         defer { try? FileManager.default.removeItem(at: file) }
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: false),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         let id = "cadence-\(UUID().uuidString)"
         await model.load(item: TrackFileSizeTests.book(id, path: file.path, size: 1, seconds: 12))
         model.play()

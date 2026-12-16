@@ -39,7 +39,7 @@ struct ReconcileStaleTests {
     /// loaded from a detail without the server's entry, as from a
     /// downloaded book, since a detail with one resolves the start in load.
     private static func unanswered(_ server: DeviceSwitchTests.Server, _ id: String) async throws -> PlayerViewModel {
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         let detail = try await server.fetchItemDetail(itemId: id)
         await model.load(item: LibraryItemDetail(id: detail.id, media: detail.media, userMediaProgress: nil))
         #expect(!model.startSourceResolved, "the precondition: the start is open")

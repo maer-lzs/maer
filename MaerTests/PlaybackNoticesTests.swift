@@ -354,7 +354,7 @@ struct PlaybackNoticesTests {
         let id = "rss:notice-cannot:\(UUID().uuidString)"
         let detail = LibraryItemDetail(id: id, media: LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: nil),
                                        userMediaProgress: nil)
-        let model = PlayerViewModel(provider: MockProvider())
+        let model = PlayerViewModel(provider: MockProvider(), stats: OwnStats.make())
         await model.load(item: detail)
         #expect(model.sourceHint?.kind == .cannotPlay, "the load error stayed in the full player only")
         let line = model.errorMessage

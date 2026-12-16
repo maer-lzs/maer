@@ -225,7 +225,7 @@ struct StallHintTests {
         let detail = LibraryItemDetail(id: "stall-\(UUID().uuidString)",
                                        media: LibraryItemMedia(metadata: nil, duration: duration, chapters: nil, tracks: tracks),
                                        userMediaProgress: nil)
-        let model = PlayerViewModel(provider: FailedLoadTests.MixedProvider(), localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: FailedLoadTests.MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         defer { model.stop() }
         await model.load(item: detail)
         model.play()

@@ -61,7 +61,7 @@ struct PlannedQueueTests {
 
     func model(elsewhere: [String: String]? = [:]) -> PlayerViewModel {
         PlayerViewModel(provider: ServerHeadersWayTests.HostBoundProvider(host: "127.0.0.1", elsewhere: elsewhere),
-                        localTracks: { _ in [:] }, isOnline: { true })
+                        localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
     }
 
     private func waitFor(_ condition: () -> Bool, seconds: Double = 10) async {
@@ -349,7 +349,7 @@ struct PlannedQueueTests {
         // Track 2 ends at another host, whose sign-in cannot be read now.
         origin.redirect(to: try #require(URL(string: "http://localhost:\(other.port)/end-2.caf")))
         let provider = LockingProvider()
-        let model = PlayerViewModel(provider: provider, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: provider, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: title(["http://127.0.0.1:\(quick.port)/track-0.caf",
                                       "http://127.0.0.1:\(slow.port)/track-1.caf",
                                       "http://127.0.0.1:\(origin.port)/start-2.caf"]))
@@ -399,7 +399,7 @@ struct PlannedQueueTests {
         let slow = try await host(delay: 2)
         defer { quick.stop(); slow.stop() }
         let provider = LockingProvider()
-        let model = PlayerViewModel(provider: provider, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: provider, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: title(["http://127.0.0.1:\(quick.port)/track-0.caf",
                                       "http://127.0.0.1:\(slow.port)/track-1.caf"]))
         try #require(model._testQueuedTracks() == [0], "the precondition: track 1 waits for its plan")

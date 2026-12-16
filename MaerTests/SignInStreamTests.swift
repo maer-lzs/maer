@@ -85,7 +85,7 @@ struct SignInStreamTests {
         defer { origin.stop(); other.stop() }
         origin.redirect(to: try #require(URL(string: "http://localhost:\(other.port)/final.caf?sig=abc&exp=1794300000")))
         let model = PlayerViewModel(provider: ServerHeadersWayTests.HostBoundProvider(host: "127.0.0.1"),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         try await ServerHeaders.$witness.withValue(ServerHeadersWayTests.MemoryKeys().keys()) {
             await model.load(item: book("http://127.0.0.1:\(origin.port)/start-book.caf"))
             try #require(model.player != nil, "the precondition: the load built a player")
@@ -111,7 +111,7 @@ struct SignInStreamTests {
         let (origin, other) = try await hosts()
         defer { origin.stop(); other.stop() }
         let model = PlayerViewModel(provider: ServerHeadersWayTests.HostBoundProvider(host: "127.0.0.1"),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         try await ServerHeaders.$witness.withValue(ServerHeadersWayTests.MemoryKeys().keys()) {
             await model.load(item: book("http://127.0.0.1:\(origin.port)/direct.caf"))
             try #require(model.player != nil, "the precondition: the load built a player")
@@ -188,7 +188,7 @@ struct SignInStreamTests {
         defer { origin.stop(); lapsing.stop(); fresh.stop() }
         origin.redirect(to: try #require(URL(string: "http://localhost:\(lapsing.port)/final-old.caf?sig=old")))
         let model = PlayerViewModel(provider: ServerHeadersWayTests.HostBoundProvider(host: "127.0.0.1"),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         try await ServerHeaders.$witness.withValue(ServerHeadersWayTests.MemoryKeys().keys()) {
             await model.load(item: book("http://127.0.0.1:\(origin.port)/start-lapse.caf"))
             try #require(model.player != nil, "the precondition: the load built a player")
@@ -230,7 +230,7 @@ struct SignInStreamTests {
             ]),
             userMediaProgress: nil)
         let model = PlayerViewModel(provider: ServerHeadersWayTests.HostBoundProvider(host: "127.0.0.1"),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: title)
         try #require(model.player != nil, "the precondition: the load built a player")
         await waitFor { lapsing.recorded.contains { $0.contains("/jump-old.caf") } }
@@ -261,7 +261,7 @@ struct SignInStreamTests {
         defer { holding.stop(); other.stop() }
         holding.redirect(to: try #require(URL(string: "http://localhost:\(other.port)/held-end.caf")))
         let model = PlayerViewModel(provider: ServerHeadersWayTests.HostBoundProvider(host: "127.0.0.1"),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         let began = Date()
         await ServerHeaders.$witness.withValue(ServerHeadersWayTests.MemoryKeys().keys()) {
             await model.load(item: book("http://127.0.0.1:\(holding.port)/start-held.caf", seconds: 1))
@@ -286,7 +286,7 @@ struct SignInStreamTests {
         try await slow.start()
         defer { slow.stop() }
         let model = PlayerViewModel(provider: ServerHeadersWayTests.HostBoundProvider(host: "127.0.0.1"),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         try await ServerHeaders.$witness.withValue(ServerHeadersWayTests.MemoryKeys().keys()) {
             let load = Task { await model.load(item: book("http://127.0.0.1:\(slow.port)/slow.caf", seconds: 1)) }
             try await Task.sleep(for: .milliseconds(400))
@@ -316,7 +316,7 @@ struct SignInStreamTests {
             media: LibraryItemMedia(metadata: nil, duration: 13, chapters: nil, tracks: tracks),
             userMediaProgress: nil)
         let model = PlayerViewModel(provider: ServerHeadersWayTests.HostBoundProvider(host: "127.0.0.1"),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         func asksAhead() -> Int { slow.recorded.filter { $0.contains("range: bytes=0-0") }.count }
         try await ServerHeaders.$witness.withValue(ServerHeadersWayTests.MemoryKeys().keys()) {
             await model.load(item: title)

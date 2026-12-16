@@ -235,7 +235,7 @@ struct RadioModelsTests {
     @Test("a dropped title after a song clears the song, and the next song shows again")
     @MainActor
     func aDroppedTitleClearsTheSong() {
-        let model = PlayerViewModel(provider: MockProvider())
+        let model = PlayerViewModel(provider: MockProvider(), stats: OwnStats.make())
         model.item = LibraryItemDetail(
             id: "radio:rb:maer-witness-icy",
             media: LibraryItemMedia(

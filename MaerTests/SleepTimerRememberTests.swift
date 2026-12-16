@@ -21,7 +21,7 @@ struct SleepTimerRememberTests {
         let saved = UserDefaults.standard.object(forKey: key)
         defer { if let saved { UserDefaults.standard.set(saved, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) } }
         let server = HaltStandTests.Server(file: "/dev/null", position: 5)
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         defer { model.stop() }
         AppStorageKeys.rememberSleepTimer(minutes: 30)
         model.startSleepTimer(minutes: 7.4, remember: false)

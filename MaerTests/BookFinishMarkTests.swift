@@ -218,7 +218,7 @@ struct BookFinishMarkTests {
     func thePlayerTakesTheDoor() async {
         let entry = book("player")
         let refusing = AnsweringProvider(writeError: APIError.http(404, "gone"))
-        let model = PlayerViewModel(provider: refusing)
+        let model = PlayerViewModel(provider: refusing, stats: OwnStats.make())
         model.item = LibraryItemDetail(id: entry.id, media: Self.media(entry.id), userMediaProgress: nil)
         model.duration = 900
         model.currentTime = 300
@@ -230,7 +230,7 @@ struct BookFinishMarkTests {
         #expect(!queuedAfterRefusal)
 
         let writing = AnsweringProvider()
-        let written = PlayerViewModel(provider: writing)
+        let written = PlayerViewModel(provider: writing, stats: OwnStats.make())
         written.item = LibraryItemDetail(id: entry.id, media: Self.media(entry.id), userMediaProgress: nil)
         written.duration = 900
         written.currentTime = 300

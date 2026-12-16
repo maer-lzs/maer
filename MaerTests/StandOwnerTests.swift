@@ -365,7 +365,7 @@ struct StandOwnerTests {
                 userMediaProgress: progress.map {
                     MediaProgress(currentTime: $0, duration: 600, progress: nil, isFinished: false, lastUpdate: nil)
                 })
-            let player = PlayerViewModel(provider: FailedLoadTests.DeadAddressProvider())
+            let player = PlayerViewModel(provider: FailedLoadTests.DeadAddressProvider(), stats: OwnStats.make())
             await player.load(item: detail)
             return (player, id)
         }

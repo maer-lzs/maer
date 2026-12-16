@@ -68,7 +68,7 @@ struct HaltStandTests {
     }
 
     private static func device(_ server: Server, _ id: String) async throws -> PlayerViewModel {
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id))
         await model.reconcileWithServer()
         return model
@@ -223,7 +223,7 @@ struct HaltStandTests {
         ListeningStore.record(id, position: 31, duration: 60, atMs: Date().timeIntervalSince1970 * 1000 - 3000)
         await SyncQueue.shared.enqueue(itemId: id, currentTime: 34, duration: 60, isFinished: false)
         #expect(SyncQueue.shared.pendingUpdate(itemId: id) != nil, "the precondition: a stand is queued")
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id), restart: true)
         #expect(server.position == 0, "the precondition: the restart wrote the beginning: \(server.position)")
         #expect(SyncQueue.shared.pendingUpdate(itemId: id) == nil,

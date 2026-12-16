@@ -507,7 +507,7 @@ struct ServerHeadersWayTests {
         let (origin, other, keys, book) = try await fiftyTracks()
         defer { origin.stop(); other.stop() }
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: true),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await ServerHeaders.$witness.withValue(keys.keys()) { await model.load(item: book) }
         #expect(Self.askedAhead(origin) == [0], "the start waited for more than the track it begins with: \(Self.askedAhead(origin))")
         #expect(model.player?.items().count == 1, "the queue holds only the planned track at the start")
@@ -549,7 +549,7 @@ struct ServerHeadersWayTests {
         let (origin, other, keys, book) = try await fiftyTracks()
         defer { origin.stop(); other.stop() }
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: true),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         try await ServerHeaders.$witness.withValue(keys.keys()) {
             await model.load(item: book)
             await model._testPlansSettled()
@@ -603,7 +603,7 @@ struct ServerHeadersWayTests {
             ]),
             userMediaProgress: nil)
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: true),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         try await ServerHeaders.$witness.withValue(keys.keys()) {
             await model.load(item: book)
             let jump = Task { await model.seek(to: 7.5, userInitiated: false) }
@@ -621,7 +621,7 @@ struct ServerHeadersWayTests {
         let (quick, slow, keys, book) = try await splitTitle()
         defer { quick.stop(); slow.stop() }
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: true),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         try await ServerHeaders.$witness.withValue(keys.keys()) {
             await model.load(item: book)
             let first = Task { await model.seek(to: 7.5, userInitiated: false) }
@@ -641,7 +641,7 @@ struct ServerHeadersWayTests {
         let (quick, slow, keys, book) = try await splitTitle()
         defer { quick.stop(); slow.stop() }
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: true),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         try await ServerHeaders.$witness.withValue(keys.keys()) {
             await model.load(item: book)
             let stood = model.currentTime
@@ -704,7 +704,7 @@ struct ServerHeadersWayTests {
                 ]),
                 userMediaProgress: nil)
         }
-        let model = PlayerViewModel(provider: HostBoundProvider(host: "127.0.0.1"), localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: HostBoundProvider(host: "127.0.0.1"), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await ServerHeaders.$witness.withValue(keys.keys()) {
             await model.load(item: book("http://127.0.0.1:\(origin.port)/own.caf"))
         }

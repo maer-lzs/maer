@@ -83,7 +83,7 @@ struct DeviceSwitchTests {
     }
 
     private static func device(_ server: Server, _ id: String) async throws -> PlayerViewModel {
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id))
         await model.reconcileWithServer()
         #expect(model.startSourceResolved, "the precondition: the server answered the load")

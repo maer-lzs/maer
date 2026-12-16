@@ -301,7 +301,7 @@ struct ContinueBySourceTests {
         let pass = [row("book-before", .audiobooks, at: heard - 60_000)]
         let passAt = Date().timeIntervalSince1970 * 1000
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: false),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: TrackFileSizeTests.book(id, path: file.path, size: 1, seconds: 12))
         model.play()
         let written = try #require(WidgetSnapshot.load(), "the precondition: the play wrote a snapshot")
@@ -326,7 +326,7 @@ struct ContinueBySourceTests {
         let passBefore = Date().timeIntervalSince1970 * 1000
         // The restore at start: the title opens without playing, and the load writes the snapshot.
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: false),
-                                    localTracks: { _ in [:] }, isOnline: { true })
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: TrackFileSizeTests.book(id, path: file.path, size: 1, seconds: 12))
         let written = try #require(WidgetSnapshot.load(), "the precondition: the load wrote a snapshot")
         #expect(written.itemId == id && written.source != nil && !written.isPlaying)

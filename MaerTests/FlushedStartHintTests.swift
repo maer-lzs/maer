@@ -20,7 +20,7 @@ struct FlushedStartHintTests {
         defer { ListeningStore.clearBackup(id) }
         let server = HaltStandTests.Server(file: "/dev/null", position: 5)
         ListeningStore.noteFlushed(id, position: 40, atMs: Date().timeIntervalSince1970 * 1000)
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         defer { model.stop() }
         await model.load(item: try await server.fetchItemDetail(itemId: id))
         #expect(model.currentTime == 40, "the precondition: the start came from the flushed witness")

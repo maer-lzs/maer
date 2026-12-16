@@ -363,7 +363,7 @@ struct TrackFileSizeTests {
         let server = try tone(seconds: 2)
         let (local, stated) = try shortCopy(of: server)
         defer { for url in [server, local] { try? FileManager.default.removeItem(at: url) } }
-        let model = PlayerViewModel(provider: SizedProvider(original: true), localTracks: { _ in [0: local] }, isOnline: { true })
+        let model = PlayerViewModel(provider: SizedProvider(original: true), localTracks: { _ in [0: local] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: Self.book("trackfile-\(UUID().uuidString)", path: server.path, size: stated, seconds: 2))
         #expect(!FileManager.default.fileExists(atPath: local.path), "the short file is gone")
         #expect(playedURL(model)?.path == server.path, "the track plays from the server: \(String(describing: playedURL(model)))")
@@ -382,7 +382,7 @@ struct TrackFileSizeTests {
         defer { for url in [server, local] { try? FileManager.default.removeItem(at: url) } }
         let id = "trackfile-\(UUID().uuidString)"
         // Offline the server cannot be reached: its address is dead.
-        let offline = PlayerViewModel(provider: SizedProvider(original: true), localTracks: { _ in [0: local] }, isOnline: { false })
+        let offline = PlayerViewModel(provider: SizedProvider(original: true), localTracks: { _ in [0: local] }, isOnline: { false }, stats: OwnStats.make())
         await offline.load(item: Self.book(id, path: "http://127.0.0.1:1/0.caf", size: stated, seconds: 2))
         #expect(playedURL(offline)?.path != local.path, "the short file is not played")
         offline.play()
@@ -393,7 +393,7 @@ struct TrackFileSizeTests {
         #expect(FileManager.default.fileExists(atPath: local.path), "without network the file stays")
         offline.stop()
 
-        let online = PlayerViewModel(provider: SizedProvider(original: true), localTracks: { _ in [0: local] }, isOnline: { true })
+        let online = PlayerViewModel(provider: SizedProvider(original: true), localTracks: { _ in [0: local] }, isOnline: { true }, stats: OwnStats.make())
         await online.load(item: Self.book(id, path: server.path, size: stated, seconds: 2))
         #expect(!FileManager.default.fileExists(atPath: local.path), "the next load with network drops it")
         #expect(playedURL(online)?.path == server.path)
@@ -412,7 +412,7 @@ struct TrackFileSizeTests {
         let server = try tone(seconds: 2)
         let (local, stated) = try shortCopy(of: server)
         defer { for url in [server, local] { try? FileManager.default.removeItem(at: url) } }
-        let model = PlayerViewModel(provider: SizedProvider(original: false), localTracks: { _ in [0: local] }, isOnline: { true })
+        let model = PlayerViewModel(provider: SizedProvider(original: false), localTracks: { _ in [0: local] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: Self.book("trackfile-\(UUID().uuidString)", path: server.path, size: stated, seconds: 2))
         #expect(FileManager.default.fileExists(atPath: local.path), "the smaller file stays")
         #expect(playedURL(model)?.path == local.path, "the stored file plays: \(String(describing: playedURL(model)))")

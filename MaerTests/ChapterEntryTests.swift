@@ -223,7 +223,7 @@ struct ChapterEntryQueueTests {
     @Test("the range ends once at the chapter's end, and moving out of the chapter ends it without the end")
     func theWatchEndsOnce() async throws {
         let chapter = ABSChapter(id: 1, start: 600, end: 1200, title: "The Middle")
-        let model = PlayerViewModel(provider: MockProvider())
+        let model = PlayerViewModel(provider: MockProvider(), stats: OwnStats.make())
         model.currentTime = 1100
         var ended = 0
         model.watchChapterRange(chapter) { ended += 1 }
@@ -254,7 +254,7 @@ struct ChapterEntryQueueTests {
             id: id,
             media: LibraryItemMedia(metadata: nil, duration: 600, chapters: chapters, tracks: [track]),
             userMediaProgress: MediaProgress(currentTime: 500, duration: 600, progress: nil, isFinished: false, lastUpdate: nil))
-        let player = PlayerViewModel(provider: FailedLoadTests.DeadAddressProvider())
+        let player = PlayerViewModel(provider: FailedLoadTests.DeadAddressProvider(), stats: OwnStats.make())
         await player.load(item: detail)
         #expect(player.lastSyncedTime == 500, "the precondition: the server's stand is known")
         await player.startChapterEntry(chapters[0])
@@ -316,7 +316,7 @@ struct ChapterEntryQueueTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let id = "chapterplayon-\(UUID().uuidString)"
         let server = ChapteredServer(file: file.path, duration: 20, position: 2)
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id))
         await model.reconcileWithServer()
         try #require(model.chapters.count == 2, "the precondition: the book has its two chapters")

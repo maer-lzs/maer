@@ -40,7 +40,7 @@ struct ChapterEntryStandModelTests {
         let file = try TickWorkTests().tone(seconds: 20)
         let id = "\(name)-\(UUID().uuidString)"
         let server = ChapterEntryQueueTests.ChapteredServer(file: file.path, duration: 20, position: 12)
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id))
         await model.reconcileWithServer()
         try #require(model.chapters.count == 2, "the precondition: the book has its two chapters")
@@ -188,7 +188,7 @@ struct ChapterEntryChainFinishTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let id = "chainend-\(UUID().uuidString)"
         let server = ChapterEntryQueueTests.ChapteredServer(file: file.path, duration: 20, position: 12)
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id))
         await model.reconcileWithServer()
         try #require(model.chapters.count == 2, "the precondition: the book has its two chapters")

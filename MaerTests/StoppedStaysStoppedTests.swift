@@ -17,7 +17,7 @@ struct StoppedStaysStoppedTests {
     /// A model that loaded a title from a server that answers its stand.
     private static func loaded(_ file: URL) async throws -> PlayerViewModel {
         let server = ResumeStandTests.SharedServer(file: file.path, position: 5)
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: "stopped-\(UUID().uuidString)"))
         #expect(model.player != nil, "the precondition: the load built a player")
         return model
@@ -80,7 +80,7 @@ struct StoppedStaysStoppedTests {
 
     @Test("a load that built no player starts nothing: no plays, no claim, no counted start")
     func aFailedLoadStartsNothing() {
-        let model = PlayerViewModel(provider: MockProvider())
+        let model = PlayerViewModel(provider: MockProvider(), stats: OwnStats.make())
         var starts = 0
         let counted = model.playbackStarts.sink { starts += 1 }
         defer { counted.cancel() }
@@ -93,7 +93,7 @@ struct StoppedStaysStoppedTests {
 
     @Test("the window: title, player and holds; every change breaks it")
     func theWaitWindowRule() {
-        let model = PlayerViewModel(provider: MockProvider())
+        let model = PlayerViewModel(provider: MockProvider(), stats: OwnStats.make())
         let before = WaitWindow(itemId: "a", player: ObjectIdentifier(model), holds: 2)
         #expect(WaitWindow.stillStands(before, before))
         #expect(!WaitWindow.stillStands(before, WaitWindow(itemId: "b", player: ObjectIdentifier(model), holds: 2)))

@@ -39,7 +39,7 @@ struct MusicRateTests {
         defer { UserDefaults.standard.removeObject(forKey: key) }
         if let remembered { UserDefaults.standard.set(remembered, forKey: key) }
         let server = ResumeStandTests.SharedServer(file: file.path, position: 0)
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id))
         model.play(caller: "witness")
         let result = (model.playbackRate, model.player?.rate ?? -1, AppStorageKeys.float(key))

@@ -35,7 +35,7 @@ struct ChapterEntryEndTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let id = "chapterbookend-\(UUID().uuidString)"
         let server = ChapterEntryQueueTests.ChapteredServer(file: file.path, duration: 20, position: 12)
-        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id))
         await model.reconcileWithServer()
         try #require(model.chapters.count == 2, "the precondition: the book has its two chapters")
@@ -65,7 +65,7 @@ struct ChapterEntryEndTests {
             defer { try? FileManager.default.removeItem(at: file) }
             let id = "chapterstop-\(UUID().uuidString)"
             let server = ChapterEntryQueueTests.ChapteredServer(file: file.path, duration: 20, position: 12)
-            let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true })
+            let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
             await model.load(item: try await server.fetchItemDetail(itemId: id))
             await model.reconcileWithServer()
             try #require(model.chapters.count == 2, "the precondition: the book has its two chapters")
@@ -88,7 +88,7 @@ struct ChapterEntryEndTests {
     @Test("every end of a chapter entry in the player calls its end once: a stop, a jump out")
     func everyEndIsHeard() async throws {
         let chapter = ABSChapter(id: 1, start: 600, end: 1200, title: "Two")
-        let model = PlayerViewModel(provider: MockProvider())
+        let model = PlayerViewModel(provider: MockProvider(), stats: OwnStats.make())
         var ends = 0
         model.onChapterEntryEnd = { ends += 1 }
         model.currentTime = 700
