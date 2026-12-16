@@ -36,7 +36,7 @@ struct WaitStockFenceTests {
         "CatalogLoaderWitnessTests.swift": (1, "begruendet 1 (L: die gepflanzte Antwort, die nie kommt)"),
         "ChapterEntryTests.swift": (2, "P 2"),
         "ContinueBySourceTests.swift": (2, "begruendet 2"),
-        "ContinueFollowsListeningTests.swift": (3, "begruendet 2, F? 1"),
+        "ContinueFollowsListeningTests.swift": (3, "P 3 (eines davon fragt mit Grenze, bis das Modell das fruehe Ereignis behielt)"),
         "CoverFetchLeaveTests.swift": (1, "L 1 (der gepflanzte Abruf)"),
         "CoverMemoryTests.swift": (1, "begruendet 1"),
         "CoverPeakMeasureTests.swift": (1, "begruendet 1"),
@@ -196,6 +196,15 @@ struct WaitStockFenceTests {
         let (named, outside) = try Self.debugOnly("lastStandsHandOver", in: "Sources/Networking/MaerSyncCarriers.swift")
         #expect(named >= 3, "the seam is not where it was read: \(named) lines name it")
         #expect(outside.isEmpty, "the last hand-over is named outside DEBUG at lines \(outside)")
+    }
+
+    /// The seam of the early listening event: whether the model kept it is
+    /// told only in DEBUG, to a witness.
+    @Test("the library model tells that it kept an early listening event only in DEBUG, for a witness", .needsTheSources)
+    func theKeptRevisionIsDebugOnly() throws {
+        let (named, outside) = try Self.debugOnly("var keepsRevision: Bool", in: "Sources/ViewModels/LibraryViewModel.swift")
+        #expect(named == 1, "the seam is not where it was read: \(named) lines")
+        #expect(outside.isEmpty, "the kept event is told outside DEBUG at lines \(outside)")
     }
 
     /// The lines outside comments that name `token`, and those of them that

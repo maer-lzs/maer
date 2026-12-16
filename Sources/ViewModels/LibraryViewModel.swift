@@ -318,6 +318,11 @@ final class LibraryViewModel: ObservableObject {
     private var revisionCancellable: AnyCancellable?
     /// A listening event before the first build, caught up after it.
     private var catchUp = RevisionCatchUp()
+    #if DEBUG
+    /// For a witness: a listening event before the first build was heard
+    /// and kept.
+    var keepsRevision: Bool { catchUp.pending }
+    #endif
     /// Whether the rows were built once in this run (`apply`).
     private var rebuiltOnce = false
 

@@ -48,7 +48,11 @@ struct ContinueFollowsListeningTests {
     func withoutAServerAnEarlyEventIsCaughtUp() async throws {
         let model = LibraryViewModel(provider: serverless(), database: OwnDatabase.make())
         ListeningRevision.shared.bump("witness: heard before the first build")
-        try await Task.sleep(nanoseconds: 200_000_000)
+        // The event reaches the model through the main run loop and a
+        // main-actor task; polled with a bound until the model kept it, then
+        // the stamp is read after the decision that would have rebuilt.
+        for _ in 0..<100 where !model.keepsRevision { try await Task.sleep(nanoseconds: 10_000_000) }
+        try #require(model.keepsRevision, "the precondition: the model heard the event and kept it")
         #expect(model.entriesStamp == 0, "an event before the first build rebuilt from nothing")
         await model.loadLibrary()
         #expect(model.entriesStamp >= 2, "the kept event was not caught up after the first build")
