@@ -81,7 +81,7 @@ struct WaitStockFenceTests {
         "ServerConflictWordsTests.swift": (1, "begruendet 1"),
         "ServerHeadersTests.swift": (10, "begruendet 9, F? 1 (nach stop(), die Naht im StreamPlanner folgt)"),
         "ShownAndReportedTests.swift": (1, "begruendet 1"),
-        "SignInStreamTests.swift": (9, "begruendet 1, F 5, F? 3"),
+        "SignInStreamTests.swift": (3, "P 1 (waitFor), F? 1 mit Grund im Code (ein gestoppter AVPlayer meldet nicht, dass nichts mehr kommt), F? 1 (nach stop(), die Naht im StreamPlanner folgt)"),
         "SizingGateTests.swift": (2, "P 2 (until, das Abfragen der Freigabe)"),
         "SourceBudgetTests.swift": (3, "begruendet 3"),
         "StallHintTests.swift": (1, "begruendet 1"),
