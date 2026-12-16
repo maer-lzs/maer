@@ -919,14 +919,19 @@ struct MaerSyncCarrierTests {
         try #require(transport.documents[key]?.body == Data("own body".utf8), "the precondition: the write landed")
         transport.documents[key] = .init(body: Data("another device".utf8), format: format, version: 3)
         let fetched = transport.fetches.count
+        // The take of the announced version says when it changed the family
+        // (`onChange`); the next round runs after that, not after a time.
+        let family = kind == MaerSyncSession.playlistsKind ? session.playlistsFamily : session.choicesFamily
+        let (taken, mark) = AsyncStream.makeStream(of: Void.self)
+        family.onChange = { mark.yield(()) }
         announcer.announce(MaerSyncAnnouncement(kind: kind, scope: "", version: "3"))
         try await settle { transport.fetches.count > fetched }
-        try await Task.sleep(nanoseconds: 50_000_000)
+        for await _ in taken { break }
         await session.refresh(by: "next round")
         return transport.documents[key]?.body
     }
 
-    @Test("a playlist body whose answer was lost does not overwrite a newer version read since")
+    @Test("a playlist body whose answer was lost does not overwrite a newer version read since", .timeLimit(.minutes(1)))
     func aLostPlaylistAnswerDoesNotOverwriteNewer() async throws {
         let held = try await lostAnswerThenNewer(kind: "playlists", format: MaerSyncPlaylistWire.format) {
             $0.writePlaylists($1, by: "test")
@@ -934,7 +939,7 @@ struct MaerSyncCarrierTests {
         #expect(held == Data("another device".utf8), "the old body went out under the new version")
     }
 
-    @Test("a choices body whose answer was lost does not overwrite a newer version read since")
+    @Test("a choices body whose answer was lost does not overwrite a newer version read since", .timeLimit(.minutes(1)))
     func aLostChoicesAnswerDoesNotOverwriteNewer() async throws {
         let held = try await lostAnswerThenNewer(kind: "choices", format: MaerSyncChoiceWire.format) {
             $0.writeChoices($1, by: "test")
