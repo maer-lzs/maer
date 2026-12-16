@@ -199,18 +199,26 @@ struct CarPlayRebuildMeasureTests {
     /// The longest stall of the main thread while `work` runs.
     static func stall(_ work: @MainActor () async -> Void) async -> Double {
         let stall = Stall()
+        // One element per step of the counter, none kept: the next element
+        // is a step taken after the wait for it began.
+        let (steps, step) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(0))
+        var nextStep = steps.makeAsyncIterator()
         let counter = Task { @MainActor in
             while stall.running {
                 let now = Date()
                 stall.longest = max(stall.longest, now.timeIntervalSince(stall.last) * 1000)
                 stall.last = now
+                step.yield(())
                 try? await Task.sleep(for: .milliseconds(1))
             }
+            step.finish()
         }
-        try? await Task.sleep(for: .milliseconds(20))
+        // The counter runs before the work begins, and takes one step after
+        // it ends, so a stall at the work's end is counted.
+        _ = await nextStep.next()
         stall.longest = 0
         await work()
-        try? await Task.sleep(for: .milliseconds(20))
+        _ = await nextStep.next()
         stall.running = false
         await counter.value
         return stall.longest
