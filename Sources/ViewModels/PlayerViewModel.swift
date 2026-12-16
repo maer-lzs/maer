@@ -422,6 +422,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// flight at the stop only queues a follow-up, which this does not
     /// cover.
     private(set) var stopRound: Task<Void, Never>?
+    /// The sync round of the last pause, kept the same way for a witness;
+    /// the app does not wait for it.
+    private(set) var pauseRound: Task<Void, Never>?
 
     /// Last write time of the local position backup (throttle).
     private var lastLocalSaveAt: TimeInterval = 0
@@ -1685,7 +1688,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // Only a pause of a running piece has a stand on its way; the run
         // of `syncProgress` that writes it clears the mark when it ends.
         if wasPlaying { pauseRecordPending = true }
-        Task { await syncProgress(.pause) }
+        pauseRound = Task { await syncProgress(.pause) }
     }
 
     func togglePlayPause() {

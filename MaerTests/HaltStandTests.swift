@@ -243,7 +243,12 @@ struct HaltStandTests {
         first.pause()
         for _ in 0..<100 where server.position != 40 { try await Task.sleep(nanoseconds: 50_000_000) }
         #expect(server.position == 40, "the precondition: the pause wrote 40")
-        try await Task.sleep(nanoseconds: 20_000_000)
+        // The pause's round has ended, and the clock has passed the pause's
+        // moment, so the stop's stand is newer by its moment
+        // (`SyncRules.writeRetiresQueued`), not by a larger position.
+        await first.pauseRound?.value
+        let pausedAt = ListeningStore.mark(id)?.updatedAtMs ?? 0
+        while Date().timeIntervalSince1970 * 1000 <= pausedAt { await Task.yield() }
         server.refuses = true
         first.isPlaying = true
         first.currentTime = 20

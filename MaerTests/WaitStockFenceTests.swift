@@ -144,6 +144,8 @@ struct WaitStockFenceTests {
         #expect(player.contains("private(set) var stopRound: Task<Void, Never>?"))
         #expect(player.contains("stopRound = Task { await syncProgress(.stop) }"), "the stop's round is not the one kept")
         #expect(player.contains("func stop(caller: String = #function) {"), "the stop's signature changed for the app's callers")
+        #expect(player.contains("private(set) var pauseRound: Task<Void, Never>?"))
+        #expect(player.contains("pauseRound = Task { await syncProgress(.pause) }"), "the pause's round is not the one kept")
     }
 
     @Test("Fence: the waits of the tests stand at their stock, file by file, and only fall", .needsTheSources)
