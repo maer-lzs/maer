@@ -51,7 +51,7 @@ struct WaitStockFenceTests {
         "FreeCatalogTests.swift": (2, "begruendet 2"),
         "GlobalSearchTests.swift": (5, "begruendet 4, F? 1"),
         "GutenbergFirstSoundTests.swift": (2, "begruendet 2"),
-        "GutenbergPlaceTests.swift": (4, "begruendet 3, F? 1"),
+        "GutenbergPlaceTests.swift": (3, "begruendet 3"),
         "HaltStandTests.swift": (4, "begruendet 3, F 1"),
         "HomeSectionsTests.swift": (3, "begruendet 3"),
         "HostCourtesyTests.swift": (5, "begruendet 1, F 4"),
