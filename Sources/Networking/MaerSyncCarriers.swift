@@ -1171,8 +1171,15 @@ final class MaerSyncSession {
     private var lastStandsHandOver: Task<Void, Never>?
 
     /// For a witness: every stands write handed over so far has run or been
-    /// refused.
-    func settleStands() async { await lastStandsHandOver?.value }
+    /// refused. Two hand-overs have no promised order of start, so the end
+    /// of the chain is waited for too, again until it no longer changes.
+    func settleStands() async {
+        await lastStandsHandOver?.value
+        while let run = standsRun {
+            await run.value
+            if standsRun == run { break }
+        }
+    }
     #endif
 
     /// Sends the queue as the whole document with the version this device
