@@ -64,7 +64,7 @@ struct WaitStockFenceTests {
         "OpenGenerationTests.swift": (1, "begruendet 1"),
         "OrdersWaitForProgressTests.swift": (2, "begruendet 2"),
         "OutwardItemRefTests.swift": (1, "begruendet 1"),
-        "PlannedQueueTests.swift": (2, "begruendet 1, F? 1"),
+        "PlannedQueueTests.swift": (1, "P 1 (waitFor)"),
         "PlaybackNoticesTests.swift": (1, "begruendet 1"),
         "PlaylistOwnerTests.swift": (1, "begruendet 1"),
         "PodcastNotesTests.swift": (1, "begruendet 1"),
