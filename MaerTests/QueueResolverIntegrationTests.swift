@@ -25,7 +25,7 @@ struct QueueResolverIntegrationTests {
 
     @Test("a loaded audiobook resolves by id (was nil → invisible + skipped)")
     func audiobookResolves() {
-        let vm = LibraryViewModel(provider: MockProvider())
+        let vm = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
         vm.entries = [LibraryEntry(item: book("book-1"), progress: nil)]
         #expect(vm.libraryItem(forId: "book-1")?.id == "book-1")
         #expect(vm.libraryItem(forId: "missing") == nil)
@@ -33,7 +33,7 @@ struct QueueResolverIntegrationTests {
 
     @Test("chain: a queued book resolves + continuation picks it over the podcast binge")
     func queuedBookNotSkipped() {
-        let vm = LibraryViewModel(provider: MockProvider())
+        let vm = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
         vm.entries = [LibraryEntry(item: book("book-1"), progress: nil)]
         // Resolver mirroring AppSession.libraryItem's type-dispatch. The book
         // branch is exactly the fix (was nil before).

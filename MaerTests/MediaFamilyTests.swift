@@ -69,7 +69,7 @@ struct MediaFamilyTests {
         #expect(!FreeCatalogProvider.shared.capabilities.contains(.alwaysLocal))
         #expect(!RadioProvider.shared.capabilities.contains(.alwaysLocal))
         #expect(!RadioProvider.shared.capabilities.contains(.downloadable))
-        #expect(!DownloadManager.shared.isDownloaded(itemId: "lva:some-netlabel-release"),
+        #expect(!DownloadManager.shared.isDownloaded(itemId: "lva:some-netlabel-release-\(UUID().uuidString)"),
                 "a catalogue stream is not offline available")
     }
 

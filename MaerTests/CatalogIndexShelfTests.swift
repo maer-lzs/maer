@@ -127,6 +127,11 @@ struct CatalogIndexShelfTests {
         let free = try #require(CatalogIndexShelf.entry(Self.json("lva:index-laden-true", step: 1, licence: "http://creativecommons.org/licenses/by/3.0/")))
         let freeItem = try #require(FreeCatalogProvider.shared.remember(popular: CatalogIndexShelf.doc(free, source: "netlabel")))
         #expect(FreeCatalogProvider.shared.mayKeep(itemId: freeItem.id))
+        // The case lifts what it barred, as the index lifts a bar: the same
+        // row of the same source, now with laden true.
+        let lifted = try #require(CatalogIndexShelf.entry(Self.json("lva:index-laden-false", step: 1, licence: "http://creativecommons.org/licenses/by/3.0/",
+                                                                    extra: ["laden": true])))
+        _ = FreeCatalogProvider.shared.remember(popular: CatalogIndexShelf.doc(lifted, source: "schellack"))
         return barredItem.id
     }
 

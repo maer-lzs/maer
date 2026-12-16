@@ -23,7 +23,7 @@ struct SortAdoptionTests {
                 if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
             }
         }
-        let vm = LibraryViewModel(provider: LocalProvider.shared)
+        let vm = LibraryViewModel(provider: LocalProvider.shared, database: OwnDatabase.make())
         vm.sortOption = .titel
         body(vm, defaults)
     }

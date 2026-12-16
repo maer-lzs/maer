@@ -29,9 +29,12 @@ struct PlayableItemTests {
     @Test("other namespaces keep the cache answer — absent stays absent")
     func otherNamespacesStayAuthoritative() {
         // A server title without its server really is unavailable here; a
-        // fabricated stub would promise a playback that cannot start.
-        #expect(AppSession.shared.playableItem(forId: "sub:never-seen") == nil)
-        #expect(AppSession.shared.playableItem(forId: "jf:never-seen") == nil)
+        // fabricated stub would promise a playback that cannot start. Whether
+        // the server is set up is the witness's to say, not the simulator's
+        // sign-in (the session hands its server's state into the same rule,
+        // `WitnessStateFenceTests`).
+        #expect(SyncCarried.resolve(itemId: "sub:never-seen", carried: nil, known: nil, sourceConfigured: false).item == nil)
+        #expect(SyncCarried.resolve(itemId: "jf:never-seen", carried: nil, known: nil, sourceConfigured: false).item == nil)
         #expect(AppSession.shared.playableItem(forId: "radio:never-seen") == nil)
         #expect(AppSession.shared.playableItem(forId: "weird:namespace") == nil)
     }

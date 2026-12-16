@@ -35,7 +35,7 @@ struct ContinueFollowsListeningTests {
 
     @Test("without a server, a listening event after the first build rebuilds the rows")
     func withoutAServerTheRowsFollow() async throws {
-        let model = LibraryViewModel(provider: serverless())
+        let model = LibraryViewModel(provider: serverless(), database: OwnDatabase.make())
         await model.loadLibrary()
         let built = model.entriesStamp
         #expect(built >= 1, "the first build did not run")
@@ -46,7 +46,7 @@ struct ContinueFollowsListeningTests {
 
     @Test("without a server, an event before the first build is caught up once after it")
     func withoutAServerAnEarlyEventIsCaughtUp() async throws {
-        let model = LibraryViewModel(provider: serverless())
+        let model = LibraryViewModel(provider: serverless(), database: OwnDatabase.make())
         ListeningRevision.shared.bump("witness: heard before the first build")
         try await Task.sleep(nanoseconds: 200_000_000)
         #expect(model.entriesStamp == 0, "an event before the first build rebuilt from nothing")
@@ -57,7 +57,7 @@ struct ContinueFollowsListeningTests {
     @Test("with a server whose first build came empty, nothing is lost")
     func anEmptyFirstBuildLosesNothing() async throws {
         let provider = MockProvider()
-        let model = LibraryViewModel(provider: provider)
+        let model = LibraryViewModel(provider: provider, database: OwnDatabase.make())
         await model.loadLibrary()
         #expect(model.entries.isEmpty)
         let id = "follow-\(UUID().uuidString)"

@@ -54,7 +54,7 @@ struct ResumeTargetTests {
         // The door keeps its answer, so the view and the command say the
         // case they met.
         let coordinator = CoordinatorRig.make(provider: MockProvider())
-        let library = LibraryViewModel(provider: MockProvider())
+        let library = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
         let target = await coordinator.resume(namedItemId: nil, by: .view, library: library, lastPlayedId: nil)
         #expect(target == .nothing(missing: .noLastPlayed))
         #expect(coordinator.lastResumeTarget == target, "the door forgot the case it met")
@@ -94,7 +94,7 @@ struct ResumeTargetTests {
     @Test("view and command make the same decision at the door: a title of the library is last heard, an unknown one is nothing")
     func theViewAndTheCommandDecideAlike() async throws {
         let known = "resume-known-\(UUID().uuidString)"
-        let library = LibraryViewModel(provider: MockProvider())
+        let library = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
         library.entries = [LibraryEntry(item: LibraryItem(id: known, media: nil, addedAt: nil), progress: nil)]
         let unknown = "resume-unknown-\(UUID().uuidString)"
         for (lastPlayed, want) in [(unknown, ResumeTarget.nothing(missing: .lastPlayedNotFound)), (known, .lastPlayed(known))] {
@@ -113,7 +113,7 @@ struct ResumeTargetTests {
 
     @Test("last heard, not in the session store, but resolvable: every kind is found by view and command")
     func everyKindResolvesBeyondTheSessionsMemory() async {
-        let library = LibraryViewModel(provider: MockProvider())
+        let library = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
         let suffix = UUID().uuidString
         // Each id in the form its source builds: the seam replaces the
         // restore's chain, so the forms prove the door passes every one on.
@@ -141,7 +141,7 @@ struct ResumeTargetTests {
 
     @Test("last heard, an episode that dropped out of feed and history: the door does not play the newest of the show, it finds nothing")
     func theLastPlayedEpisodeNeverPlaysItsNeighbour() async {
-        let library = LibraryViewModel(provider: MockProvider())
+        let library = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
         let suffix = UUID().uuidString
         let gone = "rss:feed:\(suffix)#gone"
         let newest = LibraryItem(id: "rss:feed:\(suffix)#newest", media: nil, addedAt: nil)
@@ -164,7 +164,7 @@ struct ResumeTargetTests {
 
     @Test("a named title (Siri, row of a widget), not in the session store, is found through the chain, never the neighbor")
     func aNamedTitleResolvesWithoutItsNeighbour() async {
-        let library = LibraryViewModel(provider: MockProvider())
+        let library = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
         let suffix = UUID().uuidString
         for id in ["sub:song:\(suffix)", "jf:item:\(suffix)", "rss:feed:\(suffix)#ep", "radio:\(suffix)", "book-\(suffix)"] {
             #expect(AppSession.shared.libraryItem(forId: id) == nil, "the precondition: \(id) is in the session's memory")
@@ -192,7 +192,7 @@ struct ResumeTargetTests {
         defer { (ResumeRequest.pending, ResumeRequest.pendingItemId) = before }
         ResumeRequest.pending = false
         ResumeRequest.pendingItemId = nil
-        let library = LibraryViewModel(provider: MockProvider())
+        let library = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
         library.entries = [LibraryEntry(item: LibraryItem(id: "known", media: nil, addedAt: nil), progress: nil)]
         let coordinator = CoordinatorRig.make(provider: MockProvider())
         let target = await coordinator.resume(namedItemId: nil, by: .command, library: library,
@@ -354,7 +354,7 @@ struct ResumeTargetTests {
     @Test("the door to resuming opens nothing if another title was opened during the resolving")
     func theDoorYieldsToATitleOpenedMeanwhile() async {
         let coordinator = CoordinatorRig.make(provider: MockProvider())
-        let library = LibraryViewModel(provider: MockProvider())
+        let library = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
         let other = LibraryItem(id: "opened-meanwhile-\(UUID().uuidString)", media: nil, addedAt: nil)
         let named = LibraryItem(id: "named-\(UUID().uuidString)", media: nil, addedAt: nil)
         _ = await coordinator.resume(namedItemId: named.id, by: .command, library: library, lastPlayedId: nil) { _, _, _ in

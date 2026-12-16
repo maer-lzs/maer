@@ -143,10 +143,13 @@ struct BookCleanupTests {
             ListeningStore.store(bookA, entry: [321, Date().timeIntervalSince1970 * 1000])
             d.set(1.5, forKey: AppStorageKeys.playbackRate(bookA))
         }
+        /// One database for the whole case: each load reads what the load
+        /// before kept, never what the app keeps.
+        let database = OwnDatabase.make()
         @discardableResult
-        func load(_ provider: Libraries) async -> Bool {
+        func load(_ provider: Libraries, database: MaerDatabase) async -> Bool {
             AppStorageKeys.set("lib-b", for: AppStorageKeys.selectedLibraryId)
-            let model = LibraryViewModel(provider: provider)
+            let model = LibraryViewModel(provider: provider, database: database)
             await model.loadLibrary()
             // The key sweep runs detached after the load: its end, not a clock.
             await model.keySweep?.value
@@ -154,14 +157,15 @@ struct BookCleanupTests {
         }
 
         plant()
-        #expect(await !load(Libraries(["lib-a": [bookA], "lib-b": [bookB]])), "the second library set off a sweep of keys")
+        #expect(await !load(Libraries(["lib-a": [bookA], "lib-b": [bookB]]), database: database),
+                "the second library set off a sweep of keys")
         #expect(ListeningStore.backup(bookA)?.first == 321, "the second library cleaned the first one's stand")
         #expect(d.object(forKey: AppStorageKeys.playbackRate(bookA)) as? Double == 1.5, "the second library cleaned the speed")
         #expect(ItemOwnerShelf.app?.read().value?.owner(of: bookB) == "https://one.example",
                 "a full list that judges not every book did not name its books in the register")
 
         // The same server with one library: the book that left goes.
-        #expect(await load(Libraries(["lib-b": [bookB]])), "one library set off no sweep of keys")
+        #expect(await load(Libraries(["lib-b": [bookB]]), database: database), "one library set off no sweep of keys")
         #expect(ListeningStore.backup(bookA) == nil, "one library no longer cleans a book that left")
         #expect(d.object(forKey: AppStorageKeys.playbackRate(bookA)) == nil)
     }

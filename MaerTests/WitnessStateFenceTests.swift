@@ -167,28 +167,20 @@ struct WitnessStateFenceTests {
         #expect(sites.isEmpty, "\(sites.count) calls read the servers of the simulator: \(sites.prefix(12))")
     }
 
-    /// The test files that load a library model on the app's database. Both
-    /// load the library more than once in one case through a helper and
-    /// read what the load before kept; one database for the whole case is
-    /// not threaded through the helper yet.
-    nonisolated static let appDatabaseStock: [String: (count: Int, reason: String)] = [
-        "ABSServerSwitchTests.swift": (4, "loads the library of a server several times in one case through `load(_:)` and reads what the load before kept; one database for the case is not threaded through yet"),
-        "BookCleanupTests.swift": (1, "loads the library several times in one case through `load(_:)` and reads what the load before kept; one database for the case is not threaded through yet"),
-    ]
-
     /// Counts calls, not declarations: a library model a witness builds
     /// keeps and reads its library in a database of the witness's own
-    /// (`database:`); without it the model reads and writes the app's.
+    /// (`database:`); without it the model reads and writes the app's. A
+    /// case that loads more than once makes one database and hands it to
+    /// each load.
     @Test("Fence: a witness builds a library model on a database of its own", .needsTheSources)
     func libraryModelsBringTheirDatabase() throws {
-        var counts: [String: Int] = [:]
+        var sites: [String] = []
         for (file, lines) in try Self.testTexts() {
             for call in Self.calls(of: "LibraryViewModel", in: lines) where !call.arguments.contains("database:") {
-                counts[file, default: 0] += 1
+                sites.append("\(file):\(call.line)")
             }
         }
-        let drift = StockDrift.findings(counts: counts, stock: Self.appDatabaseStock.mapValues(\.count))
-        #expect(drift.isEmpty, "library models on the app's database past the stock, or a stock above the count: \(drift)")
+        #expect(sites.isEmpty, "\(sites.count) library models on the app's database: \(sites.prefix(12))")
     }
 
     /// Counts occurrences: no witness reaches the runner of the stands that

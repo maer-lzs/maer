@@ -25,6 +25,17 @@ enum CoordinatorRig {
     }
 }
 
+/// A database of a witness's own: a file of its own in the temporary
+/// directory, empty at the start, never the app's. A library model a
+/// witness builds keeps and reads its library there
+/// (`WitnessStateFenceTests`).
+enum OwnDatabase {
+    static func make() -> MaerDatabase {
+        MaerDatabase(path: FileManager.default.temporaryDirectory
+            .appendingPathComponent("own-\(UUID().uuidString).sqlite").path)
+    }
+}
+
 /// State an earlier run leaves behind, planted in the app's own store for a
 /// witness and put back afterwards to exactly what it was before.
 @MainActor

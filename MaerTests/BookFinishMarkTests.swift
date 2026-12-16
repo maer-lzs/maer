@@ -53,7 +53,7 @@ struct BookFinishMarkTests {
         let id = "finish-witness-\(UUID().uuidString)"
         let provider = MockProvider()
         provider.failDetailOffline = true
-        let library = LibraryViewModel(provider: provider)
+        let library = LibraryViewModel(provider: provider, database: OwnDatabase.make())
         let item = LibraryItem(id: id, media: LibraryItemMedia(
             metadata: LibraryItemMetadata(title: id, authorName: nil, narratorName: nil,
                                           seriesName: nil, genres: nil, publishedYear: nil, description: nil),

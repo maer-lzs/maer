@@ -217,20 +217,27 @@ struct CoListenedTests {
         #expect(after == planted, "the case removed what an earlier run left of the browsed episodes")
     }
 
-    /// The case of the back door, for the case and its witness.
+    /// The case of the back door, for the case and its witness. It starts
+    /// from no browsed episodes and puts back what the app's settings held;
+    /// its show is one no earlier run can have followed.
     @MainActor
     static func backDoorCase() async {
-        BrowsedEpisodes.shared._testReset()
-        defer { BrowsedEpisodes.shared._testReset() }
-        let show = PodcastShow(id: "co-1", title: "Co", author: nil, artworkURL: nil, description: nil,
-                               feedURL: "https://co.example/feed",
-                               episodes: [PodcastEpisode(guid: "rss:co-ep", title: "Ep", audioURL: "https://co.example/1.mp3",
-                                                         pubDate: 1, duration: 60)])
-        BrowsedEpisodes.shared.remember(show: show)
-        #expect(BrowsedEpisodes.shared.sessionShows().map(\.id) == ["co-1"])
-        #expect(!PodcastSubscriptions.shared.shows.contains { $0.id == "co-1" })
-        #expect(!PodcastAutoContinue.allShows().contains { $0.id == "co-1" })
-        #expect(!PodcastShowSources.ownedFeedKeys().contains(PodcastIdentity.normalizeFeedURL(show.feedURL)))
+        await Leftover.defaults([:], keeping: [Self.browsedKey]) {
+            BrowsedEpisodes.shared._testReset()
+            defer { BrowsedEpisodes.shared._testReset() }
+            let tag = UUID().uuidString.lowercased()
+            let id = "co-\(tag)"
+            let show = PodcastShow(id: id, title: "Co", author: nil, artworkURL: nil, description: nil,
+                                   feedURL: "https://co.example/\(tag)/feed",
+                                   episodes: [PodcastEpisode(guid: "rss:co-ep-\(tag)", title: "Ep",
+                                                             audioURL: "https://co.example/\(tag)/1.mp3",
+                                                             pubDate: 1, duration: 60)])
+            BrowsedEpisodes.shared.remember(show: show)
+            #expect(BrowsedEpisodes.shared.sessionShows().map(\.id) == [id])
+            #expect(!PodcastSubscriptions.shared.shows.contains { $0.id == id })
+            #expect(!PodcastAutoContinue.allShows().contains { $0.id == id })
+            #expect(!PodcastShowSources.ownedFeedKeys().contains(PodcastIdentity.normalizeFeedURL(show.feedURL)))
+        }
     }
 
     /// The set of owned feeds has one name; built again by hand, in one step

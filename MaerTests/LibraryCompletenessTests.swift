@@ -76,7 +76,7 @@ struct LibraryCompletenessTests {
         defer { for (key, value) in saved { AppStorageKeys.set(value, for: key) } }
         AppStorageKeys.set("lib-same", for: AppStorageKeys.selectedLibraryId)
         let provider = SamePageTwice()
-        let model = LibraryViewModel(provider: provider)
+        let model = LibraryViewModel(provider: provider, database: OwnDatabase.make())
         await model.loadLibrary()
         await model.keySweep?.value
         #expect(provider.asks == 2, "the load asked the same page \(provider.asks) times")

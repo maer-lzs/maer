@@ -60,7 +60,7 @@ struct LibraryDerivedListsTests {
                 if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
             }
         }
-        let vm = LibraryViewModel(provider: LocalProvider.shared)
+        let vm = LibraryViewModel(provider: LocalProvider.shared, database: OwnDatabase.make())
         body(vm)
     }
 
@@ -153,7 +153,7 @@ struct LibraryDerivedListsTests {
         let keys = [AppStorageKeys.librarySortOption, AppStorageKeys.libraryFilterOption,
                     AppStorageKeys.librarySortAscending]
         let saved = keys.map { defaults.object(forKey: $0) }
-        let vm = LibraryViewModel(provider: LocalProvider.shared)
+        let vm = LibraryViewModel(provider: LocalProvider.shared, database: OwnDatabase.make())
         await body(vm)
         for (key, value) in zip(keys, saved) {
             if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }

@@ -184,11 +184,13 @@ struct ABSServerSwitchTests {
         #expect(entry.server == nil && entry.currentTime == 321 && entry.queuedAt == 5)
     }
 
-    /// One full load of `server` and the end of the key sweep it set off,
-    /// not a clock; true when it set one off.
+    /// One full load of `server` into the database of the case and the end
+    /// of the key sweep it set off, not a clock; true when it set one off.
+    /// The case makes one database and hands it to each load, so a load
+    /// reads what the load before kept, never what the app keeps.
     @discardableResult
-    private func load(_ server: Server) async -> Bool {
-        let model = LibraryViewModel(provider: server)
+    private func load(_ server: Server, database: MaerDatabase) async -> Bool {
+        let model = LibraryViewModel(provider: server, database: database)
         await model.loadLibrary()
         await model.keySweep?.value
         return model.keySweep != nil
@@ -200,6 +202,7 @@ struct ABSServerSwitchTests {
         defer { saved.restore() }
         let (queue, directory) = try queue()
         defer { try? FileManager.default.removeItem(at: directory) }
+        let database = OwnDatabase.make()
         let bookA = "switch-a-\(UUID().uuidString)"
         let bookB = "switch-b-\(UUID().uuidString)"
         defer { ListeningStore.forgetBackups(where: { $0 == bookA }) }
@@ -217,7 +220,7 @@ struct ABSServerSwitchTests {
         AppStorageKeys.noteABSSignIn("https://b.example", nowMs: now + 1)
         AppStorageKeys.set(nil, for: AppStorageKeys.selectedLibraryId)
         let serverB = Server(books: [bookB])
-        #expect(await !load(serverB), "B's first load set off a sweep of keys")
+        #expect(await !load(serverB, database: database), "B's first load set off a sweep of keys")
         #expect(ListeningStore.backup(bookA)?.first == 321, "B's first load cleaned A's stand")
 
         // The queue sends while B is signed in.
@@ -238,6 +241,7 @@ struct ABSServerSwitchTests {
     func theSameServerStillCleans() async throws {
         let saved = Saved()
         defer { saved.restore() }
+        let database = OwnDatabase.make()
         let gone = "switch-gone-\(UUID().uuidString)"
         let kept = "switch-kept-\(UUID().uuidString)"
         defer { ListeningStore.forgetBackups(where: { $0 == gone }) }
@@ -252,12 +256,12 @@ struct ABSServerSwitchTests {
         // No full load remembered: this once nothing goes, the server is noted.
         AppStorageKeys.set(nil, for: AppStorageKeys.absLastFullLoadServer)
         ListeningStore.store(gone, entry: [50, now])
-        #expect(await !load(Server(books: [kept])), "the first load after the update set off a sweep of keys")
+        #expect(await !load(Server(books: [kept]), database: database), "the first load after the update set off a sweep of keys")
         #expect(ListeningStore.backup(gone)?.first == 50, "the first load after the update cleaned")
         #expect(AppStorageKeys.string(AppStorageKeys.absLastFullLoadServer) == "https://a.example")
 
         // The next full load of the same server cleans a book that left.
-        #expect(await load(Server(books: [kept])), "the same server set off no sweep of keys")
+        #expect(await load(Server(books: [kept]), database: database), "the same server set off no sweep of keys")
         #expect(ListeningStore.backup(gone) == nil, "the same server no longer cleans a book that left")
         // A device of one server cleans as before the register, also a book
         // the register never named; what stays is the server's own.
@@ -276,7 +280,7 @@ struct ABSServerSwitchTests {
         AppStorageKeys.set(nil, for: AppStorageKeys.selectedLibraryId)
         AppStorageKeys.set("https://a.example", for: AppStorageKeys.absSignedInServer)
         AppStorageKeys.set("https://a.example", for: AppStorageKeys.absLastFullLoadServer)
-        let model = LibraryViewModel(provider: Server(books: [book]))
+        let model = LibraryViewModel(provider: Server(books: [book]), database: OwnDatabase.make())
         await model.loadLibrary()
         #expect(model.keySweep != nil, "the precondition: the first load cleaned")
         await model.keySweep?.value
@@ -291,6 +295,7 @@ struct ABSServerSwitchTests {
         let saved = Saved()
         defer { saved.restore() }
         let tag = UUID().uuidString
+        let database = OwnDatabase.make()
         let (a1, a2, b1, old, both) = ("own-a1-\(tag)", "own-a2-\(tag)", "own-b1-\(tag)", "own-old-\(tag)", "own-both-\(tag)")
         let books = [a1, a2, b1, old, both]
         let d = UserDefaults.standard
@@ -302,12 +307,12 @@ struct ABSServerSwitchTests {
                     AppStorageKeys.absLastFullLoadServer, AppStorageKeys.selectedLibraryId] { AppStorageKeys.set(nil, for: key) }
 
         AppStorageKeys.noteABSSignIn("https://a.example", nowMs: now)
-        await load(Server(books: [a1, a2, both]))
+        await load(Server(books: [a1, a2, both]), database: database)
         AppStorageKeys.noteABSSignIn("https://b.example", nowMs: now + 1)
-        #expect(await !load(Server(books: [b1, both])), "B's load cleaned although none of B's books left")
+        #expect(await !load(Server(books: [b1, both]), database: database), "B's load cleaned although none of B's books left")
         #expect(AppStorageKeys.bool(AppStorageKeys.absMoreThanOneServer, default: false), "the precondition: two servers")
         AppStorageKeys.noteABSSignIn("https://a.example", nowMs: now + 2)
-        #expect(await load(Server(books: [a1, both])), "A's load did not clean the book that left A")
+        #expect(await load(Server(books: [a1, both]), database: database), "A's load did not clean the book that left A")
 
         #expect(rate(a2) == nil, "A's book that left stays")
         #expect(rate(a1) == 1.5)
@@ -328,6 +333,7 @@ struct ABSServerSwitchTests {
         let saved = Saved()
         defer { saved.restore() }
         let tag = UUID().uuidString
+        let database = OwnDatabase.make()
         let (aKept, aLeft, shared, bLeft) = ("go-a-\(tag)", "go-a-left-\(tag)", "go-shared-\(tag)", "go-b-left-\(tag)")
         let books = [aKept, aLeft, shared, bLeft]
         let d = UserDefaults.standard
@@ -338,16 +344,16 @@ struct ABSServerSwitchTests {
         for key in [AppStorageKeys.absSignedInServer, AppStorageKeys.absMoreThanOneServer,
                     AppStorageKeys.absLastFullLoadServer, AppStorageKeys.selectedLibraryId] { AppStorageKeys.set(nil, for: key) }
         AppStorageKeys.noteABSSignIn("https://a.example", nowMs: now)
-        await load(Server(books: [aKept, aLeft]))
+        await load(Server(books: [aKept, aLeft]), database: database)
         AppStorageKeys.noteABSSignIn("https://b.example", nowMs: now + 1)
-        await load(Server(books: [shared, bLeft]))
+        await load(Server(books: [shared, bLeft]), database: database)
 
         // A, then B, the second before the first one's sweep ended.
         AppStorageKeys.noteABSSignIn("https://a.example", nowMs: now + 2)
-        let first = LibraryViewModel(provider: Server(books: [aKept]))
+        let first = LibraryViewModel(provider: Server(books: [aKept]), database: database)
         await first.loadLibrary()
         AppStorageKeys.noteABSSignIn("https://b.example", nowMs: now + 3)
-        let second = LibraryViewModel(provider: Server(books: [shared]))
+        let second = LibraryViewModel(provider: Server(books: [shared]), database: database)
         await second.loadLibrary()
         #expect(first.keySweep != nil && second.keySweep != nil, "the precondition: both loads cleaned")
         await first.keySweep?.value
@@ -364,6 +370,7 @@ struct ABSServerSwitchTests {
     func aSecondLoadOfTheNewServerKeepsTheOld() async throws {
         let saved = Saved()
         defer { saved.restore() }
+        let database = OwnDatabase.make()
         let bookA = "switch-two-a-\(UUID().uuidString)"
         let bookB = "switch-two-b-\(UUID().uuidString)"
         let d = UserDefaults.standard
@@ -385,7 +392,7 @@ struct ABSServerSwitchTests {
         #expect(AppStorageKeys.bool(AppStorageKeys.absMoreThanOneServer, default: false), "the device knew two servers")
         AppStorageKeys.set(nil, for: AppStorageKeys.selectedLibraryId)
         for round in 1...2 {
-            #expect(await !load(Server(books: [bookB])), "load \(round) of B set off a sweep of keys")
+            #expect(await !load(Server(books: [bookB]), database: database), "load \(round) of B set off a sweep of keys")
         }
         #expect(ListeningStore.backup(bookA)?.first == 321, "a load of B cleaned A's stand")
         #expect(d.object(forKey: AppStorageKeys.playbackRate(bookA)) as? Double == 1.5, "a load of B cleaned A's speed")

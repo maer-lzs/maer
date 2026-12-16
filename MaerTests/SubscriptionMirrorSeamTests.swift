@@ -29,6 +29,22 @@ struct SubscriptionMirrorSeamTests {
     /// own server or sign-in an earlier run left decides the pass.
     private static func free(_ feedURL: String) -> PodcastSubscriptions.HomeReason? { nil }
 
+    /// The pass of the app hands in no reason and asks the app's rule. A
+    /// login before the host is the first step of that rule, read from the
+    /// address alone, so no stored state decides it: the app keeps the feed
+    /// home, a witness's own reason lets it go.
+    @Test("the pass without a reason of its own asks the app's rule: a feed with a login before its host stays home")
+    func thePassAsksTheAppsRuleByDefault() async {
+        let local = [show("login", "https://user:secret@feed.example/\(UUID().uuidString).xml")]
+        let kept = Server()
+        let report = await PodcastSubscriptionSync.reconcile(server: kept, localShows: { local })
+        #expect(kept.created.isEmpty, "the pass of the app created a feed with a login")
+        #expect(report.keptHome == 1)
+        let witness = Server()
+        _ = await PodcastSubscriptionSync.reconcile(server: witness, localShows: { local }, reason: Self.free)
+        #expect(witness.created.count == 1, "the reason of the witness does not reach the pass")
+    }
+
     /// A server held in memory: the shows it holds, the archived ones, and
     /// what the pass asked of it.
     final class Server: SubscriptionMirrorServer {

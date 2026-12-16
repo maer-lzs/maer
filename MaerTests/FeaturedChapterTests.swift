@@ -84,7 +84,7 @@ struct FeaturedChapterTests {
 
     @Test("after a switch the card of the book left names the player's last stand, not the row's older one")
     func theLeftBookNamesItsLastStand() {
-        let library = LibraryViewModel(provider: MockProvider())
+        let library = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
         let book = LibraryItem(id: "left-book", media: nil, addedAt: nil)
         library._seedForUITest([LibraryEntry(item: book, progress: BookProgress(
             fraction: 0.1, isFinished: false, lastUpdate: 1, currentTime: 100))])

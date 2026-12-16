@@ -101,7 +101,7 @@ struct HeardElsewhereTests {
         let queue = PlayQueue(isPlayable: { _ in true })
         queue.playLast(book)
         queue.playLast(other)
-        let model = LibraryViewModel(provider: ABSServerSwitchTests.Server(books: []), upNext: queue,
+        let model = LibraryViewModel(provider: ABSServerSwitchTests.Server(books: []), database: OwnDatabase.make(), upNext: queue,
                                      heldUnfinished: HeldUnfinished(database: MaerDatabase(path: path), kind: .books))
         model.noteServerAnswer([book: Self.progress(1, finished: true), other: Self.progress(1, finished: true)])
         #expect(!queue.contains(book), "a book finished while the app was closed stayed in Up Next")

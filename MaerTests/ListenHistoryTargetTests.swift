@@ -56,13 +56,16 @@ struct ListenHistoryTargetTests {
         defer { router.handler = before }
         var routed: [String] = []
         router.handler = { routed.append(String(describing: $0)) }
-        for id in ["lv:history-witness-1", "lva:history-witness-2"] {
+        // Ids no earlier run can have left on the app's shelf.
+        let tag = UUID().uuidString.lowercased()
+        let works = ["lv:history-witness-1-\(tag)", "lva:history-witness-2-\(tag)"]
+        for id in works {
             #expect(AppSession.shared.libraryViewModel.entry(id: id) == nil, "the shelf holds no catalog work")
             #expect(await ListenHistoryOpen.open(entry(id, .book)) == .opened, "a catalog book row does not open: \(id)")
         }
-        #expect(routed == ["catalogBook(itemId: \"lv:history-witness-1\")", "catalogBook(itemId: \"lva:history-witness-2\")"])
+        #expect(routed == works.map { "catalogBook(itemId: \"\($0)\")" })
         routed = []
-        #expect(await ListenHistoryOpen.open(entry("li_history_witness_gone", .book)) == .unavailable(.notInLibrary))
+        #expect(await ListenHistoryOpen.open(entry("li_history_witness_gone_\(tag)", .book)) == .unavailable(.notInLibrary))
         #expect(routed.isEmpty, "a book that is gone opened something")
     }
 

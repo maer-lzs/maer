@@ -221,7 +221,7 @@ struct CarPlayRebuildMeasureTests {
         let books = (0..<22_000).map {
             LibraryEntry(item: CatalogDatabaseTests.item("li_book-\($0)", title: "Book \(($0 * 7_919) % 22_000)"), progress: nil)
         }
-        let model = LibraryViewModel(provider: LocalProvider.shared)
+        let model = LibraryViewModel(provider: LocalProvider.shared, database: OwnDatabase.make())
         model.entries = books
         let before = await Self.stall {
             _ = LibraryViewModel.sortedFiltered(entries: books, sort: model.sortOption, ascending: model.sortAscending,

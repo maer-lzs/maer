@@ -32,7 +32,8 @@ struct DeletableDownloadTests {
     /// `.alwaysLocal`. None of it is staged.
     @Test("A local file is available offline, but not a deletable download")
     func localFileIsAvailableButNotADownload() {
-        let id = "local:probe-nicht-geladen"
+        // An id no earlier run can have left in the app's downloads.
+        let id = "local:probe-nicht-geladen-\(UUID().uuidString)"
         #expect(DownloadManager.shared.isDownloaded(itemId: id),
                 "eine lokale Datei muss offline verfuegbar sein")
         #expect(!DownloadManager.shared.isDeletableDownload(itemId: id),
@@ -44,7 +45,8 @@ struct DeletableDownloadTests {
     /// neither available nor deletable, and both say the same.
     @Test("Without a local source both questions say the same")
     func withoutALocalSourceBothAgree() {
-        let id = "sub:song:gibt-es-nicht"
+        // An id no earlier run can have left in the app's downloads.
+        let id = "sub:song:gibt-es-nicht-\(UUID().uuidString)"
         #expect(!DownloadManager.shared.isDownloaded(itemId: id))
         #expect(!DownloadManager.shared.isDeletableDownload(itemId: id))
     }

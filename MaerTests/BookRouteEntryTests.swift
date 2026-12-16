@@ -41,7 +41,7 @@ struct BookRouteEntryTests {
     @Test("a title only on a shelf brings its progress, for the route and the page alike", .needsTheSources)
     @MainActor
     func shelfOnlyTitleBringsItsProgress() throws {
-        let library = LibraryViewModel(provider: MockProvider())
+        let library = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
         let progress = BookProgress(fraction: 0.25, isFinished: false, lastUpdate: 0, currentTime: 25)
         library.continueListening = [LibraryEntry(item: item("shelf"), progress: progress)]
         #expect(library.entry(id: "shelf") == nil)
