@@ -46,6 +46,10 @@ struct EmptyStateViewTests {
         window.rootViewController = UIHostingController(rootView: list)
         window.isHidden = false
         defer { window.isHidden = true }
+        // A wait with its reason (row 35): SwiftUI names no moment when a
+        // List hosted in a window has laid out and drawn its first row; the
+        // turns give it that, and drawHierarchy(afterScreenUpdates:) reads
+        // what stands then.
         for _ in 0..<10 {
             try await Task.sleep(nanoseconds: 50_000_000)
             window.layoutIfNeeded()
