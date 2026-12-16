@@ -324,6 +324,11 @@ struct BulkImportTests {
             while requestCount < expected, ContinuousClock.now < deadline {
                 try? await Task.sleep(for: .milliseconds(20))
             }
+            // A negative window with its reason (F? of row 35): nothing marks
+            // that a further request will not come. Here the client's fetch
+            // has ended, so the grace only lets a request already sent reach
+            // the stand; the cover witnesses ask with `expected: 0` for a
+            // fetch that must not happen at all, and wait the same window.
             try? await Task.sleep(for: .milliseconds(300))
             return requestCount
         }
