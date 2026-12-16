@@ -52,7 +52,6 @@ struct WaitStockFenceTests {
         "HaltStandTests.swift": (3, "P 3"),
         "HomeSectionsTests.swift": (3, "begruendet 3"),
         "HostCourtesyTests.swift": (1, "P 1 (isOwn mit Grenze abgefragt)"),
-        "IdentityCarryTests.swift": (1, "F 1"),
         "InOrderLoadsTests.swift": (3, "begruendet 3"),
         "LocalSubscribeDoorTests.swift": (1, "begruendet 1"),
         "MaerPlaylistCloudSyncTests.swift": (2, "F 1, F? 1"),
