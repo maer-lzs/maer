@@ -46,7 +46,7 @@ struct ReconcileStaleTests {
         return model
     }
 
-    @Test("an answer that comes after the stop moves nothing and says nothing on the stopped model")
+    @Test("an answer that comes after the stop moves nothing and says nothing on the stopped model", .timeLimit(.minutes(1)))
     func anAnswerAfterTheStopChangesNothing() async throws {
         let server = DeviceSwitchTests.Server(file: "/dev/null", duration: 3_600, position: 100)
         server.itemId = "stale-\(UUID().uuidString)"
@@ -56,8 +56,11 @@ struct ReconcileStaleTests {
         server.position = 900
         server.lastUpdate = Date().timeIntervalSince1970 * 1000
         server.delay = 0.5
+        // The stop comes once the question reached the server, while its
+        // answer travels: the read says so, not a time.
+        let asked = server.reads
         let reconcile = Task { await model.reconcileWithServer() }
-        try await Task.sleep(nanoseconds: 100_000_000)
+        for await n in server.readEvents.stream where n > asked { break }
         model.stop()
         await reconcile.value
         #expect(model.currentTime == before, "the late answer moved the stopped model")
@@ -73,7 +76,7 @@ struct ReconcileStaleTests {
         #expect(sync.contains("RECONCILE stale answer dropped"))
     }
 
-    @Test("after the stop the start is not asked again")
+    @Test("after the stop the start is not asked again", .timeLimit(.minutes(1)))
     func theRetryEndsAtTheStop() async throws {
         let server = DeviceSwitchTests.Server(file: "/dev/null", duration: 3_600, position: 100)
         server.itemId = "stale-retry-\(UUID().uuidString)"
@@ -86,7 +89,9 @@ struct ReconcileStaleTests {
         model.stop()
         server.offline = false
         let asked = server.reads
-        try await Task.sleep(nanoseconds: 1_500_000_000)
+        // The loop of tries ends: its first try would come after two
+        // seconds, which the window of 1.5 s before never reached.
+        await model.reconcileRetry?.value
         #expect(server.reads == asked, "the start was asked again after the stop")
     }
 }
