@@ -805,7 +805,9 @@ struct StreamPlannerTests {
         // The first two asks have begun (the limit is two), then the stop.
         while await counter.order.count < 2 { await Task.yield() }
         planner.stop()
-        try await Task.sleep(for: .seconds(1))
+        // Every task the stop let go has ended: none of them can ask or
+        // land any more.
+        await planner._testSettled()
         let order = await counter.order
         #expect(order.count == 2, "asks began after stop: \(order.count)")
         #expect(landed.count == 0, "a plan landed after stop")

@@ -148,6 +148,27 @@ struct WaitStockFenceTests {
         #expect(player.contains("pauseRound = Task { await syncProgress(.pause) }"), "the pause's round is not the one kept")
     }
 
+    /// The seam of the planner's stop: the tasks a stop lets go are kept
+    /// only in DEBUG, for `_testSettled`; the app's stop is as before.
+    @Test("the planner keeps the tasks its stop lets go only in DEBUG, for a witness", .needsTheSources)
+    func theStoppedTasksAreDebugOnly() throws {
+        let lines = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/StreamPlanner.swift"))
+            .components(separatedBy: "\n")
+        var inDebug = false
+        var outside: [Int] = []
+        var named = 0
+        for (index, line) in lines.enumerated() {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed == "#if DEBUG" { inDebug = true }
+            if trimmed == "#endif" { inDebug = false }
+            guard !trimmed.hasPrefix("//"), line.contains("stoppedTasks") else { continue }
+            named += 1
+            if !inDebug { outside.append(index + 1) }
+        }
+        #expect(named >= 3, "the seam is not where it was read: \(named) lines name it")
+        #expect(outside.isEmpty, "the stopped tasks are named outside DEBUG at lines \(outside)")
+    }
+
     @Test("Fence: the waits of the tests stand at their stock, file by file, and only fall", .needsTheSources)
     func theWaitsStandAtTheirStock() throws {
         var counts: [String: Int] = [:]

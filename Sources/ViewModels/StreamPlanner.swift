@@ -25,6 +25,11 @@ final class StreamPlanner {
     private var asking: [URL: Task<ServerHeaders.Stream, Never>] = [:]
     /// The waits of the windows for their plans, each until it is done.
     private var ahead: [UUID: Task<Void, Never>] = [:]
+    #if DEBUG
+    /// The tasks a stop let go, for a witness that waits until none of
+    /// them can ask or land any more (`_testSettled`).
+    private var stoppedTasks: [Task<Void, Never>] = []
+    #endif
     /// How many asks run now, and the asks waiting for their turn, first
     /// in first out (`TurnLine`).
     private var line: TurnLine<URL, CheckedContinuation<Void, Never>>
@@ -134,6 +139,9 @@ final class StreamPlanner {
             for task in Array(ahead.values) { await task.value }
             for task in Array(asking.values) { _ = await task.value }
         }
+        // And every task a stop let go: after a stop the lists are empty,
+        // but an ask resumed from its turn may still be on its way.
+        for task in stoppedTasks { await task.value }
     }
     #endif
 
@@ -143,6 +151,9 @@ final class StreamPlanner {
     /// without them.
     func stop() {
         stopped = true
+        #if DEBUG
+        stoppedTasks += Array(ahead.values) + asking.values.map { ask in Task { _ = await ask.value } }
+        #endif
         for task in ahead.values { task.cancel() }
         ahead = [:]
         for task in asking.values { task.cancel() }

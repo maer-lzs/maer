@@ -332,7 +332,8 @@ struct SignInStreamTests {
             // The planner has begun to ask ahead.
             await waitFor { asksAhead() >= 1 }
             model.stop()
-            try await Task.sleep(for: .seconds(5))
+            // Every ask the stop let go has ended (`_testPlansSettled`).
+            await model._testPlansSettled()
         }
         let asked = asksAhead()
         #expect(asked >= 1, "the precondition: the planner had begun to ask ahead")
