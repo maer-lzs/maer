@@ -131,6 +131,45 @@ struct TokenRenewalTests {
         #expect(door.renewal == "r2" && door.access == "new")
     }
 
+    @Test("a renewal answered without a renewal token keeps the old one, in the client and its door, and renews with it again")
+    func anAnswerWithoutARenewalKeepsTheOld() async throws {
+        let server = try await RenewalLoopback.start(.keep)
+        defer { server.stop() }
+        let door = MemoryDoor(renewal: "r1")
+        let client = try client(server, door: door)
+        _ = try await client.fetchLibraries()
+        #expect(client.renewal == "r1" && door.renewal == "r1" && door.access == "new", "the old renewal token went")
+        // The access expires again: the kept renewal token renews it.
+        client.updateToken("old")
+        _ = try await client.fetchLibraries()
+        let renewals = server.requests.filter { $0.path == "/auth/refresh" }
+        #expect(renewals.map(\.renewal) == ["r1", "r1"], "\(server.requests)")
+    }
+
+    @Test("a renewal answered with a new renewal token replaces the old one, in the client and its door")
+    func anAnswerWithARenewalReplacesTheOld() async throws {
+        let server = try await RenewalLoopback.start(.rotate)
+        defer { server.stop() }
+        let door = MemoryDoor(renewal: "r1")
+        let client = try client(server, door: door)
+        _ = try await client.fetchLibraries()
+        #expect(client.renewal == "r2" && door.renewal == "r2", "the new renewal token was not kept")
+    }
+
+    @Test("rule: a new renewal token wins, none given keeps the old, without both there is none")
+    func theRuleOfTheKeptRenewal() {
+        #expect(TokenRenewal.kept(old: "r1", answered: "r2") == "r2", "a new renewal token did not win")
+        #expect(TokenRenewal.kept(old: "r1", answered: nil) == "r1", "an answer without a renewal token dropped the old")
+        #expect(TokenRenewal.kept(old: nil, answered: nil) == nil)
+    }
+
+    @Test("the client keeps the renewal token through the rule of the renewal", .needsTheSources)
+    func theClientKeepsThroughTheRule() throws {
+        let client = try FetchAnswerTests.squeezedSource("Sources/Networking/APIClient.swift")
+        #expect(client.contains("let kept = TokenRenewal.kept(old: renewal, answered: tokens.renewal)"),
+                "the client decides itself what stays of the renewal token")
+    }
+
     @Test("two requests refused at once share one renewal")
     func twoRefusalsShareOneRenewal() async throws {
         let server = try await RenewalLoopback.start(.rotate)
@@ -286,6 +325,8 @@ nonisolated final class RenewalLoopback: @unchecked Sendable {
         case redirect(String)
         /// Holds the renewal's answer until `release()`, then answers as `rotate`.
         case held
+        /// Takes `r1` and answers the access `new` without a renewal token.
+        case keep
     }
     struct Seen: Sendable, CustomStringConvertible {
         let path: String
@@ -397,6 +438,13 @@ nonisolated final class RenewalLoopback: @unchecked Sendable {
                     return false
                 }
                 if now { rotate(connection, renewal: renewal) }
+            case .keep:
+                guard renewal == "r1" else {
+                    send(connection, status: "401 Unauthorized", headers: [], body: "Unauthorized")
+                    return
+                }
+                send(connection, status: "200 OK", headers: ["Content-Type: application/json"],
+                     body: #"{"user":{"id":"u","accessToken":"new"}}"#)
             }
         default:
             send(connection, status: "404 Not Found", headers: [], body: "")

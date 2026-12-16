@@ -58,6 +58,11 @@ nonisolated enum TokenRenewal {
         return request
     }
 
+    /// The renewal token held after a renewal. Pure.
+    static func kept(old: Secret?, answered: Secret?) -> Secret? {
+        answered
+    }
+
     /// The outcome of the server's answer. A refusal by sign-in (the one
     /// rule of a status, `StatusMeaning`) refuses the renewal token; a
     /// redirect is no answer, it is not followed; an answer that does not
