@@ -54,10 +54,16 @@ nonisolated final class SubsonicChoiceJourney: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5), "no secret field \(id)")
         for _ in 0..<4 where !field.isHittable { app.swipeUp() }
         field.tap()
-        Thread.sleep(forTimeInterval: 1)
+        // The keyboard is waited for, not a time; with the panel instead,
+        // no keyboard comes and the count below is red.
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
         XCTAssertEqual(app.keyboards.count, 1, "\(id): the panel came instead of the keyboard")
         field.typeText("geheim123")
-        Thread.sleep(forTimeInterval: 1)
+        // The field shows the nine characters, waited for; a field that took
+        // nothing leaves the caller's count red.
+        let filled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", String(repeating: "•", count: 9)),
+                                               object: field)
+        _ = XCTWaiter.wait(for: [filled], timeout: 5)
         return dots(field)
     }
 
