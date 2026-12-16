@@ -85,7 +85,7 @@ struct WaitStockFenceTests {
         "SubscriptionFamilyServerTests.swift": (1, "begruendet 1"),
         "SubscriptionOwnerTests.swift": (5, "P 5 (follow mit Grenze abgefragt)"),
         "TickWorkTests.swift": (2, "begruendet 2"),
-        "TileDwellTests.swift": (5, "begruendet 3, F? 2"),
+        "TileDwellTests.swift": (3, "T 3 (die Kachel geht mitten in ihrem Verweilen)"),
         "TokenRenewalTests.swift": (1, "begruendet 1"),
         "TrackEndPublishTests.swift": (1, "begruendet 1"),
         "TrackFileSizeTests.swift": (2, "begruendet 2"),
