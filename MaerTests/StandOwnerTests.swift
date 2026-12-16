@@ -200,7 +200,13 @@ struct StandOwnerTests {
             runner.reconcile(pushing: false)
             let name = try #require(try shelf.holding(of: "stands")?.replacement)
             await mirror.awaitPendingWrites()
-            try await Task.sleep(for: .milliseconds(50))
+            // The holding settles one main-actor hop after the write landed
+            // (`PodcastCloudSync`, the follower's `markLanded`): turns, bounded
+            // by their count, not a time; if it never settles, the
+            // expectation below fails.
+            for _ in 0..<100 where (try? shelf.holding(of: "stands")) != .init(owner: "account-b") {
+                await Task.yield()
+            }
             let mark = try await connection.query("SELECT replacement FROM owner_mark WHERE family = ?", [.text("stands")])
             #expect(mark.first?["replacement"]?.string == name, "the rows of the replacement landed without its mark")
             #expect(try await rows.stand(for: "rss:a-1") == nil, "the rows still hold A's stand")
