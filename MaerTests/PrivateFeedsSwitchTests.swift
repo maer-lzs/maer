@@ -57,6 +57,20 @@ struct PrivateFeedsSwitchTests {
         }
     }
 
+    /// The access a witness hands in answers every step of the reason, the
+    /// premium step too: a sign-in an earlier run left in the keychain for
+    /// the same feed does not reach it.
+    @Test("a sign-in left in the keychain does not reach a reason asked with its own access")
+    func aLeftoverSignInStaysOutOfTheReason() throws {
+        let defaults = try fresh()
+        let free = "https://free-\(UUID().uuidString.lowercased()).example/feed.xml"
+        let leftover = FeedAccessUnknownTests.keychain(PodcastIdentity.feedKey(free), .value("anna\ngeheim"))
+        let reason = PodcastFeedAuth.$reading.withValue(leftover) {
+            PodcastSubscriptions.homeReason(free, defaults: defaults, ownHosts: [], access: Self.none)
+        }
+        #expect(reason == nil, "the keychain answered past the access of the witness: \(String(describing: reason))")
+    }
+
     @Test("point 1: off, every private feed stays; on, only a feed with its access in the address or premium without a login goes; own server and Pinchflat stay always")
     func theDecision() {
         typealias D = PodcastSubscriptionSync.Decision

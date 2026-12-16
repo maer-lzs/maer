@@ -38,6 +38,20 @@ struct FeedAddressStaysHomeTests {
 
     @Test("a free feed address is asked")
     func aFreeAddressIsAsked() async throws {
+        try await askFreeAddress()
+    }
+
+    /// An own server an earlier run left under the host of the free
+    /// address does not make the address of the witness private.
+    @Test("a free feed address over an own server left by an earlier run is asked")
+    func aFreeAddressOverALeftoverOwnServer() async throws {
+        try await Leftover.defaults([AppStorageKeys.absSignedInServer: "https://free.example"]) {
+            try await askFreeAddress()
+        }
+    }
+
+    /// The case of the free address, for the case and its witness.
+    private func askFreeAddress() async throws {
         let address = "https://free.example/feed.xml?page=2"
         try #require(!PodcastSubscriptions.staysHome(address), "the free address counts as private here")
         let asked = Asked()
