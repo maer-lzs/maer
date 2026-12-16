@@ -182,7 +182,10 @@ final class SyncQueue {
                      storedUser: ((String) -> String?)? = nil, ownerOf: ((String) -> String?)? = nil) {
         self.init(storage: storage, defaults: defaults)
         if let storedUser { self.storedUser = storedUser }
-        if let ownerOf { self.ownerOf = ownerOf }
+        if let ownerOf {
+            self.ownerOf = ownerOf
+            ownersOfAWitness = true
+        }
     }
 
     // MARK: Another user at the same server
@@ -240,6 +243,10 @@ final class SyncQueue {
 
     /// The owner of a title without a server of its own (`ItemOwners`).
     private var ownerOf: (String) -> String? = { itemId in ItemOwnerShelf.app?.read().value?.owner(of: itemId) }
+
+    /// Whether a witness named the owners; the judge then asks them in
+    /// place of the app's register.
+    private var ownersOfAWitness = false
 
     /// Servers held while another user signs in there: no stand of them
     /// goes out. Set before the new token, in the same step.
@@ -348,19 +355,23 @@ final class SyncQueue {
             duration: duration,
             isFinished: isFinished,
             queuedAt: Date().timeIntervalSince1970 * 1000,
-            server: ABSServerScope.server(of: itemId, in: Self.queueServers())
+            server: ABSServerScope.server(of: itemId, in: queueServers())
         )
         save(pending)
         await storage.awaitPendingWrites()
     }
 
     /// The servers a stand is queued under now: the signed-in
-    /// Audiobookshelf server and the stored Jellyfin and Subsonic addresses.
-    private static func queueServers() -> ABSServerScope.QueueServers {
-        func stored(_ address: String) -> String? { address.isEmpty ? nil : address }
-        return ABSServerScope.QueueServers(library: AppStorageKeys.string(AppStorageKeys.absSignedInServer),
-                                           jellyfin: stored(AppStorageKeys.jellyfinServerURLValue),
-                                           subsonic: stored(AppStorageKeys.subsonicServerURLValue))
+    /// Audiobookshelf server and the stored Jellyfin and Subsonic addresses,
+    /// from the queue's own store (the app's settings for the app's queue).
+    private func queueServers() -> ABSServerScope.QueueServers {
+        func stored(_ key: String) -> String? {
+            guard let address = defaults.string(forKey: key), !address.isEmpty else { return nil }
+            return address
+        }
+        return ABSServerScope.QueueServers(library: defaults.string(forKey: AppStorageKeys.absSignedInServer),
+                                           jellyfin: stored(AppStorageKeys.jellyfinServerURL),
+                                           subsonic: stored(AppStorageKeys.subsonicServerURL))
     }
 
     /// How the queue judges its entries now, read once for a pass or a
@@ -370,17 +381,27 @@ final class SyncQueue {
     private struct Judge {
         let servers: ABSServerScope.QueueServers
         let switchedAt: Double?
-        let owners: ItemOwners?
+        let ownerOf: (String) -> String?
 
         func fate(_ itemId: String, _ update: PendingUpdate) -> ABSServerScope.QueueFate {
-            ABSServerScope.queueFate(itemId: itemId, entryServer: SyncQueue.entryOwner(itemId, update, ownerOf: { owners?.owner(of: $0) }),
+            ABSServerScope.queueFate(itemId: itemId, entryServer: SyncQueue.entryOwner(itemId, update, ownerOf: ownerOf),
                                      queuedAt: update.queuedAt, current: servers, switchedAt: switchedAt)
         }
     }
 
-    private static func judge() -> Judge {
-        Judge(servers: queueServers(), switchedAt: AppStorageKeys.double(AppStorageKeys.absServerSwitchedAt),
-              owners: ItemOwnerShelf.app?.read().value)
+    /// The judge from the queue's own store. The app's register of owners
+    /// is read once for the pass; a witness's owners answer in its place.
+    private func judge() -> Judge {
+        let ownerOf: (String) -> String?
+        if ownersOfAWitness {
+            ownerOf = self.ownerOf
+        } else {
+            let owners = ItemOwnerShelf.app?.read().value
+            ownerOf = { owners?.owner(of: $0) }
+        }
+        return Judge(servers: queueServers(),
+                     switchedAt: (defaults.object(forKey: AppStorageKeys.absServerSwitchedAt) as? NSNumber)?.doubleValue,
+                     ownerOf: ownerOf)
     }
 
     /// The stands a source can send now: its own titles (`owns`), without
@@ -388,8 +409,8 @@ final class SyncQueue {
     /// page counts these, so a mark held for a former server is not a
     /// pending update there that its button cannot send.
     func sendableCount(where owns: (String) -> Bool) -> Int {
-        let judge = Self.judge()
-        return loadAll().filter { owns($0.key) && judge.fate($0.key, $0.value) != .wait }.count
+        let verdicts = judge()
+        return loadAll().filter { owns($0.key) && verdicts.fate($0.key, $0.value) != .wait }.count
     }
 
     /// The stands queued under a server leave with its account when another
@@ -531,12 +552,12 @@ final class SyncQueue {
         // missing entry reads as "no server state", not as "wrong server".
         var serverProgressPerTarget: [String: [String: BookProgress]] = [:]
         var unreachable: Set<String> = []
-        let judge = Self.judge()
+        let verdicts = judge()
         for (itemId, update) in pending {
             // A stand queued under another server of its family waits for
             // it: the id carries no server, the one there now would take it
             // or answer its absence.
-            let scope = judge.fate(itemId, update)
+            let scope = verdicts.fate(itemId, update)
             if scope == .wait {
                 Logger.library.notice("SYNCQUEUE waits, queued under another server item=\(itemId, privacy: .private(mask: .hash))")
                 continue

@@ -16,6 +16,9 @@ import Foundation
 struct SyncQueueRowsTests {
     private struct Home {
         let directory: URL
+        /// The settings of the case, its own: no server an earlier run left
+        /// in the app's settings stamps or judges its entries.
+        let defaults: UserDefaults
         var database: MaerDatabase { MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path) }
         func storage() -> SyncQueueRowStorage {
             SyncQueueRowStorage(database: database)
@@ -30,7 +33,8 @@ struct SyncQueueRowsTests {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("syncqueue-rows-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return Home(directory: directory)
+        let defaults = try #require(UserDefaults(suiteName: "syncqueue-rows-\(UUID().uuidString)"))
+        return Home(directory: directory, defaults: defaults)
     }
 
     @Test("a fresh install writes rows; an entry has landed when enqueue returns")
@@ -38,7 +42,7 @@ struct SyncQueueRowsTests {
         let home = try home()
         defer { try? FileManager.default.removeItem(at: home.directory) }
         let storage = home.storage()
-        let queue = SyncQueue(storage: storage)
+        let queue = SyncQueue(storage: storage, defaults: home.defaults)
         #expect(queue.allPending().isEmpty)
         await queue.enqueue(itemId: "a", currentTime: 100, duration: 1000, isFinished: false)
         await queue.enqueue(itemId: "b", currentTime: 5, duration: 50, isFinished: true)
@@ -51,7 +55,7 @@ struct SyncQueueRowsTests {
         #expect(rows["b"]?.isFinished == true)
 
         // A second start reads the rows, values and all.
-        let again = SyncQueue(storage: home.storage())
+        let again = SyncQueue(storage: home.storage(), defaults: home.defaults)
         #expect(again.allPending() == queue.allPending())
     }
 
@@ -60,14 +64,14 @@ struct SyncQueueRowsTests {
         let home = try home()
         defer { try? FileManager.default.removeItem(at: home.directory) }
         let storage = home.storage()
-        let queue = SyncQueue(storage: storage)
+        let queue = SyncQueue(storage: storage, defaults: home.defaults)
         await queue.enqueue(itemId: "a", currentTime: 100, duration: 1000, isFinished: false)
         await queue.enqueue(itemId: "b", currentTime: 5, duration: 50, isFinished: true)
         let seen = await queue.pendingUpdate(itemId: "a")
         await queue.remove(itemId: "a", ifStill: seen)
         // Landed when the call returned, like the enqueue.
         #expect(Set(try home.rows().keys) == ["b"], "a sent entry must not be sent again after a restart")
-        let again = SyncQueue(storage: home.storage())
+        let again = SyncQueue(storage: home.storage(), defaults: home.defaults)
         #expect(Set(again.allPending().keys) == ["b"])
     }
 
@@ -88,7 +92,7 @@ struct SyncQueueRowsTests {
     func onlyAnAbsentTitleLeavesTheQueue() async throws {
         let home = try home()
         defer { try? FileManager.default.removeItem(at: home.directory) }
-        let queue = SyncQueue(storage: home.storage())
+        let queue = SyncQueue(storage: home.storage(), defaults: home.defaults)
         for id in ["gone", "forbidden", "busy"] {
             await queue.enqueue(itemId: id, currentTime: 900, duration: 900, isFinished: true)
         }

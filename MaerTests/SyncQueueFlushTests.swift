@@ -50,9 +50,15 @@ private func offlineError() -> Error {
 @MainActor
 struct SyncQueueFlushTests {
 
+    /// A store of the queue's own: no server, switch or hold an earlier run
+    /// left in the app's settings reaches the witness.
+    static func ownStore() -> UserDefaults {
+        UserDefaults(suiteName: "flush-\(UUID().uuidString)")!
+    }
+
     private func makeQueue() -> (SyncQueue, MemoryStorage, MockAPI) {
         let storage = MemoryStorage()
-        return (SyncQueue(storage: storage), storage, MockAPI())
+        return (SyncQueue(storage: storage, defaults: Self.ownStore()), storage, MockAPI())
     }
 
     // MARK: - The judge reads the queue's own store
@@ -113,7 +119,7 @@ struct SyncQueueFlushTests {
     @Test("every entry goes to the server that its id belongs to")
     func eachEntryGoesToTheServerThatOwnsIt() async {
         let storage = MemoryStorage()
-        let queue = SyncQueue(storage: storage)
+        let queue = SyncQueue(storage: storage, defaults: Self.ownStore())
         let main = MockAPI()
         let other = MockAPI()
         await queue.enqueue(itemId: "mine", currentTime: 100, duration: 1000, isFinished: false)
@@ -135,7 +141,7 @@ struct SyncQueueFlushTests {
     @Test("the stale check asks the server that has the title")
     func theStaleCheckAsksTheOwningServer() async {
         let storage = MemoryStorage()
-        let queue = SyncQueue(storage: storage)
+        let queue = SyncQueue(storage: storage, defaults: Self.ownStore())
         let main = MockAPI()
         let other = MockAPI()
         // The ids are chosen so that the one of the MAIN server comes first:
@@ -165,7 +171,7 @@ struct SyncQueueFlushTests {
     @Test("an id without an owner is kept, not offered to just anybody")
     func anEntryWithoutAnOwnerIsKept() async {
         let storage = MemoryStorage()
-        let queue = SyncQueue(storage: storage)
+        let queue = SyncQueue(storage: storage, defaults: Self.ownStore())
         let main = MockAPI()
         await queue.enqueue(itemId: "niemand:1", currentTime: 100, duration: 1000, isFinished: false)
 
@@ -180,7 +186,7 @@ struct SyncQueueFlushTests {
     @Test("a server that does not answer does not hold up the others")
     func oneUnreachableServerDoesNotHoldUpTheOthers() async {
         let storage = MemoryStorage()
-        let queue = SyncQueue(storage: storage)
+        let queue = SyncQueue(storage: storage, defaults: Self.ownStore())
         let main = MockAPI()
         let other = MockAPI()
         other.fetchError = offlineError()

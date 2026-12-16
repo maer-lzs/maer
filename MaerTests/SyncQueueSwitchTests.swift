@@ -42,17 +42,14 @@ struct SyncQueueSwitchTests {
         }
     }
 
-    /// Runs the body with the signed-in server set and a defaults suite of
-    /// its own for the hold, and puts both back.
+    /// Runs the body with a defaults suite of its own, the signed-in server
+    /// set there: the queue stamps and judges by its own store, so the
+    /// app's settings stay untouched, and the suite goes afterwards.
     func withServer(_ body: (UserDefaults) async throws -> Void) async throws {
-        let before = AppStorageKeys.string(AppStorageKeys.absSignedInServer)
-        AppStorageKeys.set(Self.server, for: AppStorageKeys.absSignedInServer)
         let name = "switch-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
-        defer {
-            AppStorageKeys.set(before, for: AppStorageKeys.absSignedInServer)
-            defaults.removePersistentDomain(forName: name)
-        }
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(Self.server, forKey: AppStorageKeys.absSignedInServer)
         try await body(defaults)
     }
 
