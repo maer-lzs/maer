@@ -61,14 +61,18 @@ struct CatalogAreaShuffleTests {
     @MainActor func aLeftDrawStartsNothing() async {
         let ends = Ends()
         let book = LibraryItem(id: "gut:1342", media: nil, addedAt: nil)
+        // Each draw says when it began; the page is left after that, never
+        // after a time.
+        let (began, beginning) = AsyncStream.makeStream(of: Void.self)
+        var drawBegan = began.makeAsyncIterator()
         let draw = Task { @MainActor in
             await CatalogShuffle.playBook(
                 source: .gutenberg,
-                draw: { await Self.deafWait(300); return [book] },
+                draw: { beginning.yield(()); await Self.deafWait(300); return [book] },
                 open: { ends.opened.append($0.id) },
                 fail: { ends.failures.append($0) })
         }
-        try? await Task.sleep(for: .milliseconds(50))
+        _ = await drawBegan.next()
         draw.cancel()
         await draw.value
         #expect(ends.opened.isEmpty && ends.failures.isEmpty, "\(ends.opened) \(ends.failures)")
@@ -77,11 +81,11 @@ struct CatalogAreaShuffleTests {
         let thrown = Task { @MainActor in
             await CatalogShuffle.playBook(
                 source: .gutenberg,
-                draw: { try await Task.sleep(for: .seconds(5)); return [book] },
+                draw: { beginning.yield(()); try await Task.sleep(for: .seconds(5)); return [book] },
                 open: { ends.opened.append($0.id) },
                 fail: { ends.failures.append($0) })
         }
-        try? await Task.sleep(for: .milliseconds(50))
+        _ = await drawBegan.next()
         thrown.cancel()
         await thrown.value
         #expect(ends.opened.isEmpty && ends.failures.isEmpty, "\(ends.opened) \(ends.failures)")
