@@ -140,7 +140,9 @@ struct ArtworkVerdictTests {
         Artwork.invalidate(url)
         let stale = Self.png(pixels: 24)
         ImageCache.shared.set(try #require(UIImage(data: stale)), data: stale, for: url, startedAt: startedAt)
-        try await Task.sleep(for: .milliseconds(300))
+        // Every disk work queued so far has run: a write of the stale answer
+        // would stand now.
+        await ImageCache.shared.settleDisk()
         #expect(Self.persistentWidth(url) == 8, "an answer from before the invalidation replaced the kept cover")
         #expect(ImageCache.shared.testIsRefreshing(url), "the address stopped waiting for a fresh picture")
         #expect(await ImageCache.shared.image(for: url, allowKept: false) == nil, "the stale answer was stored")
