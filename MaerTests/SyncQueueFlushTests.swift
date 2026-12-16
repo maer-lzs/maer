@@ -55,6 +55,48 @@ struct SyncQueueFlushTests {
         return (SyncQueue(storage: storage), storage, MockAPI())
     }
 
+    // MARK: - The judge reads the queue's own store
+
+    /// One entry queued under `server`.
+    private func storage(queuedUnder server: String) -> MemoryStorage {
+        let storage = MemoryStorage()
+        storage.dict["book-\(UUID().uuidString)"] = SyncQueue.PendingUpdate(currentTime: 10, duration: 100, isFinished: false,
+                                                                         queuedAt: 1, server: server)
+        return storage
+    }
+
+    /// A queue on a store of its own judges by that store: a signed-in
+    /// server an earlier run left in the app's settings does not hold its
+    /// entries back.
+    @Test("a queue on its own store judges by it, not by a server an earlier run left in the app's settings")
+    func theJudgeReadsTheQueuesStore() async throws {
+        let name = "judge-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set("https://own.example", forKey: AppStorageKeys.absSignedInServer)
+        let queue = SyncQueue(storage: storage(queuedUnder: "https://own.example"), defaults: defaults)
+        let count = await Leftover.defaults([AppStorageKeys.absSignedInServer: "https://left.example"]) {
+            queue.sendableCount(where: { _ in true })
+        }
+        #expect(count == 1, "the entry of the queue's own server waits for a server an earlier run left")
+    }
+
+    /// The app's queue judges by the app's settings, as before: a queue on
+    /// the default store holds an entry of another server back and sends one
+    /// of the signed-in server.
+    @Test("a queue on the default store judges by the app's settings")
+    func theDefaultStoreIsTheAppsSettings() async {
+        let queue = SyncQueue(storage: storage(queuedUnder: "https://own.example"))
+        let waiting = await Leftover.defaults([AppStorageKeys.absSignedInServer: "https://other.example"]) {
+            queue.sendableCount(where: { _ in true })
+        }
+        let sending = await Leftover.defaults([AppStorageKeys.absSignedInServer: "https://own.example"]) {
+            queue.sendableCount(where: { _ in true })
+        }
+        #expect(waiting == 0, "the app's queue sends an entry of a server that is not signed in")
+        #expect(sending == 1, "the app's queue holds back an entry of the signed-in server")
+    }
+
     // MARK: - Every entry to ITS server
 
     /// The queue holds one entry per TITLE, and a title carries
