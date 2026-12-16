@@ -764,7 +764,9 @@ struct StreamPlannerTests {
         planner.planAhead(Array(urls[1...3])) { landed.count += 1 }
         let deadline = Date().addingTimeInterval(5)
         while landed.count < 4, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
-        try await Task.sleep(for: .milliseconds(200))
+        // Nothing is asked or on its way any more: a fifth ask would have
+        // begun before this returns.
+        await planner._testSettled()
         let order = await counter.order
         #expect(order.count == 4, "an address was asked twice: \(order.map(\.lastPathComponent))")
         #expect(Set(order) == Set(urls[0...3]))
@@ -788,7 +790,7 @@ struct StreamPlannerTests {
         #expect(order.count == 1, "the address was asked again: \(order.count)")
     }
 
-    @Test("Planner: stop() ends the asks ahead, no plan lands after it and no ask begins")
+    @Test("Planner: stop() ends the asks ahead, no plan lands after it and no ask begins", .timeLimit(.minutes(1)))
     func stopEndsTheAsksAhead() async throws {
         let counter = Counter()
         let planner = StreamPlanner(limit: 2) { url in
@@ -800,7 +802,8 @@ struct StreamPlannerTests {
         let urls = try (0..<6).map { try #require(URL(string: "https://h.example/t\($0)")) }
         let landed = Tally()
         planner.planAhead(urls) { landed.count += 1 }
-        try await Task.sleep(for: .milliseconds(50))
+        // The first two asks have begun (the limit is two), then the stop.
+        while await counter.order.count < 2 { await Task.yield() }
         planner.stop()
         try await Task.sleep(for: .seconds(1))
         let order = await counter.order
