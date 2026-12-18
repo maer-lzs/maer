@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import Combine
 @testable import Maer
 
 /// The Podcasts tab fills its sections in `.task(id: recomputeToken)`; the
