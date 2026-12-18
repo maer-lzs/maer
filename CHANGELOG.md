@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.11.2 (Build 74)
 
 **A server whose sign-in expires keeps you signed in.** An Audiobookshelf
 server that signs in only with an access that expires after an hour, by
