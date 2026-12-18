@@ -662,13 +662,15 @@ struct MaerSyncCarrierTests {
         #expect(woken == 1)
         let fetches = transport.fetches.filter { $0.hasPrefix(MaerSyncSession.claimKind) }.count
 
-        await session.refresh(by: "tick")
+        // The rounds read the listing: none is the pull, which reads nothing
+        // the socket announces while it carries, and this socket never announces.
+        await session.refresh(by: "witness")
         #expect(transport.fetches.filter { $0.hasPrefix(MaerSyncSession.claimKind) }.count == fetches,
                 "a version already seen is not fetched again")
         #expect(woken == 1)
 
         transport.documents[FakeTransport.key(MaerSyncSession.claimKind, "dev-b")] = nil
-        await session.refresh(by: "tick")
+        await session.refresh(by: "witness")
         #expect(carrier.claims().isEmpty, "a scope no longer listed is gone")
         #expect(woken == 2)
     }

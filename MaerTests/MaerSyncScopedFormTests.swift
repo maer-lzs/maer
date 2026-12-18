@@ -57,20 +57,22 @@ struct MaerSyncScopedFormTests {
         await session.refresh(by: "witness")
         #expect(carrier.claims() == [claim], "the precondition: a claim in the own form is taken")
 
+        // The rounds read the listing: none is the pull, which reads nothing
+        // the socket announces while it carries, and this socket never announces.
         transport.foreignWrite(kind: MaerSyncSession.claimKind, scope: "dev-b", body: try MaerSyncClaimWire.encode(claim), format: 2)
-        await session.refresh(by: "tick")
+        await session.refresh(by: "witness")
         #expect(carrier.claims().isEmpty, "the older claim of a device that writes newer is gone")
 
         // Only the claim scope of dev-b counts: a round fetches the
         // families without scopes as well.
         let scopeKey = FakeTransport.key(MaerSyncSession.claimKind, "dev-b")
         let fetches = transport.fetches.filter { $0 == scopeKey }.count
-        await session.refresh(by: "tick")
+        await session.refresh(by: "witness")
         #expect(transport.fetches.filter { $0 == scopeKey }.count == fetches, "the same newer document is fetched again")
 
         let later = PlaybackClaim(deviceId: "dev-b", itemId: "rss:f:ep2", t: 6_000, playAt: 6_000)
         transport.foreignWrite(kind: MaerSyncSession.claimKind, scope: "dev-b", body: try MaerSyncClaimWire.encode(later))
-        await session.refresh(by: "tick")
+        await session.refresh(by: "witness")
         #expect(carrier.claims() == [later], "a readable form is taken again")
     }
 
