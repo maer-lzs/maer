@@ -1332,13 +1332,16 @@ struct FeedAuthStartTests {
         defer { defaults.removePersistentDomain(forName: name) }
         let runner = FeedAuthSync(syncEnabled: { true })
         #expect(runner.rounds == 0)
-        runner.startIfConfigured(session: session(MaerSyncCarrierTests.FakeTransport(), access: access, defaults: defaults),
-                                 by: "witness")
+        let carrying = session(MaerSyncCarrierTests.FakeTransport(), access: access, defaults: defaults)
+        runner.startIfConfigured(session: carrying, by: "witness")
         #expect(runner.started, "the runner must be started by the housekeeping's way")
         #expect(runner.rounds == 1, "exactly one round at the start")
-        // The round ends off the main thread; its first listing wakes the
-        // runner once, by design (`theFirstListingIsWaitedFor` above).
-        // Counted from after that, so the wake is not taken for the change's.
+        // The round ends off the main thread; the session's first listing
+        // wakes the runner once, by design (`theFirstListingIsWaitedFor`
+        // above). Counted from after that, so the wake is not taken for the
+        // change's: one more session round runs behind the first and finds
+        // nothing new, so it wakes nobody; then the wake's round has started.
+        await carrying.refresh(by: "witness")
         await runner.settled()
         let settled = runner.rounds
         #expect(settled <= 2, "the start ran more than its round and the wake of the first listing: \(settled)")
