@@ -177,7 +177,7 @@ struct PausedByHandAfterTests {
         let manager = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"))
         for head in ["    func downloadByHand(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {",
                      "    func startDownload(itemId: String, kind: DownloadKind, provider: (any AudioProvider)? = nil) async {",
-                     "    func resumeDownload(itemId: String) {"] {
+                     "    func resumeDownload(itemId: String) -> Task<Void, Never>? {"] {
             let start = try #require(manager.range(of: head), "missing: \(head)")
             let end = try #require(manager[start.upperBound...].range(of: "\n    }\n"))
             #expect(manager[start.upperBound..<end.lowerBound].contains("noteOutcomeByHand("), "a way by hand notes no outcome: \(head)")

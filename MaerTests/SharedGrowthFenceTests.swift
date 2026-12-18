@@ -270,7 +270,9 @@ struct SharedGrowthFenceTests {
     /// (one, `MusicView.lateMusic`).
     /// 803: the snapshot of the podcast sections asks the store's index of
     /// the locks (one, `PodcastSections.snapshot`).
-    nonisolated static let sourcesStock = 803
+    /// 801: the player reaches the statistics store once, when it is built
+    /// (`statsStore`), instead of at its three writes (two fewer).
+    nonisolated static let sourcesStock = 801
 
     /// A line that names `.shared` as the browser session of the system's
     /// sign-in window (`preferredBrowserSession: .shared`) chooses a policy,

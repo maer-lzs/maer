@@ -21,7 +21,7 @@ struct RenewalCleartextTests {
     @Test("an access that expires without a renewal token is said as it is, in every language of the app", .needsTheSources)
     func theSentenceOfAnExpiringAccess() throws {
         let sentence = "This server gave an access that expires without a way to renew it. Please use an API key."
-        #expect(AuthViewModel.sentence(for: .needsRenewal) == sentence)
+        #expect(AuthViewModel.sentence(for: .needsRenewal) == String(localized: String.LocalizationValue(sentence)))
         let catalog = try StringCatalogOrderTests.entries()
         let languages = (catalog[sentence]?["localizations"] as? [String: Any]).map { Set($0.keys) } ?? []
         #expect(languages == ["de", "es", "fr", "it"], "the sentence lacks a language: \(languages.sorted())")

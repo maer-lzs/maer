@@ -217,7 +217,7 @@ nonisolated enum LogSecretFence {
         "PlaylistCarrier.swift: self.blobKey": (1, "the name of a storage key, not a value"),
         "PocketCastsClient.swift: status <- try await wire(request(url, json: json, token: token))": (1, "an HTTP status"),
         "PodcastRefreshService.swift: granted <- await requestAuthorization()": (1, "whether notifications are allowed"),
-        "PodcastSubscriptions.swift: entry <- feedsNotFollowed[feedKey] else { return }": (2, "the caller's name, a parameter; the definition followed is another entry of the file"),
+        "PodcastSubscriptions.swift: entry <- feedsNotFollowed[feedKey] else { return nil }": (2, "the caller's name, a parameter; the definition followed is another entry of the file"),
         "PodcastSubscriptions.swift: feed": (1, "a count of episodes, or unasked or failed"),
         "PodcastSubscriptions.swift: result.summary(read: feeds.count, states: library.states.count)": (1, "the import's summary, numbers and a truth value, no address"),
         "PodcastSubscriptions.swift: FeedRefusal.isLasting(record)": (1, "a truth value"),
