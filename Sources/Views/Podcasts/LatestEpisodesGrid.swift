@@ -17,6 +17,9 @@ struct LatestEpisodesGrid: View {
     /// Newest-episode-per-show items (see `PodcastSections.newestPerShow`).
     let items: [LibraryItem]
     @ObservedObject var playerCoordinator: PlayerCoordinator
+    /// The co-listened shows, taken by the owner in its task: reading them
+    /// here read and normalised the heard list at every drawing.
+    let coListened: [CoListened.Show]
     @Environment(\.pushPodcastRoute) private var pushRoute
     /// Connectivity/download flips must re-render the badge state.
     // NO grid-level store observing. A download progress tick used to
@@ -48,10 +51,10 @@ struct LatestEpisodesGrid: View {
         let shown = Array(items.prefix(cols * rows))
         // Membership resolved ONCE per render (cell-cost rule),
         // handed to the tiles as a value.
-        let mirrored = PodcastSubscriptions.shared.mirroredEpisodeGuids()
-        // Co-listened shows, resolved ONCE per render like the others; the
-        // tile says "not subscribed" and the menu offers the subscription.
-        let coListened = CoListenedShows.current()
+        let mirrored = PodcastSubscriptions.shared.mirroredGuidSet
+        // Co-listened shows from the owner; the tile says "not subscribed"
+        // and the menu offers the subscription.
+        let coListened = self.coListened
         // Same cell-cost rule: the lock asks a keychain/defaults lookup.
         // Resolved ONCE per render for the shown episodes through the one
         // question (`lock(feedURL:)`), handed to the tiles as a value. An

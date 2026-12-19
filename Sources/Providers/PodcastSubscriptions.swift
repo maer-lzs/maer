@@ -314,6 +314,8 @@ final class PodcastSubscriptions: ObservableObject {
     /// Episode id to feed address, the first show winning
     /// (`EpisodeFeedLookup.index`); rebuilt with `episodeIndex`.
     private var feedIndex: [String: String] = [:]
+    /// The guids of the mirrored shows' episodes (`mirroredGuids`).
+    private(set) var mirroredGuidSet: Set<String> = []
     /// Cached, sorted full list (invalidated on a `shows` change).
     private var cachedAllEpisodes: [(show: PodcastShow, episode: PodcastEpisode)]?
     /// Shownotes taken from the stock and not yet in the database, keyed by
@@ -338,6 +340,7 @@ final class PodcastSubscriptions: ObservableObject {
         cachedAllEpisodes = nil
         episodeIndex = Self.buildEpisodeIndex(shows)
         feedIndex = EpisodeFeedLookup.index(shows)
+        mirroredGuidSet = Self.mirroredGuids(shows)
         // Mirror the origin-carrying feed keys into the defaults
         // set the nonisolated premium truth reads. ONE maintenance point,
         // always in sync with the store (bootstrap heals existing stores).
@@ -1266,11 +1269,12 @@ final class PodcastSubscriptions: ObservableObject {
     /// no per-row shows×episodes scan).
     /// The guids of every episode of a show held on a mirror server.
     nonisolated static func mirroredGuids(_ shows: [PodcastShow]) -> Set<String> {
-        []
+        Set(shows.filter { $0.origin != nil }.flatMap { $0.episodes.map(\.guid) })
     }
 
+    /// Kept with the episode index, so a drawing that asks gathers nothing.
     func mirroredEpisodeGuids() -> Set<String> {
-        Set(shows.filter { $0.origin != nil }.flatMap { $0.episodes.map(\.guid) })
+        mirroredGuidSet
     }
 
     /// Does this feed belong to a mirrored group? Carried by the

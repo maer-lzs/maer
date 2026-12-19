@@ -29,6 +29,12 @@ enum PodcastShowSources {
     ///
     /// `activeShows` means „not archived" and knows nothing about the switch,
     /// which is exactly the gap the three un-gated copies fell into.
+    /// Whether any source shows a show, without merging them (`active()`
+    /// merges every show of both sides).
+    static func hasAny() -> Bool {
+        !absShows().isEmpty || !rssSide(PodcastSubscriptions.shared.shows, active: AppStorageKeys.rssActive).isEmpty
+    }
+
     static func absShows() -> [PodcastShow] {
         AppStorageKeys.absPodcastsActive ? abs.activeShows : []
     }

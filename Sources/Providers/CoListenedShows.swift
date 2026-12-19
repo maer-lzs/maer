@@ -46,9 +46,9 @@ enum CoListenedShows {
     /// The row "Co-listened" of the podcasts tab: the newest episode of
     /// every co-listened show, the most recently heard show first (the
     /// rule's order), from the session half the refresh fetched.
-    static func rowItems() -> [LibraryItem] {
+    static func rowItems(of coListened: [CoListened.Show]) -> [LibraryItem] {
         let session = shows()
-        return current().compactMap { show -> LibraryItem? in
+        return coListened.compactMap { show -> LibraryItem? in
             guard let fetched = session.first(where: { PodcastIdentity.normalizeFeedURL($0.feedURL) == show.feedKey }),
                   let id = PodcastSections.newestPerShow(shows: [fetched], limit: 1).first else { return nil }
             return AppSession.shared.libraryItem(forId: id)

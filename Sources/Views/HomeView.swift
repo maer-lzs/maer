@@ -37,6 +37,8 @@ struct HomeView: View {
     /// "Latest Episodes": newest episode of each recently-active show, shown
     /// as episode tiles in a 2-row adaptive grid.
     @State private var recentEpisodeItems: [LibraryItem] = []
+    /// The co-listened shows of the last computation, for the grid's tiles.
+    @State private var recentEpisodeCoListened: [CoListened.Show] = []
     /// Radio on Home: recently played stations (RadioStore recents, loaded in
     /// the same compute pass as the other sections. No extra observer).
     @State private var radioRecents: [RadioStation] = []
@@ -97,14 +99,12 @@ struct HomeView: View {
         // The sibling inputs use content identity too, so a swapped
         // subscription at equal count still recomputes (ContentToken).
         //
-        // SORTED set, not the list in show order: the token asks WHICH feeds
-        // are subscribed, and a source that hands its shows back in a
-        // different order used to change the token and force a pointless
-        // recompute. A swap still changes the set, so the assurance above
-        // holds. The sort is not decoration: a Set has no stable order, and
-        // an unsorted one would make the token differ from itself.
-        let feeds = ContentToken.of(PodcastShowSources.ownedFeedKeys().sorted())
-        return "\(recommendationsEnabled)-\(recommendations.contentVersion)-\(feeds)"
+        // The owned shows as their addresses, neither normalised nor sorted
+        // (`HomeDiscoverToken`): `ContentToken` takes no order, and the
+        // normalised set was rebuilt over every show at every drawing.
+        HomeDiscoverToken.make(recommendationsEnabled: recommendationsEnabled,
+                               contentVersion: recommendations.contentVersion,
+                               ownedFeeds: PodcastShowSources.ownedShows().map(\.feedURL))
     }
 
     private func recomputeDiscover() {
@@ -467,7 +467,8 @@ RowHeading<LibraryListRoute>.action("Up Next") { showQueueSheet = true }
     private var latestEpisodesSection: some View {
         if !recentEpisodeItems.isEmpty {
             // The SHARED grid. Identical on the podcast tab.
-            LatestEpisodesGrid(items: recentEpisodeItems, playerCoordinator: playerCoordinator)
+            LatestEpisodesGrid(items: recentEpisodeItems, playerCoordinator: playerCoordinator,
+                               coListened: recentEpisodeCoListened)
                 .startElementTint(.podcasts)
         }
     }
@@ -844,6 +845,7 @@ RowHeading(title: "Rediscover",
             await SourceBudget.run { await recommendations.refreshIfNeeded() }
         }
         let episodeItems = episodeIds.compactMap(resolveItem)
+        let coListenedNow = CoListenedShows.current()
         let addedItems = mergedIds.compactMap { byId[$0] }
         let initialFill = !ready
         let apply: @MainActor () -> Void = {
@@ -860,6 +862,7 @@ RowHeading(title: "Rediscover",
             lateMusic.setShelf(recentMusicAnswer, pass: pass)
             lateMusic.setStartedAlbums(startedAlbums, pass: pass)
             recentEpisodeItems = episodeItems
+            recentEpisodeCoListened = coListenedNow
             recentlyAddedItems = addedItems
             rediscoverPicks = rediscover
             rediscoverPool = pool

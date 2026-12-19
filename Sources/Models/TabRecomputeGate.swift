@@ -35,11 +35,11 @@ nonisolated enum TabRecomputeGate {
 nonisolated enum PodcastsTabKeys {
     static func content(hiddenRevision: Int, pinchflatFolded: Bool, premiumFolded: Bool,
                         sort: String, locks: String) -> String {
-        "\(hiddenRevision)-\(pinchflatFolded)-\(premiumFolded)-\(sort)"
+        "\(hiddenRevision)-\(pinchflatFolded)-\(premiumFolded)-\(sort)-\(locks)"
     }
 
     static func taskExtra(isActive: Bool, content: String) -> String {
-        content
+        TabRecomputeGate.taskKey(isActive: isActive, content: content)
     }
 }
 
@@ -49,14 +49,14 @@ nonisolated enum RadioTabKeys {
     static let staleAfter: TimeInterval = 60
 
     static func taskKey(isActive: Bool, activeItemId: String) -> String {
-        activeItemId
+        TabRecomputeGate.taskKey(isActive: isActive, content: activeItemId)
     }
 }
 
 /// The paid shows of the podcast tab, by the one rule of the lock index.
 nonisolated enum PremiumShows {
     static func pick(_ shows: [PodcastShow], index: FeedLockIndex) -> [PodcastShow] {
-        []
+        shows.filter { index.isPremium(feedURL: $0.feedURL) }
     }
 }
 
@@ -65,6 +65,6 @@ nonisolated enum PremiumShows {
 /// order, so nothing is sorted or normalised in the body).
 nonisolated enum HomeDiscoverToken {
     static func make(recommendationsEnabled: Bool, contentVersion: UInt64, ownedFeeds: [String]) -> String {
-        "\(recommendationsEnabled)-\(contentVersion)"
+        "\(recommendationsEnabled)-\(contentVersion)-\(ContentToken.of(ownedFeeds))"
     }
 }

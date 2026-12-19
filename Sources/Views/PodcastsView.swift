@@ -29,20 +29,19 @@ nonisolated struct RecentShowInfo: Identifiable {
         self.newCount = newCount
         self.hasDownloads = hasDownloads
         self.unplayedCount = unplayedCount
-        self.feedKey = show.feedURL
+        self.feedKey = PodcastIdentity.feedKey(show.feedURL)
     }
 
     /// The shows of the loose grid: a show in a folder of `lists` stands
     /// in its folder, not here (`PodcastFolder.loose`).
     static func loose(_ infos: [RecentShowInfo], lists: [[String]]) -> [RecentShowInfo] {
-        let keys = infos.map { PodcastIdentity.feedKey($0.show.feedURL) }
-        let kept = Set(PodcastFolder.loose(keys, folded: PodcastFolder.foldedShows(in: lists)))
-        return infos.filter { kept.contains(PodcastIdentity.feedKey($0.show.feedURL)) }
+        let kept = Set(PodcastFolder.loose(infos.map(\.feedKey), folded: PodcastFolder.foldedShows(in: lists)))
+        return infos.filter { kept.contains($0.feedKey) }
     }
 
     /// The shows of a folder in the folder's order.
     static func inFolder(_ infos: [RecentShowInfo], entries: [String]) -> [RecentShowInfo] {
-        let byKey = Dictionary(infos.map { (PodcastIdentity.feedKey($0.show.feedURL), $0) }, uniquingKeysWith: { first, _ in first })
+        let byKey = Dictionary(infos.map { ($0.feedKey, $0) }, uniquingKeysWith: { first, _ in first })
         return entries.compactMap(PodcastFolder.feedKey(of:)).compactMap { byKey[$0] }
     }
 }
@@ -106,6 +105,12 @@ struct PodcastsView: View {
     /// The co-listened shows as their own row, newest episode each,
     /// the most recently heard first; same grid and tile as Latest Episodes.
     @State private var coListenedItems: [LibraryItem] = []
+    /// The co-listened shows of the last computation, for the grids' tiles.
+    @State private var coListenedForGrid: [CoListened.Show] = []
+    /// The paid shows, taken in the task (`PremiumShows`), never in drawing.
+    @State private var premiumShows: [PodcastShow] = []
+    /// The content and moment of the last computation, for the gate.
+    @State private var lastComputed: (content: String, at: Date)?
     @State private var showAddPodcasts = false
     /// The login form for a feed that arrived from the account but demands
     /// a sign-in here (placeholder show, nothing persisted).
@@ -134,11 +139,20 @@ struct PodcastsView: View {
     @AppStorage(AppStorageKeys.podcastSortOption) private var subscriptionSort = PodcastSortOption.zuletztAktualisiert
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-    /// What the tab adds to the podcast token: it recomputes when it becomes
-    /// visible again (isActive gates the actual work) and when a show is
-    /// hidden. The store part comes deduplicated from the scope.
+    /// What the tab adds to the podcast token: whether it is shown, so the
+    /// task runs when it appears, and its own content (a hidden show, the
+    /// folds, the sort, the lock index). The store part comes deduplicated
+    /// from the scope. The gate (`TabRecomputeGate`) computes only when the
+    /// content changed: measured on the simulator, every switch to the tab
+    /// computed the sections.
+    private var recomputeContent: String {
+        PodcastsTabKeys.content(hiddenRevision: hiddenRevision, pinchflatFolded: pinchflatFolded,
+                                premiumFolded: premiumFolded, sort: subscriptionSort.rawValue,
+                                locks: subs.lockIndex.token)
+    }
+
     private var recomputeExtra: String {
-        "\(isActive)-\(hiddenRevision)-\(pinchflatFolded)-\(premiumFolded)-\(subscriptionSort.rawValue)"
+        PodcastsTabKeys.taskExtra(isActive: isActive, content: recomputeContent)
     }
 
     var body: some View {
@@ -161,7 +175,7 @@ struct PodcastsView: View {
                     // core. The former full-screen empty state blanketed the
                     // recommendation and radio-play rows that need no account.
                     // The add path stays, as a section instead of a wall.
-                    if allShows.isEmpty && downloaded.isEmpty {
+                    if !PodcastShowSources.hasAny() && downloaded.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("No podcasts yet")
                                 .font(.title3).bold()
@@ -304,16 +318,21 @@ struct PodcastsView: View {
             ScrollCalm.run { recommendationItems = fresh }
         }
         .taskOnPodcastChange(recomputeExtra) {
-            // Hidden-but-mounted: skip; the token includes isActive, so the task
-            // re-fires with fresh data when the tab becomes visible again.
-            guard isActive else { return }
+            // Hidden-but-mounted: skip; the key includes isActive, so a change
+            // while hidden computes when the tab becomes visible again.
+            let content = "\(PodcastsRecomputeScope.shared.token)-\(recomputeContent)"
+            guard TabRecomputeGate.shouldCompute(isActive: isActive, content: content, lastComputed: lastComputed,
+                                                 now: Date(), staleAfter: nil) else { return }
+            let startedAt = Date()
             let sections = await computeSections()
             // The measurement logs what the row SHOWS (the capped preview),
             // not the whole set the section computed.
             Self.logRecentShows(Array(sections.recentShows.prefix(Self.recentShowsPreviewCap)), surface: "recent")
             let latest = SharedRows.newEpisodeIds()
                 .compactMap { router.item($0) }
-            let coListened = CoListenedShows.rowItems()
+            let coListenedShows = CoListenedShows.current()
+            let coListened = CoListenedShows.rowItems(of: coListenedShows)
+            let premium = PremiumShows.pick(allShows, index: subs.lockIndex)
             let initialFill = !sectionsReady
             let apply: @MainActor () -> Void = {
                 withAnimation(initialFill ? .easeOut(duration: 0.25) : nil) {
@@ -323,6 +342,8 @@ struct PodcastsView: View {
                     downloaded = sections.downloaded
                     latestItems = latest
                     coListenedItems = coListened
+                    coListenedForGrid = coListenedShows
+                    premiumShows = premium
                     sectionsReady = true
                 }
             }
@@ -330,6 +351,7 @@ struct PodcastsView: View {
             // content mid-scroll. Non-initial updates wait for the calm gate
             // (the initial fill replaces the spinner, nothing can shift).
             if initialFill { apply() } else { ScrollCalm.run(apply) }
+            if !Task.isCancelled { lastComputed = (content, startedAt) }
             // Precompute card colors → nothing happens while scrolling.
             for item in nextUp {
                 await CoverColorLoader.prewarm(url: router.coverURL(item.id))
@@ -533,11 +555,11 @@ RowHeading(title: "Recommended",
     @ViewBuilder
     private var foldersSection: some View {
         if !allRecentShows.isEmpty || !SharedRows.playlists(at: .podcasts).isEmpty {
-            PodcastFolderRow(newCounts: Dictionary(allRecentShows.map { (PodcastIdentity.feedKey($0.show.feedURL), $0.newCount) },
+            PodcastFolderRow(newCounts: Dictionary(allRecentShows.map { ($0.feedKey, $0.newCount) },
                                                    uniquingKeysWith: { first, _ in first }),
-                             newest: Dictionary(allRecentShows.map { (PodcastIdentity.feedKey($0.show.feedURL), $0.lastUpdated) },
+                             newest: Dictionary(allRecentShows.map { ($0.feedKey, $0.lastUpdated) },
                                                 uniquingKeysWith: { first, _ in first }),
-                             unplayed: Dictionary(allRecentShows.map { (PodcastIdentity.feedKey($0.show.feedURL), $0.unplayedCount) },
+                             unplayed: Dictionary(allRecentShows.map { ($0.feedKey, $0.unplayedCount) },
                                                   uniquingKeysWith: { first, _ in first }),
                              subscriptions: subs.shows,
                              playerCoordinator: playerCoordinator)
@@ -554,7 +576,7 @@ RowHeading(title: "Recommended",
     @ViewBuilder
     private var latestEpisodesSection: some View {
         if !latestItems.isEmpty {
-            LatestEpisodesGrid(items: latestItems, playerCoordinator: playerCoordinator)
+            LatestEpisodesGrid(items: latestItems, playerCoordinator: playerCoordinator, coListened: coListenedForGrid)
         }
     }
 
@@ -564,7 +586,7 @@ RowHeading(title: "Recommended",
     @ViewBuilder
     private var coListenedSection: some View {
         if !coListenedItems.isEmpty {
-            LatestEpisodesGrid(items: coListenedItems, playerCoordinator: playerCoordinator,
+            LatestEpisodesGrid(items: coListenedItems, playerCoordinator: playerCoordinator, coListened: coListenedForGrid,
                                title: "Co-listened", destination: nil, showMoreId: "colistened-show-more")
         }
     }
@@ -718,14 +740,10 @@ RowHeading(title: "Recommended",
 
     /// The ONE premium test lives in PodcastSubscriptions (credentials OR
     /// token-URL class OR known members-only host).
-    private func isPremium(_ show: PodcastShow) -> Bool {
-        subs.isPremium(feedURL: show.feedURL)
-    }
-
     @ViewBuilder
     private var premiumSection: some View {
         // Folded into the subscriptions, the premium shows stand there.
-        let shows = premiumFolded ? [] : allShows.filter { isPremium($0) }
+        let shows = premiumFolded ? [] : premiumShows
         if !shows.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 // DIE REGEL: every row has a page; the chevron is
@@ -1012,13 +1030,14 @@ struct LatestEpisodesPage: View {
     @Environment(\.itemRouter) private var router
     @ObservedObject var playerCoordinator: PlayerCoordinator
     @State private var items: [LibraryItem] = []
+    @State private var coListened: [CoListened.Show] = []
     /// A hidden co-listened show leaves this page at once, like the tab
     /// and Home: the page recomputes on the same notification.
     @State private var hiddenRevision = 0
 
     var body: some View {
         ScrollView {
-            LatestEpisodesGrid(items: items, playerCoordinator: playerCoordinator,
+            LatestEpisodesGrid(items: items, playerCoordinator: playerCoordinator, coListened: coListened,
                                alwaysExpanded: true)
                 .bottomBarClearance()
         }
@@ -1031,6 +1050,7 @@ struct LatestEpisodesPage: View {
             let shows = PodcastAutoContinue.allShows() + CoListenedShows.shows()
             let ids = PodcastSections.newestPerShow(shows: shows, limit: 200)
             items = ids.compactMap { router.item($0) }
+            coListened = CoListenedShows.current()
         }
     }
 }

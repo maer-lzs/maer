@@ -14,6 +14,8 @@ import OSLog
 struct RadioView: View {
     @ObservedObject var playerCoordinator: PlayerCoordinator
     var isActive: Bool = true
+    /// What played and when at the last load, for the gate.
+    @State private var lastLoaded: (content: String, at: Date)?
     @Environment(\.isOnline) private var isOnline
     @Environment(\.pushRadioRoute) private var pushRadioRoute
 
@@ -225,9 +227,17 @@ struct RadioView: View {
         }
         .reportsBottomBarScroll(active: isActive)
         .refreshable { await loadDiscovery(force: true) }
-        .task(id: "\(isActive)-\(playerCoordinator.activeItem?.id ?? "")") {
+        // A switch to the tab loads only when what plays changed or the last
+        // load is a minute old (`RadioTabKeys`, `TabRecomputeGate`); hidden,
+        // the tab loads nothing. Before, every switch, in and out, loaded.
+        .task(id: RadioTabKeys.taskKey(isActive: isActive, activeItemId: playerCoordinator.activeItem?.id ?? "")) {
+            let content = playerCoordinator.activeItem?.id ?? ""
+            guard TabRecomputeGate.shouldCompute(isActive: isActive, content: content, lastComputed: lastLoaded,
+                                                 now: Date(), staleAfter: RadioTabKeys.staleAfter) else { return }
+            let startedAt = Date()
             reload()
             await loadDiscovery()
+            if !Task.isCancelled { lastLoaded = (content, startedAt) }
         }
         // Choice-family adoption: foreign favorites refill "My Stations",
         // foreign browse choices re-query the affected rows in place.

@@ -10,6 +10,12 @@ and a switch back to Start within a minute, with nothing changed, shows
 the rows it already has. A switch after a minute, or after something
 changed, updates the rows as before.
 
+**Switching between tabs is lighter.** A switch to Podcasts or Radio no
+longer computes the tab again when nothing changed, and Radio still loads
+its rows from the station directory after a minute. The podcast tab, which
+stays ready behind the others, no longer goes through all your shows
+every time it is drawn, which happened at every switch between any tabs.
+
 ## v3.11.2 (Build 74)
 
 **A server whose sign-in expires keeps you signed in.** An Audiobookshelf
