@@ -79,7 +79,7 @@ struct TabRecomputeGateTests {
         #expect(signed.contentKey == signed.contentKey)
         var other = FeedLockIndex()
         other.manual = ["feeds.example.org/a.xml"]
-        #expect(other.token != signed.token, "the same key in another set is another index")
+        #expect(other.contentKey != signed.contentKey, "the same key in another set is another index")
     }
 }
 #endif
