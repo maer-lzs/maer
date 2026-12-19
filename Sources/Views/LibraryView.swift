@@ -1157,10 +1157,10 @@ struct LibraryView: View {
                         return
                     }
                     // From the tap until the main thread is free after the
-                    // frame the switch drew (the turn of the run loop that
-                    // commits it comes before this block).
+                    // frame the switch drew: the main actor runs this task
+                    // after the turn of the run loop that commits it.
                     let signpost = PerfSignpost.tabSwitch()
-                    DispatchQueue.main.async { signpost.end() }
+                    Task { @MainActor in signpost.end() }
                     // A tab tap leads back to the root of THIS tab, just as
                     // a tap used to leave the pushed page. What the other
                     // tabs hold stays theirs.
