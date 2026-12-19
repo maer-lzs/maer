@@ -18,7 +18,19 @@ nonisolated struct RecentShowInfo: Identifiable {
     var hasDownloads: Bool = false
     /// Total unplayed episodes (drives "Most Unplayed" sort + filter).
     var unplayedCount: Int = 0
+    /// The show's feed key, taken once when the info is built (off the main
+    /// thread in `PodcastSections`), so no drawing normalises an address.
+    let feedKey: String
     var id: String { show.id }
+
+    init(show: PodcastShow, lastUpdated: Double, newCount: Int, hasDownloads: Bool = false, unplayedCount: Int = 0) {
+        self.show = show
+        self.lastUpdated = lastUpdated
+        self.newCount = newCount
+        self.hasDownloads = hasDownloads
+        self.unplayedCount = unplayedCount
+        self.feedKey = show.feedURL
+    }
 
     /// The shows of the loose grid: a show in a folder of `lists` stands
     /// in its folder, not here (`PodcastFolder.loose`).

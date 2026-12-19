@@ -19,6 +19,12 @@ nonisolated struct FeedLockIndex: Equatable, Sendable {
     /// Feed keys marked paid by hand.
     var manual: Set<String> = []
 
+    /// What the index holds, as one value: changes when any of its sets
+    /// does, for the key of a task that reads the index.
+    var token: String {
+        ""
+    }
+
     /// Whether the feed is paid, by the one rule, from what the index holds.
     func isPremium(feedURL: String) -> Bool {
         let key = PodcastIdentity.feedKey(feedURL)

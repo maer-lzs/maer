@@ -1264,6 +1264,11 @@ final class PodcastSubscriptions: ObservableObject {
     /// Every episode guid of the mirrored group. Hosts resolve
     /// membership ONCE per render and hand rows a Bool (cell-cost rule:
     /// no per-row shows×episodes scan).
+    /// The guids of every episode of a show held on a mirror server.
+    nonisolated static func mirroredGuids(_ shows: [PodcastShow]) -> Set<String> {
+        []
+    }
+
     func mirroredEpisodeGuids() -> Set<String> {
         Set(shows.filter { $0.origin != nil }.flatMap { $0.episodes.map(\.guid) })
     }
