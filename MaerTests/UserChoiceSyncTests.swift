@@ -960,6 +960,7 @@ struct UserChoiceGateTests {
         let notKeys: [String: String] = [
             "gobackward.": "an SF Symbol name for the skip button, never stored",
             "goforward.": "an SF Symbol name for the skip button, never stored",
+            "tab.": "the key of a tab's push actions, which compares them, never stored",
         ]
         let root = SourceTree.root.appendingPathComponent("Sources")
         let files = SourceTree.files(under: root)

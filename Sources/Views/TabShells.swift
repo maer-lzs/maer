@@ -85,3 +85,48 @@ struct RadioTab: View {
                   settings: RadioTabSettings(catalogRowVisible: catalogRowVisible))
     }
 }
+
+// The readers of the same keys with the same defaults, for the witnesses. They
+// live in extensions so the memberwise initialisers stay for the shells.
+
+private nonisolated extension UserDefaults {
+    func flag(_ key: String, else fallback: Bool) -> Bool {
+        object(forKey: key) as? Bool ?? fallback
+    }
+}
+
+nonisolated extension HomeTabSettings {
+    init(defaults: UserDefaults) {
+        self.init(colourfulStart: defaults.flag(ColourPreview.colourfulStartKey, else: false),
+                  recommendationsEnabled: defaults.flag(AppStorageKeys.homeRecommendations, else: true),
+                  discoverMusicRowVisible: defaults.flag(AppStorageKeys.rowHomeDiscoverMusicVisible, else: true),
+                  discoverBooksRowVisible: defaults.flag(AppStorageKeys.rowHomeDiscoverBooksVisible, else: true),
+                  rediscoverRowVisible: defaults.flag(AppStorageKeys.rowHomeRediscoverVisible, else: true),
+                  recentlyAddedRowVisible: defaults.flag(AppStorageKeys.rowHomeRecentlyAddedVisible, else: true))
+    }
+}
+
+nonisolated extension PodcastsTabSettings {
+    init(defaults: UserDefaults) {
+        self.init(radioPlaysRowVisible: defaults.flag(AppStorageKeys.rowPodcastsRadioPlaysVisible, else: true),
+                  recommendedRowVisible: defaults.flag(AppStorageKeys.rowPodcastsRecommendedVisible, else: true),
+                  pinchflatFolded: defaults.flag(AppStorageKeys.podcastsPinchflatInSubscriptions, else: false),
+                  premiumFolded: defaults.flag(AppStorageKeys.podcastsPremiumInSubscriptions, else: false),
+                  subscriptionSort: defaults.string(forKey: AppStorageKeys.podcastSortOption)
+                    .flatMap(PodcastSortOption.init(rawValue:)) ?? .zuletztAktualisiert)
+    }
+}
+
+nonisolated extension MusicTabSettings {
+    init(defaults: UserDefaults) {
+        self.init(musicSort: defaults.string(forKey: AppStorageKeys.musicSortOption)
+                    .flatMap(MusicSortOption.init(rawValue:)) ?? .nameAZ,
+                  jamendoRowIsVisible: defaults.flag(AppStorageKeys.jamendoRowVisible, else: true))
+    }
+}
+
+nonisolated extension RadioTabSettings {
+    init(defaults: UserDefaults) {
+        self.init(catalogRowVisible: defaults.flag(AppStorageKeys.rowRadioCatalogVisible, else: true))
+    }
+}

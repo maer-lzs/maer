@@ -24,7 +24,7 @@ struct MusicView: View {
     /// but-mounted tabs must stay silent (see reportsBottomBarScroll(active:)).
     var isActive: Bool = true
     /// The settings the tab reads, handed in by its shell (`MusicTab`),
-    /// which holds them as `@AppStorage`.
+    /// which keeps them stored.
     var settings = MusicTabSettings()
     #if DEBUG
     @StateObject private var vm = MusicViewModel(source: .uitestOrLive)
