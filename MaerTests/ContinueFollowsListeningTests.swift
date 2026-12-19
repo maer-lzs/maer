@@ -105,7 +105,8 @@ struct ContinueFollowsListeningTests {
         defer { ListeningStore.forgetUserDeleted(id) }
         #expect(ListeningStore.positions()[id] != nil, "the precondition: the position stands")
         #expect(PodcastSubscriptions.shared.feedURL(forEpisodeId: id) == nil)
-        #expect(SharedRows.episodeIsFollowed(id))
+        #expect(SharedRows.episodeIsFollowed(id, feeds: PodcastSubscriptions.shared.episodeFeeds(),
+                                             owned: PodcastShowSources.ownedFeedKeys()))
         #expect(AppSession.shared.playableItem(forId: id) == nil, "the device names an episode it has no feed for")
         #expect(!SharedRows.browsedEpisodes().contains { $0.id == id })
     }
