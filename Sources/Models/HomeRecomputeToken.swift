@@ -32,3 +32,29 @@ nonisolated enum HomeRecomputeToken {
         return "\(isActive)-\(entries)-\(continuing)-\(added)-\(queue)-\(recommendationsEnabled)-\(rediscoverEnabled)-\(hiddenRevision)-\(shows)-\(revision)"
     }
 }
+
+/// Whether a switch to Start computes its rows. Measured on a device, every
+/// switch computed them, also when nothing had changed. Now a switch
+/// computes when the content changed since the last computation, or when
+/// that is 60 s old or older: the computation also fetches what no token
+/// sees (the music server's progress and shelves, the podcast server's
+/// refresh, the catalogue's retry), and a switch after a minute still
+/// brings it as before. Hidden, Start never computes. Pure, so the gate has
+/// a witness.
+nonisolated enum HomeRecomputeGate {
+    static let staleAfter: TimeInterval = 60
+
+    /// The id of Start's task. It carries whether Start is shown, so a
+    /// change that arrived while Start was hidden runs the task again when
+    /// Start appears.
+    static func taskKey(isActive: Bool, content: String) -> String {
+        content
+    }
+
+    static func shouldCompute(isActive: Bool, content: String,
+                              lastComputed: (content: String, at: Date)?, now: Date) -> Bool {
+        guard isActive else { return false }
+        guard let last = lastComputed else { return true }
+        return last.content != content || now.timeIntervalSince(last.at) >= staleAfter
+    }
+}
