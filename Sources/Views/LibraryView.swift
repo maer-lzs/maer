@@ -1156,6 +1156,11 @@ struct LibraryView: View {
                         BottomBarState.shared.expand()
                         return
                     }
+                    // From the tap until the main thread is free after the
+                    // frame the switch drew (the turn of the run loop that
+                    // commits it comes before this block).
+                    let signpost = PerfSignpost.tabSwitch()
+                    DispatchQueue.main.async { signpost.end() }
                     // A tab tap leads back to the root of THIS tab, just as
                     // a tap used to leave the pushed page. What the other
                     // tabs hold stays theirs.

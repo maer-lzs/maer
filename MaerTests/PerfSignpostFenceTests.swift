@@ -42,11 +42,12 @@ struct PerfSignpostFenceTests {
         "MaerSyncStandingReader.swift": ["PerfSignpost.standingRead()"],
         "MaerSyncClient.swift": ["PerfSignpost.accessRead()"],
         "BottomBarState.swift": ["PerfSignpost.barCollapsedFlip("],
+        "LibraryView.swift": ["PerfSignpost.tabSwitch()"],
     ]
 
     /// The functions that open an interval; each call needs its `end()`.
     static let intervalOpeners = ["tick(", "statsMerge(", "syncRound(", "standMerge(", "feedParse(",
-                                  "coverDecode(", "downloadedRecompute(", "accessRead("]
+                                  "coverDecode(", "downloadedRecompute(", "accessRead(", "tabSwitch("]
 
     /// Code lines only: a comment about a signpost is no signpost.
     static func code(_ text: String) -> [String] {

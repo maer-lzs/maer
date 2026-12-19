@@ -54,7 +54,7 @@ nonisolated enum PerfSignpost {
     static let names = ["tick", "nowPlaying", "statsMerge", "syncLoop", "syncRound", "syncRoundOf", "standMerge",
                         "standMergeOf", "feedParse", "thumb-hit", "decode", "originalCached", "downloadedEntries-recompute",
                         "standingRead", "accessRead", "barCollapsedFlip", "walkPositions", "walkRetiredChoices",
-                        "walkChoices"]
+                        "walkChoices", "tabSwitch"]
 
     /// An open interval; `end()` closes it under the name it was opened
     /// with, on the log it was opened on.
@@ -195,6 +195,14 @@ nonisolated enum PerfSignpost {
     /// hitches in a device trace.
     static func barCollapsedFlip(collapsed: Bool) {
         signposter(.bottomBar).emitEvent("barCollapsedFlip", "\(collapsed ? "collapse" : "expand", privacy: .public)")
+    }
+
+    /// A tap on a tab until the main thread is free again after the frame
+    /// it drew: a median per switch for a device trace.
+    static func tabSwitch() -> Interval {
+        let bar = signposter(.bottomBar)
+        let state = bar.beginInterval("tabSwitch", id: bar.makeSignpostID())
+        return Interval { bar.endInterval("tabSwitch", state) }
     }
 }
 
