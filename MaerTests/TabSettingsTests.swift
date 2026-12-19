@@ -25,13 +25,13 @@ struct TabSettingsTests {
         var testDescription: String { "\(tab).\(name)" }
     }
 
-    static func bool(_ tab: String, _ name: String, _ key: String, unset: Bool,
+    nonisolated static func bool(_ tab: String, _ name: String, _ key: String, unset: Bool,
                      _ read: @escaping @Sendable (UserDefaults) -> Bool) -> Setting {
         Setting(tab: tab, name: name, key: key, stored: { $0.set(!unset, forKey: key) },
                 read: { "\(read($0))" }, unset: "\(unset)", changed: "\(!unset)")
     }
 
-    static let all: [Setting] = [
+    nonisolated static let all: [Setting] = [
         bool("home", "colourfulStart", ColourPreview.colourfulStartKey, unset: false) { HomeTabSettings(defaults: $0).colourfulStart },
         bool("home", "recommendationsEnabled", AppStorageKeys.homeRecommendations, unset: true) { HomeTabSettings(defaults: $0).recommendationsEnabled },
         bool("home", "discoverMusicRowVisible", AppStorageKeys.rowHomeDiscoverMusicVisible, unset: true) { HomeTabSettings(defaults: $0).discoverMusicRowVisible },
