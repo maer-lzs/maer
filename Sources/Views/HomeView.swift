@@ -119,6 +119,8 @@ struct HomeView: View {
     /// below (they are book lists), so the token needs its own signal. Without
     /// it the card stayed on screen until the next unrelated recompute.
     @State private var hiddenRevision = 0
+    /// The content and the moment of the last computation, for the gate.
+    @State private var lastComputed: (content: String, at: Date)?
     /// Up-Next heading opens the queue sheet (RowHeading.action).
     @State private var showQueueSheet = false
 
@@ -127,7 +129,6 @@ struct HomeView: View {
     /// carries every store event.
     private var recomputeToken: String {
         HomeRecomputeToken.make(
-            isActive: isActive,
             entryIds: libraryViewModel.entries.map(\.id),
             continueEntries: libraryViewModel.continueListening.map { ($0.id, $0.progress?.lastUpdate ?? 0) },
             recentlyAddedIds: libraryViewModel.recentlyAdded.map(\.id),
@@ -217,9 +218,16 @@ struct HomeView: View {
                                libraryViewModel: libraryViewModel)
             }
         }
-        .task(id: recomputeToken) {
-            guard isActive else { return }
+        // A switch to Start computes only when the content changed or the
+        // last computation is a minute old (`HomeRecomputeGate`); measured
+        // on a device, every switch computed, 846 ms each.
+        .task(id: HomeRecomputeGate.taskKey(isActive: isActive, content: recomputeToken)) {
+            let content = recomputeToken
+            guard HomeRecomputeGate.shouldCompute(isActive: isActive, content: content,
+                                                  lastComputed: lastComputed, now: Date()) else { return }
+            let startedAt = Date()
             await compute()
+            if !Task.isCancelled { lastComputed = (content, startedAt) }
         }
         // The catalog loads MISS the first Start pass on a cold start.
         // NetworkMonitor answers false until NWPathMonitor's

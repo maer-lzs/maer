@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+**Switching to Start no longer stalls.** In 3.11.2 every switch to the
+Start tab still held the app for close to a second with a large podcast
+library, because Start looked up the show of each episode you had begun
+by going through every episode of every show. It now finds it in a table,
+and a switch back to Start within a minute, with nothing changed, shows
+the rows it already has. A switch after a minute, or after something
+changed, updates the rows as before.
+
 ## v3.11.2 (Build 74)
 
 **A server whose sign-in expires keeps you signed in.** An Audiobookshelf

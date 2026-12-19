@@ -32,7 +32,7 @@ nonisolated struct EpisodeFeedLookup {
     static func index(_ shows: [PodcastShow]) -> [String: String] {
         var table: [String: String] = [:]
         for show in shows {
-            for episode in show.episodes { table[episode.guid] = show.feedURL }
+            for episode in show.episodes where table[episode.guid] == nil { table[episode.guid] = show.feedURL }
         }
         return table
     }

@@ -12,7 +12,7 @@ import Foundation
 struct HomeRecomputeTokenTests {
     static func token(entries: [String] = ["a", "b"], added: [String] = ["a"], queue: [String] = ["q1", "q2"],
                       continuing: [(id: String, lastUpdate: Double)] = [("a", 1)]) -> String {
-        HomeRecomputeToken.make(isActive: true, entryIds: entries, continueEntries: continuing,
+        HomeRecomputeToken.make(entryIds: entries, continueEntries: continuing,
                                 recentlyAddedIds: added, queueIds: queue, recommendationsEnabled: true,
                                 rediscoverEnabled: true, hiddenRevision: 0, showFeeds: [], revision: 0)
     }

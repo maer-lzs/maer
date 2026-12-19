@@ -74,7 +74,7 @@ struct ContinueBrowsedEpisodeTests {
         #expect(streams.episodes.map(\.id) == ["rss:feedB:ep2", "rss:feedA:ep1"])
         let rows = SyncContractFenceTests.stripped(try String(
             contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/SharedRows.swift"), encoding: .utf8))
-        #expect(rows.contains("episodeIsFollowed: { episodeIsFollowed($0) }"))
+        #expect(rows.contains("episodeIsFollowed: { episodeIsFollowed($0, feeds: feeds, owned: owned) }"))
         let sources = SyncContractFenceTests.stripped(try String(
             contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/ContinueSources.swift"), encoding: .utf8))
         #expect(sources.contains("static func startedEpisodes(positions:"), "the fourth class lives outside the one collection")

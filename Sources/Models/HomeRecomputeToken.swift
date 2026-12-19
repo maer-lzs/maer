@@ -10,8 +10,7 @@ import Foundation
 /// queue), so a list that changed at equal length changed nothing, against
 /// the house rule. Pure, so the rule has a witness.
 nonisolated enum HomeRecomputeToken {
-    static func make(isActive: Bool,
-                     entryIds: [String],
+    static func make(entryIds: [String],
                      continueEntries: [(id: String, lastUpdate: Double)],
                      recentlyAddedIds: [String],
                      queueIds: [String],
@@ -29,7 +28,7 @@ nonisolated enum HomeRecomputeToken {
         // content; the token alone would not see a reordering.
         let queue = ContentToken.of(queueIds.enumerated().map { "\($0.offset)|\($0.element)" })
         let shows = ContentToken.of(showFeeds)
-        return "\(isActive)-\(entries)-\(continuing)-\(added)-\(queue)-\(recommendationsEnabled)-\(rediscoverEnabled)-\(hiddenRevision)-\(shows)-\(revision)"
+        return "\(entries)-\(continuing)-\(added)-\(queue)-\(recommendationsEnabled)-\(rediscoverEnabled)-\(hiddenRevision)-\(shows)-\(revision)"
     }
 }
 
@@ -48,7 +47,7 @@ nonisolated enum HomeRecomputeGate {
     /// change that arrived while Start was hidden runs the task again when
     /// Start appears.
     static func taskKey(isActive: Bool, content: String) -> String {
-        content
+        "\(isActive)-\(content)"
     }
 
     static func shouldCompute(isActive: Bool, content: String,

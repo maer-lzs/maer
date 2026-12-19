@@ -311,6 +311,9 @@ final class PodcastSubscriptions: ObservableObject {
     /// guid → (show index, episode index) for O(1) lookup instead of a linear
     /// search over all episodes (which ran per cover cell and dragged after import).
     private var episodeIndex: [String: (show: Int, episode: Int)] = [:]
+    /// Episode id to feed address, the first show winning
+    /// (`EpisodeFeedLookup.index`); rebuilt with `episodeIndex`.
+    private var feedIndex: [String: String] = [:]
     /// Cached, sorted full list (invalidated on a `shows` change).
     private var cachedAllEpisodes: [(show: PodcastShow, episode: PodcastEpisode)]?
     /// Shownotes taken from the stock and not yet in the database, keyed by
@@ -334,6 +337,7 @@ final class PodcastSubscriptions: ObservableObject {
     private func rebuildCaches() {
         cachedAllEpisodes = nil
         episodeIndex = Self.buildEpisodeIndex(shows)
+        feedIndex = EpisodeFeedLookup.index(shows)
         // Mirror the origin-carrying feed keys into the defaults
         // set the nonisolated premium truth reads. ONE maintenance point,
         // always in sync with the store (bootstrap heals existing stores).
@@ -531,10 +535,23 @@ final class PodcastSubscriptions: ObservableObject {
     /// The feed address of an episode: from the subscriptions, else from
     /// the browsed halves (a listened episode of a show nobody subscribed to
     /// still has an address; the listen log used to get "" for it).
+    /// The subscriptions answer from `feedIndex`, not by a search over every
+    /// episode of every show (measured on a device: that search was most of
+    /// the 846 ms of a switch to Start).
     func feedURL(forEpisodeId episodeId: String) -> String? {
-        shows.first { $0.episodes.contains { $0.guid == episodeId } }?.feedURL
-            ?? BrowsedEpisodes.shared.episode(guid: episodeId)?.show.feedURL
-            ?? BrowsedEpisodes.shared.listened(guid: episodeId)?.feedURL
+        EpisodeFeedLookup(subscribed: feedIndex,
+                          session: { BrowsedEpisodes.shared.episode(guid: $0)?.show.feedURL },
+                          listened: { BrowsedEpisodes.shared.listened(guid: $0)?.feedURL })
+            .feed(of: episodeId)
+    }
+
+    /// The same answer for a run that asks for many episodes: the heard half
+    /// is read from the settings once, not once per episode.
+    func episodeFeeds() -> EpisodeFeedLookup {
+        let heard = BrowsedEpisodes.shared.listenedFeeds()
+        return EpisodeFeedLookup(subscribed: feedIndex,
+                                 session: { BrowsedEpisodes.shared.episode(guid: $0)?.show.feedURL },
+                                 listened: { heard[$0] })
     }
 
     func ensureLoaded() async {

@@ -61,8 +61,13 @@ enum SharedRows {
     /// from its feed tells its end where the entry carries none.
     static func browsedEpisodes() -> [LibraryItem] {
         let session = AppSession.shared
+        // Once per run, not once per stand: the own feeds and the feed
+        // table (measured on a device, both per stand were most of a
+        // switch to Start).
+        let owned = PodcastShowSources.ownedFeedKeys()
+        let feeds = PodcastSubscriptions.shared.episodeFeeds()
         return ContinueSources.startedEpisodes(positions: ListeningStore.positions(),
-                                               episodeIsFollowed: { episodeIsFollowed($0) },
+                                               episodeIsFollowed: { episodeIsFollowed($0, feeds: feeds, owned: owned) },
                                                feedDuration: { session.playableItem(forId: $0)?.media?.duration ?? 0 })
             .compactMap { session.playableItem(forId: $0.id) }
     }
@@ -74,9 +79,9 @@ enum SharedRows {
     /// title comes from the same three places as its feed
     /// (`RSSProvider.libraryItem(forEpisodeId:)`), so it would stand in no
     /// row either way.
-    static func episodeIsFollowed(_ episodeId: String) -> Bool {
-        guard let feed = PodcastSubscriptions.shared.feedURL(forEpisodeId: episodeId) else { return true }
-        return PodcastShowSources.ownedFeedKeys().contains(PodcastIdentity.normalizeFeedURL(feed))
+    static func episodeIsFollowed(_ episodeId: String, feeds: EpisodeFeedLookup, owned: Set<String>) -> Bool {
+        guard let feed = feeds.feed(of: episodeId) else { return true }
+        return owned.contains(PodcastIdentity.normalizeFeedURL(feed))
     }
 
     /// Continue across books and episodes, ranked by last played, as ids.
