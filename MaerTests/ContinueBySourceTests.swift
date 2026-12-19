@@ -156,8 +156,9 @@ struct ContinueBySourceTests {
         let home = try FetchAnswerTests.squeezedSource("Sources/Views/HomeView.swift")
         #expect(home.contains("writeWidgetRows(continueMoments: books + episodesShown, episodeProgress: episodeProgress)"),
                 "the home pass no longer hands the writer what its Continue row shows")
-        #expect(home.contains("let entries = listenAgain(limit: RowPreview.limit).entries"),
+        #expect(home.contains("let all = listenAgain(limit: Int.max).entries"),
                 "the Listen Again row reads its entries another way than the widget's rows")
+        #expect(home.contains("let entries = listenAgainShown"), "the row draws what the read gave")
         #expect(home.contains("Task { await ContinueRowsWriter.write(rows, passAtMs: passAtMs) }"))
         let writer = try FetchAnswerTests.squeezedSource("Sources/Providers/ContinueRowsWriter.swift")
         #expect(writer.contains("if WidgetRows.passMovesTitle(oldPassAtMs: previous?.passAtMs, newPassAtMs: passAtMs, snapshot: WidgetSnapshot.load()) { reload() }"),

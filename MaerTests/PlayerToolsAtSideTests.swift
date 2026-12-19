@@ -97,7 +97,7 @@ struct PlayerToolsAtSideTests {
         let player = try source("Sources/Views/PlayerView.swift")
         #expect(player.contains("VStack(spacing: SideColumnStyle.gap) {\n            SideRoundButton(systemImage: \"xmark\", label: \"Close\") { closePlayer() }"))
         let overlay = try source("Sources/Views/FullPlayerOverlay.swift")
-        #expect(overlay.contains(".environment(\\.closePlayer) { slideOutAndDismiss() }"))
+        #expect(overlay.contains(".environment(\\.closePlayer, KeyedAction(key: \"player.overlay\") { _ in slideOutAndDismiss() })"))
     }
 
     @Test("the settings close beside the column through the same button, without a column through Done", .needsTheSources)
