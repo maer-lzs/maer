@@ -27,8 +27,10 @@ struct RssSwitchShowsTests {
     @Test("the list of active shows asks the RSS switch, as it asks the Audiobookshelf switch", .needsTheSources)
     func theActiveShowsAskTheSwitch() throws {
         let text = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PodcastShowSources.swift")
-        #expect(text.contains("PodcastShowMerge.merge(abs: absShows(), rss: rssSide(PodcastSubscriptions.shared.shows, active: AppStorageKeys.rssActive))"),
+        #expect(text.contains("PodcastShowMerge.merge(abs: absShows(), rss: rssShows())"),
                 "the active shows take the RSS side without its switch")
+        #expect(text.contains("rssSide(PodcastSubscriptions.shared.shows, active: AppStorageKeys.rssActive)"),
+                "the RSS side of the session asks its switch")
     }
 }
 #endif
