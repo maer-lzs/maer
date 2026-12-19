@@ -18,7 +18,7 @@ struct HomeView: View {
     var isActive: Bool = true
     @ObservedObject var libraryViewModel: LibraryViewModel
     /// The settings Start reads, handed in by its shell (`HomeTab`), which
-    /// keeps them stored.
+    /// holds them as `@AppStorage`.
     var settings = HomeTabSettings()
     @ObservedObject private var queue = PlayQueue.shared
     /// Start in colour, for the view of the type colours (`ColourPreview`).

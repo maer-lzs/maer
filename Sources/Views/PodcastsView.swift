@@ -62,7 +62,7 @@ struct PodcastsView: View {
     /// of the tab (`hasPodcastServer`).
     var absSignedIn: Bool = false
     /// The settings the tab reads, handed in by its shell (`PodcastsTab`),
-    /// which keeps them stored.
+    /// which holds them as `@AppStorage`.
     var settings = PodcastsTabSettings()
     @ObservedObject private var subs = PodcastSubscriptions.shared
     // The mixed catalog row renders from the calm-gated store

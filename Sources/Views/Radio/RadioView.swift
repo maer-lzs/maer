@@ -15,7 +15,7 @@ struct RadioView: View {
     @ObservedObject var playerCoordinator: PlayerCoordinator
     var isActive: Bool = true
     /// The settings the tab reads, handed in by its shell (`RadioTab`),
-    /// which keeps them stored.
+    /// which holds them as `@AppStorage`.
     var settings = RadioTabSettings()
     /// What played and when at the last load, for the gate.
     @State private var lastLoaded: (content: String, at: Date)?
