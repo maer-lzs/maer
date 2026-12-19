@@ -70,7 +70,11 @@ struct EpisodeFeedLookupTests {
         let text = try Self.source("Sources/Providers/PodcastSubscriptions.swift")
         let body = try #require(functionBody(of: "func feedURL(forEpisodeId episodeId: String) -> String? {", in: text))
         #expect(!body.contains(".first {") && !body.contains("episodes.contains"), "the search is back")
-        #expect(body.contains("feedIndex"), "the nine callers read the table through here")
+        #expect(body.contains("feedLookup("), "the nine callers read the table through here")
+        let lookup = try #require(functionBody(of: "private func feedLookup(readsHeardOnce: Bool) -> EpisodeFeedLookup {",
+                                               in: text))
+        #expect(lookup.contains("subscribed: feedIndex"), "the lookup answers from the table")
+        #expect(!lookup.contains(".first {") && !lookup.contains("episodes.contains"), "the search is back")
         let caches = try #require(functionBody(of: "private func rebuildCaches() {", in: text))
         #expect(caches.contains("feedIndex = EpisodeFeedLookup.index(shows)"))
     }
