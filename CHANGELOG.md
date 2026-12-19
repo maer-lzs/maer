@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## v3.11.3 (Build 75)
 
-**Switching to Start no longer stalls.** In 3.11.2 every switch to the
-Start tab still held the app for close to a second with a large podcast
-library, because Start looked up the show of each episode you had begun
+**Switching to Start no longer stalls.** The entry "Switching tabs is
+calmer" of 3.11.2 did not meet the stall: its change was real but small.
+Every switch to the Start tab still held the app for close to a second
+with a large podcast library, because Start looked up the show of each episode you had begun
 by going through every episode of every show. It now finds it in a table,
 and a switch back to Start within a minute, with nothing changed, shows
 the rows it already has. A switch after a minute, or after something
