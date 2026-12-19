@@ -32,26 +32,26 @@ struct TabSettingsTests {
     }
 
     nonisolated static let all: [Setting] = [
-        bool("home", "colourfulStart", ColourPreview.colourfulStartKey, unset: false) { HomeTabSettings(defaults: $0).colourfulStart },
-        bool("home", "recommendationsEnabled", AppStorageKeys.homeRecommendations, unset: true) { HomeTabSettings(defaults: $0).recommendationsEnabled },
-        bool("home", "discoverMusicRowVisible", AppStorageKeys.rowHomeDiscoverMusicVisible, unset: true) { HomeTabSettings(defaults: $0).discoverMusicRowVisible },
-        bool("home", "discoverBooksRowVisible", AppStorageKeys.rowHomeDiscoverBooksVisible, unset: true) { HomeTabSettings(defaults: $0).discoverBooksRowVisible },
-        bool("home", "rediscoverRowVisible", AppStorageKeys.rowHomeRediscoverVisible, unset: true) { HomeTabSettings(defaults: $0).rediscoverRowVisible },
-        bool("home", "recentlyAddedRowVisible", AppStorageKeys.rowHomeRecentlyAddedVisible, unset: true) { HomeTabSettings(defaults: $0).recentlyAddedRowVisible },
-        bool("podcasts", "radioPlaysRowVisible", AppStorageKeys.rowPodcastsRadioPlaysVisible, unset: true) { PodcastsTabSettings(defaults: $0).radioPlaysRowVisible },
-        bool("podcasts", "recommendedRowVisible", AppStorageKeys.rowPodcastsRecommendedVisible, unset: true) { PodcastsTabSettings(defaults: $0).recommendedRowVisible },
-        bool("podcasts", "pinchflatFolded", AppStorageKeys.podcastsPinchflatInSubscriptions, unset: false) { PodcastsTabSettings(defaults: $0).pinchflatFolded },
-        bool("podcasts", "premiumFolded", AppStorageKeys.podcastsPremiumInSubscriptions, unset: false) { PodcastsTabSettings(defaults: $0).premiumFolded },
-        Setting(tab: "podcasts", name: "subscriptionSort", key: AppStorageKeys.podcastSortOption,
-                stored: { $0.set(PodcastSortOption.nameAZ.rawValue, forKey: AppStorageKeys.podcastSortOption) },
+        bool("home", "colourfulStart", "colourPreviewColourfulStart", unset: false) { HomeTabSettings(defaults: $0).colourfulStart },
+        bool("home", "recommendationsEnabled", "homeRecommendations", unset: true) { HomeTabSettings(defaults: $0).recommendationsEnabled },
+        bool("home", "discoverMusicRowVisible", "rowHomeDiscoverMusicVisible", unset: true) { HomeTabSettings(defaults: $0).discoverMusicRowVisible },
+        bool("home", "discoverBooksRowVisible", "rowHomeDiscoverBooksVisible", unset: true) { HomeTabSettings(defaults: $0).discoverBooksRowVisible },
+        bool("home", "rediscoverRowVisible", "rowHomeRediscoverVisible", unset: true) { HomeTabSettings(defaults: $0).rediscoverRowVisible },
+        bool("home", "recentlyAddedRowVisible", "rowHomeRecentlyAddedVisible", unset: true) { HomeTabSettings(defaults: $0).recentlyAddedRowVisible },
+        bool("podcasts", "radioPlaysRowVisible", "rowPodcastsRadioPlaysVisible", unset: true) { PodcastsTabSettings(defaults: $0).radioPlaysRowVisible },
+        bool("podcasts", "recommendedRowVisible", "rowPodcastsRecommendedVisible", unset: true) { PodcastsTabSettings(defaults: $0).recommendedRowVisible },
+        bool("podcasts", "pinchflatFolded", "podcastsPinchflatInSubscriptions", unset: false) { PodcastsTabSettings(defaults: $0).pinchflatFolded },
+        bool("podcasts", "premiumFolded", "podcastsPremiumInSubscriptions", unset: false) { PodcastsTabSettings(defaults: $0).premiumFolded },
+        Setting(tab: "podcasts", name: "subscriptionSort", key: "podcastSortOption",
+                stored: { $0.set(PodcastSortOption.nameAZ.rawValue, forKey: "podcastSortOption") },
                 read: { PodcastsTabSettings(defaults: $0).subscriptionSort.rawValue },
                 unset: PodcastSortOption.zuletztAktualisiert.rawValue, changed: PodcastSortOption.nameAZ.rawValue),
-        Setting(tab: "music", name: "musicSort", key: AppStorageKeys.musicSortOption,
-                stored: { $0.set(MusicSortOption.neu.rawValue, forKey: AppStorageKeys.musicSortOption) },
+        Setting(tab: "music", name: "musicSort", key: "musicSortOption",
+                stored: { $0.set(MusicSortOption.neu.rawValue, forKey: "musicSortOption") },
                 read: { MusicTabSettings(defaults: $0).musicSort.rawValue },
                 unset: MusicSortOption.nameAZ.rawValue, changed: MusicSortOption.neu.rawValue),
-        bool("music", "jamendoRowIsVisible", AppStorageKeys.jamendoRowVisible, unset: true) { MusicTabSettings(defaults: $0).jamendoRowIsVisible },
-        bool("radio", "catalogRowVisible", AppStorageKeys.rowRadioCatalogVisible, unset: true) { RadioTabSettings(defaults: $0).catalogRowVisible },
+        bool("music", "jamendoRowIsVisible", "jamendoRowVisible", unset: true) { MusicTabSettings(defaults: $0).jamendoRowIsVisible },
+        bool("radio", "catalogRowVisible", "rowRadioCatalogVisible", unset: true) { RadioTabSettings(defaults: $0).catalogRowVisible },
     ]
 
     @Test("a changed setting changes its tab's value, so the tab draws it; without an entry the old default holds",
@@ -64,6 +64,17 @@ struct TabSettingsTests {
         #expect(setting.read(defaults) == setting.unset, "without an entry the tab shows another default than before")
         setting.stored(defaults)
         #expect(setting.read(defaults) == setting.changed, "the changed setting does not reach the tab's value")
+    }
+
+    @Test("the keys of the list are the app's keys") @MainActor
+    func theKeysAreTheAppsKeys() {
+        let app = [ColourPreview.colourfulStartKey, AppStorageKeys.homeRecommendations, AppStorageKeys.rowHomeDiscoverMusicVisible,
+                   AppStorageKeys.rowHomeDiscoverBooksVisible, AppStorageKeys.rowHomeRediscoverVisible,
+                   AppStorageKeys.rowHomeRecentlyAddedVisible, AppStorageKeys.rowPodcastsRadioPlaysVisible,
+                   AppStorageKeys.rowPodcastsRecommendedVisible, AppStorageKeys.podcastsPinchflatInSubscriptions,
+                   AppStorageKeys.podcastsPremiumInSubscriptions, AppStorageKeys.podcastSortOption,
+                   AppStorageKeys.musicSortOption, AppStorageKeys.jamendoRowVisible, AppStorageKeys.rowRadioCatalogVisible]
+        #expect(Self.all.map(\.key) == app)
     }
 
     @Test("the list holds every setting the shells keep, each once")
@@ -123,7 +134,7 @@ struct TabSettingsTests {
         }
         let shells = try text("Sources/Views/TabShells.swift")
         for setting in Self.all {
-            #expect(shells.contains("@AppStorage(\(setting.key == ColourPreview.colourfulStartKey ? "ColourPreview.colourfulStartKey" : "AppStorageKeys." + Self.keyName(setting.key)))"),
+            #expect(shells.contains("@AppStorage(\(setting.key == "colourPreviewColourfulStart" ? "ColourPreview.colourfulStartKey" : "AppStorageKeys." + Self.keyName(setting.key)))"),
                     "the shell does not watch \(setting.testDescription)")
         }
         #expect(shells.contains("@AppStorage(AppStorageKeys.podcastFoldersNoticePending)"))
