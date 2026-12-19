@@ -616,7 +616,7 @@ struct FreeJamendoPage: View {
                                 onTap: {
                             Task {
                                 await CatalogTap.open(item: item, coordinator: playerCoordinator,
-                                                      pushMusicRoute: pushRoute)
+                                                      pushMusicRoute: { pushRoute($0) })
                             }
                         })
                             .contextMenu {
@@ -669,7 +669,7 @@ struct FreeJamendoPage: View {
                         onTap: {
                             Task {
                                 await CatalogTap.open(item: item, coordinator: playerCoordinator,
-                                                      pushMusicRoute: pushRoute)
+                                                      pushMusicRoute: { pushRoute($0) })
                             }
                         })
                     .cardRowSlot(spacing: 14)
@@ -721,7 +721,7 @@ struct JamendoShelfPage: View {
                         onTap: {
                             Task {
                                 await CatalogTap.open(item: item, coordinator: playerCoordinator,
-                                                      pushMusicRoute: pushRoute)
+                                                      pushMusicRoute: { pushRoute($0) })
                             }
                         })
                     .contextMenu {

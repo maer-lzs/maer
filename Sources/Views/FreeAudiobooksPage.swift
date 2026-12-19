@@ -43,11 +43,11 @@ nonisolated enum FreeAudiobooksRoute: Hashable {
 /// Push the catalog area from non-link surfaces (the search deck's
 /// category tile). Same pattern as PushRadioRouteKey.
 nonisolated struct PushFreeAudiobooksRouteKey: EnvironmentKey {
-    static let defaultValue: @MainActor (FreeAudiobooksRoute) -> Void = { _ in }
+    static var defaultValue: KeyedAction<FreeAudiobooksRoute> { .none }
 }
 
 extension EnvironmentValues {
-    var pushFreeAudiobooksRoute: @MainActor (FreeAudiobooksRoute) -> Void {
+    var pushFreeAudiobooksRoute: KeyedAction<FreeAudiobooksRoute> {
         get { self[PushFreeAudiobooksRouteKey.self] }
         set { self[PushFreeAudiobooksRouteKey.self] = newValue }
     }

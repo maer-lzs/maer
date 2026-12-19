@@ -1344,5 +1344,7 @@ extension EnvironmentValues {
     /// column with its tools in it. Set by the library.
     @Entry var playerToolsAtSide = false
     /// Closes the full player the one way it closes (`FullPlayerOverlay`).
-    @Entry var closePlayer: @MainActor () -> Void = {}
+    /// A value keyed by its one closer, so a new overlay body does not
+    /// make the player draw again (`KeyedAction`).
+    @Entry var closePlayer: KeyedAction<Void> = .none
 }

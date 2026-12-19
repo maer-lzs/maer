@@ -92,11 +92,11 @@ extension View {
 /// instead of NavigationLink: a link inside row content makes List draw a
 /// disclosure chevron on the whole row.
 nonisolated struct PushPodcastRouteKey: EnvironmentKey {
-    static let defaultValue: @MainActor (PodcastRoute) -> Void = { _ in }
+    static var defaultValue: KeyedAction<PodcastRoute> { .none }
 }
 
 extension EnvironmentValues {
-    var pushPodcastRoute: @MainActor (PodcastRoute) -> Void {
+    var pushPodcastRoute: KeyedAction<PodcastRoute> {
         get { self[PushPodcastRouteKey.self] }
         set { self[PushPodcastRouteKey.self] = newValue }
     }
@@ -106,11 +106,11 @@ extension EnvironmentValues {
 /// LibraryView). Home tiles push through this so book taps land in the
 /// library's `navigationPath` like every other value route.
 nonisolated struct PushBookDetailKey: EnvironmentKey {
-    static let defaultValue: @MainActor (String) -> Void = { _ in }
+    static var defaultValue: KeyedAction<String> { .none }
 }
 
 extension EnvironmentValues {
-    var pushBookDetail: @MainActor (String) -> Void {
+    var pushBookDetail: KeyedAction<String> {
         get { self[PushBookDetailKey.self] }
         set { self[PushBookDetailKey.self] = newValue }
     }

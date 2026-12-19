@@ -72,8 +72,8 @@ struct CatalogDetailsButton: View {
     var body: some View {
         Button {
             CatalogDetailsPage.open(itemId: itemId, unstartedForm: unstartedForm,
-                                    pushMusicRoute: pushMusicRoute,
-                                    pushFreeAudiobooksRoute: pushFreeAudiobooksRoute)
+                                    pushMusicRoute: pushMusicRoute.run,
+                                    pushFreeAudiobooksRoute: pushFreeAudiobooksRoute.run)
         } label: {
             Label("Details", systemImage: "info.circle")
         }

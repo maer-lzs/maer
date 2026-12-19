@@ -150,11 +150,11 @@ enum MusicRoute: Hashable {
 /// an onTap closure, not a NavigationLink). Set on the NavigationStack itself
 /// by LibraryView, like `pushPodcastRoute`, so pushed views inherit it.
 nonisolated struct PushMusicRouteKey: EnvironmentKey {
-    static let defaultValue: @MainActor (MusicRoute) -> Void = { _ in }
+    static var defaultValue: KeyedAction<MusicRoute> { .none }
 }
 
 extension EnvironmentValues {
-    var pushMusicRoute: @MainActor (MusicRoute) -> Void {
+    var pushMusicRoute: KeyedAction<MusicRoute> {
         get { self[PushMusicRouteKey.self] }
         set { self[PushMusicRouteKey.self] = newValue }
     }

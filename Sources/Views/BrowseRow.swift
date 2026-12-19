@@ -113,8 +113,8 @@ struct BrowseTileView: View {
                     for: item.id, markedForm: ListeningStore.startedForm(item.id) ?? .album),
                 onTap: {
                     CatalogDetailsPage.open(itemId: item.id, unstartedForm: .album,
-                                            pushMusicRoute: pushMusicRoute,
-                                            pushFreeAudiobooksRoute: pushFreeAudiobooksRoute)
+                                            pushMusicRoute: pushMusicRoute.run,
+                                            pushFreeAudiobooksRoute: pushFreeAudiobooksRoute.run)
                 })
                 .stackedKind(marksKinds ? .music : nil)
                 .contextMenu {

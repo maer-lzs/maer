@@ -29,11 +29,11 @@ enum RadioRoute: Hashable {
 /// Set on the NavigationStack itself by LibraryView, like `pushMusicRoute`, so
 /// pushed views inherit it and a tap that also plays can still open the detail.
 nonisolated struct PushRadioRouteKey: EnvironmentKey {
-    static let defaultValue: @MainActor (RadioRoute) -> Void = { _ in }
+    static var defaultValue: KeyedAction<RadioRoute> { .none }
 }
 
 extension EnvironmentValues {
-    var pushRadioRoute: @MainActor (RadioRoute) -> Void {
+    var pushRadioRoute: KeyedAction<RadioRoute> {
         get { self[PushRadioRouteKey.self] }
         set { self[PushRadioRouteKey.self] = newValue }
     }

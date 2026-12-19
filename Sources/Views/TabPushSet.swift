@@ -23,15 +23,16 @@ import Foundation
 
     /// The key of every action of a tab.
     nonisolated static func key(_ tab: MediaType) -> String {
-        ""
+        "tab.\(tab.rawValue)"
     }
 
     init(tab: MediaType, pusher: any TabPusher) {
-        podcast = .none
-        book = .none
-        freeAudiobooks = .none
-        libraryList = .none
-        music = .none
-        radio = .none
+        let key = Self.key(tab)
+        podcast = KeyedAction(key: key) { pusher.push($0, to: tab) }
+        book = KeyedAction(key: key) { pusher.push($0, to: tab) }
+        freeAudiobooks = KeyedAction(key: key) { pusher.push($0, to: tab) }
+        libraryList = KeyedAction(key: key) { pusher.push($0, to: tab) }
+        music = KeyedAction(key: key) { pusher.push($0, to: tab) }
+        radio = KeyedAction(key: key) { pusher.push($0, to: tab) }
     }
 }

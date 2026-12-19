@@ -71,7 +71,7 @@ struct FullPlayerOverlay: View {
             ZStack(alignment: .top) {
                 playerScreen(dragProgress: visual, cornerRadius: corner)
                     .environment(\.noticePillHasRoom, pillHasRoom)
-                    .environment(\.closePlayer) { slideOutAndDismiss() }
+                    .environment(\.closePlayer, KeyedAction(key: "player.overlay") { _ in slideOutAndDismiss() })
                 Group {
                     sideDismissZones
                     topDismissZone

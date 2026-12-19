@@ -42,6 +42,10 @@ struct HomeView: View {
     /// Radio on Home: recently played stations (RadioStore recents, loaded in
     /// the same compute pass as the other sections. No extra observer).
     @State private var radioRecents: [RadioStation] = []
+    /// "Listen Again" as last read (`readListenAgain`): the preview and
+    /// how many the sources carry.
+    @State private var listenAgainShown: [RecentlyPlayedRow.Entry] = []
+    @State private var listenAgainCount = 0
     /// "Rediscover": daily-rotated local picks (paused / unheard / next
     /// volume). Empty hides the section.
     @State private var rediscoverPicks: [RediscoverSections.Pick] = []
@@ -252,6 +256,14 @@ struct HomeView: View {
         }
         // Recompute the Discover filter only when its inputs change.
         .task(id: discoverToken) { recomputeDiscover() }
+        // Listen Again is read here, not in drawing: a listen, a removed
+        // tile, a new album on the shelf, a new station or what continues
+        // changes the key; a tab switch does not.
+        .task(id: ListenAgainKey.home(albums: recentMusicItems.map(\.id), continued: continueIds,
+                                      radio: radioRecents.map(\.id), revision: revision.value,
+                                      hidden: hiddenRevision)) {
+            readListenAgain()
+        }
         .sheet(isPresented: $showQueueSheet) {
             PlayQueueSheet(playerCoordinator: playerCoordinator)
                 .followsAppearanceChoice()
@@ -353,12 +365,16 @@ RowHeading<LibraryListRoute>.action("Up Next") { showQueueSheet = true }
                                      hiddenMarkers: ContinueHiddenStore.markers())
     }
 
-    /// What the SOURCES carry (the row shows a preview of it).
-    private var listenAgainTotal: Int {
-        // Holdings display follows the HOLDINGS: a switched-off source
-        // stops future traffic, never the view of what was already heard
-        // (the radio effect line promises exactly that).
-        listenAgain(limit: Int.max).entries.count
+    /// Reads "Listen Again" once for the row: its preview and what the
+    /// SOURCES carry, for the counted chevron. Holdings display follows the
+    /// HOLDINGS: a switched-off source stops future traffic, never the view
+    /// of what was already heard (the radio effect line promises exactly
+    /// that). Called from a task under `ListenAgainKey`, never in drawing:
+    /// the row keeps what it read last until the key changes.
+    private func readListenAgain() {
+        let all = listenAgain(limit: Int.max).entries
+        listenAgainShown = Array(all.prefix(RowPreview.limit))
+        listenAgainCount = all.count
     }
 
     /// "Listen Again" with the moment of each entry, where known: the one
@@ -399,13 +415,13 @@ RowHeading<LibraryListRoute>.action("Up Next") { showQueueSheet = true }
 
     @ViewBuilder
     private var recentlyPlayedSection: some View {
-        let entries = listenAgain(limit: RowPreview.limit).entries
+        let entries = listenAgainShown
         if !entries.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 // Now there IS a page. Counted chevron by the rule
                 // (only when the sources carry more than the row shows).
                 RowHeading(title: "Listen Again", font: .title2,
-                           total: listenAgainTotal,
+                           total: listenAgainCount,
                            shown: entries.count,
                            destination: MixedRowRoute.listenAgain)
                 ScrollView(.horizontal) {

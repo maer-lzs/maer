@@ -81,6 +81,11 @@ struct MusicView: View {
             // the bar stayed expanded (heavy/opaque look) and never
             // collapsed. One binding, both symptoms.
             .reportsBottomBarScroll(active: isActive)
+        // Recently Played is read here, not in drawing: a listen or a new
+        // shelf changes the key; a tab switch does not.
+        .task(id: ListenAgainKey.music(heard: heardMusic.map(\.id), revision: revision.value)) {
+            readRecentlyPlayed()
+        }
         .task {
             guard serverConfigured else { return }   // no source, no fetch
             vm.sort = musicSort   // honour the persisted sort on the first load
@@ -342,9 +347,12 @@ struct MusicView: View {
     /// shuffle from its card; one none of them names stays undated and keeps
     /// the server's order behind the dated ones. No stations: the radio has
     /// its own tab.
-    private var recentlyPlayedEntries: [RecentlyPlayedRow.Entry] {
-        _ = revision.value
-        return SharedRows.musicRecentlyPlayed(heard: heardMusic)
+    /// The row as last read (`readRecentlyPlayed`), in a task under
+    /// `ListenAgainKey.music`, never in drawing.
+    @State private var recentlyPlayedEntries: [RecentlyPlayedRow.Entry] = []
+
+    private func readRecentlyPlayed() {
+        recentlyPlayedEntries = SharedRows.musicRecentlyPlayed(heard: heardMusic)
     }
 
     /// The albums and server playlists the row stands on, the one source

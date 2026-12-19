@@ -28,7 +28,7 @@ nonisolated struct KeyedAction<Input>: Equatable {
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        false
+        lhs.key == rhs.key
     }
 
     /// The default of an environment value: does nothing, one key for all.

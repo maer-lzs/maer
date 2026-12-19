@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+**Switching tabs draws only what changed.** A switch between tabs no
+longer makes Start, Music and Radio draw again behind the tab you see, and
+Start and Music no longer read the rows of what you heard each time they
+are drawn: they read them after a listen, a removed tile or a new album,
+and show the last state until then.
+
 ## v3.11.3 (Build 75)
 
 **Switching to Start no longer stalls.** The entry "Switching tabs is

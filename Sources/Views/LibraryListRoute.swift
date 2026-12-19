@@ -94,11 +94,11 @@ nonisolated enum LibraryListRoute: Hashable {
 /// Push a library list from a surface that is not a link (the search
 /// results). Same pattern as the podcast and catalogue routes.
 nonisolated struct PushLibraryListRouteKey: EnvironmentKey {
-    static let defaultValue: @MainActor (LibraryListRoute) -> Void = { _ in }
+    static var defaultValue: KeyedAction<LibraryListRoute> { .none }
 }
 
 extension EnvironmentValues {
-    var pushLibraryListRoute: @MainActor (LibraryListRoute) -> Void {
+    var pushLibraryListRoute: KeyedAction<LibraryListRoute> {
         get { self[PushLibraryListRouteKey.self] }
         set { self[PushLibraryListRouteKey.self] = newValue }
     }

@@ -205,7 +205,7 @@ struct LibraryView: View {
     /// Pushes into the path of a given tab. The tab need not be mounted for
     /// that: the path is a value, and the stack reads it as soon as it
     /// comes into being.
-    private func push(_ value: some Hashable, to type: MediaType) {
+    func push<Value: Hashable>(_ value: Value, to type: MediaType) {
         var next = navigationPaths[type] ?? NavigationPath()
         next.append(value)
         navigationPaths[type] = next
@@ -223,6 +223,7 @@ struct LibraryView: View {
     @ViewBuilder
     private func tabStack<Content: View>(_ type: MediaType,
                                          @ViewBuilder content: () -> Content) -> some View {
+        let pushes = TabPushSet(tab: type, pusher: self)
         NavigationStack(path: path(for: type)) {
             librarySurface(title: Self.title(for: type)) {
                 VStack(spacing: 0) {
@@ -264,13 +265,15 @@ struct LibraryView: View {
         // Only the visible tab's page tells the side column its brightness.
         .transformPreference(SideColumnSchemeKey.self) { if selectedMediaType != type { $0 = nil } }
         // Every hook pushes into the path of EXACTLY THIS tab, so a push on
-        // Home also lands in Home.
-        .environment(\.pushPodcastRoute) { push($0, to: type) }
-        .environment(\.pushBookDetail) { push($0, to: type) }
-        .environment(\.pushFreeAudiobooksRoute) { push($0, to: type) }
-        .environment(\.pushLibraryListRoute) { push($0, to: type) }
-        .environment(\.pushMusicRoute) { push($0, to: type) }
-        .environment(\.pushRadioRoute) { push($0, to: type) }
+        // Home also lands in Home. One value per tab, equal at every switch
+        // (`TabPushSet`): as closures they were new at every switch, and
+        // every view that reads one drew again, hidden or not.
+        .environment(\.pushPodcastRoute, pushes.podcast)
+        .environment(\.pushBookDetail, pushes.book)
+        .environment(\.pushFreeAudiobooksRoute, pushes.freeAudiobooks)
+        .environment(\.pushLibraryListRoute, pushes.libraryList)
+        .environment(\.pushMusicRoute, pushes.music)
+        .environment(\.pushRadioRoute, pushes.radio)
         // A push from the search leaves the search: the pushed page gets the
         // normal bottom bar, not the search field. A page of the books tab
         // opened from it only sets it aside, and back at that depth the
@@ -2044,3 +2047,5 @@ extension View {
             .accessibilityHidden(!takes)
     }
 }
+
+extension LibraryView: TabPusher {}

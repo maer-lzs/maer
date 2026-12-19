@@ -197,7 +197,7 @@ struct RadioStationCard: View {
         .contextMenu {
             RadioPlayMenuButton(station: station, playerCoordinator: playerCoordinator)
             RadioFavoriteButton(station: station, onToggled: onFavoriteToggled)
-            RadioDetailsButton(station: station, push: pushRadioRoute)
+            RadioDetailsButton(station: station, push: { pushRadioRoute($0) })
             if let onRemoveFromRecents {
                 Button(role: .destructive, action: onRemoveFromRecents) {
                     Label("Remove from Listen Again", systemImage: "minus.circle")
@@ -486,7 +486,7 @@ struct RadioFeaturedCard: View {
         .contextMenu {
             RadioPlayMenuButton(station: station, playerCoordinator: playerCoordinator)
             RadioFavoriteButton(station: station)
-            RadioDetailsButton(station: station, push: pushRadioRoute)
+            RadioDetailsButton(station: station, push: { pushRadioRoute($0) })
         }
     }
 }

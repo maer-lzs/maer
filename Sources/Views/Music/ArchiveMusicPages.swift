@@ -550,7 +550,7 @@ struct ShellacShelvesPage: View {
                         onTap: {
                             Task {
                                 await CatalogTap.open(item: item, coordinator: playerCoordinator,
-                                                      pushMusicRoute: pushRoute)
+                                                      pushMusicRoute: { pushRoute($0) })
                             }
                         })
                     .cardRowSlot(spacing: 14)

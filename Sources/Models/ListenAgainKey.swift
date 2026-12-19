@@ -12,10 +12,10 @@ import Foundation
 /// order of the shelf counts, it is newest first.
 nonisolated enum ListenAgainKey {
     static func home(albums: [String], continued: [String], radio: [String], revision: Int, hidden: Int) -> String {
-        ""
+        "\(revision)-\(hidden)-\(albums.joined(separator: ","))-\(continued.joined(separator: ","))-\(radio.joined(separator: ","))"
     }
 
     static func music(heard: [String], revision: Int) -> String {
-        ""
+        "\(revision)-\(heard.joined(separator: ","))"
     }
 }
