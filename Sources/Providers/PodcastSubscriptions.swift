@@ -539,19 +539,21 @@ final class PodcastSubscriptions: ObservableObject {
     /// episode of every show (measured on a device: that search was most of
     /// the 846 ms of a switch to Start).
     func feedURL(forEpisodeId episodeId: String) -> String? {
-        EpisodeFeedLookup(subscribed: feedIndex,
-                          session: { BrowsedEpisodes.shared.episode(guid: $0)?.show.feedURL },
-                          listened: { BrowsedEpisodes.shared.listened(guid: $0)?.feedURL })
-            .feed(of: episodeId)
+        feedLookup(readsHeardOnce: false).feed(of: episodeId)
     }
 
     /// The same answer for a run that asks for many episodes: the heard half
     /// is read from the settings once, not once per episode.
     func episodeFeeds() -> EpisodeFeedLookup {
-        let heard = BrowsedEpisodes.shared.listenedFeeds()
+        feedLookup(readsHeardOnce: true)
+    }
+
+    private func feedLookup(readsHeardOnce: Bool) -> EpisodeFeedLookup {
+        let browsed = BrowsedEpisodes.shared
+        let heard = readsHeardOnce ? browsed.listenedFeeds() : nil
         return EpisodeFeedLookup(subscribed: feedIndex,
-                                 session: { BrowsedEpisodes.shared.episode(guid: $0)?.show.feedURL },
-                                 listened: { heard[$0] })
+                                 session: { browsed.episode(guid: $0)?.show.feedURL },
+                                 listened: { id in heard.map { $0[id] } ?? browsed.listened(guid: id)?.feedURL })
     }
 
     func ensureLoaded() async {

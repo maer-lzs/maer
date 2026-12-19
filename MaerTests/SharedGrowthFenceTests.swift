@@ -272,7 +272,10 @@ struct SharedGrowthFenceTests {
     /// the locks (one, `PodcastSections.snapshot`).
     /// 801: the player reaches the statistics store once, when it is built
     /// (`statsStore`), instead of at its three writes (two fewer).
-    nonisolated static let sourcesStock = 801
+    /// 800: the feed of an episode comes from the run's table, which holds
+    /// the browsed half once (`PodcastSubscriptions.feedLookup`), and the
+    /// browsed episodes of Start ask the store once per run (one fewer).
+    nonisolated static let sourcesStock = 800
 
     /// A line that names `.shared` as the browser session of the system's
     /// sign-in window (`preferredBrowserSession: .shared`) chooses a policy,

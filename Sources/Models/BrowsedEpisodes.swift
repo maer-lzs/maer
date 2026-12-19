@@ -130,8 +130,8 @@ nonisolated final class BrowsedEpisodes: Sendable {
     }
 
     /// Episode id to feed address over every kept row, read once.
-    func listenedFeeds(defaults: UserDefaults = .standard) -> [String: String] {
-        Self.storedRecords(defaults).mapValues(\.feedURL)
+    func listenedFeeds() -> [String: String] {
+        Dictionary(allListened().map { ($0.guid, $0.feedURL) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// Every kept row: the input of the co-listened rule (`CoListened`).
