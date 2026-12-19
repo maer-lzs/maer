@@ -6,7 +6,9 @@
 longer makes Start, Music and Radio draw again behind the tab you see, and
 Start and Music no longer read the rows of what you heard each time they
 are drawn: they read them after a listen, a removed tile or a new album,
-and show the last state until then.
+and show the last state until then. The settings of Start, Podcasts, Music
+and Radio come in through a thin shell around each tab, so a switch no
+longer counts as a change of the tab; a changed setting still shows at once.
 
 ## v3.11.3 (Build 75)
 

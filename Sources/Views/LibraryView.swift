@@ -531,7 +531,7 @@ struct LibraryView: View {
         ZStack {
             if isTabMounted(.home) {
                 tabStack(.home) {
-                    HomeView(playerCoordinator: playerCoordinator,
+                    HomeTab(playerCoordinator: playerCoordinator,
                              isActive: selectedMediaType == .home,
                              libraryViewModel: viewModel)
                 }
@@ -541,20 +541,20 @@ struct LibraryView: View {
             }
             if isTabMounted(.podcasts) {
                 tabStack(.podcasts) {
-                    PodcastsView(playerCoordinator: playerCoordinator,
+                    PodcastsTab(playerCoordinator: playerCoordinator,
                                  isActive: selectedMediaType == .podcasts,
                                  absSignedIn: session.authViewModel.isLoggedIn)
                 }
             }
             if isTabMounted(.music) {
                 tabStack(.music) {
-                    MusicView(playerCoordinator: playerCoordinator,
+                    MusicTab(playerCoordinator: playerCoordinator,
                               isActive: selectedMediaType == .music)
                 }
             }
             if isTabMounted(.radio) {
                 tabStack(.radio) {
-                    RadioView(playerCoordinator: playerCoordinator,
+                    RadioTab(playerCoordinator: playerCoordinator,
                               isActive: selectedMediaType == .radio)
                 }
             }

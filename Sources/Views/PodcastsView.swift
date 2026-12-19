@@ -61,6 +61,9 @@ struct PodcastsView: View {
     /// observes the session: signing in and out switches the Browse form
     /// of the tab (`hasPodcastServer`).
     var absSignedIn: Bool = false
+    /// The settings the tab reads, handed in by its shell (`PodcastsTab`),
+    /// which holds them as `@AppStorage`.
+    var settings = PodcastsTabSettings()
     @ObservedObject private var subs = PodcastSubscriptions.shared
     // The mixed catalog row renders from the calm-gated store
     // (sourceRows applies via runWhenCalm. No layout shift mid-scroll).
@@ -126,17 +129,14 @@ struct PodcastsView: View {
     /// arrival routes through the calm gate (a whole-section insert is exactly
     /// the shift; empty→filled counts, no initial-fill exception per section).
     @State private var recommendationItems: [PodcastSearchResult] = []
-    @AppStorage(AppStorageKeys.rowPodcastsRadioPlaysVisible) private var radioPlaysRowVisible = true
-    @AppStorage(AppStorageKeys.rowPodcastsRecommendedVisible) private var recommendedRowVisible = true
+    private var radioPlaysRowVisible: Bool { settings.radioPlaysRowVisible }
+    private var recommendedRowVisible: Bool { settings.recommendedRowVisible }
     /// The two folds: folded in, the mirror's and the premium shows stand
     /// in the subscriptions and their own rows fall away.
-    @AppStorage(AppStorageKeys.podcastsPinchflatInSubscriptions) private var pinchflatFolded = false
-    @AppStorage(AppStorageKeys.podcastsPremiumInSubscriptions) private var premiumFolded = false
-    /// The podcast playlists became folders on this device and the notice
-    /// has not shown yet.
-    @AppStorage(AppStorageKeys.podcastFoldersNoticePending) private var foldersNoticePending = false
+    private var pinchflatFolded: Bool { settings.pinchflatFolded }
+    private var premiumFolded: Bool { settings.premiumFolded }
     /// The sort chosen on the subscriptions page; the preview follows it.
-    @AppStorage(AppStorageKeys.podcastSortOption) private var subscriptionSort = PodcastSortOption.zuletztAktualisiert
+    private var subscriptionSort: PodcastSortOption { settings.subscriptionSort }
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     /// What the tab adds to the podcast token: whether it is shown, so the
@@ -237,12 +237,6 @@ struct PodcastsView: View {
                 // the title's edge at an accessibility size, as there.
                 .labelStyle(RowLabelStyle())
                 .followsAppearanceChoice()
-        }
-        // Once on this device, after its podcast playlists became folders.
-        .alert("Podcast playlists are now folders", isPresented: $foldersNoticePending) {
-            Button("OK") {}
-        } message: {
-            Text("Each folder holds the shows of a playlist. Episodes you had not heard yet are in Up Next.")
         }
         .alert("Enter new link", isPresented: Binding(
             get: { newLinkTarget != nil }, set: { if !$0 { newLinkTarget = nil } })) {

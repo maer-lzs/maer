@@ -14,6 +14,9 @@ import OSLog
 struct RadioView: View {
     @ObservedObject var playerCoordinator: PlayerCoordinator
     var isActive: Bool = true
+    /// The settings the tab reads, handed in by its shell (`RadioTab`),
+    /// which holds them as `@AppStorage`.
+    var settings = RadioTabSettings()
     /// What played and when at the last load, for the gate.
     @State private var lastLoaded: (content: String, at: Date)?
     @Environment(\.isOnline) private var isOnline
@@ -123,7 +126,7 @@ struct RadioView: View {
     /// The catalog ROW switch: the browse layer (popular, region, genres)
     /// hangs on it as one surface. Saved stations, recents and own streams
     /// are the user's holdings and never ask it.
-    @AppStorage(AppStorageKeys.rowRadioCatalogVisible) private var catalogRowVisible = true
+    private var catalogRowVisible: Bool { settings.catalogRowVisible }
     private var showsPopular: Bool { catalogRowVisible && RadioCatalog.showsPopular(isConnected: isOnline, popular: popular) }
     private var showsRegion: Bool { catalogRowVisible && RadioCatalog.showsRegion(isConnected: isOnline, regionCode: regionEffectiveCode, regional: regional) }
     private var showsGenres: Bool { catalogRowVisible && RadioCatalog.showsGenres(isConnected: isOnline) }

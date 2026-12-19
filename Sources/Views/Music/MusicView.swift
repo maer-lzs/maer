@@ -23,6 +23,9 @@ struct MusicView: View {
     /// Only the visible tab reports scroll to the shared BottomBarState; hidden-
     /// but-mounted tabs must stay silent (see reportsBottomBarScroll(active:)).
     var isActive: Bool = true
+    /// The settings the tab reads, handed in by its shell (`MusicTab`),
+    /// which holds them as `@AppStorage`.
+    var settings = MusicTabSettings()
     #if DEBUG
     @StateObject private var vm = MusicViewModel(source: .uitestOrLive)
     #else
@@ -30,12 +33,12 @@ struct MusicView: View {
     #endif
     // Server-side album sort, persisted; shared with the toolbar menu in
     // LibraryView via the same AppStorage key.
-    @AppStorage(AppStorageKeys.musicSortOption) private var musicSort = MusicSortOption.nameAZ
+    private var musicSort: MusicSortOption { settings.musicSort }
     /// Which presentation hierarchy the row cards ask (root, here).
     @Environment(\.playlistHost) private var playlistHost
 
     /// Row flip re-renders the browse deck live.
-    @AppStorage(AppStorageKeys.jamendoRowVisible) private var jamendoRowIsVisible = true
+    private var jamendoRowIsVisible: Bool { settings.jamendoRowIsVisible }
     /// Same store rows as Home. No second fetch.
     @ObservedObject private var freeCatalogStore = FreeCatalogStore.shared
     @ObservedObject private var stockService = CatalogStockService.shared

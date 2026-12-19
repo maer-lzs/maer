@@ -11,7 +11,7 @@ import SwiftUI
 /// The widget reads its heading's variant whenever it draws.
 enum ColourPreview {
     /// Start in colour; a launch argument sets it as well.
-    static let colourfulStartKey = "colourPreviewColourfulStart"
+    nonisolated static let colourfulStartKey = "colourPreviewColourfulStart"
 
     static var colourfulStart: Bool {
         #if DEBUG

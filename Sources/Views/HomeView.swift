@@ -17,9 +17,12 @@ struct HomeView: View {
     @ObservedObject var playerCoordinator: PlayerCoordinator
     var isActive: Bool = true
     @ObservedObject var libraryViewModel: LibraryViewModel
+    /// The settings Start reads, handed in by its shell (`HomeTab`), which
+    /// holds them as `@AppStorage`.
+    var settings = HomeTabSettings()
     @ObservedObject private var queue = PlayQueue.shared
     /// Start in colour, for the view of the type colours (`ColourPreview`).
-    @AppStorage(ColourPreview.colourfulStartKey) private var colourfulStart = false
+    private var colourfulStart: Bool { settings.colourfulStart }
 
     /// Recency-ordered ids of in-progress books + episodes. Resolved to the
     /// matching FeaturedCard (book vs podcast) in the view. The same cards
@@ -53,7 +56,7 @@ struct HomeView: View {
     @State private var rediscoverPool = RediscoverSections.Pool()
     /// The opt-out of Recommended (the foreign suggestions). Rediscover,
     /// which shows only the person's own books, has its own switch.
-    @AppStorage(AppStorageKeys.homeRecommendations) private var recommendationsEnabled = true
+    private var recommendationsEnabled: Bool { settings.recommendationsEnabled }
     @ObservedObject private var recommendations = PodcastRecommendationsStore.shared
     @ObservedObject private var subs = PodcastSubscriptions.shared
     /// The one seam every listening row hangs on (see `ListeningRevision`).
@@ -76,10 +79,10 @@ struct HomeView: View {
     @ObservedObject private var lateMusic = LateMusicValues.shared
     /// Row flips hide the Home surfaces live (loaded rows stay
     /// in the store; the render gate wins). Each row asks ITS switch.
-    @AppStorage(AppStorageKeys.rowHomeDiscoverMusicVisible) private var discoverMusicRowVisible = true
-    @AppStorage(AppStorageKeys.rowHomeDiscoverBooksVisible) private var discoverBooksRowVisible = true
-    @AppStorage(AppStorageKeys.rowHomeRediscoverVisible) private var rediscoverRowVisible = true
-    @AppStorage(AppStorageKeys.rowHomeRecentlyAddedVisible) private var recentlyAddedRowVisible = true
+    private var discoverMusicRowVisible: Bool { settings.discoverMusicRowVisible }
+    private var discoverBooksRowVisible: Bool { settings.discoverBooksRowVisible }
+    private var rediscoverRowVisible: Bool { settings.rediscoverRowVisible }
+    private var recentlyAddedRowVisible: Bool { settings.recentlyAddedRowVisible }
 
     /// Recently PLAYED music albums ("Zuletzt gehört (Musik)"). The
     /// provider's `.recent` shelf; empty (no music server / nothing played)
