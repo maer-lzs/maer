@@ -148,7 +148,7 @@ struct PodcastsView: View {
     private var recomputeContent: String {
         PodcastsTabKeys.content(hiddenRevision: hiddenRevision, pinchflatFolded: pinchflatFolded,
                                 premiumFolded: premiumFolded, sort: subscriptionSort.rawValue,
-                                locks: subs.lockIndex.token)
+                                locks: subs.lockIndex.contentKey)
     }
 
     private var recomputeExtra: String {
@@ -317,10 +317,10 @@ struct PodcastsView: View {
             let fresh = recommendations.results
             ScrollCalm.run { recommendationItems = fresh }
         }
-        .taskOnPodcastChange(recomputeExtra) {
+        .taskOnPodcastChange(recomputeExtra, performWithToken: { storeToken in
             // Hidden-but-mounted: skip; the key includes isActive, so a change
             // while hidden computes when the tab becomes visible again.
-            let content = "\(PodcastsRecomputeScope.shared.token)-\(recomputeContent)"
+            let content = "\(storeToken)-\(recomputeContent)"
             guard TabRecomputeGate.shouldCompute(isActive: isActive, content: content, lastComputed: lastComputed,
                                                  now: Date(), staleAfter: nil) else { return }
             let startedAt = Date()
@@ -362,7 +362,7 @@ struct PodcastsView: View {
             // device that adopted the switch asks for itself, once, where
             // the setting belongs.
             await PodcastRefreshService.askForPermissionIfNeeded()
-        }
+        })
     }
 
     /// Collect the main-actor state as one snapshot (single UserDefaults
@@ -896,6 +896,13 @@ extension View {
     /// and its "only with downloads" filter showed yesterday's grid.
     func taskOnPodcastChange(_ extra: String = "",
                              perform action: @escaping @MainActor () async -> Void) -> some View {
+        modifier(PodcastRecomputeTask(extra: extra, action: { _ in await action() }))
+    }
+
+    /// The same, handing the action the store's token the task ran for, so
+    /// a gate can compare what it computed without reaching the scope.
+    func taskOnPodcastChange(_ extra: String = "",
+                             performWithToken action: @escaping @MainActor (String) async -> Void) -> some View {
         modifier(PodcastRecomputeTask(extra: extra, action: action))
     }
 }
@@ -905,11 +912,11 @@ extension View {
 private struct PodcastRecomputeTask: ViewModifier {
     @ObservedObject private var scope = PodcastsRecomputeScope.shared
     let extra: String
-    let action: @MainActor () async -> Void
+    let action: @MainActor (String) async -> Void
 
     func body(content: Content) -> some View {
         content.task(id: PodcastsRecomputeScope.taskID(token: scope.token, extra: extra)) {
-            await action()
+            await action(scope.token)
         }
     }
 }

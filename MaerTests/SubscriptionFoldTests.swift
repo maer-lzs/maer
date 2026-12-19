@@ -61,9 +61,9 @@ struct SubscriptionFoldTests {
             contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/PodcastsView.swift"), encoding: .utf8))
         #expect(tab.contains("shows: shows, snapshot: snapshot, sort: subscriptionSort, filter: .alle"),
                 "the preview keeps its own fixed sort")
-        #expect(tab.contains("let shows = premiumFolded ? [] : allShows.filter { isPremium($0) }"),
+        #expect(tab.contains("let shows = premiumFolded ? [] : premiumShows"),
                 "the premium row stands beside the folded premium shows")
-        #expect(tab.contains("-\\(pinchflatFolded)-\\(premiumFolded)-\\(subscriptionSort.rawValue)\""),
+        #expect(tab.contains("premiumFolded: premiumFolded, sort: subscriptionSort.rawValue"),
                 "a flipped switch or sort does not recompute the tab")
         #expect(tab.contains("RowHeading(title: \"Subscriptions\""))
         let snapshot = SyncContractFenceTests.stripped(try String(

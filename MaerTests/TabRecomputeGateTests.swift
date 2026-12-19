@@ -72,11 +72,11 @@ struct TabRecomputeGateTests {
         var signed = FeedLockIndex()
         signed.signedIn = ["feeds.example.org/a.xml"]
         let plain = PodcastsTabKeys.content(hiddenRevision: 0, pinchflatFolded: false, premiumFolded: false,
-                                            sort: "s", locks: FeedLockIndex().token)
+                                            sort: "s", locks: FeedLockIndex().contentKey)
         let locked = PodcastsTabKeys.content(hiddenRevision: 0, pinchflatFolded: false, premiumFolded: false,
-                                             sort: "s", locks: signed.token)
+                                             sort: "s", locks: signed.contentKey)
         #expect(plain != locked, "a new sign-in reaches the paid shows")
-        #expect(signed.token == signed.token)
+        #expect(signed.contentKey == signed.contentKey)
         var other = FeedLockIndex()
         other.manual = ["feeds.example.org/a.xml"]
         #expect(other.token != signed.token, "the same key in another set is another index")

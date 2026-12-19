@@ -16,7 +16,12 @@ enum PodcastShowSources {
     /// Every show the user should see right now, from both sources, each
     /// once. A source that is switched off contributes nothing.
     static func active() -> [PodcastShow] {
-        PodcastShowMerge.merge(abs: absShows(), rss: rssSide(PodcastSubscriptions.shared.shows, active: AppStorageKeys.rssActive))
+        PodcastShowMerge.merge(abs: absShows(), rss: rssShows())
+    }
+
+    /// The RSS side of this session, gated by its switch.
+    private static func rssShows() -> [PodcastShow] {
+        rssSide(PodcastSubscriptions.shared.shows, active: AppStorageKeys.rssActive)
     }
 
     /// The RSS side, gated by its switch like the Audiobookshelf side: with
@@ -32,7 +37,7 @@ enum PodcastShowSources {
     /// Whether any source shows a show, without merging them (`active()`
     /// merges every show of both sides).
     static func hasAny() -> Bool {
-        !absShows().isEmpty || !rssSide(PodcastSubscriptions.shared.shows, active: AppStorageKeys.rssActive).isEmpty
+        !absShows().isEmpty || !rssShows().isEmpty
     }
 
     static func absShows() -> [PodcastShow] {

@@ -21,7 +21,7 @@ nonisolated struct FeedLockIndex: Equatable, Sendable {
 
     /// What the index holds, as one value: changes when any of its sets
     /// does, for the key of a task that reads the index.
-    var token: String {
+    var contentKey: String {
         "\(ContentToken.of(signedIn))-\(ContentToken.of(mirrored))-\(ContentToken.of(blocked))-\(ContentToken.of(manual))"
     }
 
