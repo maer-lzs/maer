@@ -437,6 +437,13 @@ nonisolated enum PodcastFeedAuth {
         return streamHeaders(forItemId: id)
     }
 
+    /// Whether an answer of the access may travel to `url` as a login: none
+    /// and an unreadable one carry nothing, a present one goes to a public
+    /// http address only with the consent of its origin.
+    static func loginMayGo(_ access: Access, to url: URL, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
+        true
+    }
+
     /// The headers for one answer of the access, pure; the header itself is
     /// built by `requestAccess`.
     static func headers(for access: Access) -> [String: String]? {

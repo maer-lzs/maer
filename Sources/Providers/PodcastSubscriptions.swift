@@ -2990,7 +2990,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// count against an access that is there (`PodcastFeedAuth.requestAccess`).
     /// `sendsAccess` false: a read for an address someone else handed over
     /// (a shared link); it carries nothing of this device.
-    nonisolated static func feedRequest(_ feedURL: URL, sendsAccess: Bool) -> URLRequest? {
+    nonisolated static func feedRequest(_ feedURL: URL, sendsAccess: Bool, loginMayGo: Bool = true) -> URLRequest? {
         var request = URLRequest(url: feedURL)
         let access = sendsAccess ? PodcastFeedAuth.access(feedKey: PodcastIdentity.feedKey(feedURL.absoluteString)) : .absent
         switch PodcastFeedAuth.requestAccess(access, sendsAccess: sendsAccess) {

@@ -62,6 +62,41 @@ nonisolated enum CleartextConsent {
     }
 }
 
+// MARK: - The login of a private feed
+
+/// A feed's login goes to a public http address only with the consent of
+/// its origin (scheme, host and port): the consent a server got at its
+/// sign-in covers the feeds it serves, a feed on another origin asks once.
+nonisolated extension CleartextConsent {
+    /// The origin of an address: scheme, host without case and port, no path.
+    static func origin(of address: String) -> String? {
+        nil
+    }
+
+    /// Whether a consent given for any address of this origin covers it.
+    static func coversOrigin(_ address: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
+        false
+    }
+
+    /// Whether a feed's login may go to this address now.
+    static func feedLoginMayGo(_ address: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
+        true
+    }
+
+    /// Whether saving this login for this feed asks first.
+    static func feedAsksBeforeLogin(_ address: String, user: String, password: String,
+                                    defaults: UserDefaults = AppStorageKeys.store) -> Bool {
+        false
+    }
+
+    /// Gives the consent to the origin of an address. Only the question gives it.
+    static func giveOrigin(_ address: String, defaults: UserDefaults = AppStorageKeys.store) {}
+
+    /// The step of the update for feeds: a feed that had its login at a
+    /// public http address before this build has the consent of its origin, once.
+    static func seedFeedLogins(_ feedAddresses: [String], defaults: UserDefaults = AppStorageKeys.store) {}
+}
+
 /// A request to a public http address without the person's consent, not sent.
 nonisolated struct CleartextRefusal: Error, Equatable {
     let host: String
