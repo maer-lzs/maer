@@ -107,7 +107,7 @@ nonisolated extension CleartextConsent {
 
     /// The step of the update for feeds: a feed that had its login at a
     /// public http address before this build has the consent of its origin, once.
-    static func seedFeedLogins(_ feedAddresses: [String], made: (String) -> Made? = { _ in nil },
+    static func seedFeedLogins(_ feedAddresses: [String], made: (String) -> Made?,
                                defaults: UserDefaults = AppStorageKeys.store) {
         guard !defaults.bool(forKey: AppStorageKeys.cleartextFeedConsentsSeeded) else { return }
         for address in feedAddresses { seedFeedLogin(address, defaults: defaults) }
@@ -152,7 +152,8 @@ nonisolated extension CleartextConsent {
     static func seedFeedLogins(shows feeds: [String], made: [String: Made]?, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         // Locked: no mark, so the step runs again when the keychain opens.
         guard let made else { return false }
-        seedFeedLogins(feeds.filter { made[PodcastIdentity.feedKey($0)] != nil }, defaults: defaults)
+        seedFeedLogins(feeds.filter { made[PodcastIdentity.feedKey($0)] != nil },
+                       made: { made[PodcastIdentity.feedKey($0)] }, defaults: defaults)
         return true
     }
 }
