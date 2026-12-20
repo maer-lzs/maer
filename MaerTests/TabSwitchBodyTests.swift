@@ -219,7 +219,7 @@ struct TabSwitchBodyTests {
     @Test("the push fence passes the whole stack and finds a missing push and a path read too early")
     func thePushFenceTears() {
         #expect(Self.missingPushes(in: Self.wholeStack).isEmpty)
-        let withoutRadio = Self.wholeStack.replacingOccurrences(of: "                .environment(\\.pushRadioRoute, pushes.radio)\n", with: "")
+        let withoutRadio = Self.wholeStack.replacingOccurrences(of: ".environment(\\.pushRadioRoute, pushes.radio)", with: "")
         #expect(Self.missingPushes(in: withoutRadio) == ["pushRadioRoute"])
         let closure = Self.wholeStack.replacingOccurrences(of: "pushes.music)", with: "{ route in push(route, to: type) })")
         #expect(Self.missingPushes(in: closure) == ["pushMusicRoute"])
