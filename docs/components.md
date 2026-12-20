@@ -1,38 +1,36 @@
 # Components
 
-## Regelkarte (6b634b1 — VOR jedem Paket lesen; erster Schritt, keine Zeremonie)
+## Rule card (read before every package: the first step, no ceremony)
 
-**Die zwei Regeln der Karte:** sie wächst nie (eine neue Lehre verdrängt eine
-alte — ODER wird ein mechanischer Zaun und braucht keinen Platz; Zaun schlägt
-Karte, immer) · sie wohnt HIER, weil jedes Paket diese Datei ohnehin anfasst.
+The card never grows: a new lesson displaces an old one, or it becomes a
+fence and needs no place here (a fence beats the card). It lives here
+because every package touches this file. Rules only; their history is in git.
 
-1. **Erst messen, dann bauen.** Empirische Annahmen über fremde Systeme
-   (Server, APIs, SwiftUI) zuerst prüfen; ein Wort/Text-Treffer ist kein
-   Verwandtschaftsbeweis.
-2. **Beweis endet am gerenderten Pixel.** Und Rot-Probe: erst zeigen, dass
-   das Instrument den Unterschied überhaupt sähe.
-3. **„Erledigt" erst nach Wirkungs-Messung**, nie nach Bau. Fix ohne Wirkung
-   = falsche Ebene; nach zwei Fehlversuchen Konstruktion wechseln, nicht
-   drittes Mal flicken.
-4. **Lehren gelten der KLASSE, nicht dem Fundort.** Nach jedem Befund die
-   Geschwister-Flächen absuchen (4× zurückgekommen). Die
-   Abdeckungstabelle steht VOR dem Push, nicht im Nachtrag — und sie zählt
-   LADEWEGE, nicht Flächen: eine Fläche kann mehrere haben (R63).
-5. **Gegenlauf nimmt die GANZE Änderung zurück** — ein halber Gegenlauf
-   beweist nichts.
-6. **Nach jedem Schreibschritt das ERGEBNIS prüfen** (grep -c); Inventar mit
-   Edit-Werkzeug, nie Python-Heredoc. **Ein Quelltext-Zaun, der einen AUFRUF
-   sucht, zieht vorher den Leerraum zusammen** — sonst prüft er die
-   Zeilenlänge statt der Aussage und reißt am Formatierer.
-7. **Nichts Lebendiges in Mess-/Layout-Pfade.** ViewThatFits ist verboten
-   (Zaun); MeasuredFits/MeasuredLadder entscheiden auf main.
-8. **Seine Meldung nennt den Mechanismus** — den Wortlaut des Nutzers als
-   Diagnose lesen, nicht als Symptom.
-9. **Bestand ist der Normalfall.** Migrations-/Heilungspfade gegen
-   importierte Daten prüfen; ein fehlender Codable-Schlüssel WIRFT.
-10. **WAS bindend, WIE Vorschlag** (34315ff): Entscheide/Invarianten/Grenzen
-    stehen fest; Konstruktionswege adversarial prüfen, Abweichung bauen
-    erlaubt — melden Pflicht („eine Abweichung, begründet").
+1. **Measure first, then build.** Check every assumption about a foreign
+   system (server, API, SwiftUI) before building on it. A matching word or
+   text proves no kinship.
+2. **Proof ends at the rendered pixel.** A probe first shows that the
+   instrument would see the difference at all.
+3. **Done means the effect is measured**, never that it is built. A fix
+   without effect sits on the wrong layer; after two failed attempts change
+   the construction instead of patching a third time.
+4. **A lesson is about the class, not the place it was found.** After every
+   finding search the sibling surfaces. The coverage table stands before the
+   push, and it counts loading paths, not surfaces: one surface can have several.
+5. **A reverse run takes back the whole change.** Half of it proves nothing.
+6. **Check the result after every write step** (`grep -c`). A source fence
+   that looks for a call collapses whitespace first, or it measures the line
+   length instead of the statement and tears at the formatter.
+7. **Nothing live in measuring and layout paths.** `MeasuredFits` and
+   `MeasuredLadder` decide on the main actor; `ViewThatFits` is banned by a
+   fence.
+8. **A user's report names the mechanism.** Read the user's words as a
+   diagnosis, not as a symptom.
+9. **Existing data is the normal case.** Test migration and healing paths
+   against imported data; a missing `Codable` key throws.
+10. **What is binding, how is a proposal.** Decisions, invariants and limits
+    stand. Ways of construction are checked adversarially; a deviation may
+    be built, and it is reported with its reason.
 
 ---
 
