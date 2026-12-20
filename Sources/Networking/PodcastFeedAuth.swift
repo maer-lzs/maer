@@ -406,15 +406,18 @@ nonisolated enum PodcastFeedAuth {
     static func loginsMade() -> [String: CleartextConsent.Made]? {
         guard let keys = signedInFeedKeys(), let made = KeychainStore.made(withPrefix: prefix) else { return nil }
         return Dictionary(uniqueKeysWithValues: keys.compactMap { feedKey in
-            made[key(feedKey)].map { (feedKey, CleartextConsent.Made(created: $0.created, synchronizable: $0.synchronizable)) }
+            made[key(feedKey)].map { twins in
+                (feedKey, CleartextConsent.Made.merged(twins.map { CleartextConsent.Made(created: $0.created, synchronizable: $0.synchronizable) }))
+            }
         })
     }
 
     /// How the entry of one feed's login was made; nil when none is read.
     /// Read only while the step of the update has not run.
     static func loginCreated(feedKey: String) -> CleartextConsent.Made? {
-        KeychainStore.made(withPrefix: key(feedKey))?[key(feedKey)]
-            .map { CleartextConsent.Made(created: $0.created, synchronizable: $0.synchronizable) }
+        KeychainStore.made(withPrefix: key(feedKey))?[key(feedKey)].map { twins in
+            CleartextConsent.Made.merged(twins.map { CleartextConsent.Made(created: $0.created, synchronizable: $0.synchronizable) })
+        }
     }
 
     /// Whether a sign-in is stored for the feed: yes, no, or nil while it

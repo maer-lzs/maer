@@ -173,9 +173,10 @@ nonisolated enum KeychainStore {
 
     /// How the items whose account starts with `prefix` were made: their
     /// creation date and whether they live in the iCloud keychain, by
-    /// account; attributes only, no value. Nil when the keychain cannot be
-    /// listed (locked), empty when nothing is there.
-    static func made(withPrefix prefix: String) -> [String: (created: Date?, synchronizable: Bool)]? {
+    /// account, every item of an account (a local one and one of the iCloud
+    /// keychain may stand side by side); attributes only, no value. Nil when
+    /// the keychain cannot be listed (locked), empty when nothing is there.
+    static func made(withPrefix prefix: String) -> [String: [(created: Date?, synchronizable: Bool)]]? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -190,11 +191,11 @@ nonisolated enum KeychainStore {
             Logger.library.error("keychain listing of attributes failed: \(status)")
             return nil
         }
-        var out: [String: (created: Date?, synchronizable: Bool)] = [:]
+        var out: [String: [(created: Date?, synchronizable: Bool)]] = [:]
         for item in (result as? [[String: Any]]) ?? [] {
             guard let account = item[kSecAttrAccount as String] as? String, account.hasPrefix(prefix) else { continue }
-            out[account] = (item[kSecAttrCreationDate as String] as? Date,
-                            (item[kSecAttrSynchronizable as String] as? Bool) ?? false)
+            out[account, default: []].append((item[kSecAttrCreationDate as String] as? Date,
+                                              (item[kSecAttrSynchronizable as String] as? Bool) ?? false))
         }
         return out
     }

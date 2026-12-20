@@ -120,9 +120,14 @@ nonisolated extension CleartextConsent {
         var created: Date?
         var synchronizable: Bool
 
-        /// The entries of one key taken together.
+        /// The entries of one key taken together (twins, local and in the
+        /// iCloud keychain, while a move between them runs): in the iCloud
+        /// keychain once one is, made at the latest date, of unknown age once
+        /// one is or none was read. So the old form needs every entry local and old.
         static func merged(_ entries: [Made]) -> Made {
-            entries.first ?? Made(created: nil, synchronizable: false)
+            let dates = entries.map(\.created)
+            let created: Date? = dates.isEmpty || dates.contains(nil) ? nil : dates.compactMap { $0 }.max()
+            return Made(created: created, synchronizable: entries.contains { $0.synchronizable })
         }
     }
 
