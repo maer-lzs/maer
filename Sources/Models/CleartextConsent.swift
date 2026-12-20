@@ -109,23 +109,30 @@ nonisolated extension CleartextConsent {
     /// public http address before this build has the consent of its origin, once.
     static func seedFeedLogins(_ feedAddresses: [String], defaults: UserDefaults = AppStorageKeys.store) {
         guard !defaults.bool(forKey: AppStorageKeys.cleartextFeedConsentsSeeded) else { return }
-        for address in feedAddresses where CleartextAddress.reach(of: address) == .public {
-            giveOrigin(address, defaults: defaults)
-        }
+        for address in feedAddresses { seedFeedLogin(address, defaults: defaults) }
         defaults.set(true, forKey: AppStorageKeys.cleartextFeedConsentsSeeded)
     }
 
-    /// The part of the step for one feed with its login.
+    /// The part of the step for one feed with its login, the one hand that
+    /// gives the old form its consent: while the step has not run, a public
+    /// http origin gets it. The whole step and the gate of a request call it,
+    /// so a fetch before the step carries the login as before. Whether it gave.
     @discardableResult
     static func seedFeedLogin(_ address: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
-        false
+        guard !defaults.bool(forKey: AppStorageKeys.cleartextFeedConsentsSeeded),
+              CleartextAddress.reach(of: address) == .public else { return false }
+        giveOrigin(address, defaults: defaults)
+        return true
     }
 
     /// The step over the stored shows with the feeds that hold a login, nil
     /// while the keychain is locked. Whether it ran.
     @discardableResult
     static func seedFeedLogins(shows feeds: [String], signedIn: Set<String>?, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
-        true
+        // Locked: no mark, so the step runs again when the keychain opens.
+        guard let signedIn else { return false }
+        seedFeedLogins(feeds.filter { signedIn.contains(PodcastIdentity.feedKey($0)) }, defaults: defaults)
+        return true
     }
 }
 

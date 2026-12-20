@@ -445,13 +445,16 @@ nonisolated enum PodcastFeedAuth {
     /// http address only with the consent of its origin.
     static func loginMayGo(_ access: Access, to url: URL, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         guard case .present = access else { return true }
+        // A login of the old form goes before the step ran, through its part.
         return CleartextConsent.feedLoginMayGo(url.absoluteString, defaults: defaults)
+            || CleartextConsent.seedFeedLogin(url.absoluteString, defaults: defaults)
     }
 
     /// Whether built headers may travel to `url`: without a login always,
     /// with one by the same rule as the access.
     static func loginMayGo(headers: [String: String], to url: URL, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         headers["Authorization"] == nil || CleartextConsent.feedLoginMayGo(url.absoluteString, defaults: defaults)
+            || CleartextConsent.seedFeedLogin(url.absoluteString, defaults: defaults)
     }
 
     /// The headers for one answer of the access, pure; the header itself is

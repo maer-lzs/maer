@@ -18,7 +18,8 @@ first, and a no saves nothing and says so. The Pinchflat import asks once
 per address; a no adds those feeds without their login and says how many.
 A show that waits for your consent says so and offers the question. At home
 and in your mesh nothing asks. A feed that had its login before this version
-keeps working, and removing a feed's login forgets the consent.
+keeps working, from its first refresh on, and also when the iPhone was
+locked at the start; removing a feed's login forgets the consent.
 
 ## v3.11.3 (Build 75)
 

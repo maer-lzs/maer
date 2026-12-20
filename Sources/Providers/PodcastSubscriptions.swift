@@ -184,6 +184,19 @@ final class PodcastSubscriptions: ObservableObject {
         if Thread.isMainThread { MainActor.assumeIsolated { renew() } } else { Task { @MainActor in renew() } }
     }
 
+    /// The step of the update for feeds: a feed whose login went to a public
+    /// http address before this build keeps working, its origin has the
+    /// consent once, after the stored shows. Locked, the keychain's opening
+    /// runs it again; the mark stands only after it ran. The app's store only.
+    private func seedFeedConsents() {
+        guard isTheApp, !AppStorageKeys.store.bool(forKey: AppStorageKeys.cleartextFeedConsentsSeeded) else { return }
+        Task { [weak self] in
+            await self?.ensureLoaded()
+            guard let self else { return }
+            CleartextConsent.seedFeedLogins(shows: shows.map(\.feedURL), signedIn: PodcastFeedAuth.signedInFeedKeys())
+        }
+    }
+
     private func observeLockIndex() {
         let center = NotificationCenter.default
         lockIndexObservers = [
@@ -192,7 +205,10 @@ final class PodcastSubscriptions: ObservableObject {
             },
             center.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil,
                                queue: nil) { [weak self] _ in
-                Self.onMain { [weak self] in self?.renewLockIndex() }
+                Self.onMain { [weak self] in
+                    self?.renewLockIndex()
+                    self?.seedFeedConsents()
+                }
             },
             center.addObserver(forName: UserDefaults.didChangeNotification, object: defaults, queue: nil) { [weak self] _ in
                 Self.onMain { [weak self] in self?.renewLockLists() }
@@ -440,16 +456,7 @@ final class PodcastSubscriptions: ObservableObject {
                     let by = note.userInfo?["by"] as? String ?? "-"
                     MainActor.assumeIsolated { self?.retryAfterAccess(by: by) }
                 }
-            // A feed whose login went to a public http address before this
-            // build keeps working: its origin has the consent, once, after
-            // the stored shows and with a readable keychain; locked, the next
-            // start takes the step.
-            Task { [weak self] in
-                await self?.ensureLoaded()
-                guard let self, let signedIn = PodcastFeedAuth.signedInFeedKeys() else { return }
-                CleartextConsent.seedFeedLogins(shows.map(\.feedURL)
-                    .filter { signedIn.contains(PodcastIdentity.feedKey($0)) })
-            }
+            seedFeedConsents()
         }
         bootstrapTask = Task { [weak self] in
             // The rows are the stock.
