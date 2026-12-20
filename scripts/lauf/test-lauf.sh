@@ -107,9 +107,12 @@ if [ -f "$LAUF_STUB_DIR/flaky" ]; then
     exit 65
 fi
 # With the file empty the run selects nothing, as a name that names no
-# suite does: no case starts, and xcodebuild says passed and ends with 0.
+# suite does: no case starts, Swift Testing writes no line of its own, and
+# xcodebuild says succeeded and ends with 0 (measured on 20.12.2026 with an
+# -only-testing of a suite that does not exist).
 if [ -f "$LAUF_STUB_DIR/empty" ]; then
-    echo "✔ Test run with 0 tests in 0 suites passed after 0.0 seconds."
+    echo "Test Suite 'Selected tests' started at 2026-12-20 21:50:20.640."
+    echo "	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds"
     echo "** TEST SUCCEEDED **"
     echo "end $(now) 0" >> "$log"
     exit 0
