@@ -9,8 +9,8 @@ import Foundation
 @testable import Maer
 
 /// The settings of the four tabs come in as one value per tab, read by a
-/// thin shell that holds them as `@AppStorage` (K-TAB-100, second cause):
-/// a tab with `@AppStorage` of its own drew again at every switch.
+/// thin shell that holds them as `@AppStorage`, the second cause of the
+/// redrawn tabs: a tab with `@AppStorage` of its own drew again at every switch.
 struct TabSettingsTests {
     /// One setting: its key, the value without an entry, the other value
     /// as stored, and how each tab's value reads it.
