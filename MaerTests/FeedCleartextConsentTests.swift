@@ -198,9 +198,11 @@ struct FeedCleartextConsentTests {
         #expect(page.contains("The login was not saved: this feed is reached without encryption."))
         let mirror = try FetchAnswerTests.squeezedSource("Sources/Networking/PinchflatClient.swift")
         #expect(mirror.contains("CleartextConsent.feedLoginMayGo("), "the import writes a login for an origin without the consent")
-        #expect(page.contains("added without their login"), "the import does not say which feeds came without their login")
+        #expect(page.contains("PinchflatMirror.withoutLoginSentence("), "the import does not say which feeds came without their login")
         #expect(mirror.contains("PinchflatMirror.loginPlan("), "the import does not plan the login per origin")
-        #expect(page.contains("plan.asks"), "the page does not ask once per origin of the plan")
+        #expect(mirror.contains("for origin in plan.asks"), "the import does not ask once per origin of the plan")
+        #expect(page.components(separatedBy: "PinchflatSync.mirror(asking: askOrigin)").count - 1 == 2,
+                "a mirror the person starts does not put the question")
         #expect(Self.closure(after: "Button(\"Remove Login\", role: .destructive)", in: page)
                     .contains("CleartextConsent.forgetOrigin("), "removing a feed's login keeps its consent")
     }
@@ -208,7 +210,10 @@ struct FeedCleartextConsentTests {
     @Test("a show and a feed not followed show that they wait for the consent, with the way to the question", .needsTheSources)
     func theWaitIsVisible() throws {
         let banner = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/ShowAccessRefusedBanner.swift")
-        #expect(banner.contains("case awaitsConsent"), "the show has no state for the missing consent")
+        #expect(banner.contains("struct ShowAwaitsConsentNotice: View"), "the show has no state for the missing consent")
+        let show = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/PodcastShowView.swift")
+        #expect(show.contains("subs.awaitsConsent(show)") && show.contains(".cleartextFeedLoginQuestion("),
+                "the show does not offer the question when it waits for the consent")
         let row = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/NotFollowedRow.swift")
         #expect(row.contains("case .consent"), "a feed not followed for the consent offers no way to the question")
     }
