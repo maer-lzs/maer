@@ -173,6 +173,30 @@ struct FeedCleartextConsentTests {
                 "an entry synced from another device counts as stored here before the update")
     }
 
+    @Test("twins of one key in the keychain are the old form only when every entry is local and old")
+    func twinsAreOldOnlyTogether() {
+        let synced = CleartextConsent.Made(created: Self.start.addingTimeInterval(-60), synchronizable: true)
+        let unknown = CleartextConsent.Made(created: nil, synchronizable: false)
+        #expect(CleartextConsent.Made.merged([Self.old, synced]).synchronizable,
+                "a local twin hid the entry of the iCloud keychain")
+        let localTwins = CleartextConsent.Made.merged([Self.old, Self.new])
+        #expect(!CleartextConsent.isOldForm(created: localTwins.created, since: Self.start, synchronizable: localTwins.synchronizable),
+                "an old twin hid a new one")
+        #expect(CleartextConsent.Made.merged([Self.old, unknown]).created == nil, "a twin of unknown age was taken as old")
+        let one = CleartextConsent.Made.merged([Self.old])
+        #expect(CleartextConsent.isOldForm(created: one.created, since: Self.start, synchronizable: one.synchronizable))
+        let reversed = CleartextConsent.Made.merged([Self.new, Self.old])
+        #expect(!CleartextConsent.isOldForm(created: reversed.created, since: Self.start, synchronizable: reversed.synchronizable))
+    }
+
+    @Test("the reading of a feed's entries merges its twins", .needsTheSources)
+    func theTwinsAreMergedWhereTheyAreRead() throws {
+        let auth = try FetchAnswerTests.squeezedSource("Sources/Networking/PodcastFeedAuth.swift")
+        #expect(Self.closure(after: "static func loginsMade()", in: auth).contains("CleartextConsent.Made.merged(")
+                    && Self.closure(after: "static func loginCreated(feedKey", in: auth).contains("CleartextConsent.Made.merged("),
+                "the last twin read decides how the entry was made")
+    }
+
     @Test("the first start of the build is written once and never moved by a later start")
     func theStartIsWrittenOnce() {
         let store = defaults()

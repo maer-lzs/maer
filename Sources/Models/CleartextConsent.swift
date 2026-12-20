@@ -119,6 +119,11 @@ nonisolated extension CleartextConsent {
     struct Made: Equatable {
         var created: Date?
         var synchronizable: Bool
+
+        /// The entries of one key taken together.
+        static func merged(_ entries: [Made]) -> Made {
+            entries.first ?? Made(created: nil, synchronizable: false)
+        }
     }
 
     /// The first start of this build, written once and never moved by a
