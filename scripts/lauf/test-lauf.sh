@@ -106,6 +106,14 @@ if [ -f "$LAUF_STUB_DIR/flaky" ]; then
     echo "end $(now) 65" >> "$log"
     exit 65
 fi
+# With the file empty the run selects nothing, as a name that names no
+# suite does: no case starts, and xcodebuild says passed and ends with 0.
+if [ -f "$LAUF_STUB_DIR/empty" ]; then
+    echo "✔ Test run with 0 tests in 0 suites passed after 0.0 seconds."
+    echo "** TEST SUCCEEDED **"
+    echo "end $(now) 0" >> "$log"
+    exit 0
+fi
 if [ -f "$LAUF_STUB_DIR/red" ]; then
     echo "✘ Test \"the row keeps four buttons\" recorded an issue at RowTests.swift:12:5"
     echo "** TEST FAILED **"
@@ -217,7 +225,7 @@ export MAER_DECISION_FENCE="$REAL/MaerTests/ProjectFileIntegrityTests.swift"
 unset LAUF_PUSH
 clear_stub() { rm -f "$STUB/xcodebuild.log" "$STUB/simctl.log" "$STUB/sysctl.log" "$STUB/red" "$STUB/booted-foreign" "$STUB/load" \
     "$STUB/order.log" "$STUB/booted-once" "$STUB/booted" "$STUB/load-after-boot" "$STUB/release-symbols" "$STUB/keep-program" "$STUB/stale-stamp" "$STUB/moved" "$STUB/privacy-fails" "$STUB/keychain-fails" "$STUB/sticky" "$STUB/stuck" "$STUB/listapps-fails" "$STUB"/uninstalled.* \
-    "$STUB/idle" "$STUB/mem" "$STUB/top.log" "$STUB/warnings" "$STUB/warnings-release" "$STUB/dia" "$STUB/dia-release"; }
+    "$STUB/idle" "$STUB/mem" "$STUB/top.log" "$STUB/warnings" "$STUB/warnings-release" "$STUB/dia" "$STUB/dia-release" "$STUB/empty"; }
 # A simulator the script has not seen: its mark is gone, the next final run erases it.
 forget_marks() { rm -f "$DEV"/bau/*/stand; }
 
@@ -1411,6 +1419,21 @@ if [ $rc_attr = 0 ] && [ -z "$missing_attr" ] && ! echo "$start_attr" | grep -q 
 else
     fail "89 every suite of a selected file runs, its attribute in the line of the type or above" "rc=$rc_attr missing:$missing_attr $start_attr"
 fi
+reset_base
+
+# 90. A run in which no case ran is red and writes no note, also when
+# xcodebuild says passed and ends with 0: a name that names no suite
+# selects nothing, silently.
+clear_stub; touch "$STUB/empty"
+change Sources/Models/PlaybackSkip.swift "// nothing ran" "A run that selects nothing"
+out_empty="$(bash scripts/lauf.sh auswahl --basis "$BASE" 2>&1)"; rc_empty=$?
+note_empty="$(git notes --ref=lauf show HEAD 2>/dev/null)"
+if [ $rc_empty -ne 0 ] && ! echo "$note_empty" | grep -q "ergebnis=gruen"; then
+    ok "90 a run in which no case ran is red and writes no note"
+else
+    fail "90 a run in which no case ran is red and writes no note" "rc=$rc_empty note=$note_empty $(echo "$out_empty" | tail -3)"
+fi
+reset_base
 
 echo "failures: $failures"
 [ "$failures" -eq 0 ]
