@@ -36,7 +36,7 @@ because every package touches this file. Rules only; their history is in git.
 
 Living inventory of the shared UI and logic surfaces. One row per reusable
 component: what it is, every surface that uses it, and its parameters/variants.
-Present-tense, current state only — history lives in git.
+Present tense, current state only; history lives in git.
 
 **Three standing rules:**
 
@@ -45,203 +45,174 @@ Present-tense, current state only — history lives in git.
    Every view that is not private is named in the first or second cell of a
    row, where a reader looks for it (fence `InventoryViewNamesFenceTests`).
 2. Coverage claims in reports ("all media tabs", "every download surface") cite a
-   row here — this table is the source, not prose.
+   row here: this table is the source, not prose.
 3. A new seam comes with its fence in the **same commit**, or it is no seam: a
    fence is a test in the suite that counts the sites past the seam and lets
-   the stock only fall (decided 05.09.2026, on the owner's question).
+   the stock only fall.
 
 Hazards that are not a component live beside this file: see
 `playlist-migration.md` for why rewriting playlist entry ids needs a travelling
 `superseded` set.
 
 Code in this repository that is NOT the app: `tools/` holds the measuring
-instruments and catalog generators. **The Mär sync service moved out on
-16.09.2026** into its own repository (`LzS/maer-sync`, history carried
-across, not re-imported); what stays here is `docs/maer-sync-contract.md`, the
-wire both sides agreed on, which lies in that repository byte for byte the same
-and has a fence on each side. `tools/` is not in the Xcode project — the five synchronized
-folder groups are `Sources`, `MaerTests`, `MaerUITests`, `MaerWidgets` and
-`LiveActivityWidget`, and nothing else is picked up by adding a directory. The
-service reaches the app through the third carrier behind `ClaimCarrier` and
-`StandCarrier` (`MaerSyncCarriers.swift`, one session for both); the runners
-and the rules know nothing of it, and `MaerSyncDoorFenceTests` holds that.
+instruments and catalog generators. The Mär sync service lives in its own
+repository (`LzS/maer-sync`); what stays here is `docs/maer-sync-contract.md`,
+the wire both sides agreed on, which lies in that repository byte for byte the
+same and has a fence on each side. `tools/` is not in the Xcode project: the
+five synchronized folder groups are `Sources`, `MaerTests`, `MaerUITests`,
+`MaerWidgets` and `LiveActivityWidget`, and nothing else is picked up by adding
+a directory. The service reaches the app through the third carrier behind
+`ClaimCarrier` and `StandCarrier` (`MaerSyncCarriers.swift`, one session for
+both); the runners and the rules know nothing of it, and
+`MaerSyncDoorFenceTests` holds that.
 
-**Convention — swallowed errors (25.07, third find of the class; sharpened
-01.08):** a `catch` that drops an error, or a `try?` on a throwing call, is
-only allowed when the same block carries a comment saying WHY dropping is
-correct there. Sharpened by the gpodder incident: `try? decode(…) ?? empty`
-on a RESPONSE BODY is the same class — an unreadable 2xx (captive portal,
-proxy page) must THROW (`GPodderError.badPayload` pattern, pure parser +
-first-120-bytes log), never decay to "no data" when empty is a meaningful
-value (B30 sharpening candidate noted for the harness review). And:
-**cancellation is never translated into a domain error** — `CancellationError`
-/ `URLError.cancelled` propagate (or are handled as cancellation), they never
+**Convention: swallowed errors.** A `catch` that drops an error, or a `try?`
+on a throwing call, is only allowed when the same block carries a comment
+saying why dropping is correct there. `try? decode(…) ?? empty` on a response
+body is the same class: an unreadable 2xx (captive portal, proxy page) throws
+(pattern `GPodderError.badPayload`: a pure parser and a log of the first 120
+bytes), and never decays to "no data" where empty is a meaningful value.
+**Cancellation is never translated into a domain error:** `CancellationError`
+and `URLError.cancelled` propagate or are handled as cancellation, and never
 become "network failed" or similar (see `SubsonicClient.isCancellation`).
 
-**Convention — change detection (25.07, third find of the class):** never
-detect content changes via `count` — same count, different content (a swapped
-subscription) misses the change. Use content identity (`ContentToken.of`,
-hash of the IDs) or a store `generation`/`contentVersion` counter (pattern:
+**Convention: change detection.** Content changes are never detected via
+`count`: the same count with different content (a swapped subscription) misses
+the change. Use content identity (`ContentToken.of`, a hash of the ids) or a
+store `generation`/`contentVersion` counter (pattern:
 `PodcastRecommendationsStore.contentVersion`).
 
-**Convention — observation goes into the smallest leaf (26.07, third round of
-the class):** a container that carries scroll content NEVER observes
-frequently-changing state. Observation belongs in the smallest leaf that
-actually renders the value; frequently-changing = anything that can change
-during a gesture (scroll offset, `collapsed`, download progress, player
-position). Root cause of the hitch that survived all five bisect switches:
-LibraryView (host of all five tab trees) observed `BottomBarState.collapsed`,
-so every flip re-evaluated every mounted tab mid-scroll. The ONE observing
-leaf is `BottomBarCollapseReader` (bar zone + toolbar icons); state mutations
-are method calls on the shared instance (`runWhenCalm`/`reset`/`expand` — calls
-don't observe). Prior rounds: TF4/E1 (`MediaAvailabilityScope`), cell-cost
-sweep (row leaves).
+**Convention: observation goes into the smallest leaf.** A container that
+carries scroll content never observes frequently changing state. Observation
+belongs in the smallest leaf that renders the value; frequently changing means
+anything that can change during a gesture (scroll offset, `collapsed`, download
+progress, player position). `LibraryView`, the host of all tab trees, does not
+observe `BottomBarState`, because every flip would evaluate every mounted tab
+again in the middle of a scroll. The one observing leaf is
+`BottomBarCollapseReader` (bar zone and toolbar icons); state changes are
+method calls on the shared instance (`runWhenCalm`, `reset`, `expand`), and
+calls do not observe.
 
-**Calm-queue watchdog (02.09, E26-Klasse):** `runWhenCalm` parkt Inhalts-Updates (jede Katalogreihe der Bereichsseite laeuft ueber `publish` dort hindurch), bis `scrollDidRest()` flusht, und das reitet auf der Scroll-Phase `.idle`. Kommt das Ereignis nach dem Loslassen nicht (dieselbe Luecke, gegen die der Collapse-Watchdog steht), blieb JEDE spaetere Reihe in der Warteschlange: erste Reihe steht, Rest nie, Spinner ohne Ende. Jetzt armt `setUserDragging(false)` einen `calmWatchdog` (3 s, `calmWatchdogSeconds` fuer Tests), der die Warteschlange flusht und es auf notice sagt (`BOTTOMBAR watchdog: calm queue stuck`); ein neuer Drag oder ein echtes `scrollDidRest` heben ihn auf. Zeugen in `BottomBarStateTests` (flusht nach Loslassen; flusht NICHT waehrend des Ziehens).
+**Calm-queue watchdog.** `runWhenCalm` parks content updates (every catalog row
+of the area page passes through its `publish`) until `scrollDidRest()` flushes
+them, and that rides on the scroll phase `.idle`. That event can fail to come
+after the finger lifts, and then every later row would stay queued. So
+`setUserDragging(false)` arms a `calmWatchdog` (3 s, `calmWatchdogSeconds` for
+tests) that flushes the queue and says so on notice
+(`BOTTOMBAR watchdog: calm queue stuck`); a new drag or a real `scrollDidRest`
+cancels it. Witnesses in `BottomBarStateTests` (flushes after release, does not
+flush while dragging).
 
-**GEHEILT durch T46 (21.09.2026): ein `NavigationStack` JE REITER, je mit
-eigenem Pfad und KONSTANTEM Titel.** Damit gibt es keinen wechselnden Titel
-auf einer lebenden Leiste mehr, also auch die Bedingung des Fehlers nicht.
-Der Weg dahin war lang und steht unten als Chronik; die Zahlen, die ihn
-beendet haben: am Geraet viermal `TITLE MISSING -> rebuilding` und **keine
-einzige** gesunde Zeile, also erkannte die Daempfung richtig und ihr
-Wiederaufbau bewirkte nichts. Die Daempfung bleibt vorerst als MESSGERAET
-stehen (eine `healthy`-Zeile belegt den Umbau am Geraet) und faellt danach
-in einem eigenen Schritt. **Jeder Stack registriert das VOLLE Ziel-Buendel**
-(`librarySurface`), weil aus Home heraus Ziele aller Typen geschoben werden
-und der Reiter des Ziels dafuer nicht gemountet sein muss. Folge, die
-hinzunehmen war und nicht das Ziel: **jeder Reiter behaelt seine eigene
-Tiefe.**
+**One `NavigationStack` per tab**, each with its own path and a constant
+title, so no title changes on a live bar. Every stack registers the full
+destination bundle (`librarySurface`), because Home pushes destinations of
+every type and the destination's tab need not be mounted for that. Each tab
+keeps its own depth.
 
-**Chronik der Konvention „keine Titel-Uebergaenge in einem Leisten-Uebergang" (27.07,
-df69f6b damping, two stages):** changing `navigationTitle` state in the SAME
-transaction as a tab flip on a live large-title bar permanently drops the
-title (iOS 26 bug family, FB18304716 — no community workaround). LibraryView
-therefore (b) decoupled `barTitle` (own `@State`) from `selectedMediaType`,
-retargeted one main-actor tick after the flip, and (a) verifies afterwards
-via `NavigationBarNudge` (the ONE tightly-scoped UIKit introspection point)
-that a VISIBLE title label actually exists in the bar; if not, it forces a
-large-title rebuild by toggling `largeTitleDisplayMode` (public API only).
-Empirics: the drop leaves the label invisibly in the tree (a naive existence
-check reads "healthy"), (b) alone was flaky over long runs, a BLIND nudge on
-every flip made things worse — detect-then-rebuild is the working shape.
-This is a marked INTERIM damping; the root fix is per-tab NavigationStacks
-(compat-sprint item 9), where constant titles remove the bug condition.
+**Title damping.** On a live large-title bar, a `navigationTitle` change in
+the same transaction as a tab flip drops the title for good (iOS 26 bug
+family, FB18304716). After a tab flip `NavigationBarNudge`, the one tightly
+scoped UIKit introspection point, checks that a visible title label stands in
+the bar; if not, it rebuilds the large title by toggling
+`largeTitleDisplayMode` (public API only). It checks visibility because a
+dropped title leaves its label invisible in the tree, and it rebuilds only on
+detection because a blind nudge on every flip makes it worse. It logs
+`titleNudge: healthy` or `titleNudge: TITLE MISSING … -> rebuilding` on
+notice, and stands as the measuring instrument of the stacks per tab until it
+leaves in its own step.
 
-**Der Grosstitel steht IN der Leiste, auf Hoehe des Zahnrads (F6, ENTSCHEID
-21.09.):** die Reiter-Wurzeln nennen den Titelmodus nur ueber
-`.toolbarTitleDisplayMode(.inlineLarge)`. Gemessen im Simulator (iPhone 17):
-steht `.navigationBarTitleDisplayMode(.large)` daneben, gewinnt der aeltere
-Modifier und der Titel liegt in eigener Zeile (Leiste 106 pt, Titel y 120);
-allein steht er auf allen fuenf Reitern links bei y 64, Leiste 54 pt, auch
-nach Such- und Reiter-Zyklen. Der Inhalt beginnt dort 52 pt hoeher, wo der
-Grosstitel vorher richtig stand (Start). Die Daempfung meldet in dieser Form
-10 `healthy` gegen 2 `TITLE MISSING` (vorher 4 gegen 8), die zwei nur bei
-einem Reiterwechsel in 0,6 s; ihr Ausbau ist der naechste Schritt mit
-Rueckweg. Zaun `TitleRowFenceTests` (der aeltere Modifier kommt nicht
-zurueck).
+**The large title stands in the bar, at the height of the cog.** The tab roots
+name the title mode only through `.toolbarTitleDisplayMode(.inlineLarge)`:
+with `.navigationBarTitleDisplayMode(.large)` beside it, the older modifier
+wins and the title lies on its own row. Fence `TitleRowFenceTests` (the older
+modifier does not come back).
 
-**Letzter-Tab (01.08):** `selectedMediaType` persists across launches
-(`lastSelectedTab`; restored only when the tab's MASTER toggle is on). Seeded
-journeys keep the deterministic Home start unless they pass `-uitest-keeptab`
-(otherwise every journey would inherit the previous one's tab). Since
-14.12.2026 every start of the harness, seeded or bare (`-uitest` prefix),
-keeps it, through the pure rule `UITestSeed.restoresLastTab(arguments:)` the
-tab bar asks; before, a bare start (`SubsonicChoiceJourney`) opened on the
-tab the journey before it left and failed after the full order, green alone.
-Witness `HarnessStartTabTests`. Start is still not empty after the seeded
-journeys (their content stays in the simulator's store), and the map of
-sources stands on Start only while nothing is set up: every journey that
-looks for the map opens the settings first, where it always stands
-(`SettingsView`), or starts the setup with `-uitest-setup`. Fence
-`JourneyMapFenceTests` over the five bare starts; the three server journeys
-run only with their servers.
+**Last tab.** `selectedMediaType` persists across launches (`lastSelectedTab`;
+restored only when the tab's master toggle is on). Seeded journeys keep the
+deterministic Home start unless they pass `-uitest-keeptab`, so no journey
+inherits the tab of the one before it. Every start of the harness, seeded or
+bare (`-uitest` prefix), keeps it through the pure rule
+`UITestSeed.restoresLastTab(arguments:)` the tab bar asks; witness
+`HarnessStartTabTests`. Start is not empty after the seeded journeys (their
+content stays in the simulator's store), and the map of sources stands on
+Start only while nothing is set up: every journey that looks for the map opens
+the settings first, where it always stands (`SettingsView`), or starts the
+setup with `-uitest-setup`. Fence `JourneyMapFenceTests` over the five bare
+starts; the three server journeys run only with their servers.
 
-**Convention — tab selection vs availability (01.08, Y37 hardening):** the
-tab SELECTION is user intent and only a user act moves it — the tab's master
-toggle (pure `TabSelectionPolicy.shouldFallBackToHome`, tested). Transient
-availability (server unreachable without VPN, ABS podcast probe pending,
-`PodcastSubscriptions`' ASYNC initial load) never changes the selection; an
-unavailable-but-selected tab shows its own offline/empty state. Root cause of
-"podcast tab keeps getting deselected": every `sourcesVersion` bump inside the
-start window (subs still decoding + probe unanswered) threw the selection to
-Home via the old availability check. The Y37 bump handler logs the full
-source state (`Y37 sources changed …`) — device-readable diagnosis stays in.
+**Convention: tab selection versus availability.** The tab selection is user
+intent, and only a user act moves it: the tab's master toggle (pure
+`TabSelectionPolicy.shouldFallBackToHome`, tested). Transient availability
+(server unreachable without VPN, ABS podcast probe pending, the asynchronous
+first load of `PodcastSubscriptions`) never changes the selection; a selected
+tab that is unavailable shows its own offline or empty state. A
+`sourcesVersion` bump in the start window therefore never throws the
+selection to Home. The bump handler logs the full source state
+(`Y37 sources changed …`), a diagnosis readable on the device.
 
-**Convention — cell heights in lazy containers (26.07, second round of the
-class):** cells in `LazyVGrid`/`LazyVStack`/horizontal card rows have a height
-INDEPENDENT of their data. Every text line uses `lineLimit(n, reservesSpace:
-true)`; every optional slot (eyebrow, subtitle, meta, progress bar) is always
-laid out and reserves its space — render an invisible placeholder (`" "` /
-`.opacity(0)`) instead of dropping the line. Otherwise the ScrollView corrects
-the offset when the real height diverges from the estimate (the weak scroll
-bump, Apple Forums 685461). Applies to: `MediaRowContent` (all four slots) ·
-`MediaTile` (title+subtitle) · `BookGridCell` · `AlbumCell` ·
-`SeriesStackCell` · `RecentShowTile` · `RadioStationCard`. List-backed rows (native UITableView sizing) are exempt
-but converge via the shared components anyway.
+**Convention: cell heights in lazy containers.** Cells in `LazyVGrid`,
+`LazyVStack` and horizontal card rows have a height independent of their data.
+Every text line uses `lineLimit(n, reservesSpace: true)`; every optional slot
+(eyebrow, subtitle, meta, progress bar) is always laid out and reserves its
+space with an invisible placeholder (`" "` or `.opacity(0)`) instead of
+dropping the line. Otherwise the ScrollView corrects the offset when the real
+height differs from the estimate (the weak scroll bump, Apple Forums 685461).
+Applies to: `MediaRowContent` (all four slots) · `MediaTile` (title and
+subtitle) · `BookGridCell` · `AlbumCell` · `SeriesStackCell` ·
+`RecentShowTile` · `RadioStationCard`. Rows backed by a `List` (native
+UITableView sizing) are exempt, and converge through the shared components.
 
-### Die Kuerzel in den Kommentaren
+### Shorthands in the comments and in this file
 
-Kommentare tragen oft ein Kuerzel wie `Y6b`, `X16c`, `M1`, `Z1`, `P6b` oder einen
-Commit-SHA. Das sind **interne Vorgangsnummern** — sie loesen sich in einem privaten
-Repo auf und sind fuer Aussenstehende bedeutungslos. Sie sind eine ZUGABE, nie der
-Traeger der Bedeutung: **der Kommentar nennt den Grund immer selbst.** Wo er das nicht
-tut, ist das ein Mangel und keine Konvention. Ebenso aufloesbar in diesem Dokument:
-`Regel 2` (eine Implementierung je Mechanik, an allen Flaechen dieselbe) und `Regel 3`
-(nichts scheitert still).
+A comment names its reason itself. A shorthand in it (an order or finding
+number, a commit hash) resolves only in a private repository and means nothing
+to anyone outside; where a comment leans on one, that is a defect, not a
+convention. Fences in `ProjectFileIntegrityTests`: order shorthands, build and
+finding numbers and decision words stand in no comment
+(`commentsCarryNoOrderShorthands`), plan steps neither (`planStepsOnlyFall`);
+the shorthands of older runs (`historyShorthands`, pure, with red probes at the
+reader) have a stock per file that is their count
+(`historyShorthandsAreCounted`), and every rewritten line lowers it. In this
+document `Regel 2` (one implementation per mechanism, the same on every
+surface) and `Regel 3` (nothing fails silently) name the coding rules.
 
-**Und die Kuerzel in DIESEM Dokument loesen sich in einem ANDEREN Repo auf.** Wo hier
-„Auftrag `abc1234`" steht, ist das ein Commit im Zulieferungs-Repo (dem Kanal, ueber den
-die Auftraege kommen), nicht in diesem. Gemessen am 07.09.2026: 336 solcher Kuerzel, von
-denen sich KEINES im App-Repo aufloest. Ein `git log` darauf schlaegt also immer fehl,
-und das ist kein kaputtes Inventar. Wer eine Zeile anfasst, schreibt „Auftrag `<kuerzel>`
-(Zulieferungen)".
+**The order hashes in this file resolve in another repository.** Where a row
+says "Auftrag `abc1234`", that is a commit in the delivery repository (the
+channel the orders come through), not in this one, so `git log` on it fails
+here, and that is no broken inventory. Whoever touches such a row writes
+"Auftrag `<hash>` (Zulieferungen)".
 
-**Zaeune der Kuerzel in den Quellen (`ProjectFileIntegrityTests`):** Auftrags-Kuerzel
-(`R45`, `Auftrag`, Bau- und Befundnummern) und Entscheid-Woerter duerfen in keinem Kommentar
-stehen (`commentsCarryNoOrderShorthands`), Plan-Schritte (`3b`) ebenso (`planStepsOnlyFall`,
-Bestand 0). Seit 11.10.2026 kennt ein dritter Zaun die Geschichts-Kuerzel aelterer Laeufe,
-die die beiden nicht sahen: `X²·3`, `Welle 2`, `Teil 3`, `Weg B`, `GT 3.2`/`GT-8`, `(decided)`
-(`historyShorthands`, pur, mit Rot-Proben am Leser); gemessen 80 Kommentarzeilen in 36
-Dateien, der Bestand je Datei ist die Zaehlung (`historyShorthandsAreCounted`), jede
-umgeschriebene Zeile senkt ihn.
+**Convention: settings placement.** Every setting belongs to exactly one
+category: **source · library · playback · storage · sync · system and
+diagnosis**. Each enabled media type has its pill (`SettingsView.Tab`:
+Audiobooks, Podcasts, Music, Radio), and the pill is the whole entry point of
+its type: its behaviour first, then its sources as references to the one
+account page, then deleting its downloads, destructive last. Radio has no
+behaviour of its own, so its sources lead; the controls that scope stations
+(country, region) stay at the row they act on. Cross-cutting settings go on
+General, in the fixed order Sources → Libraries → Playback → Sync → Storage →
+Notifications, then Drive Mode (while its gate is open) → Appearance →
+Statistics → Diagnostics (only in builds from Xcode) → External Sources &
+Privacy → About. Skip intervals, default speed and Smart Rewind stand under Playback on
+General because they feed the lock screen for every media type. A new setting
+takes its place in this order instead of being appended at the end.
 
-**Convention — settings placement (Variante b, 25.07):** every setting belongs
-to EXACTLY ONE category: **source · library · playback · storage · sync ·
-system/diagnosis**. Media-type-specific settings go on that type's settings
-pill (Audiobooks: series auto-play · Podcasts: recommendations · Music:
-metadata); cross-cutting ones go on General, in the fixed order Sources →
-Libraries → Free Catalogs → **Playback** → Sync → Storage → Notifications →
-Drive Mode → Appearance → Statistics → Diagnostics → About. **S1 (d9ef077):** skip interval,
-default speed and Smart Rewind are cross-cutting — they feed the lock screen for
-podcasts, music and radio too — and moved off the Audiobooks pill; switching
-that pill off used to take away a setting that governs podcasts. **S2:** Radio
-has no pill because it has no tab-level setting (source at its map area,
-logo fallback is a service, country/region are chosen in the radio view while
-browsing) — the reason is written at the pill enum so the question does not
-return. New settings
-inherit this rule instead of being appended at the end (that is how the
-diagnosis switches ended up squatting in About). A media pill exists only when
-the type is enabled AND has at least one own setting.
+**Convention: l10n gate.** Every user-visible string stands in
+`Localizable.xcstrings` with its German translation before the commit, or is
+deliberately `verbatim` (debug and diagnosis class below). The suite holds the
+catalog: `LocalizedKeyFenceTests` (every plain literal key of
+`String(localized:)` is in the catalog) and `StringCatalogOrderTests` (Xcode's
+order, no stale key, no dead key, every dynamic guide key stands as manual). A
+commit that touches the catalog checks it for missing, stale and duplicate
+entries; missing is a stop. Keys that do not change with the language (format
+specifiers, proper nouns) carry `shouldTranslate: false` instead of fake
+translations.
 
-**Convention — l10n gate (26.07, after two straight misses; extended same
-day):** whoever adds user-visible strings runs the B15 l10n-coverage lint
-against the WORKING TREE before the commit and adds the new hits to
-`Localizable.xcstrings` WITH a German translation — or deliberately marks them
-`verbatim` (debug/diagnosis class below). AND: whenever a commit touches the
-string catalog itself, B1 `xcstrings-lint` (catalog health: missing/stale/
-duplicate) runs before the commit too — `missing` is a STOP. B15 catches
-"in code, not in catalog"; B1 catches "in catalog, but untranslated" (an
-Xcode sync can pull in old never-translated literals). Translation-invariant
-keys (format specifiers, proper nouns) carry `shouldTranslate: false` instead
-of fake translations.
-
-**Convention — Debug UI (agreed):** debug/diagnosis UI (bisect
-switches, diagnosis toggles, build stamps) uses `Text(verbatim:)` (for labels:
-`Label { Text(verbatim: "…") } icon: { Image(systemName:) }`) and NEVER enters
-the string catalog — no entries, no translations. This keeps the B15
-l10n-coverage lint sharp for REAL missing localizations instead of blunting it
-on throwaway switches. New debug controls inherit this.
+**Convention: debug UI.** Debug and diagnosis UI (bisect switches, diagnosis
+toggles, build stamps) uses `Text(verbatim:)` (for labels:
+`Label { Text(verbatim: "…") } icon: { Image(systemName:) }`) and never enters
+the string catalog: no entries, no translations. That keeps the catalog
+checks sharp for real missing localizations. New debug controls inherit this.
 
 Convention: cross-media behaviour and reused UI is **one parametrised component**
 used by every relevant surface (Regel 2). A new media tab wires the existing
