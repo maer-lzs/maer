@@ -15,7 +15,7 @@ import Foundation
 @Suite struct HintLineFenceTests {
     /// The orange sites of `Sources/Views`, per file, with the reason.
     nonisolated static let orangeStock: [String: (count: Int, reason: String)] = [
-        "ShowAccessRefusedBanner.swift": (1, "the symbol of a banner title, not a sentence"),
+        "ShowAccessRefusedBanner.swift": (2, "the symbols of two banner titles, the refused feed and the feed that waits for the consent, not a sentence"),
         "CoverGlyphStack.swift": (1, "the one alert tone of the marks (GlyphTone.alert): a failed download and a refused feed, no sentence"),
         "AbsSessionStateBanner.swift": (2, "the symbol of a banner title, orange only while a sign-in is asked for, and the key of a sign-in the keychain did not keep: both warn that the next start asks again"),
         // MediaType+Tint.swift left: the audiobooks' type colour is the

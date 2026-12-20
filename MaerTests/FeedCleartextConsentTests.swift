@@ -156,7 +156,7 @@ struct FeedCleartextConsentTests {
 
     /// The closure that opens first after `start`, to its matching brace:
     /// the fence reads what the button does, not a number of characters.
-    static func closure(after start: String, in text: String) -> String {
+    nonisolated static func closure(after start: String, in text: String) -> String {
         guard let begin = text.range(of: start), let open = text[begin.upperBound...].firstIndex(of: "{") else { return "" }
         var depth = 0
         var index = open
@@ -222,7 +222,7 @@ struct FeedCleartextConsentTests {
     func theStepAndTheGiver() throws {
         let texts = ProjectFileIntegrityTests.sourceTexts(in: ["Sources"])
         let seeding = texts.filter { SyncContractFenceTests.stripped($0.text).contains("CleartextConsent.seedFeedLogins(") }.map(\.name)
-        #expect(seeding == ["MaerApp.swift"], "the step of the update for feeds runs in \(seeding)")
+        #expect(seeding == ["PodcastSubscriptions.swift"], "the step of the update for feeds runs in \(seeding)")
         let giving = texts.filter { SyncContractFenceTests.stripped($0.text).contains("CleartextConsent.giveOrigin(") }.map(\.name)
         #expect(giving == ["CleartextHint.swift"], "an origin gets the consent elsewhere: \(giving)")
     }

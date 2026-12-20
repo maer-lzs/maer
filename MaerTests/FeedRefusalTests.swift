@@ -334,7 +334,11 @@ struct FeedRefusalTests {
         let rule = try #require(rest.range(of: "FeedRefusal.asksAgainAfterSignIn("), "the sheet does not ask the rule")
         let recheck = try #require(rest.range(of: "subs.recheckAccess(showId:"))
         #expect(rule.lowerBound < recheck.lowerBound, "the sheet asks the feed before the rule")
-        #expect(seite.components(separatedBy: "subs.recheckAccess(showId:").count == 2, "one recheck on the page")
+        // The sheet asks once; the answer to the consent question asks the
+        // other time, outside the sheet.
+        let closure = FeedCleartextConsentTests.closure(after: ".sheet(item: $signInShow, onDismiss:", in: seite)
+        #expect(closure.components(separatedBy: "subs.recheckAccess(showId:").count == 2, "one recheck in the sheet")
+        #expect(seite.components(separatedBy: "subs.recheckAccess(showId:").count == 3, "a recheck besides the sheet and the consent")
     }
 
     // MARK: - Register, entry by entry
