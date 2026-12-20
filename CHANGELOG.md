@@ -19,8 +19,10 @@ per address; a no adds those feeds without their login and says how many.
 A show that waits for your consent says so and offers the question. At home
 and in your mesh nothing asks. A feed that had its login before this version
 keeps working, from its first refresh on, and also when the iPhone was
-locked at the start; a login saved on this iPhone after the update, or one
-that arrived through the iCloud keychain, asks like every new one. Removing a
+locked at the start; a login saved on this iPhone after the update asks like
+every new one. If your feed logins travel over Apple, through the iCloud
+keychain, each server address asks once after the update, also for a login
+you had before, because such a login may come from another device. Removing a
 feed's login forgets the consent.
 
 ## v3.11.3 (Build 75)
