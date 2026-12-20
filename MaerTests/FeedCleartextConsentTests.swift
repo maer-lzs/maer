@@ -199,7 +199,7 @@ struct FeedCleartextConsentTests {
         return ""
     }
 
-    @Test("the step runs again when the keychain opens, and the gate gives the consent through the same step")
+    @Test("the step runs again when the keychain opens, and the gate gives the consent through the same step", .needsTheSources)
     func theStepIsOneStep() throws {
         let subs = try FetchAnswerTests.squeezedSource("Sources/Providers/PodcastSubscriptions.swift")
         let opens = Self.closure(after: "UIApplication.protectedDataDidBecomeAvailableNotification", in: subs)
