@@ -280,6 +280,17 @@ struct MaerApp: App {
         // A source set up over plain public http before this build keeps
         // working: it has the consent, once, before the first client sends.
         CleartextConsent.seedFromConfigured(KnownServers.configuredAddresses().map(\.url))
+        // The same for a feed whose login went to a public http address
+        // before this build: its origin has the consent, once. It waits for
+        // the stored shows and a readable keychain; locked, the next start
+        // takes the step.
+        Task { @MainActor in
+            let subscriptions = PodcastSubscriptions.shared
+            await subscriptions.ensureLoaded()
+            guard let signedIn = PodcastFeedAuth.signedInFeedKeys() else { return }
+            CleartextConsent.seedFeedLogins(subscriptions.shows.map(\.feedURL)
+                .filter { signedIn.contains(PodcastIdentity.feedKey($0)) })
+        }
         // The widget's play command runs in this process, also when the
         // system starts it in the background for the command alone.
         ResumeListeningIntent.handler = { itemId in

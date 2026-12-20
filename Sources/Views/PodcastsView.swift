@@ -118,6 +118,9 @@ struct PodcastsView: View {
     /// The login form for a feed that arrived from the account but demands
     /// a sign-in here (placeholder show, nothing persisted).
     @State private var signInTarget: PodcastShow?
+    /// The feed not followed whose login waits for the question, while it is shown.
+    @State private var consentAddress: String?
+    @State private var consentKey: String?
     /// The refused feed a new link is being entered for, and the text.
     @State private var newLinkTarget: String?
     @State private var newLinkText = ""
@@ -237,6 +240,10 @@ struct PodcastsView: View {
                 // the title's edge at an accessibility size, as there.
                 .labelStyle(RowLabelStyle())
                 .followsAppearanceChoice()
+        }
+        .cleartextFeedLoginQuestion(address: $consentAddress) { allowed in
+            if allowed, let key = consentKey { subs.retryAdoption(feedKey: key) }
+            consentKey = nil
         }
         .alert("Enter new link", isPresented: Binding(
             get: { newLinkTarget != nil }, set: { if !$0 { newLinkTarget = nil } })) {
@@ -722,7 +729,8 @@ RowHeading(title: "Recommended",
                                                                                 feedURL: entry.value.feedURL)
                         },
                         onRetry: { subs.retryAdoption(feedKey: entry.key) },
-                        onDismiss: { subs.removeNotFollowed(feedKey: entry.key) })
+                        onDismiss: { subs.removeNotFollowed(feedKey: entry.key) },
+                        onAllow: { consentKey = entry.key; consentAddress = entry.value.feedURL })
                     .padding(.horizontal)
                 }
             }

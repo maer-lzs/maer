@@ -107,6 +107,16 @@ final class PodcastSubscriptions: ObservableObject {
     /// carries the mark. Feed keys; read from this device's record.
     @Published private(set) var refusedFeedKeys: Set<String> = []
 
+    /// Subscribed feeds not asked because their login would go to a public
+    /// http address without the consent of its origin: the show says so and
+    /// offers the question. Feed keys, this run only; a refresh renews it.
+    @Published private(set) var consentAwaitingFeedKeys: Set<String> = []
+
+    /// Whether the show waits for the consent to send its login.
+    func awaitsConsent(_ show: PodcastShow) -> Bool {
+        !consentAwaitingFeedKeys.isEmpty && consentAwaitingFeedKeys.contains(PodcastIdentity.feedKey(show.feedURL))
+    }
+
     /// A set lookup, cheap enough for a cell.
     func isAccessRefused(_ show: PodcastShow) -> Bool {
         isAccessRefused(feedURL: show.feedURL)
@@ -1061,6 +1071,8 @@ final class PodcastSubscriptions: ObservableObject {
                 status = code
             case .failed(let why):
                 reason = why
+            case .awaitsConsent:
+                reason = .consent
             case .show, .accessUnknown:
                 reason = .unreadable
             }
@@ -2854,9 +2866,14 @@ final class PodcastSubscriptions: ObservableObject {
         switch outcome {
         case .show: answer = .success
         case .status(let code): answer = FeedRefusal.answer(status: code)
-        case .failed, .accessUnknown: answer = .other
+        case .failed, .accessUnknown, .awaitsConsent: answer = .other
         }
         let key = PodcastIdentity.feedKey(show.feedURL)
+        // The wait for the consent is its own state of the show, not a refusal.
+        let waiting = consentAwaitingFeedKeys.contains(key)
+        if case .awaitsConsent = outcome { if !waiting { consentAwaitingFeedKeys.insert(key) } } else if waiting {
+            consentAwaitingFeedKeys.remove(key)
+        }
         let wasRecorded = FeedRefusal.all(defaults: defaults)[key] != nil
         let record = FeedRefusal.note(feedKey: key, answer, now: clock(), defaults: defaults)
         // The feed answers again: the search and the No belonged to that
@@ -2997,7 +3014,8 @@ final class PodcastSubscriptions: ObservableObject {
         case .wait:
             return nil
         case .header(let value):
-            request.setValue(value, forHTTPHeaderField: "Authorization")
+            // A login goes to a public http address only with the consent of its origin.
+            if loginMayGo { request.setValue(value, forHTTPHeaderField: "Authorization") }
         case .none:
             break
         }
@@ -3019,7 +3037,12 @@ final class PodcastSubscriptions: ObservableObject {
         // THE funnel for every feed request. The rule sits here so a call
         // site that builds its own URL cannot get cleartext past it.
         let feedURL = PodcastFeedAddress.upgraded(rawURL)
-        guard var request = feedRequest(feedURL, sendsAccess: sendsAccess) else { return .accessUnknown }
+        // A feed whose login would go to a public http address without the
+        // consent of its origin is not asked: it waits for the question.
+        let access = sendsAccess ? PodcastFeedAuth.access(feedKey: PodcastIdentity.feedKey(feedURL.absoluteString)) : .absent
+        let loginMayGo = PodcastFeedAuth.loginMayGo(access, to: feedURL)
+        if !loginMayGo { return .awaitsConsent }
+        guard var request = feedRequest(feedURL, sendsAccess: sendsAccess, loginMayGo: loginMayGo) else { return .accessUnknown }
         // A bulk run waits a short silence, once. The value on the request
         // beats the session's 20 s.
         if let silence = patience.silenceLimit { request.timeoutInterval = silence }
@@ -3062,6 +3085,9 @@ nonisolated enum FeedFetchOutcome {
     /// Not asked: the feed's stored sign-in cannot be read now
     /// (`PodcastFeedAuth.Access.unknown`). Says nothing about the feed.
     case accessUnknown
+    /// Not asked: the feed's login would go to a public http address
+    /// without the consent of its origin (`CleartextConsent.feedLoginMayGo`).
+    case awaitsConsent
 }
 
 /// How long a feed fetch may wait. A person asking for ONE feed waits the

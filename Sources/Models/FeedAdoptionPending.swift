@@ -29,6 +29,9 @@ nonisolated enum FeedAdoptionPending {
         case unreachable
         /// A 2xx whose body is no feed.
         case unreadable
+        /// Not asked: the login would go to a public http address without
+        /// the consent of its origin. The row offers the question.
+        case consent
         /// The person dismissed the placeholder HERE. A local choice: the
         /// account keeps the subscription, this device stops offering it
         /// until a newer statement arrives.
@@ -93,6 +96,7 @@ nonisolated enum FeedAdoptionPending {
         case .timeout: return String(localized: "timed out")
         case .unreachable: return String(localized: "not reachable")
         case .unreadable: return String(localized: "feed unreadable")
+        case .consent: return String(localized: "waits for your consent to send its login without encryption")
         // The status stands behind the phrase through the one place; without
         // one there is no bracket, never a 0.
         case .server: return ErrorSentence.with(String(localized: "server answered with an error"), code: status)

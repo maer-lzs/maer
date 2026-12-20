@@ -15,6 +15,8 @@ struct NotFollowedRow: View {
     let onSignIn: () -> Void
     let onRetry: () -> Void
     let onDismiss: () -> Void
+    /// The question for a feed whose login waits for the consent.
+    var onAllow: () -> Void = {}
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -63,15 +65,20 @@ struct NotFollowedRow: View {
 
     @ViewBuilder
     private var action: some View {
-        if entry.reason == .accessRefused {
+        switch entry.reason {
+        case .accessRefused:
             Button("Enter new link", action: onNewLink)
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("podcast-newlink-\(feedKey)")
-        } else if entry.reason == .signIn {
+        case .signIn:
             Button("Sign in", action: onSignIn)
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("podcast-signin-\(feedKey)")
-        } else {
+        case .consent:
+            Button("Allow Without Encryption", action: onAllow)
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("podcast-allow-\(feedKey)")
+        default:
             Button("Retry", action: onRetry)
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("podcast-retry-\(feedKey)")

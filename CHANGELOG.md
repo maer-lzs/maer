@@ -10,6 +10,16 @@ and show the last state until then. The settings of Start, Podcasts, Music
 and Radio come in through a thin shell around each tab, so a switch no
 longer counts as a change of the tab; a changed setting still shows at once.
 
+**A private feed asks before its login goes unencrypted.** A feed on your
+own server reached over plain http across the internet sends its login only
+after you allowed it once for that server address (scheme, host and port),
+as a server's sign-in already asks. Adding a feed and saving its login ask
+first, and a no saves nothing and says so. The Pinchflat import asks once
+per address; a no adds those feeds without their login and says how many.
+A show that waits for your consent says so and offers the question. At home
+and in your mesh nothing asks. A feed that had its login before this version
+keeps working, and removing a feed's login forgets the consent.
+
 ## v3.11.3 (Build 75)
 
 **Switching to Start no longer stalls.** The entry "Switching tabs is

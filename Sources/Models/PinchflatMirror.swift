@@ -51,21 +51,36 @@ nonisolated enum PinchflatMirror {
         var withLogin: [String]
         var asks: [String]
         var withoutLogin: [String]
+        /// The feeds of the asked origins, and every feed in the mirror's order.
+        var waiting: [String] = []
+        var order: [String] = []
 
         /// The plan after the answers: an origin said yes to takes its
         /// feeds with the login, every other asked origin without.
         func answered(yes: Set<String>) -> LoginPlan {
-            self
+            let taken = Set(waiting.filter { CleartextConsent.origin(of: $0).map(yes.contains) ?? false })
+            let ready = Set(withLogin)
+            return LoginPlan(withLogin: order.filter { ready.contains($0) || taken.contains($0) }, asks: [],
+                             withoutLogin: waiting.filter { !taken.contains($0) }, waiting: [], order: order)
         }
     }
 
     static func loginPlan(feeds: [String], covered: (String) -> Bool) -> LoginPlan {
-        LoginPlan(withLogin: feeds, asks: [], withoutLogin: [])
+        var withLogin: [String] = []
+        var waiting: [String] = []
+        var asks: [String] = []
+        for feed in feeds {
+            if covered(feed) { withLogin.append(feed); continue }
+            waiting.append(feed)
+            if let origin = CleartextConsent.origin(of: feed), !asks.contains(origin) { asks.append(origin) }
+        }
+        return LoginPlan(withLogin: withLogin, asks: asks, withoutLogin: [], waiting: waiting, order: feeds)
     }
 
     /// What the page says when feeds came without their login; nil for none.
     static func withoutLoginSentence(_ count: Int) -> String? {
-        nil
+        guard count > 0 else { return nil }
+        return String(localized: "Feeds added without their login: \(count). They are reached without encryption; a feed's login can be added on its page.")
     }
 
     /// The origin tag a mirrored feed carries (host-scoped, so two Pinchflat

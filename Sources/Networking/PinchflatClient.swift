@@ -205,9 +205,16 @@ enum PinchflatSync {
         hiddenTitles = titles
     }
 
+    /// How many feeds the last mirror took without their login, because
+    /// their origin had no consent and the answer was no or nobody asked.
+    private(set) static var lastWithoutLogin = 0
+
     /// One mirror pass. Returns the mirrored-group size on success.
+    /// `asking` puts the question once per origin without the consent; the
+    /// silent pass asks nobody and takes such feeds without their login.
     @discardableResult
-    static func mirror() async throws -> Int {
+    static func mirror(asking: ((String) async -> Bool)? = nil) async throws -> Int {
+        lastWithoutLogin = 0
         // The switch acts HERE. Off means no requests, not merely a hidden
         // surface, the same line as with every other source.
         guard AppStorageKeys.pinchflatActive else { return 0 }
@@ -230,7 +237,16 @@ enum PinchflatSync {
                     SignInReach.mayCarry(own: PinchflatClient.serverURL, target: $0)
                 } ?? false
             }
-            for feedURL in taking {
+            // The login goes to a public http origin only with its consent:
+            // one question per origin, a no takes its feeds without it.
+            let plan = PinchflatMirror.loginPlan(feeds: taking) { CleartextConsent.feedLoginMayGo($0) }
+            var yes: Set<String> = []
+            if let asking {
+                for origin in plan.asks where await asking(origin) { yes.insert(origin) }
+            }
+            let settled = plan.answered(yes: yes)
+            lastWithoutLogin = settled.withoutLogin.count
+            for feedURL in settled.withLogin {
                 let key = PodcastIdentity.feedKey(feedURL)
                 switch PodcastFeedAuth.access(feedKey: key) {
                 case .present(login.user, login.password):

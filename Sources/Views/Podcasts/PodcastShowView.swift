@@ -82,6 +82,8 @@ struct PodcastShowView: View {
     /// Counts the page's reads; see `readPreferences`.
     @State private var readCount = 0
     @State private var signInShow: PodcastShow?
+    /// The feed whose login waits for the question, while it is shown.
+    @State private var consentAddress: String?
     /// The sign-in's moment when the sheet opened; see `asksAgainAfterSignIn`.
     @State private var signInMomentBefore: Double?
 
@@ -258,6 +260,15 @@ struct PodcastShowView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
+            // The login would go without encryption: the feed waits for
+            // the one question, which the notice offers.
+            if mode == .subscribed, let show = storedShow, subs.awaitsConsent(show) {
+                ShowAwaitsConsentNotice(onAllow: { consentAddress = show.feedURL })
+                    .buttonStyle(.borderless)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
             // An empty cut says WHY it is empty. The filter is on
             // and everything is heard; one tap shows all again.
             if preferences.unplayedOnly && visibleItems.isEmpty && !sortedItems.isEmpty {
@@ -386,6 +397,10 @@ struct PodcastShowView: View {
         }
         .alert("The free feed could not be followed", isPresented: $freeTwinFailed) {
             Button("OK", role: .cancel) {}
+        }
+        .cleartextFeedLoginQuestion(address: $consentAddress) { allowed in
+            guard allowed, let show = storedShow else { return }
+            Task { await subs.recheckAccess(showId: show.id) }
         }
         .sheet(item: $signInShow, onDismiss: {
             guard let show = storedShow,

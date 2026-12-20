@@ -143,3 +143,37 @@ struct ShowAccessRefusedBanner: View {
         .accessibilityIdentifier("show-access-refused")
     }
 }
+
+/// The notice at the top of a show whose feed is not asked because its
+/// login would go to a public http address without the consent of its
+/// origin. It says so and offers the one question; the episodes stay.
+struct ShowAwaitsConsentNotice: View {
+    let onAllow: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label {
+                Text("Waiting for your consent").font(.headline)
+            } icon: {
+                Image(systemName: "lock.open")
+                    .foregroundStyle(.orange)
+            }
+            Text("This feed is reached over http, so its login would be sent unencrypted. It is not loaded until you allow it.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(action: onAllow) {
+                Text("Allow Without Encryption")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("show-awaits-consent-allow")
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(Color.primary.opacity(0.06)))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("show-awaits-consent")
+    }
+}

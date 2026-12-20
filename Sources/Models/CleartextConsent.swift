@@ -70,34 +70,50 @@ nonisolated enum CleartextConsent {
 nonisolated extension CleartextConsent {
     /// The origin of an address: scheme, host without case and port, no path.
     static func origin(of address: String) -> String? {
-        nil
+        guard let url = ServerAddressSwitch.address(of: address), let scheme = url.scheme?.lowercased(),
+              let host = url.host?.lowercased(), !host.isEmpty else { return nil }
+        return "\(scheme)://\(host)\(url.port.map { ":\($0)" } ?? "")"
     }
 
     /// Whether a consent given for any address of this origin covers it.
     static func coversOrigin(_ address: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
-        false
+        guard let wanted = origin(of: address) else { return false }
+        return given(defaults).contains { origin(of: $0) == wanted }
     }
 
     /// Whether a feed's login may go to this address now.
     static func feedLoginMayGo(_ address: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
-        true
+        CleartextAddress.reach(of: address) != .public || coversOrigin(address, defaults: defaults)
     }
 
     /// Whether saving this login for this feed asks first.
     static func feedAsksBeforeLogin(_ address: String, user: String, password: String,
                                     defaults: UserDefaults = AppStorageKeys.store) -> Bool {
-        false
+        !(user.isEmpty && password.isEmpty) && !feedLoginMayGo(address, defaults: defaults)
     }
 
     /// Gives the consent to the origin of an address. Only the question gives it.
-    static func giveOrigin(_ address: String, defaults: UserDefaults = AppStorageKeys.store) {}
+    static func giveOrigin(_ address: String, defaults: UserDefaults = AppStorageKeys.store) {
+        guard let origin = origin(of: address) else { return }
+        give(origin, defaults: defaults)
+    }
 
-    /// Forgets the consent of an address's origin: a feed's login removed.
-    static func forgetOrigin(_ address: String, defaults: UserDefaults = AppStorageKeys.store) {}
+    /// Forgets the consent the question gave an address's origin: a feed's
+    /// login removed. A server's own consent stays; its sign-out forgets it.
+    static func forgetOrigin(_ address: String, defaults: UserDefaults = AppStorageKeys.store) {
+        guard let origin = origin(of: address) else { return }
+        forget(origin, defaults: defaults)
+    }
 
     /// The step of the update for feeds: a feed that had its login at a
     /// public http address before this build has the consent of its origin, once.
-    static func seedFeedLogins(_ feedAddresses: [String], defaults: UserDefaults = AppStorageKeys.store) {}
+    static func seedFeedLogins(_ feedAddresses: [String], defaults: UserDefaults = AppStorageKeys.store) {
+        guard !defaults.bool(forKey: AppStorageKeys.cleartextFeedConsentsSeeded) else { return }
+        for address in feedAddresses where CleartextAddress.reach(of: address) == .public {
+            giveOrigin(address, defaults: defaults)
+        }
+        defaults.set(true, forKey: AppStorageKeys.cleartextFeedConsentsSeeded)
+    }
 }
 
 /// A request to a public http address without the person's consent, not sent.

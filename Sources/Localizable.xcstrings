@@ -4,6 +4,267 @@
     "" : {
       "shouldTranslate" : false
     },
+    "Allow Without Encryption" : {
+      "comment" : "Button that opens the question to send a feed's login over plain http.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne Verschlüsselung erlauben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Permitir sin cifrado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser sans chiffrement"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Consenti senza crittografia"
+          }
+        }
+      }
+    },
+    "Feeds added without their login: %lld. They are reached without encryption; a feed's login can be added on its page." : {
+      "comment" : "Said after a Pinchflat import when feeds of an origin without the consent came without the server's login.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne ihr Login hinzugefügte Feeds: %lld. Sie werden ohne Verschlüsselung erreicht; das Login eines Feeds lässt sich auf seiner Seite hinzufügen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Feeds añadidos sin su inicio de sesión: %lld. Se alcanzan sin cifrado; el inicio de sesión de un feed se puede añadir en su página."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flux ajoutés sans leur identifiant : %lld. Ils sont joints sans chiffrement ; l’identifiant d’un flux peut être ajouté sur sa page."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Feed aggiunti senza il loro login: %lld. Si raggiungono senza crittografia; il login di un feed si può aggiungere nella sua pagina."
+          }
+        }
+      }
+    },
+    "Send Anyway" : {
+      "comment" : "Button of the question before a feed's login goes over plain http: gives the consent for the feed's origin.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trotzdem senden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enviar de todos modos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyer quand même"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Invia comunque"
+          }
+        }
+      }
+    },
+    "Send the login without encryption?" : {
+      "comment" : "Title of the question before a feed's login goes to a public plain http address.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Login ohne Verschlüsselung senden?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "¿Enviar el inicio de sesión sin cifrar?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyer l’identifiant sans chiffrement ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Inviare il login senza crittografia?"
+          }
+        }
+      }
+    },
+    "The login was not saved: this feed is reached without encryption." : {
+      "comment" : "Said when the person answered no to the question before storing a feed's login for plain http.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Login wurde nicht gespeichert: dieser Feed wird ohne Verschlüsselung erreicht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se guardó el inicio de sesión: este feed se alcanza sin cifrado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’identifiant n’a pas été enregistré : ce flux est joint sans chiffrement."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Il login non è stato salvato: questo feed si raggiunge senza crittografia."
+          }
+        }
+      }
+    },
+    "This feed is reached over http, so its login is sent unencrypted." : {
+      "comment" : "Message of the question before a feed's login goes over plain http.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Feed wird über http erreicht, sein Login wird also unverschlüsselt gesendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este feed se alcanza por http, así que su inicio de sesión se envía sin cifrar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce flux est joint en http, son identifiant est donc envoyé sans chiffrement."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questo feed si raggiunge via http, quindi il login viene inviato senza crittografia."
+          }
+        }
+      }
+    },
+    "This feed is reached over http, so its login would be sent unencrypted. It is not loaded until you allow it." : {
+      "comment" : "Text of the notice on a show that waits for the consent to send its login over plain http.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Feed wird über http erreicht, sein Login würde also unverschlüsselt gesendet. Er wird erst geladen, wenn du es erlaubst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este feed se alcanza por http, así que su inicio de sesión se enviaría sin cifrar. No se carga hasta que lo permitas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce flux est joint en http, son identifiant serait donc envoyé sans chiffrement. Il n’est chargé qu’après ton accord."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questo feed si raggiunge via http, quindi il login verrebbe inviato senza crittografia. Non viene caricato finché non lo consenti."
+          }
+        }
+      }
+    },
+    "Waiting for your consent" : {
+      "comment" : "Heading of the notice on a show whose feed is not loaded until the person allows its login over plain http.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wartet auf deine Zustimmung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esperando tu consentimiento"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente de ton accord"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "In attesa del tuo consenso"
+          }
+        }
+      }
+    },
+    "waits for your consent to send its login without encryption" : {
+      "comment" : "Reason a feed from another device is not followed yet: its login would go over plain http and waits for the person's consent.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wartet auf deine Zustimmung, das Login unverschlüsselt zu senden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "espera tu consentimiento para enviar su inicio de sesión sin cifrar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "attend ton accord pour envoyer son identifiant sans chiffrement"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "attende il tuo consenso per inviare il login senza crittografia"
+          }
+        }
+      }
+    },
     "“%@” already has a rule for this show. Remove it first to choose another." : {
       "localizations" : {
         "de" : {

@@ -38,4 +38,27 @@ extension View {
             Text("This server is reached over http, so your password is sent unencrypted.")
         }
     }
+
+    /// The one question before a feed's login goes to a public http
+    /// address: „Send Anyway“ gives the consent to the address's origin
+    /// (scheme, host and port), so every feed there is covered; „Cancel“
+    /// gives none and says so through `answer(false)`. The address is the
+    /// feed's or the origin's; nil hides the question.
+    func cleartextFeedLoginQuestion(address: Binding<String?>, answer: @escaping (Bool) -> Void) -> some View {
+        alert("Send the login without encryption?", isPresented: Binding(
+            get: { address.wrappedValue != nil }, set: { if !$0 { address.wrappedValue = nil } })) {
+            Button("Send Anyway") {
+                if let shown = address.wrappedValue { CleartextConsent.giveOrigin(shown) }
+                address.wrappedValue = nil
+                answer(true)
+            }
+            .accessibilityIdentifier("cleartext-feed-login-anyway")
+            Button("Cancel", role: .cancel) {
+                address.wrappedValue = nil
+                answer(false)
+            }
+        } message: {
+            Text("This feed is reached over http, so its login is sent unencrypted.")
+        }
+    }
 }

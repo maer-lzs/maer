@@ -434,14 +434,24 @@ nonisolated enum PodcastFeedAuth {
     /// while the sign-in an own address needs cannot be read now.
     static func streamHeaders(forItemId id: String, feed: URL?, to target: URL) -> [String: String]? {
         guard mayCarry(feed: feed, target: target) else { return [:] }
-        return streamHeaders(forItemId: id)
+        // A login goes to a public http address only with the consent of
+        // its origin; without it the stream and the download carry none.
+        guard let headers = streamHeaders(forItemId: id) else { return nil }
+        return loginMayGo(headers: headers, to: target) ? headers : [:]
     }
 
     /// Whether an answer of the access may travel to `url` as a login: none
     /// and an unreadable one carry nothing, a present one goes to a public
     /// http address only with the consent of its origin.
     static func loginMayGo(_ access: Access, to url: URL, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
-        true
+        guard case .present = access else { return true }
+        return CleartextConsent.feedLoginMayGo(url.absoluteString, defaults: defaults)
+    }
+
+    /// Whether built headers may travel to `url`: without a login always,
+    /// with one by the same rule as the access.
+    static func loginMayGo(headers: [String: String], to url: URL, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
+        headers["Authorization"] == nil || CleartextConsent.feedLoginMayGo(url.absoluteString, defaults: defaults)
     }
 
     /// The headers for one answer of the access, pure; the header itself is

@@ -1014,6 +1014,9 @@ nonisolated enum AppStorageKeys {
     static let cleartextConsents = "cleartextConsents"
     /// The step of the update ran: sources set up before have the consent.
     static let cleartextConsentsSeeded = "cleartextConsentsSeeded"
+    /// The step of the update ran for feeds: a feed with a login at a
+    /// public http address before has the consent of its origin.
+    static let cleartextFeedConsentsSeeded = "cleartextFeedConsentsSeeded"
 
     /// Whether the mirror transfers private feeds to this server.
     static func absPrivateFeeds(server: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
