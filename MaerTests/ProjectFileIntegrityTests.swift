@@ -1833,7 +1833,10 @@ extension ProjectFileIntegrityTests {
         (matches(of: #"(?<![A-Za-z0-9_.-])[A-Z]{1,3}-?[0-9]{1,3}[a-z]?(?:-[0-9]+)?(?![A-Za-z0-9_])"#, in: comment)
             + matches(of: #"(?<=\()[0-9]{1,2}-[0-9]{1,2}(?=\))"#, in: comment)
             // A digit and a small letter before the dash (`5b-4`, `8f-3`).
-            + matches(of: #"(?<![A-Za-z0-9_.-])[0-9]{1,2}[a-z]-[0-9]{1,3}(?![A-Za-z0-9_])"#, in: comment))
+            + matches(of: #"(?<![A-Za-z0-9_.-])[0-9]{1,2}[a-z]-[0-9]{1,3}(?![A-Za-z0-9_])"#, in: comment)
+            // A mark of the channel: `K-` and a word, with or without parts
+            // (`K-W4902`, `K-TAB-100`, `K-START-HANGS`).
+            + matches(of: #"(?<![A-Za-z0-9_.-])K-[A-Z0-9][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*(?![A-Za-z0-9_])"#, in: comment))
             .filter { !outsideVocabulary.contains($0) }
     }
 
@@ -2334,6 +2337,10 @@ extension ProjectFileIntegrityTests {
         #expect(Self.commentPart(of: ###"let q = ##"x"# // E83 still inside"## // R1"###) == "// R1")
         #expect(Self.letterShorthands(in: Self.commentPart(of: "cancel { _ in /* T46 */ }") ?? "") == ["T46"])
         #expect(Self.letterShorthands(in: "/// TF-9, GT-11, F5b-4, A27-3, E83") == ["TF-9", "GT-11", "F5b-4", "A27-3", "E83"])
+        #expect(Self.letterShorthands(in: "/// draws only what changed (K-TAB-100), see K-START-HANGS and K-W4902")
+                    == ["K-TAB-100", "K-START-HANGS", "K-W4902"], "a mark of the channel slips through")
+        #expect(Self.letterShorthands(in: "// the hybrid of X25519 and ML-KEM-768, OK-ish").isEmpty,
+                "a name with a K inside is no mark of the channel")
         #expect(Self.letterShorthands(in: "// SPDX GPL-3, UTF-8, SWR3, AX3, FNV-1a, `audio/*`").isEmpty,
                 "outside vocabulary is named, not matched around")
         #expect(Self.letterShorthands(in: Self.withoutCodeSpans("// `B1` has no stamp, T46 does")) == ["T46"],
