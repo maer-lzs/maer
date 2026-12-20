@@ -440,6 +440,16 @@ final class PodcastSubscriptions: ObservableObject {
                     let by = note.userInfo?["by"] as? String ?? "-"
                     MainActor.assumeIsolated { self?.retryAfterAccess(by: by) }
                 }
+            // A feed whose login went to a public http address before this
+            // build keeps working: its origin has the consent, once, after
+            // the stored shows and with a readable keychain; locked, the next
+            // start takes the step.
+            Task { [weak self] in
+                await self?.ensureLoaded()
+                guard let self, let signedIn = PodcastFeedAuth.signedInFeedKeys() else { return }
+                CleartextConsent.seedFeedLogins(shows.map(\.feedURL)
+                    .filter { signedIn.contains(PodcastIdentity.feedKey($0)) })
+            }
         }
         bootstrapTask = Task { [weak self] in
             // The rows are the stock.
