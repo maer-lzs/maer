@@ -154,6 +154,29 @@ struct FeedCleartextConsentTests {
 
     // MARK: - Fences
 
+    /// The closure that opens first after `start`, to its matching brace:
+    /// the fence reads what the button does, not a number of characters.
+    static func closure(after start: String, in text: String) -> String {
+        guard let begin = text.range(of: start), let open = text[begin.upperBound...].firstIndex(of: "{") else { return "" }
+        var depth = 0
+        var index = open
+        while index < text.endIndex {
+            if text[index] == "{" { depth += 1 }
+            if text[index] == "}" { depth -= 1; if depth == 0 { return String(text[open...index]) } }
+            index = text.index(after: index)
+        }
+        return ""
+    }
+
+    @Test("the reader of a closure stops at its own brace and passes nested ones")
+    func theClosureReaderTears() {
+        let text = "Button(\"Remove Login\", role: .destructive) {\n    if x { a() }\n    forget()\n}\nlater()"
+        #expect(Self.closure(after: "Button(\"Remove Login\", role: .destructive)", in: text)
+                    == "{\n    if x { a() }\n    forget()\n}")
+        #expect(!Self.closure(after: "Button(\"Remove Login\", role: .destructive)", in: text).contains("later()"))
+        #expect(Self.closure(after: "missing", in: text).isEmpty)
+    }
+
     @Test("the fetch waits for the consent, the stream and the download carry the login only where it may go", .needsTheSources)
     func theDoorsAsk() throws {
         let subscriptions = try FetchAnswerTests.squeezedSource("Sources/Providers/PodcastSubscriptions.swift")
@@ -178,9 +201,8 @@ struct FeedCleartextConsentTests {
         #expect(page.contains("added without their login"), "the import does not say which feeds came without their login")
         #expect(mirror.contains("PinchflatMirror.loginPlan("), "the import does not plan the login per origin")
         #expect(page.contains("plan.asks"), "the page does not ask once per origin of the plan")
-        let editor = try #require(page.range(of: "Button(\"Remove Login\", role: .destructive)"))
-        #expect(page[editor.lowerBound...].prefix(300).contains("CleartextConsent.forgetOrigin("),
-                "removing a feed's login keeps its consent")
+        #expect(Self.closure(after: "Button(\"Remove Login\", role: .destructive)", in: page)
+                    .contains("CleartextConsent.forgetOrigin("), "removing a feed's login keeps its consent")
     }
 
     @Test("a show and a feed not followed show that they wait for the consent, with the way to the question", .needsTheSources)
