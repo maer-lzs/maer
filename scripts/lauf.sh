@@ -287,6 +287,16 @@ run_tests() {
     if ! secret_in_string "$STORE/lauf.log" "$BAU_ROOT/${udid:0:8}"; then
         say "ein Geheimnis in einer Zeichenkette der App: rot"; rc=1
     fi
+    # A run in which no case ran measured nothing: a selection that names
+    # no suite ends with passed and 0, silently. The cases of Swift Testing
+    # and of XCTest together, each by the line its runner writes.
+    local ran
+    ran="$(awk '/Test run with [0-9]+ tests? in / { for (i = 1; i <= NF; i++) if ($i == "with") { st += $(i + 1); break } }
+               /Executed [0-9]+ tests?, / { for (i = 1; i <= NF; i++) if ($i == "Executed") { n = $(i + 1) + 0; if (n > xc) xc = n; break } }
+               END { print st + xc }' "$STORE/lauf.log")"
+    if [ $rc -eq 0 ] && [ "$ran" -eq 0 ]; then
+        say "kein Fall gelaufen: rot"; rc=1
+    fi
     if [ $rc -ne 0 ]; then
         # The red cases by their markers, not every line with the word
         # error; the log stays in the store as the evidence of the red run.
