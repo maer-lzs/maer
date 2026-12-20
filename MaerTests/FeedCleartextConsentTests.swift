@@ -13,10 +13,13 @@ import Testing
 /// origin: scheme, host and port. The home network and the mesh need none.
 @MainActor
 struct FeedCleartextConsentTests {
-    private func defaults() -> UserDefaults {
+    /// A fresh store, after the step of the update unless the case is about
+    /// the old form: before it, the gate gives an old login its consent.
+    private func defaults(afterTheStep: Bool = true) -> UserDefaults {
         let suite = "feed-cleartext-\(UUID().uuidString)"
         let store = UserDefaults(suiteName: suite)!
         store.removePersistentDomain(forName: suite)
+        if afterTheStep { store.set(true, forKey: AppStorageKeys.cleartextFeedConsentsSeeded) }
         return store
     }
 
@@ -71,7 +74,7 @@ struct FeedCleartextConsentTests {
 
     @Test("the step of the update in the old form: the server consents stay, a feed with a login at public http gets its origin once")
     func theUpdateKeepsTheFeeds() {
-        let store = defaults()
+        let store = defaults(afterTheStep: false)
         // The form before this build: the servers seeded, exact keys, no feed step yet.
         store.set(["http://old.example.com"], forKey: AppStorageKeys.cleartextConsents)
         store.set(true, forKey: AppStorageKeys.cleartextConsentsSeeded)
@@ -88,7 +91,7 @@ struct FeedCleartextConsentTests {
 
     @Test("the first fetch after the update carries the login of the old form and shows no notice, whatever runs first")
     func theOldFormCarriesItsLoginOnTheFirstFetch() throws {
-        let store = defaults()
+        let store = defaults(afterTheStep: false)
         // The old form: a login at public http, no consent, the step not run yet.
         let feed = try #require(URL(string: "http://old.example.com:8080/feed.xml"))
         let login = PodcastFeedAuth.Access.present(user: "anna", password: "geheim")
@@ -106,7 +109,7 @@ struct FeedCleartextConsentTests {
 
     @Test("the step waits for a locked keychain and sets its mark only after it ran")
     func theStepWaitsForTheKeychain() {
-        let store = defaults()
+        let store = defaults(afterTheStep: false)
         let feed = "http://pub.example.com/a.xml"
         let locked = CleartextConsent.seedFeedLogins(shows: [feed], signedIn: nil, defaults: store)
         #expect(!locked, "the step counts as done while the keychain is locked")
