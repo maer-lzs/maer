@@ -1127,7 +1127,7 @@ struct UserChoiceGateTests {
             // The public plain http addresses the person agreed to send to on
             // this device, and the mark of the step of the update: another
             // device asks its own question.
-            "cleartextConsents", "cleartextConsentsSeeded", "cleartextFeedConsentsSeeded",
+            "cleartextConsents", "cleartextConsentsSeeded", "cleartextFeedConsentsSeeded", "cleartextFeedStepSince",
             // This device signed out of the sync service at an address; a
             // sign-in on another device does not sign this one in.
             "maerSyncSignedOut",

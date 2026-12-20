@@ -110,7 +110,7 @@ nonisolated extension CleartextConsent {
     static func seedFeedLogins(_ feedAddresses: [String], made: (String) -> Made?,
                                defaults: UserDefaults = AppStorageKeys.store) {
         guard !defaults.bool(forKey: AppStorageKeys.cleartextFeedConsentsSeeded) else { return }
-        for address in feedAddresses { seedFeedLogin(address, defaults: defaults) }
+        for address in feedAddresses { seedFeedLogin(address, made: made(address), defaults: defaults) }
         defaults.set(true, forKey: AppStorageKeys.cleartextFeedConsentsSeeded)
     }
 
@@ -121,27 +121,37 @@ nonisolated extension CleartextConsent {
         var synchronizable: Bool
     }
 
-    /// The first start of this build, written once.
+    /// The first start of this build, written once and never moved by a
+    /// later start: what this device stored before it is the old form.
     static func noteBuildStart(_ now: Date = Date(), defaults: UserDefaults = AppStorageKeys.store) {
+        guard defaults.object(forKey: AppStorageKeys.cleartextFeedStepSince) == nil else { return }
+        defaults.set(now, forKey: AppStorageKeys.cleartextFeedStepSince)
     }
 
     static func buildStart(defaults: UserDefaults = AppStorageKeys.store) -> Date? {
-        nil
+        defaults.object(forKey: AppStorageKeys.cleartextFeedStepSince) as? Date
     }
 
-    /// Whether a login is of the old form: stored on this device before the first start of this build.
+    /// Whether a login is of the old form: stored on this device before the
+    /// first start of this build, both times known. An entry of the iCloud
+    /// keychain may carry the date of another device, so it never is.
     static func isOldForm(created: Date?, since: Date?, synchronizable: Bool) -> Bool {
-        true
+        guard !synchronizable, let created, let since else { return false }
+        return created < since
     }
 
     /// The part of the step for one feed with its login, the one hand that
-    /// gives the old form its consent: while the step has not run, a public
-    /// http origin gets it. The whole step and the gate of a request call it,
-    /// so a fetch before the step carries the login as before. Whether it gave.
+    /// gives the old form its consent: while the step has not run, the public
+    /// http origin of a login this device stored before the build
+    /// (`isOldForm`) gets it; a login stored after asks like every new one.
+    /// The whole step and the gate of a request call it, so a fetch before
+    /// the step carries the login as before. Whether it gave.
     @discardableResult
     static func seedFeedLogin(_ address: String, made: Made? = nil, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         guard !defaults.bool(forKey: AppStorageKeys.cleartextFeedConsentsSeeded),
-              CleartextAddress.reach(of: address) == .public else { return false }
+              CleartextAddress.reach(of: address) == .public, let made,
+              isOldForm(created: made.created, since: buildStart(defaults: defaults), synchronizable: made.synchronizable)
+        else { return false }
         giveOrigin(address, defaults: defaults)
         return true
     }

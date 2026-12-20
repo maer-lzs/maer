@@ -280,6 +280,9 @@ struct MaerApp: App {
         // A source set up over plain public http before this build keeps
         // working: it has the consent, once, before the first client sends.
         CleartextConsent.seedFromConfigured(KnownServers.configuredAddresses().map(\.url))
+        // The first start of this build, before any feed is asked: a feed
+        // login this device stored before it is the old form.
+        CleartextConsent.noteBuildStart()
         // The widget's play command runs in this process, also when the
         // system starts it in the background for the command alone.
         ResumeListeningIntent.handler = { itemId in

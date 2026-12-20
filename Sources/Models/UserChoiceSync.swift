@@ -267,6 +267,7 @@ nonisolated enum UserChoiceCatalog {
         "cleartextConsents": .device,
         "cleartextConsentsSeeded": .device,
         "cleartextFeedConsentsSeeded": .device,
+        "cleartextFeedStepSince": .device,
         // Device: the Audiobookshelf servers this device transfers private
         // feeds to; it decides what leaves this device.
         "absPrivateFeedsServers": .device,

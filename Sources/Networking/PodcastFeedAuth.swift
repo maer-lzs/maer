@@ -404,14 +404,17 @@ nonisolated enum PodcastFeedAuth {
     /// How the entries of the feeds that hold a login were made, by feed
     /// key; nil when the keychain could not be listed.
     static func loginsMade() -> [String: CleartextConsent.Made]? {
-        signedInFeedKeys().map { keys in
-            Dictionary(uniqueKeysWithValues: keys.map { ($0, CleartextConsent.Made(created: nil, synchronizable: false)) })
-        }
+        guard let keys = signedInFeedKeys(), let made = KeychainStore.made(withPrefix: prefix) else { return nil }
+        return Dictionary(uniqueKeysWithValues: keys.compactMap { feedKey in
+            made[key(feedKey)].map { (feedKey, CleartextConsent.Made(created: $0.created, synchronizable: $0.synchronizable)) }
+        })
     }
 
     /// How the entry of one feed's login was made; nil when none is read.
+    /// Read only while the step of the update has not run.
     static func loginCreated(feedKey: String) -> CleartextConsent.Made? {
-        nil
+        KeychainStore.made(withPrefix: key(feedKey))?[key(feedKey)]
+            .map { CleartextConsent.Made(created: $0.created, synchronizable: $0.synchronizable) }
     }
 
     /// Whether a sign-in is stored for the feed: yes, no, or nil while it
@@ -450,7 +453,9 @@ nonisolated enum PodcastFeedAuth {
         // A login goes to a public http address only with the consent of
         // its origin; without it the stream and the download carry none.
         guard let headers = streamHeaders(forItemId: id) else { return nil }
-        return loginMayGo(headers: headers, to: target) ? headers : [:]
+        // The entry of the login is the feed's, not the address of the stream.
+        let made = { feed.flatMap { PodcastFeedAuth.loginCreated(feedKey: PodcastIdentity.feedKey($0.absoluteString)) } }
+        return loginMayGo(headers: headers, to: target, made: made) ? headers : [:]
     }
 
     /// Whether an answer of the access may travel to `url` as a login: none
@@ -459,9 +464,12 @@ nonisolated enum PodcastFeedAuth {
     static func loginMayGo(_ access: Access, to url: URL, defaults: UserDefaults = AppStorageKeys.store,
                            made: (() -> CleartextConsent.Made?)? = nil) -> Bool {
         guard case .present = access else { return true }
-        // A login of the old form goes before the step ran, through its part.
+        // A login of the old form goes before the step ran, through its part;
+        // how its entry was made is read only then.
         return CleartextConsent.feedLoginMayGo(url.absoluteString, defaults: defaults)
-            || CleartextConsent.seedFeedLogin(url.absoluteString, defaults: defaults)
+            || CleartextConsent.seedFeedLogin(url.absoluteString,
+                                              made: (made ?? { PodcastFeedAuth.loginCreated(feedKey: PodcastIdentity.feedKey(url.absoluteString)) })(),
+                                              defaults: defaults)
     }
 
     /// Whether built headers may travel to `url`: without a login always,
@@ -469,7 +477,9 @@ nonisolated enum PodcastFeedAuth {
     static func loginMayGo(headers: [String: String], to url: URL, defaults: UserDefaults = AppStorageKeys.store,
                            made: (() -> CleartextConsent.Made?)? = nil) -> Bool {
         headers["Authorization"] == nil || CleartextConsent.feedLoginMayGo(url.absoluteString, defaults: defaults)
-            || CleartextConsent.seedFeedLogin(url.absoluteString, defaults: defaults)
+            || CleartextConsent.seedFeedLogin(url.absoluteString,
+                                              made: (made ?? { PodcastFeedAuth.loginCreated(feedKey: PodcastIdentity.feedKey(url.absoluteString)) })(),
+                                              defaults: defaults)
     }
 
     /// The headers for one answer of the access, pure; the header itself is

@@ -171,6 +171,34 @@ nonisolated enum KeychainStore {
         return out
     }
 
+    /// How the items whose account starts with `prefix` were made: their
+    /// creation date and whether they live in the iCloud keychain, by
+    /// account; attributes only, no value. Nil when the keychain cannot be
+    /// listed (locked), empty when nothing is there.
+    static func made(withPrefix prefix: String) -> [String: (created: Date?, synchronizable: Bool)]? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+            kSecReturnAttributes as String: true
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [:] }
+        guard status == errSecSuccess else {
+            Logger.library.error("keychain listing of attributes failed: \(status)")
+            return nil
+        }
+        var out: [String: (created: Date?, synchronizable: Bool)] = [:]
+        for item in (result as? [[String: Any]]) ?? [] {
+            guard let account = item[kSecAttrAccount as String] as? String, account.hasPrefix(prefix) else { continue }
+            out[account] = (item[kSecAttrCreationDate as String] as? Date,
+                            (item[kSecAttrSynchronizable as String] as? Bool) ?? false)
+        }
+        return out
+    }
+
     /// The value of an item as a secret; its reader reveals it where it is used.
     static func load(forKey key: String) -> Secret? {
         read(forKey: key).secret
