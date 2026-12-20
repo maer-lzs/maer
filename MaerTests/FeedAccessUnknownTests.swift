@@ -302,7 +302,7 @@ struct FeedAccessUnknownTests {
         #expect(namers.isEmpty, "the live item is named outside its place: \(namers)")
         let subscriptions = try code("Sources/Providers/PodcastSubscriptions.swift")
         // The feed's request is built in `feedRequest`, which `fetchOutcome` asks.
-        let fetch = try #require(subscriptions.range(of: "static func feedRequest(_ feedURL: URL, sendsAccess: Bool)"))
+        let fetch = try #require(subscriptions.range(of: "static func feedRequest(_ feedURL: URL, sendsAccess: Bool"))
         let fetchBody = String(subscriptions[fetch.lowerBound...].prefix(1400))
         #expect(fetchBody.contains("PodcastFeedAuth.access(feedKey:") && !fetchBody.contains("authHeader("),
                 "the fetch asks the three answers, not the header that reads unknown as none")

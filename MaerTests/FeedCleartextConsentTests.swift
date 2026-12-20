@@ -127,7 +127,9 @@ struct FeedCleartextConsentTests {
                 "the fetch builds its request without asking whether the login may go")
         let auth = try FetchAnswerTests.squeezedSource("Sources/Networking/PodcastFeedAuth.swift")
         let stream = try #require(auth.range(of: "static func streamHeaders(forItemId id: String, feed: URL?, to target: URL)"))
-        #expect(auth[stream.lowerBound...].prefix(400).contains("loginMayGo("), "a stream or a download carries the login without the consent")
+        let rest = auth[stream.upperBound...]
+        let body = rest[..<(rest.range(of: "static func ")?.lowerBound ?? rest.endIndex)]
+        #expect(body.contains("loginMayGo("), "a stream or a download carries the login without the consent")
     }
 
     @Test("saving a feed's login asks first and says it when the answer is no; Pinchflat takes a feed without its login and says it", .needsTheSources)
