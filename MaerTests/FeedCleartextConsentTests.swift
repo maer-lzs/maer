@@ -78,13 +78,14 @@ struct FeedCleartextConsentTests {
         // The form before this build: the servers seeded, exact keys, no feed step yet.
         store.set(["http://old.example.com"], forKey: AppStorageKeys.cleartextConsents)
         store.set(true, forKey: AppStorageKeys.cleartextConsentsSeeded)
+        CleartextConsent.noteBuildStart(Self.start, defaults: store)
         CleartextConsent.seedFeedLogins(["http://pf.example.com:8945/feeds/a.xml", "http://10.0.0.5/feed.xml",
-                                         "https://safe.example.com/f.xml"], defaults: store)
+                                         "https://safe.example.com/f.xml"], made: { _ in Self.old }, defaults: store)
         #expect(CleartextConsent.coversOrigin("http://pf.example.com:8945/feeds/a.xml", defaults: store),
                 "a feed with its login before the update broke off")
         #expect(CleartextConsent.isGiven("http://old.example.com", defaults: store), "the step lost a server's consent")
         #expect(!CleartextConsent.coversOrigin("http://10.0.0.5/feed.xml", defaults: store), "a home address got a consent")
-        CleartextConsent.seedFeedLogins(["http://later.example.com/f.xml"], defaults: store)
+        CleartextConsent.seedFeedLogins(["http://later.example.com/f.xml"], made: { _ in Self.old }, defaults: store)
         #expect(!CleartextConsent.coversOrigin("http://later.example.com/f.xml", defaults: store),
                 "a login saved after the update got the consent without the question")
     }
@@ -95,11 +96,13 @@ struct FeedCleartextConsentTests {
         // The old form: a login at public http, no consent, the step not run yet.
         let feed = try #require(URL(string: "http://old.example.com:8080/feed.xml"))
         let login = PodcastFeedAuth.Access.present(user: "anna", password: "geheim")
-        #expect(PodcastFeedAuth.loginMayGo(login, to: feed, defaults: store), "the first fetch waited for the consent before the step")
+        CleartextConsent.noteBuildStart(Self.start, defaults: store)
+        #expect(PodcastFeedAuth.loginMayGo(login, to: feed, defaults: store, made: { Self.old }),
+                "the first fetch waited for the consent before the step")
         #expect(CleartextConsent.feedLoginMayGo(feed.absoluteString, defaults: store),
                 "the origin has no consent after the first fetch, so the show shows the notice")
         let other = try #require(URL(string: "http://old2.example.com/f.xml"))
-        #expect(PodcastFeedAuth.loginMayGo(headers: ["Authorization": "Basic YQ=="], to: other, defaults: store),
+        #expect(PodcastFeedAuth.loginMayGo(headers: ["Authorization": "Basic YQ=="], to: other, defaults: store, made: { Self.old }),
                 "the stream of the old form went without its login")
         // After the step a new origin waits for the question as built.
         store.set(true, forKey: AppStorageKeys.cleartextFeedConsentsSeeded)
@@ -111,13 +114,72 @@ struct FeedCleartextConsentTests {
     func theStepWaitsForTheKeychain() {
         let store = defaults(afterTheStep: false)
         let feed = "http://pub.example.com/a.xml"
-        let locked = CleartextConsent.seedFeedLogins(shows: [feed], signedIn: nil, defaults: store)
+        CleartextConsent.noteBuildStart(Self.start, defaults: store)
+        let locked = CleartextConsent.seedFeedLogins(shows: [feed], made: nil, defaults: store)
         #expect(!locked, "the step counts as done while the keychain is locked")
         #expect(!store.bool(forKey: AppStorageKeys.cleartextFeedConsentsSeeded), "the mark stands before the step ran")
-        let done = CleartextConsent.seedFeedLogins(shows: [feed], signedIn: [PodcastIdentity.feedKey(feed)], defaults: store)
+        let done = CleartextConsent.seedFeedLogins(shows: [feed], made: [PodcastIdentity.feedKey(feed): Self.old], defaults: store)
         #expect(store.bool(forKey: AppStorageKeys.cleartextFeedConsentsSeeded), "the mark is missing after the step ran")
         #expect(CleartextConsent.feedLoginMayGo(feed, defaults: store), "the step gave the feed's origin no consent")
         #expect(done)
+    }
+
+    // MARK: - The old form is what this device stored before the build
+
+    /// The first start of the build in the witnesses, and entries made before and after it.
+    nonisolated static let start = Date(timeIntervalSince1970: 1_800_000_000)
+    nonisolated static let old = CleartextConsent.Made(created: start.addingTimeInterval(-60), synchronizable: false)
+    nonisolated static let new = CleartextConsent.Made(created: start.addingTimeInterval(60), synchronizable: false)
+
+    @Test("a feed whose login was stored after the update asks like every new one, also before the step ran")
+    func aFeedAddedAfterTheUpdateAsks() throws {
+        let store = defaults(afterTheStep: false)
+        CleartextConsent.noteBuildStart(Self.start, defaults: store)
+        let login = PodcastFeedAuth.Access.present(user: "anna", password: "geheim")
+        let added = try #require(URL(string: "http://new.example.com/f.xml"))
+        #expect(!PodcastFeedAuth.loginMayGo(login, to: added, defaults: store, made: { Self.new }),
+                "a login stored after the update went without the question")
+        #expect(!CleartextConsent.feedLoginMayGo(added.absoluteString, defaults: store),
+                "a login stored after the update gave its origin the consent")
+        let kept = try #require(URL(string: "http://kept.example.com/f.xml"))
+        #expect(PodcastFeedAuth.loginMayGo(login, to: kept, defaults: store, made: { Self.old }))
+    }
+
+    @Test("the step gives the consent only to the feeds stored before the update")
+    func theStepTakesOnlyTheOldForm() {
+        let store = defaults(afterTheStep: false)
+        CleartextConsent.noteBuildStart(Self.start, defaults: store)
+        let kept = "http://kept.example.com/f.xml", added = "http://new.example.com/f.xml"
+        CleartextConsent.seedFeedLogins(shows: [kept, added], made: [PodcastIdentity.feedKey(kept): Self.old,
+                                                                     PodcastIdentity.feedKey(added): Self.new], defaults: store)
+        #expect(!CleartextConsent.feedLoginMayGo(added, defaults: store), "the step gave a feed stored after the update the consent")
+        #expect(CleartextConsent.feedLoginMayGo(kept, defaults: store))
+    }
+
+    @Test("the old form is an entry this device made before the first start of the build, both times known")
+    func theOldFormIsWhatWasCreatedBefore() {
+        let start = Self.start
+        #expect(CleartextConsent.isOldForm(created: start.addingTimeInterval(-1), since: start, synchronizable: false))
+        #expect(!CleartextConsent.isOldForm(created: start, since: start, synchronizable: false), "an entry of the start counts as old")
+        #expect(!CleartextConsent.isOldForm(created: start.addingTimeInterval(1), since: start, synchronizable: false),
+                "an entry after the start counts as old")
+        #expect(!CleartextConsent.isOldForm(created: nil, since: start, synchronizable: false), "an entry of unknown age counts as old")
+        #expect(!CleartextConsent.isOldForm(created: start, since: nil, synchronizable: false), "an entry counts as old without the start")
+    }
+
+    @Test("an entry of the iCloud keychain brings the date of another device, so it is never the old form")
+    func anEntryFromAnotherDeviceAsks() {
+        #expect(!CleartextConsent.isOldForm(created: Self.start.addingTimeInterval(-60), since: Self.start, synchronizable: true),
+                "an entry synced from another device counts as stored here before the update")
+    }
+
+    @Test("the first start of the build is written once and never moved by a later start")
+    func theStartIsWrittenOnce() {
+        let store = defaults()
+        CleartextConsent.noteBuildStart(Self.start, defaults: store)
+        #expect(CleartextConsent.buildStart(defaults: store) == Self.start, "the first start is not written")
+        CleartextConsent.noteBuildStart(Self.start.addingTimeInterval(86_400), defaults: store)
+        #expect(CleartextConsent.buildStart(defaults: store) == Self.start, "a later start moved the first one")
     }
 
     @Test("a present login goes to public http only with the consent; none and an unreadable one carry nothing")
@@ -214,6 +276,16 @@ struct FeedCleartextConsentTests {
         let consent = try FetchAnswerTests.squeezedSource("Sources/Models/CleartextConsent.swift")
         let whole = Self.closure(after: "static func seedFeedLogins(_ feedAddresses", in: consent)
         #expect(whole.contains("seedFeedLogin(") && !whole.contains("giveOrigin("), "the whole step gives the consent by its own hand")
+    }
+
+    @Test("the app writes the first start of the build, and the gate reads how the entry of the login was made", .needsTheSources)
+    func theStartAndTheEntryAreRead() throws {
+        let app = try FetchAnswerTests.squeezedSource("Sources/MaerApp.swift")
+        #expect(app.contains("CleartextConsent.noteBuildStart("), "the app does not write the first start of the build")
+        let auth = try FetchAnswerTests.squeezedSource("Sources/Networking/PodcastFeedAuth.swift")
+        #expect(Self.closure(after: "static func loginMayGo(_ access", in: auth).contains("PodcastFeedAuth.loginCreated(")
+                    && Self.closure(after: "static func loginMayGo(headers", in: auth).contains("PodcastFeedAuth.loginCreated("),
+                "the gate gives the old form its consent without reading when its entry was made")
     }
 
     @Test("the reader of a closure stops at its own brace and passes nested ones")

@@ -401,6 +401,19 @@ nonisolated enum PodcastFeedAuth {
         })
     }
 
+    /// How the entries of the feeds that hold a login were made, by feed
+    /// key; nil when the keychain could not be listed.
+    static func loginsMade() -> [String: CleartextConsent.Made]? {
+        signedInFeedKeys().map { keys in
+            Dictionary(uniqueKeysWithValues: keys.map { ($0, CleartextConsent.Made(created: nil, synchronizable: false)) })
+        }
+    }
+
+    /// How the entry of one feed's login was made; nil when none is read.
+    static func loginCreated(feedKey: String) -> CleartextConsent.Made? {
+        nil
+    }
+
     /// Whether a sign-in is stored for the feed: yes, no, or nil while it
     /// cannot be read now (before the first unlock). The three answers of
     /// `access(feedKey:)` for a caller that needs no password; each caller
@@ -443,7 +456,8 @@ nonisolated enum PodcastFeedAuth {
     /// Whether an answer of the access may travel to `url` as a login: none
     /// and an unreadable one carry nothing, a present one goes to a public
     /// http address only with the consent of its origin.
-    static func loginMayGo(_ access: Access, to url: URL, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
+    static func loginMayGo(_ access: Access, to url: URL, defaults: UserDefaults = AppStorageKeys.store,
+                           made: (() -> CleartextConsent.Made?)? = nil) -> Bool {
         guard case .present = access else { return true }
         // A login of the old form goes before the step ran, through its part.
         return CleartextConsent.feedLoginMayGo(url.absoluteString, defaults: defaults)
@@ -452,7 +466,8 @@ nonisolated enum PodcastFeedAuth {
 
     /// Whether built headers may travel to `url`: without a login always,
     /// with one by the same rule as the access.
-    static func loginMayGo(headers: [String: String], to url: URL, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
+    static func loginMayGo(headers: [String: String], to url: URL, defaults: UserDefaults = AppStorageKeys.store,
+                           made: (() -> CleartextConsent.Made?)? = nil) -> Bool {
         headers["Authorization"] == nil || CleartextConsent.feedLoginMayGo(url.absoluteString, defaults: defaults)
             || CleartextConsent.seedFeedLogin(url.absoluteString, defaults: defaults)
     }

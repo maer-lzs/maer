@@ -193,7 +193,7 @@ final class PodcastSubscriptions: ObservableObject {
         Task { [weak self] in
             await self?.ensureLoaded()
             guard let self else { return }
-            CleartextConsent.seedFeedLogins(shows: shows.map(\.feedURL), signedIn: PodcastFeedAuth.signedInFeedKeys())
+            CleartextConsent.seedFeedLogins(shows: shows.map(\.feedURL), made: PodcastFeedAuth.loginsMade())
         }
     }
 
