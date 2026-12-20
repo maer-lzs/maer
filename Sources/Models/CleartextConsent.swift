@@ -92,6 +92,9 @@ nonisolated extension CleartextConsent {
     /// Gives the consent to the origin of an address. Only the question gives it.
     static func giveOrigin(_ address: String, defaults: UserDefaults = AppStorageKeys.store) {}
 
+    /// Forgets the consent of an address's origin: a feed's login removed.
+    static func forgetOrigin(_ address: String, defaults: UserDefaults = AppStorageKeys.store) {}
+
     /// The step of the update for feeds: a feed that had its login at a
     /// public http address before this build has the consent of its origin, once.
     static func seedFeedLogins(_ feedAddresses: [String], defaults: UserDefaults = AppStorageKeys.store) {}

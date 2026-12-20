@@ -117,6 +117,41 @@ struct FeedCleartextConsentTests {
         #expect(FeedAdoptionPending.Reason(rawValue: "consent") != nil, "a feed waiting for the consent reads as another failure")
     }
 
+    @Test("signing the server out takes the cover of its feeds, removing a feed's login forgets its origin")
+    func theConsentIsForgotten() {
+        let store = defaults()
+        let server = "http://pf.example.com:8945"
+        let feed = "http://pf.example.com:8945/feeds/a.xml"
+        CleartextConsent.give(server, defaults: store)
+        #expect(CleartextConsent.feedLoginMayGo(feed, defaults: store))
+        CleartextConsent.forget(server, defaults: store)
+        #expect(!CleartextConsent.feedLoginMayGo(feed, defaults: store), "a signed out server still covers its feeds")
+        let own = "http://feeds.example.org:8080/private.xml"
+        CleartextConsent.giveOrigin(own, defaults: store)
+        #expect(CleartextConsent.coversOrigin(own, defaults: store))
+        CleartextConsent.forgetOrigin(own, defaults: store)
+        #expect(!CleartextConsent.coversOrigin(own, defaults: store), "a removed login left its consent")
+    }
+
+    static let mirrored = ["http://pf.example.com:8945/feeds/a.xml", "http://pf.example.com:8945/feeds/b.xml",
+                           "http://pf.example.com:8946/feeds/c.xml", "http://pf.example.com:8946/feeds/d.xml"]
+
+    @Test("the Pinchflat import asks once per origin without the consent; no takes its feeds without the login and says how many")
+    func theImportAsksPerOrigin() {
+        let covered: (String) -> Bool = { $0.contains(":8945/") }
+        let plan = PinchflatMirror.loginPlan(feeds: Self.mirrored, covered: covered)
+        #expect(plan.withLogin == Array(Self.mirrored.prefix(2)), "a feed of an origin without the consent took the login")
+        #expect(plan.asks == ["http://pf.example.com:8946"], "the import does not ask once for the other origin")
+        #expect(plan.withoutLogin.isEmpty)
+        let declined = plan.answered(yes: [])
+        #expect(declined.withoutLogin == Array(Self.mirrored.suffix(2)), "a no left the feeds out or gave them the login")
+        #expect(declined.withLogin == Array(Self.mirrored.prefix(2)))
+        #expect(PinchflatMirror.withoutLoginSentence(2) != nil, "the page does not say that feeds came without their login")
+        #expect(PinchflatMirror.withoutLoginSentence(0) == nil)
+        let agreed = plan.answered(yes: ["http://pf.example.com:8946"])
+        #expect(agreed.withLogin == Self.mirrored && agreed.withoutLogin.isEmpty)
+    }
+
     // MARK: - Fences
 
     @Test("the fetch waits for the consent, the stream and the download carry the login only where it may go", .needsTheSources)
@@ -141,6 +176,11 @@ struct FeedCleartextConsentTests {
         let mirror = try FetchAnswerTests.squeezedSource("Sources/Networking/PinchflatClient.swift")
         #expect(mirror.contains("CleartextConsent.feedLoginMayGo("), "the import writes a login for an origin without the consent")
         #expect(page.contains("added without their login"), "the import does not say which feeds came without their login")
+        #expect(mirror.contains("PinchflatMirror.loginPlan("), "the import does not plan the login per origin")
+        #expect(page.contains("plan.asks"), "the page does not ask once per origin of the plan")
+        let editor = try #require(page.range(of: "Button(\"Remove Login\", role: .destructive)"))
+        #expect(page[editor.lowerBound...].prefix(300).contains("CleartextConsent.forgetOrigin("),
+                "removing a feed's login keeps its consent")
     }
 
     @Test("a show and a feed not followed show that they wait for the consent, with the way to the question", .needsTheSources)

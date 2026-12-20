@@ -44,6 +44,30 @@ nonisolated enum PinchflatMirror {
         return serverFeeds.filter { !leaving.contains($0) && mayCarry($0) }
     }
 
+    /// Which feeds of a mirror take the server's login: those whose origin
+    /// has the consent; every other origin is asked once, whatever number of
+    /// feeds it holds.
+    struct LoginPlan: Equatable {
+        var withLogin: [String]
+        var asks: [String]
+        var withoutLogin: [String]
+
+        /// The plan after the answers: an origin said yes to takes its
+        /// feeds with the login, every other asked origin without.
+        func answered(yes: Set<String>) -> LoginPlan {
+            self
+        }
+    }
+
+    static func loginPlan(feeds: [String], covered: (String) -> Bool) -> LoginPlan {
+        LoginPlan(withLogin: feeds, asks: [], withoutLogin: [])
+    }
+
+    /// What the page says when feeds came without their login; nil for none.
+    static func withoutLoginSentence(_ count: Int) -> String? {
+        nil
+    }
+
     /// The origin tag a mirrored feed carries (host-scoped, so two Pinchflat
     /// servers stay two groups).
     static func originTag(host: String) -> String { "pinchflat:\(host)" }
