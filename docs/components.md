@@ -9,7 +9,7 @@ because every package touches this file. Rules only; their history is in git.
 1. **Measure first, then build.** Check every assumption about a foreign
    system (server, API, SwiftUI) before building on it. A matching word or
    text proves no kinship.
-2. **Proof ends at the rendered pixel.** A probe first shows that the
+2. **Proof ends at the rendered pixel.** A red probe first shows that the
    instrument would see the difference at all.
 3. **Done means the effect is measured**, never that it is built. A fix
    without effect sits on the wrong layer; after two failed attempts change
@@ -28,7 +28,7 @@ because every package touches this file. Rules only; their history is in git.
    diagnosis, not as a symptom.
 9. **Existing data is the normal case.** Test migration and healing paths
    against imported data; a missing `Codable` key throws.
-10. **What is binding, how is a proposal.** Decisions, invariants and limits
+10. **The what binds, the how is a proposal.** Decisions, invariants and limits
     stand. Ways of construction are checked adversarially; a deviation may
     be built, and it is reported with its reason.
 
