@@ -114,6 +114,19 @@ nonisolated extension CleartextConsent {
         }
         defaults.set(true, forKey: AppStorageKeys.cleartextFeedConsentsSeeded)
     }
+
+    /// The part of the step for one feed with its login.
+    @discardableResult
+    static func seedFeedLogin(_ address: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
+        false
+    }
+
+    /// The step over the stored shows with the feeds that hold a login, nil
+    /// while the keychain is locked. Whether it ran.
+    @discardableResult
+    static func seedFeedLogins(shows feeds: [String], signedIn: Set<String>?, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
+        true
+    }
 }
 
 /// A request to a public http address without the person's consent, not sent.

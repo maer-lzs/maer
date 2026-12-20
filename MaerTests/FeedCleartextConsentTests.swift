@@ -86,6 +86,37 @@ struct FeedCleartextConsentTests {
                 "a login saved after the update got the consent without the question")
     }
 
+    @Test("the first fetch after the update carries the login of the old form and shows no notice, whatever runs first")
+    func theOldFormCarriesItsLoginOnTheFirstFetch() throws {
+        let store = defaults()
+        // The old form: a login at public http, no consent, the step not run yet.
+        let feed = try #require(URL(string: "http://old.example.com:8080/feed.xml"))
+        let login = PodcastFeedAuth.Access.present(user: "anna", password: "geheim")
+        #expect(PodcastFeedAuth.loginMayGo(login, to: feed, defaults: store), "the first fetch waited for the consent before the step")
+        #expect(CleartextConsent.feedLoginMayGo(feed.absoluteString, defaults: store),
+                "the origin has no consent after the first fetch, so the show shows the notice")
+        let other = try #require(URL(string: "http://old2.example.com/f.xml"))
+        #expect(PodcastFeedAuth.loginMayGo(headers: ["Authorization": "Basic YQ=="], to: other, defaults: store),
+                "the stream of the old form went without its login")
+        // After the step a new origin waits for the question as built.
+        store.set(true, forKey: AppStorageKeys.cleartextFeedConsentsSeeded)
+        let later = try #require(URL(string: "http://later.example.com/f.xml"))
+        #expect(!PodcastFeedAuth.loginMayGo(login, to: later, defaults: store), "a login after the step went without the question")
+    }
+
+    @Test("the step waits for a locked keychain and sets its mark only after it ran")
+    func theStepWaitsForTheKeychain() {
+        let store = defaults()
+        let feed = "http://pub.example.com/a.xml"
+        let locked = CleartextConsent.seedFeedLogins(shows: [feed], signedIn: nil, defaults: store)
+        #expect(!locked, "the step counts as done while the keychain is locked")
+        #expect(!store.bool(forKey: AppStorageKeys.cleartextFeedConsentsSeeded), "the mark stands before the step ran")
+        let done = CleartextConsent.seedFeedLogins(shows: [feed], signedIn: [PodcastIdentity.feedKey(feed)], defaults: store)
+        #expect(store.bool(forKey: AppStorageKeys.cleartextFeedConsentsSeeded), "the mark is missing after the step ran")
+        #expect(CleartextConsent.feedLoginMayGo(feed, defaults: store), "the step gave the feed's origin no consent")
+        #expect(done)
+    }
+
     @Test("a present login goes to public http only with the consent; none and an unreadable one carry nothing")
     func theAccessMayGo() throws {
         let store = defaults()
@@ -166,6 +197,20 @@ struct FeedCleartextConsentTests {
             index = text.index(after: index)
         }
         return ""
+    }
+
+    @Test("the step runs again when the keychain opens, and the gate gives the consent through the same step")
+    func theStepIsOneStep() throws {
+        let subs = try FetchAnswerTests.squeezedSource("Sources/Providers/PodcastSubscriptions.swift")
+        let opens = Self.closure(after: "UIApplication.protectedDataDidBecomeAvailableNotification", in: subs)
+        #expect(opens.contains("seedFeedConsents()"), "the step waits for the next start when the keychain opens")
+        let auth = try FetchAnswerTests.squeezedSource("Sources/Networking/PodcastFeedAuth.swift")
+        #expect(Self.closure(after: "static func loginMayGo(_ access", in: auth).contains("CleartextConsent.seedFeedLogin(")
+                    && Self.closure(after: "static func loginMayGo(headers", in: auth).contains("CleartextConsent.seedFeedLogin("),
+                "the gate gives the consent by another hand than the step")
+        let consent = try FetchAnswerTests.squeezedSource("Sources/Models/CleartextConsent.swift")
+        let whole = Self.closure(after: "static func seedFeedLogins(_ feedAddresses", in: consent)
+        #expect(whole.contains("seedFeedLogin(") && !whole.contains("giveOrigin("), "the whole step gives the consent by its own hand")
     }
 
     @Test("the reader of a closure stops at its own brace and passes nested ones")
