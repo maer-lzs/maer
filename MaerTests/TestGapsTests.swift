@@ -30,7 +30,7 @@ struct TestGapsTests {
     /// measured 13.12.2026. A new line with a dash is refused at the commit;
     /// this stock only shrinks.
     nonisolated static let docsDashStock: [String: Int] = [
-        "app-keys.md": 4, "components.md": 376, "katalog-rechtelage.md": 10, "playlist-migration.md": 5,
+        "app-keys.md": 4, "components.md": 342, "katalog-rechtelage.md": 10, "playlist-migration.md": 5,
     ]
 
     @Test("the dashes in the docs only shrink", .needsTheSources)
