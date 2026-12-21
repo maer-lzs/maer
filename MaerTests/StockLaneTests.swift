@@ -55,13 +55,16 @@ struct StockLaneTests {
         SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent(path)))
     }
 
-    @Test("both surfaces of the Gutenberg row ask its fill and draw the placeholder of the rows while it loads", .needsTheSources)
+    /// The Music tab draws the row, and draws the placeholder of the rows
+    /// while it loads. The Browse page draws the row as one source tile among
+    /// others, which stands with its name while its covers load; it asks the
+    /// fill, and observes the service so the covers come once held.
+    @Test("both surfaces of the Gutenberg row ask its fill, the Music tab draws the placeholder of the rows while it loads", .needsTheSources)
     func bothSurfacesShowTheLoad() throws {
         var missing: [String] = []
-        for path in ["Sources/Views/BrowseRow.swift", "Sources/Views/Music/MusicView.swift"] {
-            let text = try Self.source(path)
-            if !text.contains("gutenbergMusicFill(") || !text.contains("ShelfPlaceholderRow") { missing.append(path) }
-        }
+        let music = try Self.source("Sources/Views/Music/MusicView.swift")
+        if !music.contains("gutenbergMusicFill(") || !music.contains("ShelfPlaceholderRow") { missing.append("MusicView.swift") }
+        if !(try Self.source("Sources/Views/BrowseRow.swift")).contains("gutenbergMusicFill(") { missing.append("BrowseRow.swift") }
         #expect(missing.isEmpty, "surfaces of the Gutenberg row past its fill: \(missing)")
     }
 
