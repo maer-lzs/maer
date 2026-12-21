@@ -52,14 +52,38 @@ struct HaltStandTests {
             held?.resume()
             held = nil
         }
+        /// A write whose task was cancelled throws once it is let go, as a
+        /// request over URLSession does.
+        var throwsOnCancellation = false
+        /// Who waits for a write to be held, and for a position to be
+        /// written: events instead of a clock.
+        private var holdingWaiters: [CheckedContinuation<Void, Never>] = []
+        private var positionWaiters: [(position: Double, waiter: CheckedContinuation<Void, Never>)] = []
+        func untilHolding() async {
+            if isHolding { return }
+            await withCheckedContinuation { holdingWaiters.append($0) }
+        }
+        func untilPosition(_ wanted: Double) async {
+            if position == wanted { return }
+            await withCheckedContinuation { positionWaiters.append((wanted, $0)) }
+        }
         func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {
             if holdsNextWrite {
                 holdsNextWrite = false
-                await withCheckedContinuation { held = $0 }
+                await withCheckedContinuation {
+                    held = $0
+                    let waiting = holdingWaiters
+                    holdingWaiters = []
+                    waiting.forEach { $0.resume() }
+                }
             }
+            if throwsOnCancellation { try Task.checkCancellation() }
             if refuses { throw URLError(.notConnectedToInternet) }
             writes += 1
             position = currentTime
+            let reached = positionWaiters.filter { $0.position == currentTime }
+            positionWaiters.removeAll { $0.position == currentTime }
+            reached.forEach { $0.waiter.resume() }
             lastUpdate = max(Date().timeIntervalSince1970 * 1000, lastUpdate + 1)
         }
         func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }

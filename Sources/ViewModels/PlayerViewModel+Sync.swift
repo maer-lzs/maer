@@ -33,12 +33,13 @@ extension PlayerViewModel {
 
     func startSyncTimer() {
         syncTask?.cancel()
+        let tickNanoseconds = UInt64(syncTickSeconds * 1_000_000_000)
         syncTask = Task { [weak self] in
             var tick = 0
             // The model is bound per pass, after the sleep: bound by the
             // loop it lived through every sleep until a stop.
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: UInt64(PlaybackClaimRules.tickSeconds * 1_000_000_000))
+                try? await Task.sleep(nanoseconds: tickNanoseconds)
                 guard let self, !Task.isCancelled else { break }
                 tick += 1
                 PerfSignpost.syncLoop(playing: self.isPlaying)

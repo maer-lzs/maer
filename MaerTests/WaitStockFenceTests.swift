@@ -84,6 +84,7 @@ struct WaitStockFenceTests {
         "StoppedStaysStoppedTests.swift": (1, "begruendet 1"),
         "SubscriptionFamilyServerTests.swift": (1, "begruendet 1"),
         "SubscriptionOwnerTests.swift": (5, "P 5 (follow mit Grenze abgefragt)"),
+        "TaskWaitTests.swift": (1, "P 1 (TaskWait.ends: die eine Grenze eines Wartens auf eine Aufgabe, die nie enden kann; die Zeugen warten auf Ereignisse und begrenzen nur hier)"),
         "TickWorkTests.swift": (2, "begruendet 2"),
         "TileDwellTests.swift": (3, "T 3 (die Kachel geht mitten in ihrem Verweilen)"),
         "TokenRenewalTests.swift": (1, "begruendet 1"),

@@ -320,6 +320,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// title clears it.
     var bookEndedAsEntry = false
     var syncTask: Task<Void, Never>?
+    /// The length of a tick of the sync loop. Only the witnesses shorten
+    /// it, so a round of the loop comes within a case.
+    var syncTickSeconds = PlaybackClaimRules.tickSeconds
 
     let provider: any AudioProvider
     var item: LibraryItemDetail?
