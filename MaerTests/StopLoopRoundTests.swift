@@ -33,6 +33,11 @@ struct StopLoopRoundTests {
     private static func roundInFlight(_ server: HaltStandTests.Server, _ id: String) async throws -> (PlayerViewModel, Task<Void, Never>) {
         server.throwsOnCancellation = true
         let model = try await device(server, id)
+        // The witness sets the stand by hand; the loaded player's time
+        // observer would write its own place back between two ticks
+        // (measured: 20 became 5 after the first tick once the audio was
+        // ready, so the round stayed below the threshold).
+        model.player = nil
         model.syncTickSeconds = 0.01
         model.isPlaying = true
         model.currentTime = 20
