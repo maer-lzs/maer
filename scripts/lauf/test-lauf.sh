@@ -26,14 +26,32 @@ fail() { echo "FAIL $1"; [ -n "${2:-}" ] && echo "$2" | sed 's/^/     /' | head 
 # something else fails loudly with the cases around it (a fixture stands
 # inside the case it serves or before it), its line and the command, so no
 # case stands green on a state its comment does not say.
+#
+# A red counts only when the run reached the tests and was red there; a
+# halt before them ends with 1 as well. red: a new red note at the head
+# that built and names its red cases, which lauf.sh writes only at a commit
+# of tests only. red-run: at a commit with code, where no red note is
+# written, a red end of the tests in the log of the xcodebuild stub with the
+# build not broken and a case run; such a fixture says why in a reason
+# comment.
+red_notes() { git notes --ref=lauf show HEAD 2>/dev/null | grep -cE '^lauf art=rot gebaut=ja .*rot=[1-9]'; }
+# A log not written yet holds no red end.
+red_ends() { cat "$STUB/xcodebuild.log" 2>/dev/null | grep -cE '^end [0-9]+ 65$'; }
 fixture() {
     local want="$1"; shift
-    "$@" >/dev/null 2>&1; local rc=$?
-    if { [ "$want" = 0 ] && [ $rc -ne 0 ]; } || { [ "$want" = red ] && [ $rc -eq 0 ]; }; then
+    local notes_before ends_before reached=1
+    notes_before="$(red_notes)"; ends_before="$(red_ends)"
+    local said; said="$("$@" 2>&1)"; local rc=$?
+    case "$want" in
+        red) [ "$(red_notes)" -gt "$notes_before" ] || reached=0 ;;
+        red-run) { [ "$(red_ends)" -gt "$ends_before" ] && [ ! -e "$STUB/broken" ] && [ ! -e "$STUB/nothing-ran" ]; } || reached=0 ;;
+    esac
+    if { [ "$want" = 0 ] && [ $rc -ne 0 ]; } || { [ "$want" != 0 ] && { [ $rc -eq 0 ] || [ $reached = 0 ]; }; }; then
         local at="${BASH_LINENO[0]}" around
         around="$(awk -v n="$at" '/^# [0-9]+[a-z]?\./ { c = $2; sub(/\.$/, "", c); if (NR < n) before = c; else { after = c; exit } }
             END { print "after case " (before ? before : "none") " and before case " (after ? after : "none") }' "$LAUF/test-lauf.sh")"
-        fail "fixture $around (line $at) wants $want, got rc=$rc" "$*"
+        fail "fixture $around (line $at) wants $want, got rc=$rc" "$*
+$(echo "$said" | grep -v '^$' | tail -4)"
     fi
 }
 
@@ -715,7 +733,9 @@ clear_stub
 fixture 0 env LAUF_STUB_SLEEP=1 bash scripts/lauf.sh auswahl --basis "$BASE"
 green_ok=0; after_run && green_ok=1; end_fakes
 clear_stub; touch "$STUB/red"
-fixture red env LAUF_STUB_SLEEP=1 bash scripts/lauf.sh auswahl --basis "$BASE"
+# reason: the head of scheibe carries code, where lauf.sh writes no red note;
+# the red end in the log of the stub says the run reached the tests.
+fixture red-run env LAUF_STUB_SLEEP=1 bash scripts/lauf.sh auswahl --basis "$BASE"
 red_ok=0; after_run && red_ok=1; end_fakes
 clear_stub
 # reason: started in the background and ended by the case, which reads what the run left.
@@ -1670,11 +1690,12 @@ clear_stub
 # as well, and is no red.
 clear_stub; touch "$STUB/red"
 halted="$(fixture red env LAUF_MIN_GB=999999 bash scripts/lauf.sh auswahl --basis "$DEV_NOW")"
+halted_run="$(fixture red-run env LAUF_MIN_GB=999999 bash scripts/lauf.sh auswahl --basis "$DEV_NOW")"
 clear_stub
-if echo "$halted" | grep -q "^FAIL fixture"; then
+if echo "$halted" | grep -q "^FAIL fixture" && echo "$halted_run" | grep -q "^FAIL fixture"; then
     ok "104 a run that stops before the tests is no red of a fixture"
 else
-    fail "104 a run that stops before the tests is no red of a fixture" "the fixture took the halt as red: ${halted:-no output}"
+    fail "104 a run that stops before the tests is no red of a fixture" "the fixture took the halt as red: red ${halted:-no output} / red-run ${halted_run:-no output}"
 fi
 
 # 103. A fixture that runs lauf.sh and throws its output away checks what
