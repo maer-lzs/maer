@@ -179,7 +179,7 @@ struct GutenbergMusicTests {
         #expect(BrowseSection.gutenbergMusic.group == .music)
         #expect(BrowseSection.gutenbergMusic.sourceKeys == ["gutenberg"])
         let browse = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/BrowseRow.swift"), encoding: .utf8))
-        #expect(browse.contains("CatalogShelfEntries.gutenbergMusicLane(classical: false)"))
+        #expect(browse.contains("CatalogShelfEntries.gutenbergMusicFill(classical: false, stocks: stockService)"))
         let music = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/MusicView.swift"), encoding: .utf8))
         #expect(music.contains("case .gutenbergMusic:"))
     }

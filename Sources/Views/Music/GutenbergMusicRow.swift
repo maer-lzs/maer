@@ -58,10 +58,12 @@ struct GutenbergMusicPage: View {
     private let columns = CoverGridLayout.columns
 
     var body: some View {
-        let items = stockService.stock(CatalogSource.gutenberg.rawValue)
+        // A stock that still loads is asked first: it is no empty page.
+        let loads = KeptRead.placeholder(stockService.read(CatalogSource.gutenberg.rawValue)) == .loading
+        let items = loads ? [] : stockService.stock(CatalogSource.gutenberg.rawValue)
             .map { CatalogShelfEntries.gutenbergMusic(GutenbergMusic.all($0, classical: classical)) } ?? []
         Group {
-            if KeptRead.placeholder(stockService.read(CatalogSource.gutenberg.rawValue)) == .loading {
+            if loads {
                 // A stock that still loads is no empty page.
                 ShelfPlaceholderRow(title: "Project Gutenberg")
             } else if items.isEmpty {

@@ -153,6 +153,8 @@ struct BrowsePage: View {
     /// The tab's area; nil shows every area (Start).
     var area: BrowseSection.Group? = nil
     @ObservedObject private var recommendations = PodcastRecommendationsStore.shared
+    /// The kept stocks: the Gutenberg lane comes once its stock is held.
+    @ObservedObject private var stockService = CatalogStockService.shared
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// Where a title's cover is, as its tile asks.
     @Environment(\.itemRouter) private var router
@@ -273,7 +275,7 @@ struct BrowsePage: View {
         case .musopen:
             return AppStorageKeys.musopenActive ? freeCatalogStore.rows.musopen.map(BrowseTile.music) : []
         case .gutenbergMusic:
-            return CatalogShelfEntries.gutenbergMusicLane(classical: false).map(BrowseTile.music)
+            return CatalogShelfEntries.gutenbergMusicFill(classical: false, stocks: stockService).items.map(BrowseTile.music)
         }
     }
 

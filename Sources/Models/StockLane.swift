@@ -13,6 +13,11 @@ nonisolated struct StockLane<Item> {
     var items: [Item]
 
     static func of(read: KeptRead, active: Bool, items: () -> [Item]) -> StockLane {
-        StockLane(loading: false, items: items())
+        guard active else { return StockLane(loading: false, items: []) }
+        switch KeptRead.placeholder(read) {
+        case .loading: return StockLane(loading: true, items: [])
+        case .hidden: return StockLane(loading: false, items: items())
+        case .asToday, .unreadable: return StockLane(loading: false, items: [])
+        }
     }
 }

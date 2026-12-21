@@ -192,6 +192,7 @@ struct MusicView: View {
     @ViewBuilder
     private var browseRow: some View {
         let rows = freeCatalogStore.rows
+        let gutenberg = CatalogShelfEntries.gutenbergMusicFill(classical: false, stocks: stockService)
         let tiles = BrowsePage.rowTiles(in: .music) { section in
             switch section {
             case .classical:
@@ -202,7 +203,7 @@ struct MusicView: View {
                 jamendoArea && jamendoRowIsVisible
                     ? CatalogMix.ordered(rows.freeMusic, for: .musicTab).map(BrowseTile.music) : []
             case .musopen: AppStorageKeys.musopenActive ? rows.musopen.map(BrowseTile.music) : []
-            case .gutenbergMusic: CatalogShelfEntries.gutenbergMusicLane(classical: false).map(BrowseTile.music)
+            case .gutenbergMusic: gutenberg.items.map(BrowseTile.music)
             default: []
             }
         }
@@ -217,6 +218,11 @@ struct MusicView: View {
         .task {
             guard shellacArea, shellacTitles.isEmpty, let titles = await ShellacSection.rowTitles() else { return }
             shellacTitles = titles
+        }
+        // The Gutenberg lane waits for its stock: the row says so instead of
+        // leaving the lane out.
+        if gutenberg.loading {
+            ShelfPlaceholderRow(title: "Project Gutenberg")
         }
     }
 

@@ -258,7 +258,7 @@ struct BrowseTests {
             .oldRecords: ("destination: MusicRoute.shellacArea)", "oldRecords.map(BrowseTile.music)"),
             .jamendo: ("destination: MusicRoute.freeJamendo)", "freeCatalogStore.rows.freeMusic"),
             .musopen: ("destination: MusicRoute.musopen)", "freeCatalogStore.rows.musopen"),
-            .gutenbergMusic: ("destination: MusicRoute.gutenbergMusic(classical: false))", "CatalogShelfEntries.gutenbergMusicLane(classical: false)"),
+            .gutenbergMusic: ("destination: MusicRoute.gutenbergMusic(classical: false))", "CatalogShelfEntries.gutenbergMusicFill(classical: false, stocks: stockService)"),
             .librivox: ("destination: FreeAudiobooksRoute.source(.librivox))", "sourceRows.librivoxPopular"),
             .gutenberg: ("destination: FreeAudiobooksRoute.source(.gutenberg))", "sourceRows.gutenberg"),
             .archiveBooks: ("destination: FreeAudiobooksRoute.source(.archiveBooks))", "sourceRows.archiveBooks"),

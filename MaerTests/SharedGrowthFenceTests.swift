@@ -109,7 +109,10 @@ struct SharedGrowthFenceTests {
     /// 388: the snapshot of the podcast sections asks the store's index of
     /// the locks for the paid feeds, where it read the keychain once per
     /// show (one, `PodcastSections.snapshot`).
-    nonisolated static let stock = 388
+    /// 389: the Browse page observes the service of the kept stocks, so its
+    /// Gutenberg tile fills once the stock is held; its two hosts hold no
+    /// service to hand in (one, `BrowsePage.stockService`).
+    nonisolated static let stock = 389
 
     /// The same count over all of `Sources`, measured 747 (the car's Up Next
     /// lists the rest of what was started behind the orders, one grip on the
@@ -234,7 +237,7 @@ struct SharedGrowthFenceTests {
     /// 793: the app holds one store of the kept places of estimated works
     /// (`EstimatedPlace.shared`), where each player opened its own.
     /// 794: the rows of Gutenberg music read the kept stock through the
-    /// service of the stocks (`CatalogShelfEntries.gutenbergMusicLane`).
+    /// service of the stocks (`CatalogShelfEntries.gutenbergMusicFill`).
     /// 795: the question of a row to archive.org reaches the one reader of
     /// the service's index (`CatalogIndexShelfReader.shared`), which keeps
     /// each source parsed once per version for every surface.

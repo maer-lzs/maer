@@ -40,18 +40,20 @@ enum CatalogShelfEntries {
         entries.compactMap { register.remember(gutenbergMusic: $0) }
     }
 
-    /// The day's row of Gutenberg music with what the stock says: loading
-    /// while it loads.
+    /// The day's row of Gutenberg music from the kept stock, art music for
+    /// the classical page, the rest for the music page, with what the stock
+    /// says: loading while it loads. The surface hands in the service it
+    /// observes, so the row comes once the stock is held.
     static func gutenbergMusicFill(classical: Bool, stocks: CatalogStockService,
                                    active: Bool = AppStorageKeys.gutenbergSourceActive) -> StockLane<LibraryItem> {
-        StockLane(loading: false, items: gutenbergMusicLane(classical: classical, stocks: stocks))
-    }
-
-    /// The day's row of Gutenberg music from the kept stock: art music for
-    /// the classical page, the rest for the music page.
-    static func gutenbergMusicLane(classical: Bool, stocks: CatalogStockService = .shared) -> [LibraryItem] {
-        guard AppStorageKeys.gutenbergSourceActive, let stock = stocks.stock(CatalogSource.gutenberg.rawValue) else { return [] }
-        return gutenbergMusic(GutenbergMusic.lane(stock, rows: RowPreview.limit, on: Date(), classical: classical))
+        let surface = CatalogSource.gutenberg.rawValue
+        let read = stocks.read(surface)
+        guard KeptRead.placeholder(read) == .hidden, let stock = stocks.stock(surface) else {
+            return StockLane.of(read: read, active: active, items: { [] })
+        }
+        return StockLane.of(read: read, active: active) {
+            gutenbergMusic(GutenbergMusic.lane(stock, rows: RowPreview.limit, on: Date(), classical: classical))
+        }
     }
 
     /// Gutenberg books as entries; they need no curation.
