@@ -11,6 +11,10 @@
 #                                         on own simulators, the app reset
 #                                         (erased only when new); green
 #                                         writes the note at the head
+#   texte                                 the selection of the staged change
+#                                         in a throwaway worktree of the
+#                                         staged tree; green marks the tree
+#                                         for the commit hook
 #   push <zweig|dev|nachzug|doku>         checks the note and pushes
 #   wiederhole <Suite[/Fall]> [Anzahl]   one case many times in one run,
 #                                         then three cold runs; counts reds
@@ -264,7 +268,8 @@ cleanup() {
     [ -n "$CHILD" ] && end_child "$CHILD"
     [ -n "$STORE" ] && rm -rf -- "$STORE"
     [ -n "$BOOTED_SIM" ] && $SIMCTL shutdown "$BOOTED_SIM" >/dev/null 2>&1
-    STORE=""; CHILD=""; LOWER=""; BOOTED_SIM=""
+    [ -n "${TEXTE_WT:-}" ] && git -C "$ROOT" worktree remove --force "$TEXTE_WT" >/dev/null 2>&1
+    STORE=""; CHILD=""; LOWER=""; BOOTED_SIM=""; TEXTE_WT=""
 }
 trap 'cleanup' EXIT
 trap 'cleanup; exit 143' TERM INT
@@ -613,6 +618,37 @@ auswahl|voll)
         MAER_JOURNEY_DD="$BAU_ROOT/journeys" ${LAUF_JOURNEYS:-zsh scripts/journeys.sh} || stop "Journeys rot" 1
     fi
     ;;
+texte)
+    # The gate of a commit that changes a document, the changelog or a
+    # readme (scripts/hooks/pre-commit): the selection of the staged change
+    # runs in a throwaway worktree of exactly the staged tree, and a green
+    # run marks that tree in the common git directory, where the hook of
+    # every worktree finds it. A red run, a run that stops before the tests
+    # and a copy without xcodebuild mark nothing: not knowing is no green.
+    command -v "$XB" >/dev/null 2>&1 || stop "kein xcodebuild ($XB): die Textzaeune laufen hier nicht, kein Vermerk" 4
+    space
+    staged="$(git write-tree)" || stop "der gestagte Baum ist nicht lesbar" 2
+    base="$(git rev-parse HEAD)"
+    marks="$(git rev-parse --path-format=absolute --git-common-dir)/lauf/texte"
+    snapshot="$(git commit-tree "$staged" -p "$base" -m "lauf texte: der gestagte Baum")" || stop "kein Commit des gestagten Baums" 2
+    TEXTE_WT="$(mktemp -d "${TMPDIR:-/tmp}/lauf-texte.XXXXXX")"
+    rmdir "$TEXTE_WT"
+    git worktree add -q --detach "$TEXTE_WT" "$snapshot" >/dev/null 2>&1 || stop "kein Wegwerf-Worktree des gestagten Baums" 2
+    plan="$(cd "$TEXTE_WT" && $AUSWAHL --basis "$base")" || stop "die Auswahl des gestagten Baums scheiterte" 2
+    if echo "$plan" | grep -qx "voll"; then args=()
+    else args=($(echo "$plan" | sed -n 's/^datei //p' | ROOT="$TEXTE_WT" types_of_files)); fi
+    say "die Textzaeune am gestagten Baum ${staged:0:8}: $(echo "$plan" | grep -c '^datei ') Testdateien"
+    wait_for_foreign "$SIM_ARBEIT"
+    silence "$SIM_ARBEIT"
+    cd "$TEXTE_WT" || stop "der Wegwerf-Worktree fehlt" 2
+    run_tests "$SIM_ARBEIT" "${args[@]+"${args[@]}"}"; rc=$?
+    cd "$ROOT" || exit 2
+    git worktree remove --force "$TEXTE_WT" >/dev/null 2>&1; TEXTE_WT=""
+    [ $rc = 0 ] || stop "die Textzaeune sind rot: kein Vermerk" 1
+    mkdir -p "$(dirname "$marks")"
+    line="texte baum=$staged ergebnis=gruen datum=$(date +%Y-%m-%dT%H:%M:%S)"
+    echo "$line" >> "$marks" && say "Vermerk: $line"
+    ;;
 abschluss)
     clean_tree || stop "der Baum ist nicht sauber: $(git status --porcelain | head -5 | tr '\n' ' ')"
     real="$(cd "$ROOT" && pwd -P)/"
@@ -825,5 +861,5 @@ release)
     say "$tag an $(git rev-parse --short "$commit")${main:+, main ebenso}, nur nach origin"
     ;;
 *)
-    stop "lauf.sh auswahl | voll | abschluss | zwischen | push <zweig|dev|nachzug|doku> | wiederhole <Suite> [Anzahl] | release <tag> <build> | aufraeumen [Zweig ...]" 2;;
+    stop "lauf.sh auswahl | voll | abschluss | texte | zwischen | push <zweig|dev|nachzug|doku> | wiederhole <Suite> [Anzahl] | release <tag> <build> | aufraeumen [Zweig ...]" 2;;
 esac

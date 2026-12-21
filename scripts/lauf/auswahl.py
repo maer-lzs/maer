@@ -22,6 +22,8 @@ The one map from file to suite:
   - karte.txt maps path prefixes to test files, each line with its reason;
   - the fences always run: every test file that reads the whole source
     (sourceFiles, allSources, a directory walk) and those in zaeune.txt;
+  - a change of a document runs every test file that reads one (a path of
+    the docs, the changelog or a readme, or the docs asked for);
   - the measurements in nur-voll.txt run only with --voll;
   - project, package, xcconfig, Info.plist and entitlements select the full
     run, since a type name finds nothing there and the effect reaches all.
@@ -69,6 +71,21 @@ def read_list(name):
 # A test file that reads the whole source is a fence: any change of a source
 # can move what it counts or finds, so it runs with every selection.
 WHOLE_SOURCE = re.compile(r"sourceFiles\(|allSources|enumerator\(at")
+
+
+DOCUMENT_READER = re.compile(r'needsTheDocs|"docs/|"CHANGELOG\.md"|"README')
+
+
+def document_readers():
+    """Every test file that reads a document: it names a path of the docs,
+    the changelog or a readme, or asks for the docs. They run with every
+    change of a document, derived and not listed, so a new reader runs too
+    (15 readers stood outside the selection of such a change, 21.12.2026)."""
+    found = set()
+    for path in git("ls-files", "--cached", "--others", "--exclude-standard", "--", TESTS).split("\n"):
+        if path.endswith(".swift") and DOCUMENT_READER.search(content(None, path)):
+            found.add(os.path.basename(path)[:-6])
+    return found
 
 
 def whole_source_fences():
@@ -204,6 +221,8 @@ def main():
         paths = {old, new}
         if not any(DOCUMENT.search(p) for p in paths):
             all_documents = False
+        else:
+            chosen.update(document_readers())
         if any(is_build_file(p) for p in paths):
             whole = True
         if any(is_ui(p) for p in paths):

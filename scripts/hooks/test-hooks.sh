@@ -26,12 +26,22 @@ echo "base" > docs/base.md
 git add -A && git commit -q -m "Base of the witness repository" --no-verify
 
 failures=0
+# The mark of a green run of the text fences for the staged tree, where
+# lauf.sh texte writes it: a witness of another rule that commits a document
+# carries it, so only the cases of the text gate below decide about it.
+mark_texts() {
+    local marks
+    marks="$(git rev-parse --path-format=absolute --git-common-dir)/lauf/texte"
+    mkdir -p "$(dirname "$marks")"; echo "texte baum=$(git write-tree) ergebnis=gruen" >> "$marks"
+}
+is_text() { echo "$1" | grep -qE '(^docs/|^site/|\.md$|^README)'; }
 # expect <refuse|pass> <name> <file> <content> <message>
 expect() {
     local want="$1" name="$2" file="$3" content="$4" message="$5"
     mkdir -p "$(dirname "$file")"
     printf '%s\n' "$content" >> "$file"
     git add "$file"
+    is_text "$file" && mark_texts
     if git commit -q -m "$message" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
     if [ "$got" = "$want" ]; then
         echo "ok   $want  $name"
@@ -289,11 +299,6 @@ fi
 # needs the mark of a green run of the text fences (`lauf.sh texte`) for
 # exactly its staged tree; a mark of another tree is none, and a change of
 # code needs no mark. The run itself has its witnesses in test-lauf.sh.
-mark_texts() {
-    local marks
-    marks="$(git rev-parse --path-format=absolute --git-common-dir)/lauf/texte"
-    mkdir -p "$(dirname "$marks")"; echo "texte baum=$(git write-tree) ergebnis=gruen" >> "$marks"
-}
 # gate <refuse|pass> <name> <file> <none|fresh|stale>
 gate() {
     local want="$1" name="$2" file="$3" mark="$4"
@@ -334,7 +339,7 @@ failures="$(cat "$WORK/linked-failures")"
 git worktree remove --force "$WORK/linked"
 
 # The time a commit takes with both hooks: under two seconds.
-printf 'speed\n' > docs/h.md && git add docs/h.md
+printf 'speed\n' > docs/h.md && git add docs/h.md && mark_texts
 start=$(python3 -c 'import time; print(time.time())')
 git commit -q -m "A line to time the hooks" 2>/dev/null
 end=$(python3 -c 'import time; print(time.time())')

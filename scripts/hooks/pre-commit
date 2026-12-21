@@ -1,3 +1,15 @@
 #!/bin/sh
-# The rules of the staged change (rules.py).
-exec python3 -I "$(dirname "$0")/rules.py" staged
+# The rules of the staged change (rules.py), then the text gate: a commit
+# that changes a document, the changelog or a readme needs the mark of a
+# green run of the text fences for exactly its staged tree (lauf.sh texte).
+# The mark lies in the common git directory, so every worktree finds it.
+python3 -I "$(dirname "$0")/rules.py" staged || exit 1
+if git diff --cached --name-only | grep -qE '(^docs/|^site/|\.md$|^README)'; then
+    tree="$(git write-tree)" || exit 1
+    marks="$(git rev-parse --path-format=absolute --git-common-dir)/lauf/texte"
+    if ! grep -q "^texte baum=$tree ergebnis=gruen" "$marks" 2>/dev/null; then
+        echo "pre-commit: a change of a document, the changelog or a readme needs a green run of the text fences for this staged tree: scripts/lauf.sh texte" >&2
+        exit 1
+    fi
+fi
+exit 0
