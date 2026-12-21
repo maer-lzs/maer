@@ -81,20 +81,25 @@ nonisolated struct CatalogStockStore: Sendable {
         case .fresh: return Reading(stock: nil, file: "missing")
         case .loaded(let stock):
             // A stock that holds an id twice (a full refetch appended to
-            // the old one) is healed once, here, and written back.
+            // the old one) is healed here; the read hands the healed form
+            // back and its owner writes it.
             let once = CatalogStockRules.deduplicated(stock.entries)
             guard once.count != stock.entries.count else { return Reading(stock: stock, file: "present") }
             var healed = stock
             healed.entries = once
             Logger.library.notice("STOCK \(surface, privacy: .public) held ids twice, healed entries=\(stock.entries.count) to=\(once.count)")
-            save(healed)
-            return Reading(stock: healed, file: "present")
+            return Reading(stock: healed, file: "present", healed: healed)
         case .corrupt:
             // Aside only what reads and does not decode; a file that cannot
             // be read now (its protection before the first unlock) stays.
-            if !ablage.liesUnreadInPlace(url.lastPathComponent) { CorruptStore.preserve(url: url) }
-            return Reading(stock: nil, file: "undecodable")
+            return Reading(stock: nil, file: "undecodable", setAside: !ablage.liesUnreadInPlace(url.lastPathComponent))
         }
+    }
+
+    /// Moves an undecodable stock file aside as `.corrupt`, where the next
+    /// read still finds it unreadable instead of never fetched.
+    func setAside(surface: String) {
+        CorruptStore.preserve(url: Self.fileURL(surface: surface))
     }
 
     /// Writes through a temporary file and renames. A half-written stock

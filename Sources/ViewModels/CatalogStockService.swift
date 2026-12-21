@@ -167,10 +167,10 @@ final class CatalogStockService: ObservableObject {
     /// surfaces are told once.
     private func startLoad(_ surface: String) {
         decodes += 1
-        let read = fileRead
+        let decode = self.decode
         let generation = generations[surface, default: 0]
         loads[surface] = Task { [weak self] in
-            let loaded = await read(surface)
+            let loaded = await Self.readOffMain(decode, surface)
             let built = await Self.indexedOffMain(loaded.stock)
             guard let self else { return built }
             // A write since the start replaced the file this load read.
@@ -178,6 +178,7 @@ final class CatalogStockService: ObservableObject {
             self.objectWillChange.send()
             self.loads[surface] = nil
             guard self.fileStands(surface) else { return nil }
+            self.writeFound(loaded, surface: surface, generation: generation)
             guard let built else {
                 if loaded.file == "undecodable" { self.unreadable.insert(surface) }
                 return nil
@@ -189,10 +190,27 @@ final class CatalogStockService: ObservableObject {
         }
     }
 
-    /// The one read of a stock file, off the main thread, through the seam.
-    private var fileRead: @Sendable (String) async -> CatalogStockStore.Reading {
-        let decode = self.decode
-        return { surface in await Self.readOffMain(decode, surface) }
+    /// The one read of a stock file, off the main thread, through the seam;
+    /// what it found to write is written back here, on the main thread.
+    private func fileRead(_ surface: String) async -> CatalogStockStore.Reading {
+        let generation = generations[surface, default: 0]
+        let reading = await Self.readOffMain(decode, surface)
+        writeFound(reading, surface: surface, generation: generation)
+        return reading
+    }
+
+    /// The heal and the setting aside a read found, through the service's
+    /// own write path, only while no write came since the read began: a
+    /// write in between holds the fresher stock, and the old file the read
+    /// saw is gone.
+    private func writeFound(_ reading: CatalogStockStore.Reading, surface: String, generation: Int) {
+        // A lever that cleared the file meanwhile is not undone by a heal.
+        guard generations[surface, default: 0] == generation, fileStands(surface) else { return }
+        if let healed = reading.healed {
+            _ = persist(healed, caller: "heal")
+        } else if reading.setAside {
+            store.setAside(surface: surface)
+        }
     }
 
     @concurrent nonisolated private static func readOffMain(
@@ -478,6 +496,10 @@ final class CatalogStockService: ObservableObject {
     /// entries, was read and written on the main actor for every slice.
     private func keepPartial(surface: String, entries: [CatalogStockEntry], cursor: String?) async {
         keptStocks[surface] = nil
+        // Before the write as well: a load that read the file before it must
+        // not write its heal over the partial stock.
+        generations[surface, default: 0] += 1
+        loads[surface] = nil
         let written = await Self.partialWrittenOffMain(store: store, read: decode, surface: surface,
                                                        entries: entries, cursor: cursor)
         // Again after the await: while the write ran off the main actor,
@@ -493,7 +515,11 @@ final class CatalogStockService: ObservableObject {
     @concurrent nonisolated private static func partialWrittenOffMain(
         store: CatalogStockStore, read: @Sendable (String) -> CatalogStockStore.Reading,
         surface: String, entries: [CatalogStockEntry], cursor: String?) async -> Bool {
-        let stock = CatalogStockRules.partial(read(surface).stock, surface: surface,
+        let reading = read(surface)
+        // The writer itself, in the order of its run: an undecodable file
+        // goes aside before the partial stock replaces it.
+        if reading.setAside { store.setAside(surface: surface) }
+        let stock = CatalogStockRules.partial(reading.stock, surface: surface,
                                               entries: entries, cursor: cursor)
         return store.save(stock)
     }
