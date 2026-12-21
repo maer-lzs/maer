@@ -1654,7 +1654,12 @@ lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
 for i, line in enumerate(lines):
     if line.strip().startswith("#") or not re.search(r"lauf\.sh.*>/dev/null", line):
         continue
-    if re.search(r"\b\w+=\$\?", line) or re.search(r">/dev/null 2>&1\s*(&&|\|\|)", line):
+    # A return counts only when it is read after it is kept, and || true
+    # or || : swallows it.
+    kept = re.search(r"\b(\w+)=\$\?", line)
+    if kept and any(re.search(r"\$\{?" + kept.group(1) + r"\b", later) for later in lines[i + 1:]):
+        continue
+    if re.search(r">/dev/null 2>&1\s*(&&|\|\|)", line) and not re.search(r"\|\|\s*(true|:)(\s|;|$)", line):
         continue
     if "# reason:" in line or (i > 0 and lines[i - 1].strip().startswith("# reason:")):
         continue
@@ -1664,9 +1669,13 @@ PY
 probe="$TEMP/bare-probe.sh"; L="lauf.sh"
 printf '%s\n' "bash scripts/$L abschluss >/dev/null 2>&1" \
     "bash scripts/$L abschluss >/dev/null 2>&1; rc=\$?" \
-    "# reason: the run only leaves its note" "bash scripts/$L auswahl >/dev/null 2>&1" > "$probe"
+    "# reason: the run only leaves its note" "bash scripts/$L auswahl >/dev/null 2>&1" \
+    "[ \$rc = 0 ] || echo stopped" \
+    "bash scripts/$L abschluss >/dev/null 2>&1 || true" \
+    "bash scripts/$L abschluss >/dev/null 2>&1 || :" \
+    "bash scripts/$L abschluss >/dev/null 2>&1; unread=\$?" > "$probe"
 bare="$(bare_fixtures "$LAUF/test-lauf.sh")"
-if [ -z "$bare" ] && [ "$(bare_fixtures "$probe")" = "1" ]; then
+if [ -z "$bare" ] && [ "$(bare_fixtures "$probe" | tr '\n' ',')" = "1,6,7,8," ]; then
     ok "103 every fixture of lauf.sh checks its return or says why not"
 else
     fail "103 every fixture of lauf.sh checks its return or says why not" "$(echo "$bare" | grep -c .) bare, at lines $(echo $bare | tr ' ' ',' | cut -c1-160); probe: $(bare_fixtures "$probe" | tr '\n' ',')"
