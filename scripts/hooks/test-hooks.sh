@@ -285,6 +285,54 @@ else
     echo "FAIL want none: bytecode beside the hooks at $cache"; failures=$((failures + 1)); rm -rf "$cache"
 fi
 
+# The text gate. A commit that changes a document, the changelog or a readme
+# needs the mark of a green run of the text fences (`lauf.sh texte`) for
+# exactly its staged tree; a mark of another tree is none, and a change of
+# code needs no mark. The run itself has its witnesses in test-lauf.sh.
+mark_texts() {
+    local marks
+    marks="$(git rev-parse --path-format=absolute --git-common-dir)/lauf/texte"
+    mkdir -p "$(dirname "$marks")"; echo "texte baum=$(git write-tree) ergebnis=gruen" >> "$marks"
+}
+# gate <refuse|pass> <name> <file> <none|fresh|stale>
+gate() {
+    local want="$1" name="$2" file="$3" mark="$4"
+    mkdir -p "$(dirname "$file")"
+    printf '%s\n' "a line for the gate: $name" >> "$file"
+    git add "$file"
+    case "$mark" in
+        fresh) mark_texts ;;
+        stale) mark_texts; printf '%s\n' "a line after the mark" >> "$file"; git add "$file" ;;
+    esac
+    if git commit -q -m "A line for the text gate" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+    local said=1
+    [ "$want" = refuse ] && ! grep -q "lauf.sh texte" "$WORK/err" && said=0
+    if [ "$got" = "$want" ] && [ $said = 1 ]; then
+        echo "ok   $want  $name"
+    else
+        echo "FAIL want $want, got $got (the refusal names lauf.sh texte: $said): $name"; sed 's/^/     /' "$WORK/err" | head -3
+        failures=$((failures + 1))
+    fi
+    git reset -q --hard HEAD
+}
+gate refuse "a document without a mark of the text fences"    docs/gate.md none
+gate pass   "a document with a fresh mark of its staged tree" docs/gate.md fresh
+gate refuse "a document whose mark is of another tree"        docs/gate.md stale
+gate refuse "the changelog without a mark"                    CHANGELOG.md none
+gate refuse "a readme without a mark"                         README.md none
+gate pass   "a change of code needs no mark"                  Sources/Gate.swift none
+# In a linked worktree the mark is found through the common git directory,
+# where lauf.sh texte writes it, not in the worktree's own one.
+git worktree add -q --detach "$WORK/linked" HEAD
+(
+    cd "$WORK/linked" || exit 2
+    gate refuse "a document in a linked worktree without a mark"            docs/linked.md none
+    gate pass   "a document in a linked worktree with a mark in the common directory" docs/linked.md fresh
+    echo "$failures" > "$WORK/linked-failures"
+)
+failures="$(cat "$WORK/linked-failures")"
+git worktree remove --force "$WORK/linked"
+
 # The time a commit takes with both hooks: under two seconds.
 printf 'speed\n' > docs/h.md && git add docs/h.md
 start=$(python3 -c 'import time; print(time.time())')

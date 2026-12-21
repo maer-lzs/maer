@@ -1685,6 +1685,79 @@ fi
 restore_dev
 clear_stub
 
+# The text gate: lauf.sh texte runs the selection of the staged change in a
+# throwaway worktree of the staged tree and marks that tree when it is
+# green; the commit hook asks for the mark (scripts/hooks/test-hooks.sh).
+fresh_branch texte
+printf '%s\n' "a line of the documents" >> docs/a.md
+git add docs/a.md
+staged="$(git write-tree)"
+marks="$(git rev-parse --git-common-dir)/lauf/texte"
+marked() { grep -q "^texte baum=$staged ergebnis=gruen" "$marks" 2>/dev/null; }
+
+# 105. A green run of the text fences marks exactly the staged tree.
+rm -f "$marks"; clear_stub
+out_texte="$(bash scripts/lauf.sh texte 2>&1)"; rc_texte=$?
+if [ $rc_texte = 0 ] && marked; then
+    ok "105 a green run of the text fences marks the staged tree"
+else
+    fail "105 a green run of the text fences marks the staged tree" "rc=$rc_texte $(cat "$marks" 2>/dev/null) $out_texte"
+fi
+
+# 106. A red run marks nothing and names its red cases.
+rm -f "$marks"; clear_stub; touch "$STUB/red"
+out_red="$(bash scripts/lauf.sh texte 2>&1)"; rc_red=$?
+if [ $rc_red -ne 0 ] && ! marked && echo "$out_red" | grep -q "the row keeps four buttons"; then
+    ok "106 a red run of the text fences marks nothing and names its cases"
+else
+    fail "106 a red run of the text fences marks nothing and names its cases" "rc=$rc_red $(cat "$marks" 2>/dev/null) $out_red"
+fi
+
+# 107. A run that stops before the tests marks nothing and says why.
+rm -f "$marks"; clear_stub
+out_halt="$(LAUF_MIN_GB=999999 bash scripts/lauf.sh texte 2>&1)"; rc_halt=$?
+if [ $rc_halt -ne 0 ] && ! marked && echo "$out_halt" | grep -q "zu wenig Platz"; then
+    ok "107 a run of the text fences that stops before the tests marks nothing"
+else
+    fail "107 a run of the text fences that stops before the tests marks nothing" "rc=$rc_halt $(cat "$marks" 2>/dev/null) $out_halt"
+fi
+
+# 108. A copy that cannot run the fences, without xcodebuild, marks nothing
+# and says so.
+rm -f "$marks"; clear_stub
+out_none="$(LAUF_XCODEBUILD="$WORK/no-xcodebuild" bash scripts/lauf.sh texte 2>&1)"; rc_none=$?
+if [ $rc_none -ne 0 ] && ! marked && echo "$out_none" | grep -q "xcodebuild"; then
+    ok "108 without xcodebuild the text fences mark nothing"
+else
+    fail "108 without xcodebuild the text fences mark nothing" "rc=$rc_none $(cat "$marks" 2>/dev/null) $out_none"
+fi
+git reset -q --hard HEAD
+rm -f "$marks"; clear_stub
+
+# 109. The selection of a change of a document, the changelog or a readme
+# runs every suite that reads them: in a copy of the real tree, each path
+# changed in turn; a reader names a path of the documents or asks for them.
+# A new reader is chosen as well.
+real_copy="$WORK/real-copy"
+git clone -q --no-hardlinks "$REAL" "$real_copy" 2>/dev/null
+cp -R "$REAL/scripts/." "$real_copy/scripts/"
+printf '%s\n' 'struct ZZReaderProbeTests { let path = "docs/components.md" }' > "$real_copy/MaerTests/ZZReaderProbeTests.swift"
+unchosen=""
+for path in docs/components.md CHANGELOG.md README.md; do
+    readers="$(cd "$real_copy" && grep -l -E 'needsTheDocs|"docs/|"CHANGELOG\.md"|"README' MaerTests/*.swift | xargs -n1 basename | sed 's/\.swift$//' | sort)"
+    printf '%s\n' "a line" >> "$real_copy/$path"
+    chosen="$(cd "$real_copy" && python3 -I scripts/lauf/auswahl.py --basis HEAD 2>&1 | sed -n 's/^datei //p' | sort)"
+    (cd "$real_copy" && git checkout -q -- "$path")
+    missing="$(comm -23 <(echo "$readers") <(echo "$chosen") | paste -sd ' ' -)"
+    [ -n "$missing" ] && unchosen="$unchosen $path: $missing;"
+done
+rm -rf "$real_copy"
+if [ -z "$unchosen" ]; then
+    ok "109 a change of the documents runs every suite that reads them"
+else
+    fail "109 a change of the documents runs every suite that reads them" "$(echo "$unchosen" | cut -c1-600)"
+fi
+
 # 104. A fixture that wants red counts only a run that reached the tests and
 # was red there: a run that stops before them (here at the disk) ends with 1
 # as well, and is no red.
