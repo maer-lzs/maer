@@ -88,7 +88,8 @@ struct StockLaneTests {
     /// Whether the text declares an observed property that holds the stock
     /// service: by its type or by its value.
     static func observesService(in text: String) -> Bool {
-        text.contains("@ObservedObject") && text.contains("CatalogStockService")
+        text.range(of: #"@ObservedObject\s+(private\s+)?var\s+\w+\s*(:\s*CatalogStockService\b|=\s*CatalogStockService\.shared\b)"#,
+                   options: .regularExpression) != nil
     }
 
     @Test("every view that reads the stock service in its file observes the service", .needsTheSources)

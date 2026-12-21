@@ -219,11 +219,6 @@ struct MusicView: View {
             guard shellacArea, shellacTitles.isEmpty, let titles = await ShellacSection.rowTitles() else { return }
             shellacTitles = titles
         }
-        // The Gutenberg lane waits for its stock: the row says so instead of
-        // leaving the lane out.
-        if gutenberg.loading {
-            ShelfPlaceholderRow(title: "Project Gutenberg")
-        }
     }
 
     /// The music sections of the Browse page, each with its tiles.

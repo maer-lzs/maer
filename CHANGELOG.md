@@ -8,9 +8,9 @@ answer while it loads; a row or a page that waits for it shows its loading
 placeholder instead of standing empty, and no shelf asks the network while
 the stock is still loading. The bars of the free catalogues follow each
 answer of the index instead of being built anew from all of them, and are
-written once per turn. The Project Gutenberg row on Music shows its loading
-placeholder while the stock loads, and appears on Music and on the Browse
-page once it is read, without a restart.
+written once per turn. Project Gutenberg music appears on Music and on the
+Browse page once its stock is read, without a restart; its own row on Music
+shows the loading placeholder meanwhile.
 
 **Switching tabs draws only what changed.** A switch between tabs no
 longer makes Start, Music and Radio draw again behind the tab you see, and
