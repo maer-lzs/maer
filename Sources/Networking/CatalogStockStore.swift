@@ -50,33 +50,50 @@ nonisolated struct CatalogStockStore: Sendable {
     /// What the file said: present and decoded, missing, or unreadable.
     /// An unreadable stock used to look exactly like "never fetched" and
     /// sent the whole collection through the network again, silently.
-    func loadDiagnosed(surface: String) -> (stock: CatalogStock?, file: String) {
+    /// What a read of the file found: the stock, the state of the file, a
+    /// healed form where the file holds ids twice, and whether the file
+    /// does not decode and is to be set aside. The writes it asks for are
+    /// its owner's.
+    struct Reading: Sendable {
+        var stock: CatalogStock?
+        var file: String
+        var healed: CatalogStock? = nil
+        var setAside = false
+    }
+
+    func loadDiagnosed(surface: String, afterRead: () -> Void = {}) -> Reading {
         let signpost = PerfSignpost.startStep(.catalogStockLoad)
-        let loaded = decodeDiagnosed(surface: surface)
+        let loaded = decodeDiagnosed(surface: surface, afterRead: afterRead)
         signpost.end(size: loaded.stock?.entries.count)
         return loaded
     }
 
-    private func decodeDiagnosed(surface: String) -> (stock: CatalogStock?, file: String) {
+    private func decodeDiagnosed(surface: String, afterRead: () -> Void) -> Reading {
         Self.loadCounts.withLock { $0[surface, default: 0] += 1 }
         let url = Self.fileURL(surface: surface)
         // Through the seam: an unreadable stock is kept aside as .corrupt
         // and logged there; the verdict names it, so the surface does not
         // read "undecodable" as "never fetched".
-        switch Ablage(directory: url.deletingLastPathComponent())
-            .loadNow(CatalogStock.self, name: url.lastPathComponent) {
-        case .fresh: return (nil, "missing")
+        let ablage = Ablage(directory: url.deletingLastPathComponent())
+        let outcome = ablage.loadNow(CatalogStock.self, name: url.lastPathComponent, setsAside: false)
+        afterRead()
+        switch outcome {
+        case .fresh: return Reading(stock: nil, file: "missing")
         case .loaded(let stock):
             // A stock that holds an id twice (a full refetch appended to
             // the old one) is healed once, here, and written back.
             let once = CatalogStockRules.deduplicated(stock.entries)
-            guard once.count != stock.entries.count else { return (stock, "present") }
+            guard once.count != stock.entries.count else { return Reading(stock: stock, file: "present") }
             var healed = stock
             healed.entries = once
             Logger.library.notice("STOCK \(surface, privacy: .public) held ids twice, healed entries=\(stock.entries.count) to=\(once.count)")
             save(healed)
-            return (healed, "present")
-        case .corrupt: return (nil, "undecodable")
+            return Reading(stock: healed, file: "present")
+        case .corrupt:
+            // Aside only what reads and does not decode; a file that cannot
+            // be read now (its protection before the first unlock) stays.
+            if !ablage.liesUnreadInPlace(url.lastPathComponent) { CorruptStore.preserve(url: url) }
+            return Reading(stock: nil, file: "undecodable")
         }
     }
 

@@ -33,7 +33,7 @@ struct KeptReadTests {
                             decode: { _ in
                                 threads.withLock { $0.append(Thread.isMainThread) }
                                 _ = gate.wait(timeout: .now() + 2)
-                                return decoded
+                                return CatalogStockStore.Reading(stock: decoded.stock, file: decoded.file)
                             },
                             fileStands: { _ in box.stands })
     }

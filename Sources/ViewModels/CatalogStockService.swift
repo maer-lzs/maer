@@ -65,7 +65,7 @@ final class CatalogStockService: ObservableObject {
     private let now: () -> Date
     /// Reads and decodes the file of a surface, and says whether it stands;
     /// handed in so a witness holds the decode and the file.
-    private let decode: @Sendable (String) -> (stock: CatalogStock?, file: String)
+    private let decode: @Sendable (String) -> CatalogStockStore.Reading
     private let fileStands: (String) -> Bool
     /// How often a stock file was decoded.
     private(set) var decodes = 0
@@ -73,7 +73,7 @@ final class CatalogStockService: ObservableObject {
     init(fetch: any CatalogStockFetching = LiveCatalogStockFetch(), store: CatalogStockStore = .shared,
          onWiFi: @escaping @MainActor () async -> Bool = { await NetworkStatus.isOnWiFi() },
          retryDefaults: UserDefaults = AppStorageKeys.store, now: @escaping () -> Date = Date.init,
-         decode: (@Sendable (String) -> (stock: CatalogStock?, file: String))? = nil,
+         decode: (@Sendable (String) -> CatalogStockStore.Reading)? = nil,
          fileStands: ((String) -> Bool)? = nil) {
         self.fetch = fetch
         self.store = store
@@ -190,14 +190,14 @@ final class CatalogStockService: ObservableObject {
     }
 
     /// The one read of a stock file, off the main thread, through the seam.
-    private var fileRead: @Sendable (String) async -> (stock: CatalogStock?, file: String) {
+    private var fileRead: @Sendable (String) async -> CatalogStockStore.Reading {
         let decode = self.decode
         return { surface in await Self.readOffMain(decode, surface) }
     }
 
     @concurrent nonisolated private static func readOffMain(
-        _ decode: @Sendable (String) -> (stock: CatalogStock?, file: String), _ surface: String) async
-        -> (stock: CatalogStock?, file: String) {
+        _ decode: @Sendable (String) -> CatalogStockStore.Reading, _ surface: String) async
+        -> CatalogStockStore.Reading {
         decode(surface)
     }
 
@@ -491,7 +491,7 @@ final class CatalogStockService: ObservableObject {
 
     /// The read and write of a partial stock, off the main actor.
     @concurrent nonisolated private static func partialWrittenOffMain(
-        store: CatalogStockStore, read: @Sendable (String) -> (stock: CatalogStock?, file: String),
+        store: CatalogStockStore, read: @Sendable (String) -> CatalogStockStore.Reading,
         surface: String, entries: [CatalogStockEntry], cursor: String?) async -> Bool {
         let stock = CatalogStockRules.partial(read(surface).stock, surface: surface,
                                               entries: entries, cursor: cursor)

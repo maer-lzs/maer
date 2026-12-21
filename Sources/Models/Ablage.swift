@@ -127,9 +127,9 @@ actor Ablage {
     /// await. Reads the file as it is on disk (no queued write of this
     /// name may be pending yet, because nothing saved before the store
     /// exists) and records a corrupt find on the actor afterwards.
-    nonisolated func loadNow<T: Decodable & Sendable>(_ type: T.Type, name: String) -> Outcome<T> {
+    nonisolated func loadNow<T: Decodable & Sendable>(_ type: T.Type, name: String, setsAside: Bool = true) -> Outcome<T> {
         let outcome: Outcome<T>
-        switch CorruptStore.load(type, from: url(for: name), label: "ABLAGE \(name)") {
+        switch CorruptStore.load(type, from: url(for: name), label: "ABLAGE \(name)", setsAside: setsAside) {
         case .corrupt: outcome = .corrupt
         case .loaded(let value): outcome = .loaded(value)
         case .fresh: outcome = liesAside(name) ? .corrupt : .fresh

@@ -51,7 +51,8 @@ nonisolated enum CorruptStore {
     /// folder replaced it.
     static func load<T: Decodable>(_ type: T.Type, from url: URL,
                                    label: String,
-                                   log: Logger = Logger.library) -> Outcome<T> {
+                                   log: Logger = Logger.library,
+                                   setsAside: Bool = true) -> Outcome<T> {
         guard let data = try? Data(contentsOf: url) else {
             guard FileManager.default.fileExists(atPath: url.path) else { return .fresh }
             log.error("\(label, privacy: .public) unreadable — kept in place, NOT overwritten")
@@ -59,6 +60,11 @@ nonisolated enum CorruptStore {
         }
         if let decoded = try? JSONDecoder().decode(type, from: data) {
             return .loaded(decoded)
+        }
+        // A read that only reads leaves the file for its owner to set aside.
+        guard setsAside else {
+            log.error("\(label, privacy: .public) undecodable, left for its owner to set aside")
+            return .corrupt
         }
         if preserve(url: url) {
             log.error("\(label, privacy: .public) undecodable — preserved as .corrupt, NOT overwritten")
