@@ -63,15 +63,25 @@ final class CatalogStockService: ObservableObject {
     private let onWiFi: @MainActor () async -> Bool
     private let retryDefaults: UserDefaults
     private let now: () -> Date
+    /// Reads and decodes the file of a surface, and says whether it stands;
+    /// handed in so a witness holds the decode and the file.
+    private let decode: @Sendable (String) -> (stock: CatalogStock?, file: String)
+    private let fileStands: (String) -> Bool
+    /// How often a stock file was decoded.
+    private(set) var decodes = 0
 
     init(fetch: any CatalogStockFetching = LiveCatalogStockFetch(), store: CatalogStockStore = .shared,
          onWiFi: @escaping @MainActor () async -> Bool = { await NetworkStatus.isOnWiFi() },
-         retryDefaults: UserDefaults = AppStorageKeys.store, now: @escaping () -> Date = Date.init) {
+         retryDefaults: UserDefaults = AppStorageKeys.store, now: @escaping () -> Date = Date.init,
+         decode: (@Sendable (String) -> (stock: CatalogStock?, file: String))? = nil,
+         fileStands: ((String) -> Bool)? = nil) {
         self.fetch = fetch
         self.store = store
         self.onWiFi = onWiFi
         self.retryDefaults = retryDefaults
         self.now = now
+        self.decode = decode ?? { store.loadDiagnosed(surface: $0) }
+        self.fileStands = fileStands ?? { FileManager.default.fileExists(atPath: CatalogStockStore.fileURL(surface: $0).path) }
     }
 
     func state(_ surface: String) -> State { states[surface] ?? .idle }
@@ -103,6 +113,14 @@ final class CatalogStockService: ObservableObject {
     /// stock; measured, the scans were the page's whole switch time.
     func index(_ surface: String) -> CatalogStockIndex? { kept(surface)?.index }
 
+    /// What a surface knows of its stock now, without waiting.
+    func read(_ surface: String) -> KeptRead {
+        kept(surface).map { .held(entries: $0.stock.entries.count) } ?? .none
+    }
+
+    /// The kept stock once its read answered.
+    func awaitStock(_ surface: String) async -> CatalogStock? { stock(surface) }
+
     /// Decoded once, not per read. A catalogue page reads its stock on
     /// every body evaluation, and the archive audiobooks are a 13 MB
     /// file with 75.000 entries; decoding that per render was the
@@ -115,13 +133,15 @@ final class CatalogStockService: ObservableObject {
         // through here; a held copy that outlived its file would answer
         // for a stock the person just deleted, and the lever would still
         // report success. One stat call per read keeps the two in step.
-        let fileStands = FileManager.default.fileExists(atPath: CatalogStockStore.fileURL(surface: surface).path)
+        let stands = fileStands(surface)
         if let held = keptStocks[surface] {
-            if fileStands { return held }
+            if stands { return held }
             keptStocks[surface] = nil
             return nil
         }
-        guard fileStands, let stock = store.load(surface: surface) else { return nil }
+        guard stands else { return nil }
+        decodes += 1
+        guard let stock = decode(surface).stock else { return nil }
         // The music works of Gutenberg, for the surfaces that ask gutendex.
         GutenbergMusic.note(stock)
         let held = (stock, CatalogStockIndex(stock: stock))
@@ -200,7 +220,7 @@ final class CatalogStockService: ObservableObject {
             states[surface] = Self.shownAfterFailure(keptCount: kept(surface)?.stock.entries.count)
             return
         }
-        let loaded = store.loadDiagnosed(surface: surface)
+        let loaded = decode(surface)
         let kept = loaded.stock
         // One line per surface and start, so "it indexes again after every
         // update" can be read as a file state and a verdict instead of guessed.

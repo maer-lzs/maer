@@ -198,6 +198,13 @@ final class FreeCatalogProvider: AudioProvider {
     }
     /// For witnesses: how often the bars were handed to the document.
     private(set) var barSaves = 0
+    /// How often the whole union of the bars was built.
+    private(set) var unionRebuilds = 0
+    #if DEBUG
+    /// The bars as they stand, and as a whole rebuild would give them.
+    var barredNow: Set<String> { indexBarred }
+    var barredRebuilt: Set<String> { barsBySource.values.reduce(into: barsOfNoSource) { $0.formUnion($1) } }
+    #endif
     private var pendingBarSave: Task<Void, Never>?
 
     /// The index answered for `source` in this run, with the items its
@@ -241,6 +248,7 @@ final class FreeCatalogProvider: AudioProvider {
     /// The one place the bars change: every source's bars and those of no
     /// known source together.
     private func settleBars() {
+        unionRebuilds += 1
         let signpost = PerfSignpost.startStep(.settleBars)
         let union = barsBySource.values.reduce(into: barsOfNoSource) { $0.formUnion($1) }
         indexBarred = union

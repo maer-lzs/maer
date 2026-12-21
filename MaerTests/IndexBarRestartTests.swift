@@ -216,12 +216,15 @@ struct IndexBarRestartTests {
     @Test("the bars change only where the index is read, and every change is written", .needsTheSources)
     func theBarsChangeInOnePlace() throws {
         let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Providers/FreeCatalogProvider.swift"))
-        let changes = source.components(separatedBy: "indexBarred.").count - 1
-        let reads = source.components(separatedBy: "indexBarred.contains(").count - 1
-        // The whole set is only read; it is set in one place, from the bars
-        // of each source.
-        #expect(changes - reads == 0, "the bars change elsewhere than where the index is read: \(changes - reads)")
-        #expect(source.components(separatedBy: "indexBarred = ").count - 1 == 1, "the bars are set in more than one place")
+        // The whole set changes in one function only, which carries it
+        // forward from the bars of each source; everywhere else it is read.
+        let changes = ["indexBarred = ", "indexBarred.insert(", "indexBarred.remove(", "indexBarred.formUnion(",
+                       "indexBarred.subtract(", "indexBarred.removeAll("]
+        let count = { (text: String) in changes.reduce(0) { $0 + text.components(separatedBy: $1).count - 1 } }
+        let settle = source.components(separatedBy: "    private func settleBars(").dropFirst().first?
+            .components(separatedBy: "\n    }\n").first ?? ""
+        #expect(count(settle) >= 1, "the one place does not set the bars")
+        #expect(count(source) == count(settle), "the bars change outside the one place: \(count(source) - count(settle))")
         // The bars of a source change only at its answer, which carries the
         // bars of its rows and lifts the bars of rows it lets load, also when
         // no shelf of it is shown; the row of the index answers through it.

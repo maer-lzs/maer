@@ -71,7 +71,7 @@ enum CatalogSourceLoader {
     /// kept stock of a source, the same one its own page reads.
     static func load(onRow: RowSink? = nil, using clients: CatalogClients = .live,
                      gates: CatalogGates = .live,
-                     keptStock: (CatalogSource) -> CatalogStock? = { CatalogStockService.shared.stock($0.rawValue) })
+                     keptStock: (CatalogSource) async -> CatalogStock? = { await CatalogStockService.shared.awaitStock($0.rawValue) })
         async -> SourceRows {
         var rows = SourceRows()
         #if DEBUG
@@ -95,11 +95,10 @@ enum CatalogSourceLoader {
         // popularity order, turned into tiles by the same conversion as every
         // shelf of the Gutenberg page, and gutendex is not asked. Without one
         // it asks gutendex as before.
-        let gutenbergFromStock: [LibraryItem]? = gates.gutenberg
-            ? keptStock(.gutenberg)
-                .flatMap { CatalogShelfSource.localBrowse(rows: RowPreview.limit, stock: $0, source: .gutenberg, on: today) }
-                .flatMap { CatalogShelfEntries.shelf($0, source: .gutenberg, collectionsLast: true, register: provider)?.items }
-            : nil
+        let keptGutenberg = gates.gutenberg ? await keptStock(.gutenberg) : nil
+        let gutenbergFromStock: [LibraryItem]? = keptGutenberg
+            .flatMap { CatalogShelfSource.localBrowse(rows: RowPreview.limit, stock: $0, source: .gutenberg, on: today) }
+            .flatMap { CatalogShelfEntries.shelf($0, source: .gutenberg, collectionsLast: true, register: provider)?.items }
         if let gutenbergFromStock {
             rows.gutenberg = gutenbergFromStock
             onRow?({ $0.gutenberg = gutenbergFromStock })
