@@ -1665,6 +1665,18 @@ fi
 restore_dev
 clear_stub
 
+# 104. A fixture that wants red counts only a run that reached the tests and
+# was red there: a run that stops before them (here at the disk) ends with 1
+# as well, and is no red.
+clear_stub; touch "$STUB/red"
+halted="$(fixture red env LAUF_MIN_GB=999999 bash scripts/lauf.sh auswahl --basis "$DEV_NOW")"
+clear_stub
+if echo "$halted" | grep -q "^FAIL fixture"; then
+    ok "104 a run that stops before the tests is no red of a fixture"
+else
+    fail "104 a run that stops before the tests is no red of a fixture" "the fixture took the halt as red: ${halted:-no output}"
+fi
+
 # 103. A fixture that runs lauf.sh and throws its output away checks what
 # it got: it goes through the helper fixture, keeps its return in a
 # variable or behind && or ||, or says in a comment starting with "# reason:"
