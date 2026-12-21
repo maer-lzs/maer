@@ -875,8 +875,14 @@ clear_stub; forget_marks; rm -rf "$LAUF_ARCHIVE"
 git checkout -q -B dev origin/dev
 change Sources/Models/PlaybackSkip.swift "// release" "A change that goes out"
 bash scripts/lauf.sh abschluss >/dev/null 2>&1
-bash scripts/lauf.sh push dev >/dev/null 2>&1
+fixture_out="$(bash scripts/lauf.sh push dev 2>&1)"; fixture_rc=$?
 REL="$(git rev-parse HEAD)"; REL8="${REL:0:8}"
+fixture_dev="$(remote_ref refs/heads/dev)"
+
+# 102. The fixture of the release pushes its noted commit through lauf.sh
+# push dev itself, not through the raw push after it.
+if [ $fixture_rc = 0 ] && [ "$fixture_dev" = "$REL" ]; then
+    ok "102 the fixture of the release goes through push dev"; else fail "102 the fixture of the release goes through push dev" "rc=$fixture_rc dev=${fixture_dev:0:8} rel=$REL8 $fixture_out"; fi
 change Sources/Models/PlaybackSkip.swift "// unnoted" "A change without a final run"
 git push -q --no-verify origin HEAD:refs/heads/dev >/dev/null 2>&1
 BARE="$(git rev-parse HEAD)"
