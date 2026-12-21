@@ -297,6 +297,10 @@ run_tests() {
     if [ $rc -eq 0 ] && [ "$ran" -eq 0 ]; then
         say "kein Fall gelaufen: rot"; rc=1
     fi
+    # For a red note: whether the build went through (no line of the
+    # compiler's errors) and how many cases ran.
+    RAN="$ran"
+    if grep -qE '\.swift:[0-9]+:[0-9]+: error:' "$STORE/lauf.log"; then BUILT=""; else BUILT=1; fi
     if [ $rc -ne 0 ]; then
         # The red cases by their markers, not every line with the word
         # error; the log stays in the store as the evidence of the red run.
@@ -437,7 +441,7 @@ r8_order() {
     case "$branch" in form-*|nachzug-*|sprache-*) return 0;; esac
     git rev-parse -q --verify origin/dev >/dev/null || { echo "origin/dev fehlt hier: die Reihenfolge ist nicht gemessen"; return 1; }
     for c in $(git rev-list --reverse "$head" --not origin/dev); do
-        if git notes --ref=lauf show "$c" 2>/dev/null | grep "art=rot" | grep -q "baum=$(git rev-parse "$c^{tree}")"; then
+        if red_note_ok "$c"; then
             proven=1
         elif touches_tests "$c"; then
             unproven="${unproven:-$(git rev-parse --short "$c")}"
@@ -494,6 +498,32 @@ note_ok() {
     done <<< "$notes"
     if [ -n "$fits" ]; then echo "der Vermerk passt nicht zum Inhalt des Commits $(git rev-parse --short "$commit")"; return 1; fi
     echo "kein Vermerk der Art ($kinds${runtimes:+, $runtimes}) am Commit $(git rev-parse --short "$commit")"
+    return 1
+}
+
+# A red note at the commit's tree that proves a red at the behaviour: it
+# built and cases ran. A note of the older form says neither and counts as
+# no red.
+red_note_ok() {
+    local tree
+    tree="$(git rev-parse "$1^{tree}")"
+    git notes --ref=lauf show "$1" 2>/dev/null | grep "art=rot" | grep "gebaut=ja" \
+        | grep -E "gelaufen=[1-9]" | grep -q "baum=$tree"
+}
+
+# Every commit of the package, the head and every merge among them, carries
+# a green note at its tree, or a red note that proves a red; a merge is
+# never a red. Prints the commits without one, oldest first.
+package_ok() {
+    local head="$1" c missing=""
+    git rev-parse -q --verify origin/dev >/dev/null || { echo "origin/dev fehlt hier: das Paket ist nicht gemessen"; return 1; }
+    for c in $(git rev-list --reverse "$head" --not origin/dev); do
+        note_ok "$c" "auswahl doku voll abschluss" >/dev/null && continue
+        if [ -z "$(git rev-parse -q --verify "$c^2" 2>/dev/null)" ] && red_note_ok "$c"; then continue; fi
+        missing="$missing $(git rev-parse --short "$c")"
+    done
+    [ -z "$missing" ] && return 0
+    echo "ohne Vermerk im Paket:$missing (lauf.sh zwischen faehrt sie nach)"
     return 1
 }
 
@@ -559,9 +589,19 @@ auswahl|voll)
     if ! run_tests "$SIM_ARBEIT" "${args[@]+"${args[@]}"}"; then
         # A commit of only tests that is red at the selection notes its red
         # cases: the proof of R8 that the witnesses were red before the code.
-        if [ "$kind" = auswahl ] && clean_tree && touches_tests HEAD && [ -n "$RED_NAMES" ]; then
-            line="lauf art=rot baum=$(tree_of_head) datum=$(date +%Y-%m-%dT%H:%M:%S) faelle=$RED_NAMES"
-            git notes --ref=lauf append -m "$line" HEAD && say "Vermerk: $line"
+        # Only a red at the behaviour: a build that failed, or a run in which
+        # no case ran, proves no witness red. Under `zwischen` a red run
+        # notes nothing, it stops the package.
+        if [ "$kind" = auswahl ] && [ -z "${LAUF_ZWISCHEN:-}" ] && clean_tree && touches_tests HEAD; then
+            if [ -z "$BUILT" ]; then
+                say "Bau gescheitert: kein Rot"
+            elif [ "${RAN:-0}" -eq 0 ]; then
+                say "kein Fall gelaufen: kein Rot"
+            elif [ -n "$RED_NAMES" ]; then
+                red_cases="$(echo "$RED_NAMES" | tr ';' '\n' | grep -c .)"
+                line="lauf art=rot gebaut=ja gelaufen=$RAN rot=$red_cases baum=$(tree_of_head) datum=$(date +%Y-%m-%dT%H:%M:%S) faelle=$RED_NAMES"
+                git notes --ref=lauf append -m "$line" HEAD && say "Vermerk: $line"
+            fi
         fi
         stop "rot" 1
     fi
@@ -634,10 +674,13 @@ push)
             case "$branch" in dev|main) stop "push zweig nicht auf $branch";; esac
             why="$(note_ok "$sha" "abschluss" "27,18.6")" || stop "push zweig verlangt den Vermerk eines vollen Laufs auf 27 und 18.6 am Kopf: $why"
             why="$(r8_order "$branch" "$sha")" || stop "R8: $why"
+            why="$(package_ok "$sha")" || stop "push zweig: $why"
             remote="refs/heads/$branch";;
         dev)
             why="$(note_ok "$sha" "abschluss" "27,18.6")" || stop "push dev verlangt den Vermerk am Commit: $why"
             git merge-base --is-ancestor origin/dev "$sha" || stop "push dev ist kein Vorspulen von origin/dev"
+            why="$(r8_order "$branch" "$sha")" || stop "R8: $why"
+            why="$(package_ok "$sha")" || stop "push dev: $why"
             remote="refs/heads/dev";;
         nachzug)
             why="$(note_ok "$sha" "auswahl doku voll abschluss")" || stop "push nachzug verlangt den Vermerk der Auswahl: $why"
@@ -648,6 +691,31 @@ push)
         *) stop "push zweig | dev | nachzug | doku" 2;;
     esac
     LAUF_PUSH=1 git push origin "$sha:$remote" "$NOTES:$NOTES" || stop "der Push wurde abgelehnt"
+    ;;
+zwischen)
+    # Runs the selection of every commit of the package that carries no
+    # green note and no red one, each in a throwaway worktree on the base of
+    # its first parent (the fences it touched), and writes the note at that
+    # commit. Stops at the first red, named; a red here notes nothing. The
+    # push only checks; this measures.
+    [ $# -eq 0 ] || stop "zwischen nimmt keine Angaben: $*" 2
+    clean_tree || stop "der Baum ist nicht sauber"
+    git fetch -q origin 2>/dev/null
+    git rev-parse -q --verify origin/dev >/dev/null || stop "origin/dev fehlt hier"
+    for c in $(git rev-list --reverse HEAD --not origin/dev); do
+        short="$(git rev-parse --short "$c")"
+        note_ok "$c" "auswahl doku voll abschluss" >/dev/null && continue
+        if [ -z "$(git rev-parse -q --verify "$c^2" 2>/dev/null)" ] && red_note_ok "$c"; then
+            say "$short traegt sein Rot: bleibt"; continue
+        fi
+        place="$(mktemp -d "${TMPDIR:-/tmp}/lauf-zwischen.XXXXXX")" || stop "kein Ort fuer den Worktree" 2
+        git worktree add -q --detach "$place" "$c" || stop "kein Worktree an $short" 2
+        say "Auswahl an $short"
+        (cd "$place" && LAUF_ZWISCHEN=1 bash scripts/lauf.sh auswahl --basis "$c^1"); rc=$?
+        git worktree remove --force "$place" 2>/dev/null
+        [ $rc -eq 0 ] || stop "zwischen: rot an $short, kein Vermerk" 1
+    done
+    say "jeder Commit des Pakets traegt seinen Vermerk"
     ;;
 r8)
     # For the pre-push hook: the order of R8 on a branch.
@@ -757,5 +825,5 @@ release)
     say "$tag an $(git rev-parse --short "$commit")${main:+, main ebenso}, nur nach origin"
     ;;
 *)
-    stop "lauf.sh auswahl | voll | abschluss | push <zweig|dev|nachzug|doku> | wiederhole <Suite> [Anzahl] | release <tag> <build> | aufraeumen [Zweig ...]" 2;;
+    stop "lauf.sh auswahl | voll | abschluss | zwischen | push <zweig|dev|nachzug|doku> | wiederhole <Suite> [Anzahl] | release <tag> <build> | aufraeumen [Zweig ...]" 2;;
 esac
