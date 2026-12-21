@@ -21,17 +21,19 @@ REPO="$DEV/repo"
 failures=0
 ok()   { echo "ok   $1"; }
 fail() { echo "FAIL $1"; [ -n "${2:-}" ] && echo "$2" | sed 's/^/     /' | head -6; failures=$((failures + 1)); }
-# A fixture: a run whose result is not itself the case but the state the
-# case after it reads. It wants 0 or red (any other return); a fixture that
-# gets something else fails loudly with the case after it, its line and
-# the command, so no case stands green on a state its comment does not say.
+# A fixture: a run whose result is not itself the case but the state a
+# case reads. It wants 0 or red (any other return); a fixture that gets
+# something else fails loudly with the cases around it (a fixture stands
+# inside the case it serves or before it), its line and the command, so no
+# case stands green on a state its comment does not say.
 fixture() {
     local want="$1"; shift
     "$@" >/dev/null 2>&1; local rc=$?
     if { [ "$want" = 0 ] && [ $rc -ne 0 ]; } || { [ "$want" = red ] && [ $rc -eq 0 ]; }; then
-        local at="${BASH_LINENO[0]}" next
-        next="$(awk -v n="$at" 'NR > n && /^# [0-9]+[a-z]?\./ { sub(/^# /, ""); print; exit }' "$LAUF/test-lauf.sh" | cut -d. -f1)"
-        fail "fixture before case $next (line $at) wants $want, got rc=$rc" "$*"
+        local at="${BASH_LINENO[0]}" around
+        around="$(awk -v n="$at" '/^# [0-9]+[a-z]?\./ { c = $2; sub(/\.$/, "", c); if (NR < n) before = c; else { after = c; exit } }
+            END { print "after case " (before ? before : "none") " and before case " (after ? after : "none") }' "$LAUF/test-lauf.sh")"
+        fail "fixture $around (line $at) wants $want, got rc=$rc" "$*"
     fi
 }
 
