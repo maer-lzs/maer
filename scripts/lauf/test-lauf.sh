@@ -1641,5 +1641,36 @@ fi
 restore_dev
 clear_stub
 
+# 103. A fixture that runs lauf.sh and throws its output away checks what
+# it got: it goes through the helper fixture, keeps its return in a
+# variable or behind && or ||, or says in a comment starting with "# reason:"
+# on its line or the line above why its return does not matter. A fixture
+# that stops unseen leaves the cases after it green on another state than
+# their comment says.
+bare_fixtures() {
+    python3 - "$1" <<'PY'
+import re, sys
+lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+for i, line in enumerate(lines):
+    if line.strip().startswith("#") or not re.search(r"lauf\.sh.*>/dev/null", line):
+        continue
+    if re.search(r"\b\w+=\$\?", line) or re.search(r">/dev/null 2>&1\s*(&&|\|\|)", line):
+        continue
+    if "# reason:" in line or (i > 0 and lines[i - 1].strip().startswith("# reason:")):
+        continue
+    print(i + 1)
+PY
+}
+probe="$TEMP/bare-probe.sh"; L="lauf.sh"
+printf '%s\n' "bash scripts/$L abschluss >/dev/null 2>&1" \
+    "bash scripts/$L abschluss >/dev/null 2>&1; rc=\$?" \
+    "# reason: the run only leaves its note" "bash scripts/$L auswahl >/dev/null 2>&1" > "$probe"
+bare="$(bare_fixtures "$LAUF/test-lauf.sh")"
+if [ -z "$bare" ] && [ "$(bare_fixtures "$probe")" = "1" ]; then
+    ok "103 every fixture of lauf.sh checks its return or says why not"
+else
+    fail "103 every fixture of lauf.sh checks its return or says why not" "$(echo "$bare" | grep -c .) bare, at lines $(echo $bare | tr ' ' ',' | cut -c1-160); probe: $(bare_fixtures "$probe" | tr '\n' ',')"
+fi
+
 echo "failures: $failures"
 [ "$failures" -eq 0 ]
