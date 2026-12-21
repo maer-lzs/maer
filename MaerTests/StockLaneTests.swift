@@ -55,17 +55,28 @@ struct StockLaneTests {
         SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent(path)))
     }
 
-    /// The Music tab draws the row, and draws the placeholder of the rows
-    /// while it loads. The Browse page draws the row as one source tile among
-    /// others, which stands with its name while its covers load; it asks the
-    /// fill, and observes the service so the covers come once held.
-    @Test("both surfaces of the Gutenberg row ask its fill, the Music tab draws the placeholder of the rows while it loads", .needsTheSources)
+    /// Both surfaces that mix Gutenberg among other sources ask the fill and
+    /// draw no placeholder of their own: the mixed row of the Music tab and
+    /// the Browse page take Gutenberg in once the stock is held, so nothing
+    /// below them moves when the load ends. The Gutenberg row of its own
+    /// (`GutenbergMusicRow`, the Music tab in sections) says it loads.
+    @Test("the mixed surfaces ask the fill without a placeholder of their own, the Gutenberg row of its own says it loads", .needsTheSources)
     func bothSurfacesShowTheLoad() throws {
         var missing: [String] = []
         let music = try Self.source("Sources/Views/Music/MusicView.swift")
-        if !music.contains("gutenbergMusicFill(") || !music.contains("ShelfPlaceholderRow") { missing.append("MusicView.swift") }
-        if !(try Self.source("Sources/Views/BrowseRow.swift")).contains("gutenbergMusicFill(") { missing.append("BrowseRow.swift") }
-        #expect(missing.isEmpty, "surfaces of the Gutenberg row past its fill: \(missing)")
+        let mixed = music.range(of: "private var browseRow").flatMap { start in
+            music.range(of: "private var catalogSections", range: start.upperBound..<music.endIndex).map { music[start.lowerBound..<$0.lowerBound] }
+        }
+        if let mixed {
+            if !mixed.contains("gutenbergMusicFill(") { missing.append("MusicView.browseRow asks no fill") }
+            if mixed.contains("ShelfPlaceholderRow") { missing.append("MusicView.browseRow draws its own placeholder") }
+        } else {
+            missing.append("MusicView.browseRow not found")
+        }
+        if !(try Self.source("Sources/Views/BrowseRow.swift")).contains("gutenbergMusicFill(") { missing.append("BrowseRow.swift asks no fill") }
+        let own = try Self.source("Sources/Views/Music/GutenbergMusicRow.swift")
+        if !own.contains("KeptRead.placeholder(") || !own.contains("ShelfPlaceholderRow") { missing.append("GutenbergMusicRow says no load") }
+        #expect(missing.isEmpty, "surfaces of the Gutenberg row: \(missing)")
     }
 
     /// The calls that read the stock service: a reader of its stock or
@@ -74,15 +85,27 @@ struct StockLaneTests {
                               "CatalogStockService.shared.stock(", "CatalogStockService.shared.index(",
                               "gutenbergMusicFill(", "gutenbergMusicLane("]
 
+    /// Whether the text declares an observed property that holds the stock
+    /// service: by its type or by its value.
+    static func observesService(in text: String) -> Bool {
+        text.contains("@ObservedObject") && text.contains("CatalogStockService")
+    }
+
     @Test("every view that reads the stock service in its file observes the service", .needsTheSources)
     func everyReadingViewObserves() throws {
         var unobserved: [String] = []
         for file in SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources/Views")) where file.pathExtension == "swift" {
             let text = try Self.source(SourceTree.relativePath(of: file))
             guard Self.readerCalls.contains(where: text.contains) else { continue }
-            if !text.contains("@ObservedObject") || !text.contains("CatalogStockService") { unobserved.append(file.lastPathComponent) }
+            if !Self.observesService(in: text) { unobserved.append(file.lastPathComponent) }
         }
         #expect(unobserved.isEmpty, "views that read the stock without observing it: \(unobserved)")
+        // The reader sees what it should see: the service held in a plain
+        // let next to another observed object is no observation.
+        #expect(!Self.observesService(in: "@ObservedObject var recommendations = PodcastRecommendationsStore.shared\nlet stocks = CatalogStockService.shared"),
+                "a service held without observing it passed")
+        #expect(Self.observesService(in: "@ObservedObject private var stockService = CatalogStockService.shared"))
+        #expect(Self.observesService(in: "@ObservedObject var stockService: CatalogStockService"))
     }
 
     /// A read of the service's stock or index, and the function around it
