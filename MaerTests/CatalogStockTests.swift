@@ -377,7 +377,7 @@ struct CatalogStockTests {
         // forbids the right thing too. That is exactly where it failed
         // on the first run.
         let rumpf = try #require(functionBody(
-            of: "private func report(_ error: Error, surface: String) {", in: text))
+            of: "private func report(_ error: Error, surface: String) async {", in: text))
         #expect(rumpf.contains("guard !error.isCancellation"),
                 "ein Abbruch wird wieder als Fehler der Flaeche gemeldet")
         #expect(!rumpf.contains("states[surface] = .failed(") ,

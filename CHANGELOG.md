@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**A cold start no longer stalls on the free catalogues.** The kept stock of
+a catalogue (up to 13 MB) is read off the main thread, so Start and Music
+answer while it loads; a row or a page that waits for it shows its loading
+placeholder instead of standing empty, and no shelf asks the network while
+the stock is still loading. The bars of the free catalogues follow each
+answer of the index instead of being built anew from all of them, and are
+written once per turn.
+
 **Switching tabs draws only what changed.** A switch between tabs no
 longer makes Start, Music and Radio draw again behind the tab you see, and
 Start and Music no longer read the rows of what you heard each time they

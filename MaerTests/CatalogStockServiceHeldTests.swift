@@ -23,10 +23,11 @@ struct CatalogStockServiceHeldTests {
     }
 
     @Test("after clearing, stock() answers with nil")
-    func clearedStockIsGone() {
+    func clearedStockIsGone() async {
         let stock = CatalogStock(surface: surface, takenAt: 1, entries: [entry("a")])
         #expect(CatalogStockStore.shared.save(stock))
-        // Red test: held and read BEFORE clearing.
+        // Held and read BEFORE clearing; the first read loads off the main thread.
+        #expect(await CatalogStockService.shared.awaitStock(surface)?.entries.count == 1)
         #expect(CatalogStockService.shared.stock(surface)?.entries.count == 1)
         #expect(CatalogStockService.shared.index(surface) != nil)
         // The lever's path: files go, the service is not told.
@@ -40,15 +41,15 @@ struct CatalogStockServiceHeldTests {
     /// on the first write of a day; with that line this witness does not
     /// return.
     @Test("the write path of the service writes the file and reads it back")
-    func serviceWritePathPersists() {
+    func serviceWritePathPersists() async {
         let held = CatalogStock(surface: surface, takenAt: 1, entries: [entry("old")])
         #expect(CatalogStockStore.shared.save(held))
-        #expect(CatalogStockService.shared.stock(surface)?.entries.first?.id == "old")
+        #expect(await CatalogStockService.shared.awaitStock(surface)?.entries.first?.id == "old")
         let fresh = CatalogStock(surface: surface, takenAt: 2, entries: [entry("new"), entry("newer")])
         #expect(CatalogStockService.shared.persist(fresh))
         #expect(FileManager.default.fileExists(atPath: CatalogStockStore.fileURL(surface: surface).path))
         // The held copy did not outlive the file: the read is the new stock.
-        #expect(CatalogStockService.shared.stock(surface)?.entries.map(\.id) == ["new", "newer"])
+        #expect(await CatalogStockService.shared.awaitStock(surface)?.entries.map(\.id) == ["new", "newer"])
         #expect(CatalogStockService.shared.stock(surface)?.takenAt == 2)
         try? FileManager.default.removeItem(at: CatalogStockStore.fileURL(surface: surface))
     }
@@ -76,7 +77,7 @@ struct CatalogStockServiceHeldTests {
     func theGapWithoutAStockFails() async {
         let stock = CatalogStock(surface: surface, takenAt: Date().timeIntervalSince1970, entries: [entry("a")])
         #expect(CatalogStockService.shared.persist(stock))
-        #expect(CatalogStockService.shared.stock(surface) != nil, "the precondition: the stock is held")
+        #expect(await CatalogStockService.shared.awaitStock(surface) != nil, "the precondition: the stock is held")
         CatalogStockRetry.none.failed(at: Date()).store(surface: surface)
         defer { CatalogStockRetry.none.store(surface: surface) }
         try? FileManager.default.removeItem(at: CatalogStockStore.fileURL(surface: surface))
@@ -91,7 +92,8 @@ struct CatalogStockServiceHeldTests {
         let branch = text[start.upperBound...].prefix(700)
         let end = try #require(branch.range(of: "return"))
         let gap = branch[..<end.lowerBound]
-        #expect(gap.contains("kept(surface)"), "the gap does not ask the held stock")
+        // The held stock, or its one load under way.
+        #expect(gap.contains("awaitStock(surface)"), "the gap does not ask the held stock")
         #expect(!gap.contains("store.load("), "the gap decodes the file")
     }
 }

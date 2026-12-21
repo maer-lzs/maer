@@ -27,17 +27,27 @@ nonisolated enum KeptRead: Equatable, Sendable {
     }
 
     static func of(heldEntries: Int?, fileStands: Bool, loading: Bool, unreadable: Bool) -> KeptRead {
-        .none
+        if let heldEntries { return .held(entries: heldEntries) }
+        guard fileStands else { return .none }
+        // A file that stands is loading until its read answered, whether
+        // the load runs already or starts with this read.
+        return unreadable && !loading ? .unreadable : .loading
     }
 
     static func placeholder(_ read: KeptRead) -> Placeholder {
-        .asToday
+        switch read {
+        case .held: .hidden
+        case .loading: .loading
+        case .none: .asToday
+        case .unreadable: .unreadable
+        }
     }
 
     /// The id of a task that runs on the count of a held stock: the count
     /// once held, -1 otherwise, so the task never runs with a count it does
     /// not have.
     static func entriesKey(_ read: KeptRead) -> Int {
-        0
+        if case .held(let entries) = read { return entries }
+        return -1
     }
 }

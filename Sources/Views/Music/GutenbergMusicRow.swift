@@ -17,7 +17,11 @@ struct GutenbergMusicRow: View {
     var classical = true
 
     var body: some View {
-        if AppStorageKeys.gutenbergSourceActive,
+        let read = stockService.read(CatalogSource.gutenberg.rawValue)
+        if AppStorageKeys.gutenbergSourceActive, KeptRead.placeholder(read) == .loading {
+            // The stock still loads: the row says so instead of standing empty.
+            ShelfPlaceholderRow(title: "Project Gutenberg")
+        } else if AppStorageKeys.gutenbergSourceActive,
            let stock = stockService.stock(CatalogSource.gutenberg.rawValue) {
             let items = CatalogShelfEntries.gutenbergMusic(GutenbergMusic.lane(stock, rows: RowPreview.limit, on: Date(), classical: classical))
             if !items.isEmpty {
@@ -57,7 +61,10 @@ struct GutenbergMusicPage: View {
         let items = stockService.stock(CatalogSource.gutenberg.rawValue)
             .map { CatalogShelfEntries.gutenbergMusic(GutenbergMusic.all($0, classical: classical)) } ?? []
         Group {
-            if items.isEmpty {
+            if KeptRead.placeholder(stockService.read(CatalogSource.gutenberg.rawValue)) == .loading {
+                // A stock that still loads is no empty page.
+                ShelfPlaceholderRow(title: "Project Gutenberg")
+            } else if items.isEmpty {
                 EmptyStateView(title: Text(verbatim: "Project Gutenberg"), systemImage: "music.note")
             } else {
                 ScrollView {

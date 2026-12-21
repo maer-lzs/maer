@@ -118,9 +118,13 @@ struct CatalogSourcePage: View {
         // A kept stock means the shelves come from the device, so there is
         // no wait to announce. The rule still follows the NUMBER: what
         // changed is that the pass is no longer a network question.
-        hasChips && !shelvesLoaded && knownShelfKeys.isEmpty
-            && stockService.stock(source.rawValue) == nil
-            && CatalogShelfSource.showsLoadingPlaceholder(source)
+        // A stock that still loads is a wait as well, and says so.
+        let waitsForShelves = hasChips && !shelvesLoaded && knownShelfKeys.isEmpty
+        switch KeptRead.placeholder(stockService.read(source.rawValue)) {
+        case .hidden: return false
+        case .loading: return waitsForShelves
+        case .asToday, .unreadable: return waitsForShelves && CatalogShelfSource.showsLoadingPlaceholder(source)
+        }
     }
 
     var body: some View {
@@ -157,7 +161,7 @@ struct CatalogSourcePage: View {
         }
         // The stock landing re-opens the shelves: they deferred to the
         // first fetch above and now answer from the fresh local stock.
-        .task(id: stockService.stock(source.rawValue)?.entries.count ?? -1) {
+        .task(id: KeptRead.entriesKey(stockService.read(source.rawValue))) {
             guard stockService.stock(source.rawValue) != nil else { return }
             shelvesLoaded = false
             await loadShelves(by: "stock")
@@ -409,7 +413,7 @@ struct CatalogSourcePage: View {
         let storedDay = CatalogShelfSource.storedDay(source: source)
         // The kept stock, read ONCE per pass. Where it answers, no shelf
         // asks the network at all.
-        let keptStock = stockService.stock(source.rawValue)
+        let keptStock = await stockService.awaitStock(source.rawValue)
         // And its subject index, built once per session: eighteen shelves
         // are eighteen bucket lookups, not eighteen scans of 75.000 entries.
         let keptIndex = stockService.index(source.rawValue)
@@ -786,7 +790,7 @@ struct CatalogShelfPage: View {
                 switch try await CatalogShelfSource.page(
                     source: source, shelf: shelfKey, languages: SuggestionLanguages.current(),
                     rows: pageSize, page: page,
-                    keptStock: CatalogStockService.shared.stock(source.rawValue),
+                    keptStock: await CatalogStockService.shared.awaitStock(source.rawValue),
                     keptIndex: CatalogStockService.shared.index(source.rawValue)) {
                 case .archive(let docs, _):
                     rawCount = docs.count

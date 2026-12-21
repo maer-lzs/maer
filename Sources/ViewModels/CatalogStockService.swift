@@ -103,7 +103,8 @@ final class CatalogStockService: ObservableObject {
         Task { await ensureStock(surface: surface, archiveQuery: archiveQuery) }
     }
 
-    /// The kept stock of a collection, or nil while there is none. Readers
+    /// The kept stock of a collection once it is held, nil while there is
+    /// none or it still loads (`read(_:)` tells the two apart). Readers
     /// fall back to the day store, which stays the fallback rather than
     /// becoming dead code.
     func stock(_ surface: String) -> CatalogStock? { kept(surface)?.stock }
@@ -115,18 +116,32 @@ final class CatalogStockService: ObservableObject {
 
     /// What a surface knows of its stock now, without waiting.
     func read(_ surface: String) -> KeptRead {
-        kept(surface).map { .held(entries: $0.stock.entries.count) } ?? .none
+        if let held = kept(surface) { return .held(entries: held.stock.entries.count) }
+        return KeptRead.of(heldEntries: nil, fileStands: fileStands(surface), loading: loads[surface] != nil,
+                           unreadable: unreadable.contains(surface))
     }
 
-    /// The kept stock once its read answered.
-    func awaitStock(_ surface: String) async -> CatalogStock? { stock(surface) }
+    /// The kept stock once its read answered: a pass that builds shelves or
+    /// rows waits here instead of reading a stock that still loads as none.
+    func awaitStock(_ surface: String) async -> CatalogStock? {
+        if let held = kept(surface) { return held.stock }
+        return await loads[surface]?.value?.stock
+    }
 
     /// Decoded once, not per read. A catalogue page reads its stock on
     /// every body evaluation, and the archive audiobooks are a 13 MB
     /// file with 75.000 entries; decoding that per render was the
     /// second half of the switch time.
     private var keptStocks: [String: (stock: CatalogStock, index: CatalogStockIndex)] = [:]
+    /// The loads under way, one per surface, whoever asks first.
+    private var loads: [String: Task<(stock: CatalogStock, index: CatalogStockIndex)?, Never>] = [:]
+    /// Surfaces whose file stands and does not decode, until it is written again.
+    private var unreadable: Set<String> = []
+    /// Counts the writes per surface, so a load that read an older file holds nothing.
+    private var generations: [String: Int] = [:]
 
+    /// The held copy, or nil; a file that stands and is not held starts its
+    /// load and answers nil until the load holds it.
     private func kept(_ surface: String) -> (stock: CatalogStock, index: CatalogStockIndex)? {
         // The held copy is only as good as its file. The lever that clears
         // derived stores removes the files directly, without passing
@@ -139,14 +154,58 @@ final class CatalogStockService: ObservableObject {
             keptStocks[surface] = nil
             return nil
         }
-        guard stands else { return nil }
+        guard stands else {
+            unreadable.remove(surface)
+            return nil
+        }
+        if loads[surface] == nil, !unreadable.contains(surface) { startLoad(surface) }
+        return nil
+    }
+
+    /// Decodes the file and builds its index off the main thread; back on
+    /// it the copy is held only while its file still stands, and the
+    /// surfaces are told once.
+    private func startLoad(_ surface: String) {
         decodes += 1
-        guard let stock = decode(surface).stock else { return nil }
-        // The music works of Gutenberg, for the surfaces that ask gutendex.
-        GutenbergMusic.note(stock)
-        let held = (stock, CatalogStockIndex(stock: stock))
-        keptStocks[surface] = held
-        return held
+        let read = fileRead
+        let generation = generations[surface, default: 0]
+        loads[surface] = Task { [weak self] in
+            let loaded = await read(surface)
+            let built = await Self.indexedOffMain(loaded.stock)
+            guard let self else { return built }
+            // A write since the start replaced the file this load read.
+            guard self.generations[surface, default: 0] == generation else { return nil }
+            self.objectWillChange.send()
+            self.loads[surface] = nil
+            guard self.fileStands(surface) else { return nil }
+            guard let built else {
+                if loaded.file == "undecodable" { self.unreadable.insert(surface) }
+                return nil
+            }
+            // The music works of Gutenberg, for the surfaces that ask gutendex.
+            GutenbergMusic.note(built.stock)
+            self.keptStocks[surface] = built
+            return built
+        }
+    }
+
+    /// The one read of a stock file, off the main thread, through the seam.
+    private var fileRead: @Sendable (String) async -> (stock: CatalogStock?, file: String) {
+        let decode = self.decode
+        return { surface in await Self.readOffMain(decode, surface) }
+    }
+
+    @concurrent nonisolated private static func readOffMain(
+        _ decode: @Sendable (String) -> (stock: CatalogStock?, file: String), _ surface: String) async
+        -> (stock: CatalogStock?, file: String) {
+        decode(surface)
+    }
+
+    /// The subject index of a stock, built off the main actor: 75.000
+    /// entries are a pass over every subject.
+    @concurrent nonisolated private static func indexedOffMain(_ stock: CatalogStock?) async
+        -> (stock: CatalogStock, index: CatalogStockIndex)? {
+        stock.map { ($0, CatalogStockIndex(stock: $0)) }
     }
 
     /// Every write goes through here so the held copy can never outlive
@@ -155,6 +214,10 @@ final class CatalogStockService: ObservableObject {
     /// crashed the catalog page with a stack overflow on every write.
     func persist(_ stock: CatalogStock, caller: String = #function) -> Bool {
         keptStocks[stock.surface] = nil
+        // A load under way read the file this write replaces.
+        generations[stock.surface, default: 0] += 1
+        loads[stock.surface] = nil
+        unreadable.remove(stock.surface)
         // Measurement at the write site: the load line only sees the state
         // at start, and a writer that carries an older snapshot back to the
         // file would stay invisible without this.
@@ -217,10 +280,10 @@ final class CatalogStockService: ObservableObject {
             // showed before it: a kept stock its count, none the sentence.
             // The held stock, decoded once per session: every occasion in
             // the gap reaches here, and a stock can be 13 MB.
-            states[surface] = Self.shownAfterFailure(keptCount: kept(surface)?.stock.entries.count)
+            states[surface] = Self.shownAfterFailure(keptCount: await awaitStock(surface)?.entries.count)
             return
         }
-        let loaded = decode(surface)
+        let loaded = await fileRead(surface)
         let kept = loaded.stock
         // One line per surface and start, so "it indexes again after every
         // update" can be read as a file state and a verdict instead of guessed.
@@ -284,7 +347,7 @@ final class CatalogStockService: ObservableObject {
                 // A run that ends without a failure ends the gap.
                 CatalogStockRetry.none.store(surface: surface, defaults: self.retryDefaults)
             } catch {
-                self.report(error, surface: surface)
+                await self.report(error, surface: surface)
             }
         }
         runs[surface] = run
@@ -301,7 +364,7 @@ final class CatalogStockService: ObservableObject {
     /// became a red line, a `URLError -1005` became a sentence, and one
     /// NSError put its whole description on the page, including the scrape
     /// URL with its cursor token.
-    private func report(_ error: Error, surface: String) {
+    private func report(_ error: Error, surface: String) async {
         // A cancelled background run is not a failure of the surface. It
         // says NOTHING on the page, and it leaves the surface in the state
         // it had. The LOG says it (a run that ended without a word cannot be
@@ -326,7 +389,7 @@ final class CatalogStockService: ObservableObject {
         Logger.library.error("STOCK \(surface, privacy: .public) failed: \(technical, privacy: .public) failures=\(retry.failures) next=\(Int(retry.wait(now: moment))) s")
         // And a surface that HAS content is not in total failure. Whoever
         // already holds a stock keeps being told what it holds.
-        if let kept = store.load(surface: surface) {
+        if let kept = await fileRead(surface).stock {
             states[surface] = .ready(kept.entries.count)
             return
         }
@@ -343,7 +406,7 @@ final class CatalogStockService: ObservableObject {
             // refetch every thirty days) stays as it is until the new one
             // is whole, also after a run that breaks off, and is replaced,
             // never appended to.
-            let stored = store.load(surface: surface)
+            let stored = await fileRead(surface).stock
             let replacesWhole = stored != nil && stored?.fetchCursor == nil
             let angefangen = replacesWhole ? nil : stored
             var entries: [CatalogStockEntry] = angefangen?.entries ?? []
@@ -368,14 +431,14 @@ final class CatalogStockService: ObservableObject {
             // month. The partial is already written down (with its cursor);
             // the throw lands in the cancellation branch and says nothing.
             try Task.checkCancellation()
-            try finish(surface: surface, entries: entries, previous: nil)
+            try await finish(surface: surface, entries: entries, previous: nil)
         } else {
             let partial = CatalogStockFetch.DumpPartial(surface: surface)
             let entries = try await fetch.gutenbergStock(partial: partial)
             states[surface] = .loading(done: entries.count, total: entries.count)
             // The unfinished file goes only once the stock it made is on the
             // disk; until then the next run reads it instead of fetching it.
-            if try finish(surface: surface, entries: entries, previous: nil) { partial.reset() }
+            if try await finish(surface: surface, entries: entries, previous: nil) { partial.reset() }
         }
     }
 
@@ -404,7 +467,7 @@ final class CatalogStockService: ObservableObject {
         // An empty answer is a clean answer and keeps everything. That is
         // the class where a generator exited cleanly and left a dead file.
         let merged = CatalogStockRules.merged(kept.entries, with: fresh)
-        try finish(surface: surface, entries: merged, previous: kept.watermark)
+        try await finish(surface: surface, entries: merged, previous: kept.watermark)
     }
 
     /// An unfinished stock, written down so the next run continues instead
@@ -415,18 +478,22 @@ final class CatalogStockService: ObservableObject {
     /// entries, was read and written on the main actor for every slice.
     private func keepPartial(surface: String, entries: [CatalogStockEntry], cursor: String?) async {
         keptStocks[surface] = nil
-        let written = await Self.partialWrittenOffMain(store: store, surface: surface,
+        let written = await Self.partialWrittenOffMain(store: store, read: decode, surface: surface,
                                                        entries: entries, cursor: cursor)
         // Again after the await: while the write ran off the main actor,
-        // `kept(_:)` may have read the file before it and held that copy.
+        // `kept(_:)` may have read the file before it and held that copy,
+        // or started a load of the file this write replaced.
         keptStocks[surface] = nil
+        generations[surface, default: 0] += 1
+        loads[surface] = nil
         Logger.library.notice("STOCK write surface=\(surface, privacy: .public) entries=\(entries.count) cursor=\(cursor != nil ? "yes" : "no", privacy: .public) by=keepPartial written=\(written)")
     }
 
     /// The read and write of a partial stock, off the main actor.
     @concurrent nonisolated private static func partialWrittenOffMain(
-        store: CatalogStockStore, surface: String, entries: [CatalogStockEntry], cursor: String?) async -> Bool {
-        let stock = CatalogStockRules.partial(store.load(surface: surface), surface: surface,
+        store: CatalogStockStore, read: @Sendable (String) -> (stock: CatalogStock?, file: String),
+        surface: String, entries: [CatalogStockEntry], cursor: String?) async -> Bool {
+        let stock = CatalogStockRules.partial(read(surface).stock, surface: surface,
                                               entries: entries, cursor: cursor)
         return store.save(stock)
     }
@@ -434,19 +501,19 @@ final class CatalogStockService: ObservableObject {
     /// Whether the stock stands on the disk now.
     @discardableResult
     private func finish(surface: String, entries: [CatalogStockEntry],
-                        previous: String?) throws -> Bool {
+                        previous: String?) async throws -> Bool {
         guard !entries.isEmpty else {
             // Nothing fetched and nothing kept: not a stock, and above all
             // not an empty one written over a good one. Whoever HAS a stock
             // keeps being told what it holds instead of a total failure.
             // And it says so: this end left no line, and a surface that never
             // got a stock could not be told from one that never ran.
-            let kept = store.load(surface: surface)
+            let kept = await fileRead(surface).stock
             Logger.library.notice("STOCK \(surface, privacy: .public) run ended with no entries; kept=\(kept?.entries.count ?? 0)")
             states[surface] = kept.map { .ready($0.entries.count) } ?? .failed
             return false
         }
-        var stock = store.load(surface: surface)
+        var stock = await fileRead(surface).stock
             ?? CatalogStock(surface: surface, takenAt: 0, watermark: nil, entries: [])
         stock.entries = CatalogStockRules.deduplicated(entries)
         stock.takenAt = Date().timeIntervalSince1970
@@ -494,7 +561,7 @@ final class CatalogStockService: ObservableObject {
 
     func gatherGutenbergPopularity() async {
         let surface = CatalogSource.gutenberg.rawValue
-        guard let start = store.load(surface: surface) else { return }
+        guard let start = await fileRead(surface).stock else { return }
         guard start.popularityComplete != true else { return }
         guard await NetworkStatus.isOnWiFi() else { return }
         var page = start.popularityPage ?? 1
@@ -508,7 +575,7 @@ final class CatalogStockService: ObservableObject {
                 // the loop would carry its old entries, its old stamp and
                 // its resume cursor back over the finished run. Then the
                 // next start would index the whole collection again.
-                guard let current = store.load(surface: surface) else { return }
+                guard let current = await fileRead(surface).stock else { return }
                 let stock = CatalogStockRules.withPopularity(
                     current, counts: counts, nextPage: page + 1, complete: !answer.hasMore)
                 guard persist(stock) else { return }

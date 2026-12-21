@@ -13,6 +13,17 @@ nonisolated enum BarUnion {
     /// leaves the union only when no set still holds it.
     static func after(union: Set<String>, bySource: [String: Set<String>], noSource: Set<String>,
                       added: Set<String>, removed: Set<String>) -> Set<String> {
-        union
+        var next = union
+        carry(&next, bySource: bySource, noSource: noSource, added: added, removed: removed)
+        return next
+    }
+
+    /// The same, in place: the cost follows the change, not the union.
+    static func carry(_ union: inout Set<String>, bySource: [String: Set<String>], noSource: Set<String>,
+                      added: Set<String>, removed: Set<String>) {
+        union.formUnion(added)
+        for id in removed where !noSource.contains(id) && !bySource.values.contains(where: { $0.contains(id) }) {
+            union.remove(id)
+        }
     }
 }

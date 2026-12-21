@@ -91,7 +91,7 @@ struct CatalogStockRetryTests {
     @Test("the line of a failed update names the count and the next try", .needsTheSources)
     func aFailureWithAKeptStockIsNoted() throws {
         let text = try service()
-        let report = try body(of: "    private func report(_ error: Error, surface: String) {", in: text, length: 2_400)
+        let report = try body(of: "    private func report(_ error: Error, surface: String) async {", in: text, length: 2_400)
         // That the failure is noted, also with a kept stock, the witnesses
         // over the seam below drive; a log line is read here.
         #expect(report.contains("failures=") && report.contains("next="), "the line names neither the count nor the next try")
@@ -107,7 +107,7 @@ struct CatalogStockRetryTests {
     @Test("a cancelled run is no failure: it is told before anything is noted", .needsTheSources)
     func aCancellationIsNoFailure() throws {
         let text = try service()
-        let report = try body(of: "    private func report(_ error: Error, surface: String) {", in: text, length: 2_400)
+        let report = try body(of: "    private func report(_ error: Error, surface: String) async {", in: text, length: 2_400)
         let cancel = try #require(report.range(of: "guard !error.isCancellation else {"))
         if let notes = report.range(of: ".failed(at:") { #expect(cancel.lowerBound < notes.lowerBound) }
         #expect(report.contains("states[surface] = .failed"), "a surface without a stock still fails with its sentence")

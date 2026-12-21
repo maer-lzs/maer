@@ -198,6 +198,8 @@ final class FreeCatalogProvider: AudioProvider {
     }
     /// For witnesses: how often the bars were handed to the document.
     private(set) var barSaves = 0
+    /// A write of the bars waits for its turn.
+    private var barSaveQueued = false
     /// How often the whole union of the bars was built.
     private(set) var unionRebuilds = 0
     #if DEBUG
@@ -218,10 +220,14 @@ final class FreeCatalogProvider: AudioProvider {
     func indexAnswered(source: String, barred: Set<String> = [], lifted: Set<String> = [], whole: Bool = true) -> Bool {
         guard CatalogIndexShelf.sources.contains(source) else { return false }
         let wasHeld = heldSources.contains(source)
-        // What the document holds of this answer: the source's own bars and
-        // those of no known source. A source barring an item barred already
-        // leaves the whole set as it was, and is still written.
-        let before = (own: barsBySource[source] ?? [], noSource: barsOfNoSource)
+        // The change of this answer, so the bars follow it instead of being
+        // built anew: what the source newly bars and what it no longer bars.
+        // Read before the change and let go, so the change below works on
+        // the one copy instead of copying the source's bars.
+        let (added, removedOwn): (Set<String>, Set<String>) = {
+            let own = barsBySource[source] ?? []
+            return (barred.filter { !own.contains($0) }, lifted.filter { own.contains($0) && !barred.contains($0) })
+        }()
         barsBySource[source, default: []].subtract(lifted)
         barsBySource[source, default: []].formUnion(barred)
         liftsBySource[source, default: []].subtract(barred)
@@ -229,30 +235,48 @@ final class FreeCatalogProvider: AudioProvider {
         if whole { answeredHere.insert(source) }
         // A bar of no known source falls once every switched-on source
         // answered wholly in this process and one of them lets the item load:
-        // none of them bars it, or its own set holds it.
+        // none of them bars it, or its own set holds it. The first time all
+        // answered, every source's lifts are taken out; after that only this
+        // answer's, until the bars of no source grow again.
+        var removedNoSource: Set<String> = []
         if enabledSources().intersection(CatalogIndexShelf.sources).isSubset(of: answeredHere) {
-            barsOfNoSource.subtract(liftsBySource.values.joined())
+            let lifts = noSourceSettled ? lifted : Set(liftsBySource.values.joined())
+            removedNoSource = lifts.filter { barsOfNoSource.contains($0) }
+            barsOfNoSource.subtract(removedNoSource)
+            noSourceSettled = true
+        } else {
+            noSourceSettled = false
         }
-        settleBars()
+        settleBars(added: added, removed: removedOwn.union(removedNoSource))
         spokenFor.insert(source)
         if wasHeld, heldSources.isEmpty {
             Logger.library.notice("CATALOG index bars written anew: every switched-on source of archive.org answered in this run")
             saveBars()
             return true
         }
-        let changed = barsBySource[source] ?? [] != before.own || barsOfNoSource != before.noSource
+        let changed = !added.isEmpty || !removedOwn.isEmpty || !removedNoSource.isEmpty
         if changed, heldSources.isEmpty { saveBars() }
         return false
     }
 
+    /// Whether the lifts of every source are out of the bars of no known
+    /// source: false until all switched-on sources answered, and again
+    /// whenever the bars of no source grow.
+    private var noSourceSettled = false
+
     /// The one place the bars change: every source's bars and those of no
-    /// known source together.
-    private func settleBars() {
-        unionRebuilds += 1
+    /// known source together. With a change it is carried forward by the
+    /// change alone (`BarUnion`); without one it is built whole, at the
+    /// start of the provider.
+    private func settleBars(added: Set<String>? = nil, removed: Set<String> = []) {
         let signpost = PerfSignpost.startStep(.settleBars)
-        let union = barsBySource.values.reduce(into: barsOfNoSource) { $0.formUnion($1) }
-        indexBarred = union
-        signpost.end(size: union.count)
+        if let added {
+            BarUnion.carry(&indexBarred, bySource: barsBySource, noSource: barsOfNoSource, added: added, removed: removed)
+        } else {
+            unionRebuilds += 1
+            indexBarred = barsBySource.values.reduce(into: barsOfNoSource) { $0.formUnion($1) }
+        }
+        signpost.end(size: indexBarred.count)
     }
 
     /// Whether the caution holds this title of archive.org.
@@ -267,14 +291,21 @@ final class FreeCatalogProvider: AudioProvider {
     /// failed read, and may replace a document that did not read. Such a
     /// document is removed first: a write over it keeps its rights, and it
     /// would not read either.
+    /// Once per turn: every answer until the write runs is in it, the
+    /// picture is taken when it runs, not when it was asked for.
     private func saveBars() {
+        guard !barSaveQueued else { return }
+        barSaveQueued = true
         barSaves += 1
-        let bySource = barsBySource.filter { !$0.value.isEmpty }.mapValues { Array($0).sorted() }
-        let toSave = BarsDocument(bars: Array(indexBarred).sorted(), sources: Array(spokenFor).sorted(), bySource: bySource)
-        let unread = ablage.liesUnreadInPlace(Self.barsDocument)
         let previous = pendingBarSave
-        pendingBarSave = Task { [ablage] in
+        pendingBarSave = Task { [weak self, ablage] in
             await previous?.value
+            guard let self else { return }
+            self.barSaveQueued = false
+            let bySource = self.barsBySource.filter { !$0.value.isEmpty }.mapValues { Array($0).sorted() }
+            let toSave = BarsDocument(bars: Array(self.indexBarred).sorted(), sources: Array(self.spokenFor).sorted(),
+                                      bySource: bySource)
+            let unread = ablage.liesUnreadInPlace(Self.barsDocument)
             do {
                 if unread { try await ablage.remove(name: Self.barsDocument) }
                 try await ablage.save(toSave, name: Self.barsDocument)
@@ -559,7 +590,10 @@ final class FreeCatalogProvider: AudioProvider {
             if let source = CatalogIndexShelf.source(ofCollections: doc.collection?.values ?? []) {
                 indexAnswered(source: source, barred: load ? [] : [id], lifted: load ? [id] : [], whole: false)
             } else if !load, barsOfNoSource.insert(id).inserted {
-                settleBars()
+                // The bars of no source grew: the next answer takes every
+                // lift out of them again.
+                noSourceSettled = false
+                settleBars(added: [id])
                 if heldSources.isEmpty { saveBars() }
             }
         }

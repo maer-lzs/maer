@@ -190,10 +190,13 @@ struct ArchiveMusicPage: View {
     /// tiles are already on screen and a skeleton flashing over them IS the
     /// layout shift it exists against.
     private var showsShelfPlaceholder: Bool {
-        area.hasGenreShelves && !shelvesLoaded
+        let waitsForShelves = area.hasGenreShelves && !shelvesLoaded
             && CatalogShelfSource.storedDay(surface: area.key).isEmpty
-            && stockService.stock(area.key) == nil
-            && CatalogShelfSource.showsLoadingPlaceholder(surface: area.key)
+        switch KeptRead.placeholder(stockService.read(area.key)) {
+        case .hidden: return false
+        case .loading: return waitsForShelves
+        case .asToday, .unreadable: return waitsForShelves && CatalogShelfSource.showsLoadingPlaceholder(surface: area.key)
+        }
     }
 
     private var genreShelves: [(key: String, title: String)] {
@@ -259,7 +262,7 @@ struct ArchiveMusicPage: View {
         // had neither of the two.
         let storedDay = CatalogShelfSource.storedDay(surface: area.key)
         // The kept stock answers first where it can, read once per pass.
-        let keptStock = CatalogStockService.shared.stock(area.key)
+        let keptStock = await CatalogStockService.shared.awaitStock(area.key)
         let keptIndex = CatalogStockService.shared.index(area.key)
         var failures = 0
         await withTaskGroup(of: (String, [ArchivePopularDoc], Int?, String?).self) { group in
@@ -446,11 +449,13 @@ struct ShellacShelvesPage: View {
     /// and a stored day says nothing because its tiles are already there.
     /// The size and the threshold are the ones the book surfaces use.
     private var showsShelfPlaceholder: Bool {
-        rows.isEmpty && !loadFailed
-            && CatalogShelfSource.storedDay(surface: ArchiveMusicCatalog.shellacAll.key).isEmpty
-            && stockService.stock(ArchiveMusicCatalog.shellacAll.key) == nil
-            && CatalogShelfSource.showsLoadingPlaceholder(
-                surface: ArchiveMusicCatalog.shellacAll.key)
+        let key = ArchiveMusicCatalog.shellacAll.key
+        let waitsForShelves = rows.isEmpty && !loadFailed && CatalogShelfSource.storedDay(surface: key).isEmpty
+        switch KeptRead.placeholder(stockService.read(key)) {
+        case .hidden: return false
+        case .loading: return waitsForShelves
+        case .asToday, .unreadable: return waitsForShelves && CatalogShelfSource.showsLoadingPlaceholder(surface: key)
+        }
     }
 
     var body: some View {

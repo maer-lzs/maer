@@ -69,7 +69,8 @@ struct IndexBarRestartTests {
         _ = fromArchive(after, "bar-b")
         #expect(after.mayKeep(itemId: id("bar-b")), "the lifted bar came back after a restart")
         #expect(after.barSaves == 0)
-        #expect(before.barSaves == 2)
+        // The bar and its lift came in one turn: one write carries both.
+        #expect(before.barSaves == 1)
     }
 
     @Test("the bars are written once per change")

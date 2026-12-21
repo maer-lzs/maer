@@ -240,7 +240,7 @@ struct GutenbergDumpTests {
         }
         let finish = try #require(functionBody(of: "private func finish(surface: String, entries: [CatalogStockEntry],", in: service))
         #expect(finish.contains("run ended with no entries"))
-        #expect(service.contains("if try finish(surface: surface, entries: entries, previous: nil) { partial.reset() }"),
+        #expect(service.contains("if try await finish(surface: surface, entries: entries, previous: nil) { partial.reset() }"),
                 "the unfinished file goes only after the stock stands")
         let fetch = SyncContractFenceTests.stripped(try String(
             contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/CatalogStockFetch.swift"), encoding: .utf8))
