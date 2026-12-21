@@ -40,6 +40,13 @@ enum CatalogShelfEntries {
         entries.compactMap { register.remember(gutenbergMusic: $0) }
     }
 
+    /// The day's row of Gutenberg music with what the stock says: loading
+    /// while it loads.
+    static func gutenbergMusicFill(classical: Bool, stocks: CatalogStockService,
+                                   active: Bool = AppStorageKeys.gutenbergSourceActive) -> StockLane<LibraryItem> {
+        StockLane(loading: false, items: gutenbergMusicLane(classical: classical, stocks: stocks))
+    }
+
     /// The day's row of Gutenberg music from the kept stock: art music for
     /// the classical page, the rest for the music page.
     static func gutenbergMusicLane(classical: Bool, stocks: CatalogStockService = .shared) -> [LibraryItem] {
