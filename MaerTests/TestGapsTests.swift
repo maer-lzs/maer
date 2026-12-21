@@ -33,7 +33,7 @@ struct TestGapsTests {
         "app-keys.md": 4, "components.md": 342, "katalog-rechtelage.md": 10, "playlist-migration.md": 5,
     ]
 
-    @Test("the dashes in the docs only shrink", .needsTheSources)
+    @Test("the dashes in the docs only shrink", .needsTheDocs)
     func theDocsDashesOnlyShrink() throws {
         let docs = SourceTree.root.appendingPathComponent("docs")
         var counts: [String: Int] = [:]
