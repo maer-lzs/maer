@@ -21,6 +21,19 @@ REPO="$DEV/repo"
 failures=0
 ok()   { echo "ok   $1"; }
 fail() { echo "FAIL $1"; [ -n "${2:-}" ] && echo "$2" | sed 's/^/     /' | head -6; failures=$((failures + 1)); }
+# A fixture: a run whose result is not itself the case but the state the
+# case after it reads. It wants 0 or red (any other return); a fixture that
+# gets something else fails loudly with the case after it, its line and
+# the command, so no case stands green on a state its comment does not say.
+fixture() {
+    local want="$1"; shift
+    "$@" >/dev/null 2>&1; local rc=$?
+    if { [ "$want" = 0 ] && [ $rc -ne 0 ]; } || { [ "$want" = red ] && [ $rc -eq 0 ]; }; then
+        local at="${BASH_LINENO[0]}" next
+        next="$(awk -v n="$at" 'NR > n && /^# [0-9]+[a-z]?\./ { sub(/^# /, ""); print; exit }' "$LAUF/test-lauf.sh" | cut -d. -f1)"
+        fail "fixture before case $next (line $at) wants $want, got rc=$rc" "$*"
+    fi
+}
 
 # The stubs. xcodebuild logs its arguments, its nice value, whether an access
 # file reached it and its start and end, sleeps if asked, and passes or fails.
@@ -392,6 +405,7 @@ if [ $rc = 0 ] && [ -z "$(ls -A "$LAUF_ABLAGE" 2>/dev/null)" ] && [ -n "$(ls -A 
 
 # 12. After an aborted run the store is gone as well.
 clear_stub
+# reason: started in the background and ended by the case, which reads what the run left.
 LAUF_STUB_SLEEP=20 bash scripts/lauf.sh auswahl --basis "$BASE" >/dev/null 2>&1 &
 pid=$!
 for _ in $(seq 1 50); do grep -q '^start' "$STUB/xcodebuild.log" 2>/dev/null && break; sleep 0.2; done
@@ -429,7 +443,7 @@ if [ $rc -ne 0 ] && [ ! -s "$STUB/xcodebuild.log" ] && echo "$out" | grep -q "$T
 # The slice begins with its witness, red at the selection (R8).
 git checkout -q -b scheibe
 change MaerTests/PlaybackSkipTests.swift "// the witness of the slice" "The witness of the slice"
-clear_stub; touch "$STUB/red"; bash scripts/lauf.sh auswahl --basis "$BASE" >/dev/null 2>&1
+clear_stub; touch "$STUB/red"; fixture red bash scripts/lauf.sh auswahl --basis "$BASE"
 change Sources/Models/PlaybackSkip.swift "// slice" "A change of the slice"
 clear_stub; forget_marks; touch "$STUB/red"
 before="$(git for-each-ref --format='%(refname) %(objectname)' | sort)"
@@ -451,7 +465,7 @@ if grep -q "erase AAAA2700" "$STUB/simctl.log" && grep -q "id=AAAA2700" "$STUB/x
     && ! grep -q "C1F0240C" "$STUB/xcodebuild.log"; then
     ok "17 own erased simulator, nice, no access"; else fail "17 own erased simulator, nice, no access" "$(cat "$STUB/xcodebuild.log" "$STUB/simctl.log" 2>/dev/null)"; fi
 export MAER_SERVER_ACCESS_FILE="$WORK/access"; clear_stub
-bash scripts/lauf.sh abschluss >/dev/null 2>&1
+fixture 0 bash scripts/lauf.sh abschluss
 if grep -q "access unset" "$STUB/xcodebuild.log" 2>/dev/null && ! grep -q "access set" "$STUB/xcodebuild.log"; then
     ok "17b an access file in the environment does not reach the final run"; else fail "17b an access file in the environment does not reach the final run"; fi
 unset MAER_SERVER_ACCESS_FILE
@@ -470,7 +484,7 @@ if [ $waited = 0 ] && [ $rc -ne 0 ] && echo "$out" | grep -q "Fremder Sim" && [ 
 
 # 19. Every run without parallel testing, and the clones deleted afterwards.
 clear_stub
-bash scripts/lauf.sh auswahl --basis "$BASE" >/dev/null 2>&1
+fixture 0 bash scripts/lauf.sh auswahl --basis "$BASE"
 if grep -q -- "-parallel-testing-enabled NO" "$STUB/xcodebuild.log" && grep -q "XCTestDevices delete all" "$STUB/simctl.log"; then
     ok "19 no parallel testing, clones deleted"; else fail "19 no parallel testing, clones deleted" "$(cat "$STUB/xcodebuild.log" "$STUB/simctl.log")"; fi
 
@@ -509,12 +523,12 @@ if [ $rc -ne 0 ] && [ "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$(gi
 git checkout -q -b nachzug-text scheibe
 change Sources/Models/PlaybackSkip.swift "// text" "A text after the review"
 out="$(bash scripts/lauf.sh push nachzug 2>&1)"; rc=$?
-clear_stub; bash scripts/lauf.sh auswahl >/dev/null 2>&1
+clear_stub; fixture 0 bash scripts/lauf.sh auswahl
 out2="$(bash scripts/lauf.sh push nachzug 2>&1)"; rc2=$?
 git checkout -q -b doku-text scheibe
 change docs/a.md "a line" "A line in the documents"
 out3="$(bash scripts/lauf.sh push doku 2>&1)"; rc3=$?
-clear_stub; bash scripts/lauf.sh auswahl >/dev/null 2>&1
+clear_stub; fixture 0 bash scripts/lauf.sh auswahl
 out4="$(bash scripts/lauf.sh push doku 2>&1)"; rc4=$?
 if [ $rc -ne 0 ] && [ $rc2 = 0 ] && [ $rc3 -ne 0 ] && [ $rc4 = 0 ]; then ok "24 nachzug and doku need their notes"; else fail "24 nachzug and doku need their notes" "$rc $rc2 $rc3 $rc4: $out / $out3"; fi
 
@@ -522,7 +536,7 @@ if [ $rc -ne 0 ] && [ $rc2 = 0 ] && [ $rc3 -ne 0 ] && [ $rc4 = 0 ]; then ok "24 
 git checkout -q -b regelbruch scheibe
 change Sources/Models/PlaybackSkip.swift "// rule" "The $(python3 -I "$REAL/scripts/hooks/rules.py" rolle) session adds a line"
 bad="$(git rev-parse --short HEAD)"
-clear_stub; bash scripts/lauf.sh abschluss >/dev/null 2>&1
+clear_stub; fixture 0 bash scripts/lauf.sh abschluss
 out="$(bash scripts/lauf.sh push zweig 2>&1)"; rc=$?
 if [ $rc -ne 0 ] && echo "$out" | grep -q "$bad" && [ -z "$(git ls-remote origin refs/heads/regelbruch)" ]; then
     ok "25 a commit against the rules stops the push"; else fail "25 a commit against the rules stops the push" "$out"; fi
@@ -559,7 +573,7 @@ if has "$out" "datei GoneTests" && has "$out2" "datei GoneTests"; then ok "28 de
 # 29. The final run runs on 27 and then on 18.6, never at once, and the note names both;
 # a note with one runtime does not carry push zweig.
 clear_stub
-bash scripts/lauf.sh abschluss >/dev/null 2>&1
+fixture 0 bash scripts/lauf.sh abschluss
 starts="$(grep '^start' "$STUB/xcodebuild.log")"
 first_end="$(grep '^end' "$STUB/xcodebuild.log" | head -1 | cut -d' ' -f2)"
 second_start="$(echo "$starts" | sed -n 2p | cut -d' ' -f2)"
@@ -610,7 +624,7 @@ if has "$out" "datei SoundCurveTests" && has "$out" "datei PlaybackSkipTests"; t
 # 33. Every simulator of a run sends its sound and microphone to the silent
 # device, and the final run writes that after the erase, which clears it.
 clear_stub; rm -rf "$LAUF_SIM_DEVICES"; forget_marks
-bash scripts/lauf.sh abschluss >/dev/null 2>&1
+fixture 0 bash scripts/lauf.sh abschluss
 quiet=0
 for udid in AAAA2700-0000-0000-0000-000000000000 BBBB1860-0000-0000-0000-000000000000; do
     f="$LAUF_SIM_DEVICES/$udid/data/var/run/com.apple.coresimulator.audio.plist"
@@ -623,7 +637,7 @@ done
 if [ $quiet = 2 ] && [ "$(grep -c '^silent yes' "$STUB/xcodebuild.log")" = 2 ] && ! grep -q '^silent no' "$STUB/xcodebuild.log"; then
     ok "33 the simulators are silent, written after the erase"; else fail "33 the simulators are silent, written after the erase" "quiet=$quiet $(grep '^silent' "$STUB/xcodebuild.log" 2>/dev/null)"; fi
 clear_stub
-bash scripts/lauf.sh auswahl --basis "$BASE" >/dev/null 2>&1
+fixture 0 bash scripts/lauf.sh auswahl --basis "$BASE"
 if grep -q '^silent yes' "$STUB/xcodebuild.log"; then ok "33b the selection runs on a silent simulator as well"; else fail "33b the selection runs on a silent simulator as well" "$(grep '^silent' "$STUB/xcodebuild.log")"; fi
 
 # The lowering of the simulator. A stand-in for launchd_sim of one udid is a
@@ -655,7 +669,7 @@ SIM18=BBBB1860-0000-0000-0000-000000000000
 # 34. While a selection runs, launchd_sim of its udid and its children go to nice 10, as xcodebuild.
 clear_stub
 sim="$(fake_sim "$WORK_SIM")"; FAKES="$FAKES $sim"; procs="$(tree_of "$sim")"
-LAUF_STUB_SLEEP=3 bash scripts/lauf.sh auswahl --basis "$BASE" >/dev/null 2>&1
+fixture 0 env LAUF_STUB_SLEEP=3 bash scripts/lauf.sh auswahl --basis "$BASE"
 if [ "$(echo "$procs" | wc -l | tr -d ' ')" = 3 ] && all_at 10 $procs; then
     ok "34 the simulator of the run is lowered to nice 10"; else fail "34 the simulator of the run is lowered to nice 10" "$(for p in $procs; do echo "$p $(nice_of "$p")"; done)"; fi
 end_fakes
@@ -664,14 +678,14 @@ end_fakes
 clear_stub
 a="$(fake_sim "$SIM27")"; b="$(fake_sim "$SIM18")"; FAKES="$FAKES $a $b"
 procs="$(tree_of "$a"; tree_of "$b")"
-LAUF_STUB_SLEEP=3 bash scripts/lauf.sh abschluss >/dev/null 2>&1
+fixture 0 env LAUF_STUB_SLEEP=3 bash scripts/lauf.sh abschluss
 if all_at 10 $procs; then ok "35 the final run lowers both simulators"; else fail "35 the final run lowers both simulators" "$(for p in $procs; do echo "$p $(nice_of "$p")"; done)"; fi
 end_fakes
 
 # 36. A simulator that boots after the start is lowered at the next tick.
 clear_stub; rm -f "$WORK/late"
 ( sleep 1; fake_sim "$WORK_SIM" > "$WORK/late" ) &
-LAUF_STUB_SLEEP=4 bash scripts/lauf.sh auswahl --basis "$BASE" >/dev/null 2>&1
+fixture 0 env LAUF_STUB_SLEEP=4 bash scripts/lauf.sh auswahl --basis "$BASE"
 late="$(cat "$WORK/late" 2>/dev/null)"; FAKES="$FAKES $late"
 if [ -n "$late" ] && all_at 10 $(tree_of "$late"); then
     ok "36 a simulator booting late is lowered"; else fail "36 a simulator booting late is lowered" "late=$late $(nice_of "$late")"; fi
@@ -681,7 +695,7 @@ end_fakes
 clear_stub
 own="$(fake_sim "$WORK_SIM")"; other="$(fake_sim FFFF0000-0000-0000-0000-000000000000)"; FAKES="$FAKES $own $other"
 before="$(nice_of "$other")"
-LAUF_STUB_SLEEP=3 bash scripts/lauf.sh auswahl --basis "$BASE" >/dev/null 2>&1
+fixture 0 env LAUF_STUB_SLEEP=3 bash scripts/lauf.sh auswahl --basis "$BASE"
 if [ "$(nice_of "$own")" = 10 ] && all_at "$before" $(tree_of "$other"); then
     ok "37 a simulator of another udid stays"; else fail "37 a simulator of another udid stays" "own=$(nice_of "$own") other=$(nice_of "$other") before=$before"; fi
 end_fakes
@@ -696,12 +710,13 @@ after_run() {
     return 0
 }
 clear_stub
-LAUF_STUB_SLEEP=1 bash scripts/lauf.sh auswahl --basis "$BASE" >/dev/null 2>&1
+fixture 0 env LAUF_STUB_SLEEP=1 bash scripts/lauf.sh auswahl --basis "$BASE"
 green_ok=0; after_run && green_ok=1; end_fakes
 clear_stub; touch "$STUB/red"
-LAUF_STUB_SLEEP=1 bash scripts/lauf.sh auswahl --basis "$BASE" >/dev/null 2>&1
+fixture red env LAUF_STUB_SLEEP=1 bash scripts/lauf.sh auswahl --basis "$BASE"
 red_ok=0; after_run && red_ok=1; end_fakes
 clear_stub
+# reason: started in the background and ended by the case, which reads what the run left.
 LAUF_STUB_SLEEP=5 bash scripts/lauf.sh auswahl --basis "$BASE" >/dev/null 2>&1 &
 run=$!; sleep 2; kill -TERM "$run"; wait "$run" 2>/dev/null
 term_ok=0; after_run && term_ok=1; end_fakes
@@ -716,7 +731,7 @@ sim="$(fake_sim "$WORK_SIM")"; FAKES="$FAKES $sim"; kid="$(pgrep -P "$sim" | hea
 bash -c 'exec -a "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app/Contents/MacOS/Simulator" sleep 120' >/dev/null 2>&1 &
 window=$!; disown "$window"; FAKES="$FAKES $window"; sleep 0.3
 window_before="$(nice_of "$window")"
-LAUF_STUB_SLEEP=3 bash scripts/lauf.sh auswahl --basis "$BASE" >/dev/null 2>&1
+fixture 0 env LAUF_STUB_SLEEP=3 bash scripts/lauf.sh auswahl --basis "$BASE"
 if [ "$(nice_of "$kid")" = 20 ] && [ "$(nice_of "$sim")" = 10 ] && [ "$(nice_of "$window")" = "$window_before" ] \
     && ! grep -qE "^nice (19|20)$" "$STUB/xcodebuild.log"; then
     ok "39 never raises, nothing outside the tree"; else fail "39 never raises, nothing outside the tree" "kid=$(nice_of "$kid") sim=$(nice_of "$sim") window=$(nice_of "$window")/$window_before $(grep '^nice' "$STUB/xcodebuild.log")"; fi
@@ -771,7 +786,7 @@ for want in sys.argv[2:]:
 # 41. A simulator the script knows: no erase; uninstall, privacy reset and
 # keychain reset in that order, then silent, then the tests; on 27 and on 18.6.
 clear_stub; forget_marks
-bash scripts/lauf.sh abschluss >/dev/null 2>&1
+fixture 0 bash scripts/lauf.sh abschluss
 clear_stub
 bash scripts/lauf.sh abschluss >/dev/null 2>&1; rc=$?
 order=1
@@ -785,11 +800,11 @@ if [ $rc = 0 ] && ! grep -q "^erase" "$STUB/simctl.log" && [ $order = 1 ] \
 # 42. Erased only when the mark is missing or names another runtime; the mark
 # is written after the erase, and the sound is silent after it.
 clear_stub; forget_marks
-bash scripts/lauf.sh abschluss >/dev/null 2>&1
+fixture 0 bash scripts/lauf.sh abschluss
 new_erased="$(grep -c '^erase' "$STUB/simctl.log")"
 marks="$(ls "$DEV"/bau/*/stand 2>/dev/null | wc -l | tr -d ' ')"
 clear_stub; touch "$STUB/moved"
-bash scripts/lauf.sh abschluss >/dev/null 2>&1
+fixture 0 bash scripts/lauf.sh abschluss
 moved_27="$(grep -c "^erase $S27" "$STUB/simctl.log")"; moved_18="$(grep -c "^erase $S18" "$STUB/simctl.log")"
 silent="$(grep -c '^silent yes' "$STUB/xcodebuild.log")"
 if [ "$new_erased" = 2 ] && [ "$marks" = 2 ] && [ "$moved_27" = 0 ] && [ "$moved_18" = 1 ] && [ "$silent" = 2 ]; then
@@ -799,7 +814,7 @@ if [ "$new_erased" = 2 ] && [ "$marks" = 2 ] && [ "$moved_27" = 0 ] && [ "$moved
 # container of another group stays as it is.
 clear_stub
 make_group $S27 G1 group.fm.maer.app; make_group $S27 G2 group.other.app
-bash scripts/lauf.sh abschluss >/dev/null 2>&1
+fixture 0 bash scripts/lauf.sh abschluss
 mine="$(group_dir $S27 G1)"; other="$(group_dir $S27 G2)"
 if [ -f "$mine/.com.apple.mobile_container_manager.metadata.plist" ] \
     && [ -z "$(find "$mine" -mindepth 1 ! -name .com.apple.mobile_container_manager.metadata.plist | head -1)" ] \
@@ -818,15 +833,15 @@ if [ $fails = 0 ]; then ok "44 a failing reset stops the run"; else fail "44 a f
 
 # 45. The selection and the full run neither uninstall nor erase nor reset.
 clear_stub
-bash scripts/lauf.sh auswahl --basis "$BASE" >/dev/null 2>&1
-bash scripts/lauf.sh voll >/dev/null 2>&1
+fixture 0 bash scripts/lauf.sh auswahl --basis "$BASE"
+fixture 0 bash scripts/lauf.sh voll
 if ! grep -qE "^(uninstall|erase|keychain|privacy)" "$STUB/simctl.log"; then
     ok "45 selection and full run reset nothing"; else fail "45 selection and full run reset nothing" "$(cat "$STUB/simctl.log")"; fi
 
 # 46. Every bundle of the app goes, the runner of the UI tests as well; a
 # bundle of the system stays.
 clear_stub
-bash scripts/lauf.sh abschluss >/dev/null 2>&1
+fixture 0 bash scripts/lauf.sh abschluss
 gone=1
 for u in $S27 $S18; do
     grep -qx "uninstall $u fm.maer.app" "$STUB/simctl.log" || gone=0
@@ -873,8 +888,12 @@ remote_ref() { git ls-remote origin "$1" | cut -f1; }
 # A commit on dev with the note of the final run, pushed; and one without a note.
 clear_stub; forget_marks; rm -rf "$LAUF_ARCHIVE"
 git checkout -q -B dev origin/dev
+# The change goes out in the order of R8: a red test commit, noted, before it.
+change MaerTests/PlaybackSkipTests.swift "// the witness of the release" "A witness of the release"
+touch "$STUB/red"; fixture red bash scripts/lauf.sh auswahl --basis "$(git rev-parse origin/dev)"
+clear_stub
 change Sources/Models/PlaybackSkip.swift "// release" "A change that goes out"
-bash scripts/lauf.sh abschluss >/dev/null 2>&1
+fixture 0 bash scripts/lauf.sh abschluss
 fixture_out="$(bash scripts/lauf.sh push dev 2>&1)"; fixture_rc=$?
 REL="$(git rev-parse HEAD)"; REL8="${REL:0:8}"
 fixture_dev="$(remote_ref refs/heads/dev)"
@@ -945,7 +964,7 @@ if [ $r1 -ne 0 ] && [ $r2 -ne 0 ] && [ $r3 -ne 0 ] && [ $r4 -ne 0 ] && [ -z "$(r
 
 # 56. A commit that is not on origin/dev stops.
 change Sources/Models/PlaybackSkip.swift "// local" "A local commit"
-bash scripts/lauf.sh abschluss >/dev/null 2>&1
+fixture 0 bash scripts/lauf.sh abschluss
 LOCAL="$(git rev-parse HEAD)"; make_archive 9.5 95 "${LOCAL:0:8}"
 out="$(bash scripts/lauf.sh release v9.5 95 2>&1)"; rc=$?
 git reset -q --hard HEAD~1
@@ -985,7 +1004,7 @@ if [ $rc = 0 ] && [ "$(git -C "$OLDREPO" ls-remote origin 'refs/tags/v9.6^{}' | 
 r8_branch() { git checkout -q -B "$1" origin/dev; }
 r8_test() { change MaerTests/PlaybackSkipTests.swift "// $1" "A witness: $1"; }
 r8_code() { change Sources/Models/PlaybackSkip.swift "// $1" "A change: $1"; }
-r8_green() { clear_stub; bash scripts/lauf.sh abschluss >/dev/null 2>&1; }
+r8_green() { clear_stub; fixture 0 bash scripts/lauf.sh abschluss; }
 
 # 58. Code before any test commit: push zweig and the hook refuse, and say so.
 r8_branch r8-code; r8_code "first"; r8_test "after"; r8_green
@@ -1049,7 +1068,7 @@ r8_branch r8-huelle
 printf 'struct Shell { func work() -> Int { 0 } }\n' > Sources/Models/Shell.swift
 printf 'struct ShellTests { let s = Shell.self }\n' > MaerTests/ShellTests.swift
 git add -A && git commit -q --no-verify -m "A witness with an empty shell of the new function"
-clear_stub; touch "$STUB/red"; bash scripts/lauf.sh auswahl --basis "$(git rev-parse origin/dev)" >/dev/null 2>&1
+clear_stub; touch "$STUB/red"; fixture red bash scripts/lauf.sh auswahl --basis "$(git rev-parse origin/dev)"
 shell_note="$(git notes --ref=lauf show HEAD 2>/dev/null)"
 printf 'struct Shell { func work() -> Int { 1 } }\n' > Sources/Models/Shell.swift
 git add -A && git commit -q --no-verify -m "The function works"
@@ -1115,6 +1134,7 @@ if [ $rc = 0 ] && [ "$(echo "$line" | cut -d' ' -f1)" = "$(echo "$line" | cut -d
 # 71. A run ended by TERM ends its xcodebuild as well, also one that does not
 # end on TERM.
 clear_stub; touch "$STUB/stubborn"
+# reason: started in the background and ended by the case, which reads what the run left.
 LAUF_STUB_SLEEP=30 bash scripts/lauf.sh auswahl --basis "$BASE" >/dev/null 2>&1 &
 run=$!
 sleep 3
@@ -1164,7 +1184,7 @@ clear_stub; rm -f "$LAUF_ABLAGE"/rot-*.log; touch "$STUB/red"
 out="$(bash scripts/lauf.sh auswahl --basis "$BASE" 2>&1)"
 kept="$(ls "$LAUF_ABLAGE"/rot-*.log 2>/dev/null | head -1)"
 clear_stub
-bash scripts/lauf.sh auswahl --basis "$BASE" >/dev/null 2>&1
+fixture 0 bash scripts/lauf.sh auswahl --basis "$BASE"
 after_green="$(ls "$LAUF_ABLAGE"/rot-*.log 2>/dev/null | wc -l | tr -d ' ')"
 if [ -n "$kept" ] && grep -q "the row keeps four buttons" "$kept" && echo "$out" | grep -q "the row keeps four buttons" \
     && echo "$out" | grep -q "rot-" && [ "$after_green" = 1 ]; then
@@ -1175,7 +1195,7 @@ rm -f "$LAUF_ABLAGE"/rot-*.log
 # changed, is current when the stamp beside it names the head; a stamp of
 # another commit is not.
 clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1
-bash scripts/lauf.sh abschluss >/dev/null 2>&1
+fixture 0 bash scripts/lauf.sh abschluss
 git notes --ref=lauf remove HEAD >/dev/null 2>&1
 sleep 1; touch "$STUB/keep-program"
 out="$(bash scripts/lauf.sh abschluss 2>&1)"; rc=$?
@@ -1229,9 +1249,11 @@ LAUF_WARTE_S=2 bash scripts/lauf.sh abschluss >/dev/null 2>&1; loud=$?; loud_lef
 clear_stub; touch "$STUB/privacy-fails"
 bash scripts/lauf.sh abschluss >/dev/null 2>&1; reset=$?; reset_left="$(booted_after)"
 clear_stub
+# reason: started in the background and ended by the case, which reads what the run left.
 LAUF_STUB_SLEEP=20 bash scripts/lauf.sh abschluss >/dev/null 2>&1 &
 run=$!; sleep 3; kill -TERM "$run"; wait "$run" 2>/dev/null; term_left="$(booted_after)"
 clear_stub
+# reason: started in the background and ended by the case, which reads what the run left.
 LAUF_STUB_SLEEP=20 bash scripts/lauf.sh abschluss >/dev/null 2>&1 &
 run=$!; sleep 3; kill -INT "$run"; wait "$run" 2>/dev/null; int_left="$(booted_after)"
 pkill -f "$STUB/xcodebuild" 2>/dev/null
@@ -1512,7 +1534,7 @@ two_unnoted() {
     change Sources/Models/PlaybackSkip.swift "// first of $1" "A first change"
     change Sources/Models/PlaybackSkip.swift "// second of $1" "A second change"
     change Sources/Models/PlaybackSkip.swift "// head of $1" "The head of the package"
-    clear_stub; bash scripts/lauf.sh abschluss >/dev/null 2>&1
+    clear_stub; fixture 0 bash scripts/lauf.sh abschluss
 }
 
 # 94. push dev stops at a commit of the package without a note, and names it.
@@ -1529,7 +1551,7 @@ restore_dev
 # 95. push dev keeps the order of tests before code, as push zweig does.
 fresh_branch halt-ordnung
 change Sources/Models/PlaybackSkip.swift "// code first" "Code without a test before it"
-clear_stub; bash scripts/lauf.sh abschluss >/dev/null 2>&1
+clear_stub; fixture 0 bash scripts/lauf.sh abschluss
 out_order="$(bash scripts/lauf.sh push dev 2>&1)"; rc_order=$?
 if [ $rc_order -ne 0 ] && [ "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$DEV_NOW" ] && echo "$out_order" | grep -q "R8"; then
     ok "95 push dev keeps the order of tests before code"
@@ -1554,7 +1576,7 @@ change MaerTests/PlaybackSkipTests.swift "// old red" "Red: a witness noted the 
 old="$(git rev-parse --short HEAD)"
 git notes --ref=lauf add -f -m "lauf art=rot baum=$(git rev-parse 'HEAD^{tree}') datum=2026-12-01T10:00:00 faelle=a case" HEAD
 change Sources/Models/PlaybackSkip.swift "// green of old" "The code of the old red"
-clear_stub; bash scripts/lauf.sh abschluss >/dev/null 2>&1
+clear_stub; fixture 0 bash scripts/lauf.sh abschluss
 out_old="$(bash scripts/lauf.sh push dev 2>&1)"; rc_old=$?
 if [ $rc_old -ne 0 ] && [ "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$DEV_NOW" ] && echo "$out_old" | grep -q "$old"; then
     ok "97 a red note of the old form is no red"
@@ -1602,14 +1624,14 @@ clear_stub
 fresh_branch halt-seite
 change Sources/Models/Lonely.swift "// side" "A change beside"
 side="$(git rev-parse HEAD)"
-clear_stub; bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1
+clear_stub; fixture 0 bash scripts/lauf.sh auswahl --basis "$DEV_NOW"
 fresh_branch nachzug-halt-merge
 change Sources/Models/PlaybackSkip.swift "// main line" "A change on the line"
-clear_stub; bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1
+clear_stub; fixture 0 bash scripts/lauf.sh auswahl --basis "$DEV_NOW"
 git merge -q --no-ff --no-verify -m "Merge the change beside" "$side"
 merge="$(git rev-parse HEAD)"
 change Sources/Models/PlaybackSkip.swift "// after the merge" "The head after the merge"
-clear_stub; bash scripts/lauf.sh abschluss >/dev/null 2>&1
+clear_stub; fixture 0 bash scripts/lauf.sh abschluss
 out_merge="$(bash scripts/lauf.sh push dev 2>&1)"; rc_merge=$?
 restore_dev
 clear_stub; bash scripts/lauf.sh zwischen >/dev/null 2>&1; rc_mfill=$?
@@ -1625,11 +1647,11 @@ restore_dev
 # 101. zwischen leaves a commit with a red note of the new form as it is.
 fresh_branch nachzug-halt-keep
 change MaerTests/PlaybackSkipTests.swift "// kept red" "Red: a witness kept red"
-clear_stub; touch "$STUB/red"; bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1
+clear_stub; touch "$STUB/red"; fixture red bash scripts/lauf.sh auswahl --basis "$DEV_NOW"
 kept_red="$(git rev-parse HEAD)"
 clear_stub
 change Sources/Models/PlaybackSkip.swift "// green of kept" "The code of the kept red"
-clear_stub; bash scripts/lauf.sh abschluss >/dev/null 2>&1
+clear_stub; fixture 0 bash scripts/lauf.sh abschluss
 before_keep="$(git notes --ref=lauf show "$kept_red" 2>/dev/null)"
 bash scripts/lauf.sh zwischen >/dev/null 2>&1; rc_keep=$?
 after_keep="$(git notes --ref=lauf show "$kept_red" 2>/dev/null)"
