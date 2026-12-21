@@ -54,7 +54,7 @@ nonisolated enum PerfSignpost {
     static let names = ["tick", "nowPlaying", "statsMerge", "syncLoop", "syncRound", "syncRoundOf", "standMerge",
                         "standMergeOf", "feedParse", "thumb-hit", "decode", "originalCached", "downloadedEntries-recompute",
                         "standingRead", "accessRead", "barCollapsedFlip", "walkPositions", "walkRetiredChoices",
-                        "walkChoices", "tabSwitch"]
+                        "walkChoices", "tabSwitch", "startStep"]
 
     /// An open interval; `end()` closes it under the name it was opened
     /// with, on the log it was opened on.
@@ -203,6 +203,33 @@ nonisolated enum PerfSignpost {
         let bar = signposter(.bottomBar)
         let state = bar.beginInterval("tabSwitch", id: bar.makeSignpostID())
         return Interval { bar.endInterval("tabSwitch", state) }
+    }
+
+    // MARK: - Start
+
+    /// The steps of a cold start that measured long on the main thread: the
+    /// decode of a catalogue stock, the union of the bars of the free
+    /// catalogues, the first open of the free catalogue provider and the
+    /// sweep of the cover cache. Fixed names, never a key.
+    enum StartStep: String, CaseIterable, Sendable {
+        case catalogStockLoad, settleBars, freeCatalogOpen, artworkSweep
+    }
+
+    /// An open step; `end(size:)` closes it and writes its line, with the
+    /// size of what the step built where it has one.
+    struct StartInterval: Sendable {
+        fileprivate let close: @Sendable (Int?) -> Void
+        func end(size: Int? = nil) { close(size) }
+    }
+
+    /// One step of a start, as an interval and a log line.
+    static func startStep(_ step: StartStep) -> StartInterval {
+        StartInterval { _ in }
+    }
+
+    /// How often a step ran in this process.
+    static func startCalls(_ step: StartStep) -> Int {
+        0
     }
 }
 

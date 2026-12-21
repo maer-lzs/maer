@@ -43,11 +43,14 @@ struct PerfSignpostFenceTests {
         "MaerSyncClient.swift": ["PerfSignpost.accessRead()"],
         "BottomBarState.swift": ["PerfSignpost.barCollapsedFlip("],
         "LibraryView.swift": ["PerfSignpost.tabSwitch()"],
+        "CatalogStockStore.swift": ["PerfSignpost.startStep(.catalogStockLoad)"],
+        "FreeCatalogProvider.swift": ["PerfSignpost.startStep(.settleBars)", "PerfSignpost.startStep(.freeCatalogOpen)"],
+        "Artwork.swift": ["PerfSignpost.startStep(.artworkSweep)"],
     ]
 
     /// The functions that open an interval; each call needs its `end()`.
     static let intervalOpeners = ["tick(", "statsMerge(", "syncRound(", "standMerge(", "feedParse(",
-                                  "coverDecode(", "downloadedRecompute(", "accessRead(", "tabSwitch("]
+                                  "coverDecode(", "downloadedRecompute(", "accessRead(", "tabSwitch(", "startStep("]
 
     /// Code lines only: a comment about a signpost is no signpost.
     static func code(_ text: String) -> [String] {
@@ -66,7 +69,8 @@ struct PerfSignpostFenceTests {
     static func intervalBalance(_ text: String) -> (opened: Int, closed: Int) {
         let lines = code(text)
         let opened = lines.filter { line in intervalOpeners.contains { line.contains("PerfSignpost." + $0) } }.count
-        let closed = lines.filter { $0.contains("signpost.end()") }.count
+        // A step of a start closes with the size of what it built.
+        let closed = lines.filter { $0.contains("signpost.end(") }.count
         return (opened, closed)
     }
 
@@ -139,7 +143,8 @@ struct PerfSignpostFenceTests {
         let file = try #require(ProjectFileIntegrityTests.sourceFiles().first { $0.lastPathComponent == "PerfSignpost.swift" })
         let types = Self.parameterTypes(try SourceTree.text(file))
         try #require(!types.isEmpty, "no parameter read")
-        let allowed: Set<String> = ["Bool", "Int", "Family", "Carrier"]
+        // `StartStep` is an enum of fixed names like `Family`.
+        let allowed: Set<String> = ["Bool", "Int", "Family", "Carrier", "StartStep"]
         #expect(Set(types).isSubset(of: allowed), "\(Set(types).subtracting(allowed))")
     }
 
@@ -229,6 +234,24 @@ struct PerfSignpostFenceTests {
         let sentence = sentences[0]
         #expect(sentence.contains("gewoehnlicher Signpost") && sentence.contains("`mxSignpost`") && sentence.contains("Schalter"),
                 "the claim does not say what it holds for: \(sentence.suffix(300))")
+    }
+
+    /// Each step of a start is opened at exactly one site: a step nobody
+    /// opens measures nothing, a step opened twice reads two places as one.
+    @Test("every step of a start is opened at exactly one site", .needsTheSources)
+    func everyStartStepHasOneSite() throws {
+        let files = ProjectFileIntegrityTests.sourceFiles()
+        try #require(files.count > 100, "the sources were not read")
+        var counts: [String: Int] = [:]
+        for file in files where file.lastPathComponent != "PerfSignpost.swift" {
+            for line in Self.code(try SourceTree.text(file)) {
+                for step in PerfSignpost.StartStep.allCases where line.contains("PerfSignpost.startStep(.\(step.rawValue))") {
+                    counts[step.rawValue, default: 0] += 1
+                }
+            }
+        }
+        let wrong = PerfSignpost.StartStep.allCases.map(\.rawValue).filter { counts[$0] != 1 }
+        #expect(wrong.isEmpty, "steps not opened exactly once: \(wrong.map { "\($0) \(counts[$0] ?? 0)" })")
     }
 
     /// The fences of the measuring instrument read the source tree; where
