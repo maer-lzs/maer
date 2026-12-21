@@ -78,6 +78,7 @@ struct LibraryCompletenessTests {
         let provider = SamePageTwice()
         let model = LibraryViewModel(provider: provider, database: OwnDatabase.make())
         await model.loadLibrary()
+        // may be nil: the case wants no sweep and reads it right after.
         await model.keySweep?.value
         #expect(provider.asks == 2, "the load asked the same page \(provider.asks) times")
         #expect(model.keySweep == nil, "a list that never reached its total handed its ids to the cleanup")

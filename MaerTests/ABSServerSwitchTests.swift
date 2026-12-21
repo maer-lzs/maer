@@ -192,6 +192,7 @@ struct ABSServerSwitchTests {
     private func load(_ server: Server, database: MaerDatabase) async -> Bool {
         let model = LibraryViewModel(provider: server, database: database)
         await model.loadLibrary()
+        // may be nil: the caller returns whether a sweep ran.
         await model.keySweep?.value
         return model.keySweep != nil
     }
@@ -283,6 +284,7 @@ struct ABSServerSwitchTests {
         let model = LibraryViewModel(provider: Server(books: [book]), database: OwnDatabase.make())
         await model.loadLibrary()
         #expect(model.keySweep != nil, "the precondition: the first load cleaned")
+        // may be nil: the precondition above expects the sweep.
         await model.keySweep?.value
         // No server known any more: the second load skips the cleanup.
         AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInServer)
@@ -356,7 +358,9 @@ struct ABSServerSwitchTests {
         let second = LibraryViewModel(provider: Server(books: [shared]), database: database)
         await second.loadLibrary()
         #expect(first.keySweep != nil && second.keySweep != nil, "the precondition: both loads cleaned")
+        // may be nil: the precondition above expects both sweeps.
         await first.keySweep?.value
+        // may be nil: the precondition above expects both sweeps.
         await second.keySweep?.value
 
         #expect(rate(shared) == 1.5, "A's load cleaned a book of B that A does not name")

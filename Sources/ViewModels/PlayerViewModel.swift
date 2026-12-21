@@ -323,6 +323,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// The length of a tick of the sync loop. Only the witnesses shorten
     /// it, so a round of the loop comes within a case.
     var syncTickSeconds = PlaybackClaimRules.tickSeconds
+    /// The generation of the sync loop: every start and every end of a loop
+    /// counts it up, and a loop of an older generation ends at its next look.
+    var syncLoopGeneration = 0
+    /// The generation whose loop is in a round of its own; only the loop
+    /// writes it, so the round of a pause in its own task is not in it.
+    var syncLoopRound: Int?
 
     let provider: any AudioProvider
     var item: LibraryItemDetail?
@@ -2630,7 +2636,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         stallObserver = nil
         waitsOnTheStream = false
         player = nil
-        syncTask?.cancel()
+        endSyncLoop()
         sleepTask?.cancel()
         endChapterEntry()
         // The lock screen is cleared only by the model that wrote it last

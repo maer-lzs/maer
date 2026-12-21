@@ -296,7 +296,7 @@ struct GlobalSearchModelTests {
     }
 
     @Test("new input cancels the previous run — only the latest results land")
-    func cancelOnNewInput() async {
+    func cancelOnNewInput() async throws {
         let slow = MockProvider(results: [SearchResult(id: "hit", kind: .book, title: "Hit")],
                                 delay: .milliseconds(250))
         let model = makeModel(providers: [slow])
@@ -311,7 +311,7 @@ struct GlobalSearchModelTests {
         // The first run has ended, landing what it (wrongly) would; then check
         // stability: exactly ONE section with ONE hit. A late publish from the
         // cancelled run would double the results or flip isSearching back.
-        await first?.value
+        try await TaskWait.required(first, "the first run's task")
         #expect(model.sections.count == 1)
         #expect(model.sections.first?.results.map(\.id) == ["hit"])
         #expect(!model.isSearching)

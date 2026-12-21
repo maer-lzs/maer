@@ -50,6 +50,7 @@ struct MaerPlaylistCloudSyncTests {
         _ = store.add(itemId: "rss:a", to: list.id)
         _ = store.add(itemId: "rss:b", to: list.id)
         #expect(carrier.stores.count == sentAtStart, "the send runs on the next turn, three edits become one")
+        // may be nil: the count after it asks for the send.
         await runner.sendTask?.value
         #expect(carrier.stores.count == sentAtStart + 1, "the change travelled without a restart, once")
         #expect(carrier.snapshot.lists[list.id]?.itemIds == ["rss:a", "rss:b"])
@@ -70,6 +71,7 @@ struct MaerPlaylistCloudSyncTests {
         // No send was scheduled by the apply, and the last one has ended
         // before the stores are counted.
         #expect(runner.sendTask == sendBefore, "applying the far side scheduled a send")
+        // may be nil: the expectation above holds the task to the one before.
         await runner.sendTask?.value
         #expect(carrier.stores.count == sentBefore, "applying the far side sends nothing back")
         withExtendedLifetime(runner) {}

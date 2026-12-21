@@ -64,6 +64,7 @@ struct ChapterEntryStandModelTests {
         let before = server.writes
         model.stop()
         // The stop's own sync round writes the waiting stand; it has ended.
+        // may be nil: the require after it asks for the stop's write.
         await model.stopRound?.value
         try #require(server.writes > before, "the precondition: the stop wrote the waiting stand")
         #expect(server.lastFinished == true, "a later write of the same stand took the finish by hand back")

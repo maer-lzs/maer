@@ -31,8 +31,21 @@ extension PlayerViewModel {
 
     // MARK: - Sync (the app's actual reason for existing)
 
+    /// Ends the sync loop. A loop in a round of its own is not cancelled:
+    /// the round writes to its end, with the follow-up a stop queued in it,
+    /// and the loop ends after it at the look at its generation. A loop that
+    /// sleeps, also while a round of a pause runs in its own task, is
+    /// cancelled at once. Before, the stop cancelled the loop with its
+    /// round, the write threw, and the stop's stand waited in the queue.
+    func endSyncLoop() {
+        let current = syncLoopGeneration
+        syncLoopGeneration += 1
+        if syncLoopRound != current { syncTask?.cancel() }
+    }
+
     func startSyncTimer() {
-        syncTask?.cancel()
+        endSyncLoop()
+        let generation = syncLoopGeneration
         let tickNanoseconds = UInt64(syncTickSeconds * 1_000_000_000)
         syncTask = Task { [weak self] in
             var tick = 0
@@ -40,14 +53,18 @@ extension PlayerViewModel {
             // loop it lived through every sleep until a stop.
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: tickNanoseconds)
-                guard let self, !Task.isCancelled else { break }
+                guard let self, !Task.isCancelled, self.syncLoopGeneration == generation else { break }
                 tick += 1
                 PerfSignpost.syncLoop(playing: self.isPlaying)
                 // The server sync and the own heartbeat keep their 30 s.
                 if PlaybackClaimRules.syncDue(tick: tick) {
                     let signpost = PerfSignpost.syncRound(.serverProgress, .server)
+                    self.syncLoopRound = generation
                     await self.syncProgress(.tick)
+                    if self.syncLoopRound == generation { self.syncLoopRound = nil }
                     signpost.end()
+                    // A stop or a new start during the round ended this loop.
+                    guard self.syncLoopGeneration == generation else { break }
                     // Takeover channel: refresh the own claim while playing
                     // (a claim that stops growing means "stopped playing").
                     if self.isPlaying { self.refreshClaim(forced: false) }

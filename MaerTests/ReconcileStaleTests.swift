@@ -91,7 +91,7 @@ struct ReconcileStaleTests {
         let asked = server.reads
         // The loop of tries ends: its first try would come after two
         // seconds, which the window of 1.5 s before never reached.
-        await model.reconcileRetry?.value
+        try await TaskWait.required(model.reconcileRetry, "the loop of tries")
         #expect(server.reads == asked, "the start was asked again after the stop")
     }
 }

@@ -264,7 +264,7 @@ struct ResumeStandTests {
         silent.stop()
         // The silent device's stop round has ended: a write of its old stand
         // would stand now.
-        await silent.stopRound?.value
+        try await TaskWait.required(silent.stopRound, "the stop's round")
         #expect(server.writes == writes && server.position == 25, "the silent device wrote its old stand: \(server.position)")
         Self.asOwnStore(playing, id)
         await playing.reconcileWithServer()

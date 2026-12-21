@@ -270,6 +270,7 @@ struct HaltStandTests {
         // The pause's round has ended, and the clock has passed the pause's
         // moment, so the stop's stand is newer by its moment
         // (`SyncRules.writeRetiresQueued`), not by a larger position.
+        // may be nil: the precondition above polled the pause's write.
         await first.pauseRound?.value
         let pausedAt = ListeningStore.mark(id)?.updatedAtMs ?? 0
         while Date().timeIntervalSince1970 * 1000 <= pausedAt { await Task.yield() }

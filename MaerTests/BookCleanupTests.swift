@@ -152,6 +152,7 @@ struct BookCleanupTests {
             let model = LibraryViewModel(provider: provider, database: database)
             await model.loadLibrary()
             // The key sweep runs detached after the load: its end, not a clock.
+            // may be nil: the caller returns whether a sweep ran.
             await model.keySweep?.value
             return model.keySweep != nil
         }
@@ -222,6 +223,7 @@ struct BookCleanupTests {
         // The start read of the rows: an empty table, read whole.
         await model.showCachedLibraryIfAvailable()
         await model.loadLibrary()
+        // may be nil: a load without a sweep leaves the stand the case reads after it.
         await model.keySweep?.value
         await model._testAwaitCacheWrite()
         ListeningStore.store(started, entry: [321, Date().timeIntervalSince1970 * 1000])
@@ -241,6 +243,7 @@ struct BookCleanupTests {
         provider.seed = LibrarySeed()
         await model.loadLibrary()
         let swept = model.keySweep != nil
+        // may be nil: swept above keeps whether it ran.
         await model.keySweep?.value
         await model._testAwaitCacheWrite()
         #expect(shown().count == 5, "the grid emptied on an empty answer")
@@ -258,6 +261,7 @@ struct BookCleanupTests {
         // The other way: a list of four after five is whole and cleans the one that left.
         provider.items = Array(five.dropFirst())
         await model.loadLibrary()
+        // may be nil: the expectations after it read what the sweep left.
         await model.keySweep?.value
         await model._testAwaitCacheWrite()
         #expect(shown() == Set(ids.dropFirst()), "a list of four was not shown")
@@ -285,6 +289,7 @@ struct BookCleanupTests {
         let model = LibraryViewModel(provider: Libraries(["lib-a": ids, "lib-b": []]), database: database)
         await model.showCachedLibraryIfAvailable()
         await model.loadLibrary()
+        // may be nil: a load without a sweep leaves the stand the case reads after it.
         await model.keySweep?.value
         await model._testAwaitCacheWrite()
         ListeningStore.store(started, entry: [321, Date().timeIntervalSince1970 * 1000])
@@ -294,6 +299,7 @@ struct BookCleanupTests {
         AppStorageKeys.set("lib-b", for: AppStorageKeys.selectedLibraryId)
         await model.loadLibrary()
         let swept = model.keySweep != nil
+        // may be nil: swept above keeps whether it ran; the case wants none.
         await model.keySweep?.value
         #expect(Set(model.entries.map(\.id)).intersection(ids).isEmpty, "the empty library showed the books of the other one")
         #expect(model._testLibraryId == "lib-b", "the page kept the other library")

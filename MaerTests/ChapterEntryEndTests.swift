@@ -78,7 +78,7 @@ struct ChapterEntryEndTests {
             model.pauseRecordPending = waitingPause
             model.stop()
             // The stop's own sync round has ended: what it would write stands.
-            await model.stopRound?.value
+            try await TaskWait.required(model.stopRound, "the stop's round")
             #expect(server.finishedWrites == 0, "the stop told the server the book is finished (pause waiting: \(waitingPause))")
             if !waitingPause {
                 #expect(server.writes == before, "the stop wrote a stand the device did not owe")

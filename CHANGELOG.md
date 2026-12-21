@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**A stop reaches the server at once.** When you stop while the player is
+just writing its position, that write now finishes and your stop's position
+follows it to the server. Before, the stop broke the write off, and the
+position waited on the device until the next start, so another device
+resumed from the older place in the meantime.
+
 **A cold start no longer stalls on the free catalogues.** The kept stock of
 a catalogue (up to 13 MB) is read off the main thread, so Start and Music
 answer while it loads; a row or a page that waits for it shows its loading

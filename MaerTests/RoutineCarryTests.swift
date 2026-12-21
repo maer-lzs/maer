@@ -146,6 +146,7 @@ struct RoutineCarryTests {
         // What opening the list page does, then the healing it starts, to its end.
         let healing = store.backfillTitles(playlistId: list.id)
         #expect(healing == nil, "a rule is no title: the page asks no source for it")
+        // may be nil: the case wants none and reads it right above.
         await healing?.value
         await store.fetchMissingTitles(Self.ruleIds, playlistId: list.id)
         #expect(local.writes == 0, "nothing learned, nothing written: \(local.writes)")

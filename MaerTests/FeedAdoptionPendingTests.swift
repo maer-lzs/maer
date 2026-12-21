@@ -211,6 +211,7 @@ struct FeedAdoptionPendingTests {
         try await settle { subs.feedsNotFollowed[key] != nil }
         #expect(subs.feedsNotFollowed[key] != nil, "the precondition: the refused feed is marked")
         counter.unknown = true
+        // may be nil: the counter after it asks for the attempt.
         await subs.retryAdoption(feedKey: key)?.value
         #expect(counter.calls == 2, "the precondition: one attempt")
         #expect(subs.feedsNotFollowed[key] != nil, "the feed lost its mark on an attempt that was not asked")

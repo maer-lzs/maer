@@ -149,7 +149,7 @@ struct DeviceSwitchTests {
         if c.answers {
             // The loop of tries ends once a reconcile answered the start;
             // that reconcile drained the queue.
-            await tablet.reconcileRetry?.value
+            try await TaskWait.required(tablet.reconcileRetry, "the loop of tries")
         } else {
             // No answer comes: the next try of the loop is the window,
             // refused like the first; the writes are counted after it.
