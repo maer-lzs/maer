@@ -117,8 +117,22 @@ if [ -f "$LAUF_STUB_DIR/empty" ]; then
     echo "end $(now) 0" >> "$log"
     exit 0
 fi
+# With the file broken the test build fails: a compiler error, no case runs.
+if [ -f "$LAUF_STUB_DIR/broken" ]; then
+    echo "/work/Sources/Models/PlaybackSkip.swift:1:1: error: cannot find 'missing' in scope"
+    echo "** TEST FAILED **"
+    echo "end $(now) 65" >> "$log"
+    exit 65
+fi
+# With the file nothing-ran the run fails before any case starts.
+if [ -f "$LAUF_STUB_DIR/nothing-ran" ]; then
+    echo "** TEST FAILED **"
+    echo "end $(now) 65" >> "$log"
+    exit 65
+fi
 if [ -f "$LAUF_STUB_DIR/red" ]; then
     echo "✘ Test \"the row keeps four buttons\" recorded an issue at RowTests.swift:12:5"
+    echo "✘ Test run with 5 tests in 2 suites failed after 0.1 seconds with 1 issue."
     echo "** TEST FAILED **"
     echo "end $(now) 65" >> "$log"
     exit 65
@@ -228,7 +242,8 @@ export MAER_DECISION_FENCE="$REAL/MaerTests/ProjectFileIntegrityTests.swift"
 unset LAUF_PUSH
 clear_stub() { rm -f "$STUB/xcodebuild.log" "$STUB/simctl.log" "$STUB/sysctl.log" "$STUB/red" "$STUB/booted-foreign" "$STUB/load" \
     "$STUB/order.log" "$STUB/booted-once" "$STUB/booted" "$STUB/load-after-boot" "$STUB/release-symbols" "$STUB/keep-program" "$STUB/stale-stamp" "$STUB/moved" "$STUB/privacy-fails" "$STUB/keychain-fails" "$STUB/sticky" "$STUB/stuck" "$STUB/listapps-fails" "$STUB"/uninstalled.* \
-    "$STUB/idle" "$STUB/mem" "$STUB/top.log" "$STUB/warnings" "$STUB/warnings-release" "$STUB/dia" "$STUB/dia-release" "$STUB/empty"; }
+    "$STUB/idle" "$STUB/mem" "$STUB/top.log" "$STUB/warnings" "$STUB/warnings-release" "$STUB/dia" "$STUB/dia-release" "$STUB/empty" \
+    "$STUB/broken" "$STUB/nothing-ran"; }
 # A simulator the script has not seen: its mark is gone, the next final run erases it.
 forget_marks() { rm -f "$DEV"/bau/*/stand; }
 
@@ -1437,6 +1452,188 @@ else
     fail "90 a run in which no case ran is red and writes no note" "rc=$rc_empty note=$note_empty $(echo "$out_empty" | tail -3)"
 fi
 reset_base
+
+# The halt before a push: a red commit builds, every other commit of the
+# package is green. The cases start from what dev holds now; a push a case
+# lets through at the red script is taken back, so the next case finds dev
+# where it was.
+git fetch -q origin
+DEV_NOW="$(git rev-parse origin/dev)"
+fresh_branch() { git checkout -q -B "$1" "$DEV_NOW"; }
+# Setup only: dev back where the cases began, past the hooks.
+restore_dev() { git -c core.hooksPath=/dev/null push -q -f origin "$DEV_NOW:refs/heads/dev" 2>/dev/null; }
+
+# 91. A red run of a commit of only tests notes that it built, how many cases
+# ran and how many were red.
+fresh_branch halt-rot
+change MaerTests/PlaybackSkipTests.swift "// a red witness" "Red: a witness"
+clear_stub; touch "$STUB/red"
+bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_red=$?
+note_red="$(git notes --ref=lauf show HEAD 2>/dev/null)"
+if [ $rc_red -ne 0 ] && echo "$note_red" | grep -q "art=rot" && echo "$note_red" | grep -q "gebaut=ja" \
+    && echo "$note_red" | grep -q "gelaufen=5" && echo "$note_red" | grep -q "rot=1"; then
+    ok "91 a red run notes that it built, how many ran and how many were red"
+else
+    fail "91 a red run notes that it built, how many ran and how many were red" "rc=$rc_red note=$note_red"
+fi
+
+# 92. A red run whose build fails is no red: no note, and it says so.
+fresh_branch halt-bau
+change MaerTests/PlaybackSkipTests.swift "// does not build" "Red: a witness that does not build"
+clear_stub; touch "$STUB/broken"
+out_broken="$(bash scripts/lauf.sh auswahl --basis "$DEV_NOW" 2>&1)"; rc_broken=$?
+if [ $rc_broken -ne 0 ] && ! git notes --ref=lauf show HEAD >/dev/null 2>&1 && echo "$out_broken" | grep -q "Bau gescheitert: kein Rot"; then
+    ok "92 a red run whose build fails writes no note and says so"
+else
+    fail "92 a red run whose build fails writes no note and says so" "rc=$rc_broken $(echo "$out_broken" | tail -3)"
+fi
+
+# 93. A red run in which no case ran is no red either.
+fresh_branch halt-leer
+change MaerTests/PlaybackSkipTests.swift "// runs nothing" "Red: a witness that never starts"
+clear_stub; touch "$STUB/nothing-ran"
+out_none="$(bash scripts/lauf.sh auswahl --basis "$DEV_NOW" 2>&1)"; rc_none=$?
+if [ $rc_none -ne 0 ] && ! git notes --ref=lauf show HEAD >/dev/null 2>&1 && echo "$out_none" | grep -q "kein Fall gelaufen: kein Rot"; then
+    ok "93 a red run in which no case ran writes no note and says so"
+else
+    fail "93 a red run in which no case ran writes no note and says so" "rc=$rc_none $(echo "$out_none" | tail -3)"
+fi
+
+# A package of two commits without a note and a head with the note of the
+# final run, on a branch the order of tests does not ask (nachzug-).
+two_unnoted() {
+    fresh_branch "$1"
+    change Sources/Models/PlaybackSkip.swift "// first of $1" "A first change"
+    change Sources/Models/PlaybackSkip.swift "// second of $1" "A second change"
+    change Sources/Models/PlaybackSkip.swift "// head of $1" "The head of the package"
+    clear_stub; bash scripts/lauf.sh abschluss >/dev/null 2>&1
+}
+
+# 94. push dev stops at a commit of the package without a note, and names it.
+two_unnoted nachzug-halt-dev
+mid="$(git rev-parse --short HEAD~1)"
+out_mid="$(bash scripts/lauf.sh push dev 2>&1)"; rc_mid=$?
+if [ $rc_mid -ne 0 ] && [ "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$DEV_NOW" ] && echo "$out_mid" | grep -q "$mid"; then
+    ok "94 push dev stops at a commit of the package without a note"
+else
+    fail "94 push dev stops at a commit of the package without a note" "rc=$rc_mid $(echo "$out_mid" | tail -3)"
+fi
+restore_dev
+
+# 95. push dev keeps the order of tests before code, as push zweig does.
+fresh_branch halt-ordnung
+change Sources/Models/PlaybackSkip.swift "// code first" "Code without a test before it"
+clear_stub; bash scripts/lauf.sh abschluss >/dev/null 2>&1
+out_order="$(bash scripts/lauf.sh push dev 2>&1)"; rc_order=$?
+if [ $rc_order -ne 0 ] && [ "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$DEV_NOW" ] && echo "$out_order" | grep -q "R8"; then
+    ok "95 push dev keeps the order of tests before code"
+else
+    fail "95 push dev keeps the order of tests before code" "rc=$rc_order $(echo "$out_order" | tail -3)"
+fi
+restore_dev
+
+# 96. push zweig stops at a commit of the package without a note as well.
+two_unnoted nachzug-halt-zweig
+mid="$(git rev-parse --short HEAD~1)"
+out_branch="$(bash scripts/lauf.sh push zweig 2>&1)"; rc_branch=$?
+if [ $rc_branch -ne 0 ] && [ -z "$(git ls-remote origin refs/heads/nachzug-halt-zweig)" ] && echo "$out_branch" | grep -q "$mid"; then
+    ok "96 push zweig stops at a commit of the package without a note"
+else
+    fail "96 push zweig stops at a commit of the package without a note" "rc=$rc_branch $(echo "$out_branch" | tail -3)"
+fi
+
+# 97. A red note of the old form, without gebaut=ja, is no red.
+fresh_branch halt-alt
+change MaerTests/PlaybackSkipTests.swift "// old red" "Red: a witness noted the old way"
+old="$(git rev-parse --short HEAD)"
+git notes --ref=lauf add -f -m "lauf art=rot baum=$(git rev-parse 'HEAD^{tree}') datum=2026-12-01T10:00:00 faelle=a case" HEAD
+change Sources/Models/PlaybackSkip.swift "// green of old" "The code of the old red"
+clear_stub; bash scripts/lauf.sh abschluss >/dev/null 2>&1
+out_old="$(bash scripts/lauf.sh push dev 2>&1)"; rc_old=$?
+if [ $rc_old -ne 0 ] && [ "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$DEV_NOW" ] && echo "$out_old" | grep -q "$old"; then
+    ok "97 a red note of the old form is no red"
+else
+    fail "97 a red note of the old form is no red" "rc=$rc_old $(echo "$out_old" | tail -3)"
+fi
+restore_dev
+
+# 98. lauf.sh zwischen runs the selection of each commit without a note, on
+# the base of its parent, writes its note there and leaves red commits; after
+# it the same package goes through push dev.
+two_unnoted nachzug-halt-fill
+first="$(git rev-parse HEAD~2)"; second="$(git rev-parse HEAD~1)"
+before_fill="$(bash scripts/lauf.sh push dev 2>&1)"; rc_before=$?
+restore_dev
+clear_stub
+out_fill="$(bash scripts/lauf.sh zwischen 2>&1)"; rc_fill=$?
+n1="$(git notes --ref=lauf show "$first" 2>/dev/null)"; n2="$(git notes --ref=lauf show "$second" 2>/dev/null)"
+out_after="$(bash scripts/lauf.sh push dev 2>&1)"; rc_after=$?
+if [ $rc_before -ne 0 ] && [ $rc_fill = 0 ] && echo "$n1" | grep -q "art=auswahl.*ergebnis=gruen.*baum=$(git rev-parse "$first^{tree}")" \
+    && echo "$n2" | grep -q "art=auswahl.*ergebnis=gruen.*baum=$(git rev-parse "$second^{tree}")" \
+    && [ $rc_after = 0 ] && [ "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$(git rev-parse HEAD)" ]; then
+    ok "98 zwischen notes each commit without a note, and the push goes through after it"
+else
+    fail "98 zwischen notes each commit without a note, and the push goes through after it" "before=$rc_before fill=$rc_fill after=$rc_after $(echo "$out_fill" | tail -2) / $(echo "$out_after" | tail -2)"
+fi
+restore_dev
+
+# 99. A commit that turns red under zwischen stops it, named, with no green note.
+two_unnoted nachzug-halt-red
+second="$(git rev-parse HEAD~1)"
+clear_stub; touch "$STUB/red"
+out_redfill="$(bash scripts/lauf.sh zwischen 2>&1)"; rc_redfill=$?
+first_red="$(git rev-parse --short HEAD~2)"
+if [ $rc_redfill -ne 0 ] && echo "$out_redfill" | grep -q "$first_red" \
+    && ! git notes --ref=lauf show "$(git rev-parse HEAD~2)" 2>/dev/null | grep -q "ergebnis=gruen"; then
+    ok "99 a commit red under zwischen stops it, named, without a green note"
+else
+    fail "99 a commit red under zwischen stops it, named, without a green note" "rc=$rc_redfill $(echo "$out_redfill" | tail -3)"
+fi
+clear_stub
+
+# 100. A merge in the package needs its green note like every commit; zwischen
+# runs it on the base of its first parent.
+fresh_branch halt-seite
+change Sources/Models/Lonely.swift "// side" "A change beside"
+side="$(git rev-parse HEAD)"
+clear_stub; bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1
+fresh_branch nachzug-halt-merge
+change Sources/Models/PlaybackSkip.swift "// main line" "A change on the line"
+clear_stub; bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1
+git merge -q --no-ff --no-verify -m "Merge the change beside" "$side"
+merge="$(git rev-parse HEAD)"
+change Sources/Models/PlaybackSkip.swift "// after the merge" "The head after the merge"
+clear_stub; bash scripts/lauf.sh abschluss >/dev/null 2>&1
+out_merge="$(bash scripts/lauf.sh push dev 2>&1)"; rc_merge=$?
+restore_dev
+clear_stub; bash scripts/lauf.sh zwischen >/dev/null 2>&1; rc_mfill=$?
+nm="$(git notes --ref=lauf show "$merge" 2>/dev/null)"
+if [ $rc_merge -ne 0 ] && echo "$out_merge" | grep -q "${merge:0:7}" && [ $rc_mfill = 0 ] \
+    && echo "$nm" | grep -q "art=auswahl.*ergebnis=gruen.*baum=$(git rev-parse "$merge^{tree}")"; then
+    ok "100 a merge needs its green note, and zwischen runs it"
+else
+    fail "100 a merge needs its green note, and zwischen runs it" "push=$rc_merge fill=$rc_mfill note=$nm $(echo "$out_merge" | tail -2)"
+fi
+restore_dev
+
+# 101. zwischen leaves a commit with a red note of the new form as it is.
+fresh_branch nachzug-halt-keep
+change MaerTests/PlaybackSkipTests.swift "// kept red" "Red: a witness kept red"
+clear_stub; touch "$STUB/red"; bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1
+kept_red="$(git rev-parse HEAD)"
+clear_stub
+change Sources/Models/PlaybackSkip.swift "// green of kept" "The code of the kept red"
+clear_stub; bash scripts/lauf.sh abschluss >/dev/null 2>&1
+before_keep="$(git notes --ref=lauf show "$kept_red" 2>/dev/null)"
+bash scripts/lauf.sh zwischen >/dev/null 2>&1; rc_keep=$?
+after_keep="$(git notes --ref=lauf show "$kept_red" 2>/dev/null)"
+if [ $rc_keep = 0 ] && echo "$before_keep" | grep -q "gebaut=ja" && [ "$before_keep" = "$after_keep" ]; then
+    ok "101 zwischen leaves a red commit as it is"
+else
+    fail "101 zwischen leaves a red commit as it is" "rc=$rc_keep before=$before_keep after=$after_keep"
+fi
+restore_dev
+clear_stub
 
 echo "failures: $failures"
 [ "$failures" -eq 0 ]
