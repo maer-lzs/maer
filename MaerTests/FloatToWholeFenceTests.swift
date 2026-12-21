@@ -114,6 +114,7 @@ struct FloatToWholeFenceTests {
         "MusopenCoverArt.swift": (3, integer),
         "MusopenOrder.swift": (1, text),
         "NavidromeID.swift": (10, "\(integer) and \(text)"),
+        "PerfSignpost.swift": (1, clock),
         "PlaybackClaim.swift": (1, constant),
         "PlaybackMenus.swift": (1, choices),
         "PlaybackNotices.swift": (1, constant),

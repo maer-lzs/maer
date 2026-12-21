@@ -245,6 +245,8 @@ enum Artwork {
     /// cover address cannot be built now), the pass demotes and drops
     /// nothing, because a cover it cannot name may be one it must keep.
     static func sweep(over downloads: DownloadManager, onlyWhenOverCap: Bool) async {
+        let signpost = PerfSignpost.startStep(.artworkSweep)
+        defer { signpost.end() }
         let covers = await downloads.activeCovers()
         if !covers.knowsAll {
             Logger.library.notice("COVERCACHE tiers hold: unresolved=\(covers.unresolved) idMovePending=\(covers.movePending) unreadable=\(covers.unreadable), nothing demoted, no old name moved")

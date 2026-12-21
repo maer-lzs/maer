@@ -27,9 +27,9 @@ import OSLog
 /// fence `PerfSignpostFenceTests` holds that no signposter is touched
 /// outside this file. `nonisolated` so off-main work can signal.
 nonisolated enum PerfSignpost {
-    /// The seven categories; the raw value names the log.
+    /// The eight categories; the raw value names the log.
     fileprivate enum Category: String, CaseIterable {
-        case cover, library, player, sync, feeds, standing, bottomBar = "BottomBar"
+        case cover, library, player, sync, feeds, standing, bottomBar = "BottomBar", start = "Start"
     }
 
     /// Whether the gate let this run measure: set once behind it, read by
@@ -222,14 +222,30 @@ nonisolated enum PerfSignpost {
         func end(size: Int? = nil) { close(size) }
     }
 
-    /// One step of a start, as an interval and a log line.
+    /// How often each step ran in this process.
+    private static let startCounts = OSAllocatedUnfairLock(initialState: [StartStep: Int]())
+
+    /// One step of a start, as an interval and a log line: the line names
+    /// the step, its milliseconds, its call in this process and the size
+    /// `end(size:)` hands in.
     static func startStep(_ step: StartStep) -> StartInterval {
-        StartInterval { _ in }
+        let call = startCounts.withLock { counts -> Int in
+            counts[step, default: 0] += 1
+            return counts[step, default: 0]
+        }
+        let start = signposter(.start)
+        let state = start.beginInterval("startStep", id: start.makeSignpostID(), "\(step.rawValue, privacy: .public)")
+        let began = ContinuousClock.now
+        return StartInterval { size in
+            start.endInterval("startStep", state)
+            let ms = Int((ContinuousClock.now - began) / .milliseconds(1))
+            Logger.library.notice("\(StartLine.text(step: step.rawValue, ms: ms, call: call, size: size), privacy: .public)")
+        }
     }
 
     /// How often a step ran in this process.
     static func startCalls(_ step: StartStep) -> Int {
-        0
+        startCounts.withLock { $0[step] ?? 0 }
     }
 }
 

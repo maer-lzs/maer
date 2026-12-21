@@ -13,8 +13,14 @@ import OSLog
 /// the player routes by prefix like everywhere else.
 @MainActor
 final class FreeCatalogProvider: AudioProvider {
-    static let shared = FreeCatalogProvider(ablage: .documents, reader: CatalogIndexShelfReader.shared,
-                                            enabledSources: { Set(CatalogIndexRun.sources(.live).map(\.rawValue)) })
+    static let shared: FreeCatalogProvider = {
+        // The first open reads the kept items and the bars from the disk.
+        let signpost = PerfSignpost.startStep(.freeCatalogOpen)
+        let provider = FreeCatalogProvider(ablage: .documents, reader: CatalogIndexShelfReader.shared,
+                                           enabledSources: { Set(CatalogIndexRun.sources(.live).map(\.rawValue)) })
+        signpost.end()
+        return provider
+    }()
 
     /// Asks Jamendo for one track by its id; the app's client, a witness's own.
     var fetchJamendoTrack: (String) async throws -> JamendoTrack? = { try await JamendoClient.track(id: $0) }
@@ -235,7 +241,10 @@ final class FreeCatalogProvider: AudioProvider {
     /// The one place the bars change: every source's bars and those of no
     /// known source together.
     private func settleBars() {
-        indexBarred = barsBySource.values.reduce(into: barsOfNoSource) { $0.formUnion($1) }
+        let signpost = PerfSignpost.startStep(.settleBars)
+        let union = barsBySource.values.reduce(into: barsOfNoSource) { $0.formUnion($1) }
+        indexBarred = union
+        signpost.end(size: union.count)
     }
 
     /// Whether the caution holds this title of archive.org.

@@ -51,6 +51,13 @@ nonisolated struct CatalogStockStore: Sendable {
     /// An unreadable stock used to look exactly like "never fetched" and
     /// sent the whole collection through the network again, silently.
     func loadDiagnosed(surface: String) -> (stock: CatalogStock?, file: String) {
+        let signpost = PerfSignpost.startStep(.catalogStockLoad)
+        let loaded = decodeDiagnosed(surface: surface)
+        signpost.end(size: loaded.stock?.entries.count)
+        return loaded
+    }
+
+    private func decodeDiagnosed(surface: String) -> (stock: CatalogStock?, file: String) {
         Self.loadCounts.withLock { $0[surface, default: 0] += 1 }
         let url = Self.fileURL(surface: surface)
         // Through the seam: an unreadable stock is kept aside as .corrupt

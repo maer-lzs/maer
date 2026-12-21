@@ -11,6 +11,8 @@ import Foundation
 /// has one.
 nonisolated enum StartLine {
     static func text(step: String, ms: Int, call: Int, size: Int?) -> String {
-        ""
+        let line = "STARTUP step=\(step) ms=\(ms) call=\(call)"
+        guard let size else { return line }
+        return line + " size=\(size)"
     }
 }
