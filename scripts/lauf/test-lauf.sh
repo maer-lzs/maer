@@ -260,6 +260,25 @@ printf '#!/bin/bash\nfor a in "$@"; do [ -f "$a" ] && grep -E "^[0-9a-f]+ [A-Za-
 printf '#!/bin/bash\nfor a in "$@"; do [ -f "$a" ] && cat "$a"; done; exit 0\n' > "$STUB/strings"
 printf '#!/bin/bash\ncat\n' > "$STUB/demangle"
 chmod +x "$STUB/xcodebuild" "$STUB/simctl" "$STUB/sysctl" "$STUB/nm" "$STUB/demangle" "$STUB/strings" "$STUB/top" "$STUB/memory_pressure"
+# The stubs of the testbeds of the scripts (test-hooks.sh, test-lauf.sh):
+# each logs its call and whether the mark of a run inside a testbed was set,
+# and ends green, red with one red case, or without its last line. The
+# witnesses run under them, so no run here starts a real testbed.
+for bench in hooks lauf; do
+    cat > "$STUB/bench-$bench" <<EOF
+#!/bin/bash
+echo "bench $bench mark=\${LAUF_IM_PRUEFSTAND:-}" >> "$STUB/bench.log"
+[ -f "$STUB/bench-abort" ] && { echo "ok   one case"; exit 2; }
+echo "ok   one case"; echo "ok   another case"
+if [ -f "$STUB/bench-red" ]; then echo "FAIL a red case of $bench"; echo "failures: 1"; exit 1; fi
+echo "failures: 0"
+EOF
+    chmod +x "$STUB/bench-$bench"
+done
+export LAUF_PRUEFSTAND_HOOKS="$STUB/bench-hooks" LAUF_PRUEFSTAND_LAUF="$STUB/bench-lauf"
+# A run of this testbed started by lauf.sh carries the mark; its witnesses
+# measure without it, the stubs above keep them from recursing.
+unset LAUF_IM_PRUEFSTAND
 export LAUF_NM="$STUB/nm" LAUF_DEMANGLE="$STUB/demangle" LAUF_STRINGS="$STUB/strings"
 export LAUF_TOP="$STUB/top" LAUF_MEMORY_PRESSURE="$STUB/memory_pressure"
 export LAUF_XCODEBUILD="$STUB/xcodebuild" LAUF_SIMCTL="$STUB/simctl" LAUF_SYSCTL="$STUB/sysctl" LAUF_STUB_DIR="$STUB"
@@ -276,7 +295,7 @@ unset LAUF_PUSH
 clear_stub() { rm -f "$STUB/xcodebuild.log" "$STUB/simctl.log" "$STUB/sysctl.log" "$STUB/red" "$STUB/booted-foreign" "$STUB/load" \
     "$STUB/order.log" "$STUB/booted-once" "$STUB/booted" "$STUB/load-after-boot" "$STUB/release-symbols" "$STUB/keep-program" "$STUB/stale-stamp" "$STUB/moved" "$STUB/privacy-fails" "$STUB/keychain-fails" "$STUB/sticky" "$STUB/stuck" "$STUB/listapps-fails" "$STUB"/uninstalled.* \
     "$STUB/idle" "$STUB/mem" "$STUB/top.log" "$STUB/warnings" "$STUB/warnings-release" "$STUB/dia" "$STUB/dia-release" "$STUB/empty" \
-    "$STUB/broken" "$STUB/nothing-ran"; }
+    "$STUB/broken" "$STUB/nothing-ran" "$STUB/bench.log" "$STUB/bench-red" "$STUB/bench-abort"; }
 # A simulator the script has not seen: its mark is gone, the next final run erases it.
 forget_marks() { rm -f "$DEV"/bau/*/stand; }
 
@@ -1757,6 +1776,119 @@ if [ -z "$unchosen" ]; then
 else
     fail "109 a change of the documents runs every suite that reads them" "$(echo "$unchosen" | cut -c1-600)"
 fi
+
+# The testbeds of the scripts in the note: a change of the hooks runs
+# test-hooks.sh, a change of the run script or its selection test-lauf.sh,
+# and the note says which ran; a run with the mark of a testbed runs none
+# and says so, and no push takes that note.
+# A log not written yet holds no call.
+bench_calls() { cat "$STUB/bench.log" 2>/dev/null | grep -c "^bench $1 "; }
+head_note() { git notes --ref=lauf show HEAD 2>/dev/null; }
+
+# 110. A change beside the hooks runs test-hooks.sh, not test-lauf.sh, and
+# the note names it.
+fresh_branch bench-hooks; clear_stub
+change scripts/hooks/bench-witness.txt "a line" "A line beside the hooks"
+out_b1="$(bash scripts/lauf.sh auswahl --basis "$DEV_NOW" 2>&1)"; rc_b1=$?
+if [ $rc_b1 = 0 ] && [ "$(bench_calls hooks)" = 1 ] && [ "$(bench_calls lauf)" = 0 ] && head_note | grep -q "pruefstaende=hooks"; then
+    ok "110 a change of the hooks runs their testbed and the note names it"
+else
+    fail "110 a change of the hooks runs their testbed and the note names it" "rc=$rc_b1 hooks=$(bench_calls hooks) lauf=$(bench_calls lauf) note=$(head_note) $out_b1"
+fi
+
+# 111. A red testbed is a red of the selection: no green note, its red case named.
+fresh_branch bench-lauf; clear_stub; touch "$STUB/bench-red"
+change scripts/lauf/bench-witness.txt "a line" "A line beside the run script"
+out_b2="$(bash scripts/lauf.sh auswahl --basis "$DEV_NOW" 2>&1)"; rc_b2=$?
+if [ $rc_b2 -ne 0 ] && [ "$(bench_calls lauf)" = 1 ] && ! head_note | grep -q "ergebnis=gruen" && echo "$out_b2" | grep -q "a red case of lauf"; then
+    ok "111 a red testbed of the scripts leaves no green note and names its case"
+else
+    fail "111 a red testbed of the scripts leaves no green note and names its case" "rc=$rc_b2 lauf=$(bench_calls lauf) note=$(head_note) $out_b2"
+fi
+
+# 112. A change without scripts runs no testbed of the scripts.
+fresh_branch bench-none; clear_stub
+change Sources/Models/PlaybackSkip.swift "// no scripts" "A change without scripts"
+bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_b3=$?
+if [ $rc_b3 = 0 ] && [ ! -s "$STUB/bench.log" ]; then
+    ok "112 a change without scripts runs no testbed of the scripts"
+else
+    fail "112 a change without scripts runs no testbed of the scripts" "rc=$rc_b3 $(cat "$STUB/bench.log" 2>/dev/null)"
+fi
+
+# 113. Both touched: both run, the note names both.
+fresh_branch bench-both; clear_stub
+change scripts/hooks/bench-witness.txt "a line" "A line beside the hooks"
+change scripts/lauf/bench-witness.txt "a line" "A line beside the run script"
+bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_b4=$?
+if [ $rc_b4 = 0 ] && [ "$(bench_calls hooks)" = 1 ] && [ "$(bench_calls lauf)" = 1 ] && head_note | grep -q "pruefstaende=hooks,lauf"; then
+    ok "113 a change of both runs both testbeds"
+else
+    fail "113 a change of both runs both testbeds" "rc=$rc_b4 hooks=$(bench_calls hooks) lauf=$(bench_calls lauf) note=$(head_note)"
+fi
+
+# 114. With the mark of a run inside a testbed no testbed starts, and the
+# note says the mark was set.
+fresh_branch bench-mark; clear_stub
+change scripts/lauf/bench-witness.txt "a line" "A line beside the run script"
+LAUF_IM_PRUEFSTAND=1 bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_b5=$?
+if [ ! -s "$STUB/bench.log" ] && head_note | grep -q "pruefstaende=marke"; then
+    ok "114 under the mark of a testbed no testbed starts and the note says so"
+else
+    fail "114 under the mark of a testbed no testbed starts and the note says so" "rc=$rc_b5 $(cat "$STUB/bench.log" 2>/dev/null) note=$(head_note)"
+fi
+
+# 115. No push takes a note made under the mark: the final run under the
+# mark, then push zweig is refused and says why.
+clear_stub
+LAUF_IM_PRUEFSTAND=1 bash scripts/lauf.sh abschluss >/dev/null 2>&1; rc_b6=$?
+out_b6="$(bash scripts/lauf.sh push zweig 2>&1)"; rc_b6p=$?
+dev_before="$(remote_ref refs/heads/dev)"
+out_b6d="$(bash scripts/lauf.sh push dev 2>&1)"; rc_b6d=$?
+if head_note | grep -q "art=abschluss.*pruefstaende=marke" && [ $rc_b6p -ne 0 ] && echo "$out_b6" | grep -q "marke" && [ -z "$(remote_ref refs/heads/bench-mark)" ] \
+    && [ $rc_b6d -ne 0 ] && echo "$out_b6d" | grep -q "marke" && [ "$(remote_ref refs/heads/dev)" = "$dev_before" ]; then
+    ok "115 no push takes a note made under the mark of a testbed"
+else
+    fail "115 no push takes a note made under the mark of a testbed" "rc=$rc_b6 zweig=$rc_b6p dev=$rc_b6d note=$(head_note) $out_b6 / $out_b6d"
+fi
+
+# 116. zwischen runs the testbeds as the selection does.
+fresh_branch bench-zwischen; clear_stub
+change scripts/hooks/bench-witness.txt "a line" "A line beside the hooks"
+change Sources/Models/PlaybackSkip.swift "// head" "The head after it"
+bash scripts/lauf.sh zwischen >/dev/null 2>&1; rc_b7=$?
+if [ "$(bench_calls hooks)" -ge 1 ] && git notes --ref=lauf show HEAD~1 2>/dev/null | grep -q "pruefstaende=hooks"; then
+    ok "116 zwischen runs the testbeds of the scripts"
+else
+    fail "116 zwischen runs the testbeds of the scripts" "rc=$rc_b7 hooks=$(bench_calls hooks) $(git notes --ref=lauf show HEAD~1 2>/dev/null)"
+fi
+
+# 117. A red commit of only a testbed of the scripts notes its red in the
+# form of a red of the suite, and the push reads it as a proven red.
+fresh_branch bench-r8; clear_stub; touch "$STUB/bench-red"
+change scripts/lauf/test-lauf.sh "# a red witness of the run script" "Red: a witness of the run script"
+bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_b8=$?
+red_bench="$(head_note)"
+clear_stub
+change scripts/lauf.sh "# the code of the witness" "The code of the witness"
+bash scripts/lauf.sh abschluss >/dev/null 2>&1; rc_b8a=$?
+out_b8="$(bash scripts/lauf.sh push zweig 2>&1)"; rc_b8p=$?
+if [ $rc_b8 -ne 0 ] && echo "$red_bench" | grep -qE "art=rot gebaut=ja gelaufen=3 rot=1 .*pruefstand=lauf" && [ $rc_b8p = 0 ]; then
+    ok "117 a red commit of a testbed notes a proven red the push takes"
+else
+    fail "117 a red commit of a testbed notes a proven red the push takes" "rc=$rc_b8 note=$red_bench abschluss=$rc_b8a push=$rc_b8p $out_b8"
+fi
+
+# 118. A testbed that ends without its last line is neither green nor a red.
+fresh_branch bench-abort; clear_stub; touch "$STUB/bench-abort"
+change scripts/lauf/test-lauf.sh "# an aborted witness" "Red: an aborted witness"
+out_b9="$(bash scripts/lauf.sh auswahl --basis "$DEV_NOW" 2>&1)"; rc_b9=$?
+if [ $rc_b9 -ne 0 ] && [ -z "$(head_note)" ] && echo "$out_b9" | grep -q "failures"; then
+    ok "118 a testbed without its last line notes neither green nor red"
+else
+    fail "118 a testbed without its last line notes neither green nor red" "rc=$rc_b9 note=$(head_note) $out_b9"
+fi
+restore_dev; clear_stub
 
 # 104. A fixture that wants red counts only a run that reached the tests and
 # was red there: a run that stops before them (here at the disk) ends with 1
