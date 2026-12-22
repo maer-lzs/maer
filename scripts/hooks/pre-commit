@@ -1,9 +1,11 @@
 #!/bin/sh
-# The rules of the staged change (rules.py), then the text gate: a commit
-# that changes a document, the changelog or a readme needs the mark of a
-# green run of the text fences for exactly its staged tree (lauf.sh texte).
-# The mark lies in the common git directory, so every worktree finds it.
-python3 -I "$(dirname "$0")/rules.py" staged || exit 1
+# The rules of the staged change (rules.py, asked through ask-rules.sh), then
+# the text gate: a commit that changes a document, the changelog or a readme
+# needs the mark of a green run of the text fences for exactly its staged
+# tree (lauf.sh texte). The mark lies in the common git directory, so every
+# worktree finds it.
+. "$(dirname "$0")/ask-rules.sh" || exit 1
+ask_rules staged || exit 1
 if git diff --cached --name-only | grep -qE '(^docs/|^site/|\.md$|^README)'; then
     tree="$(git write-tree)" || exit 1
     marks="$(git rev-parse --path-format=absolute --git-common-dir)/lauf/texte"

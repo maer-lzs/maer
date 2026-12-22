@@ -1,3 +1,5 @@
 #!/bin/sh
-# The rules of a commit message (rules.py).
-exec python3 -I "$(dirname "$0")/rules.py" msg "$1"
+# The rules of a commit message (rules.py), asked through ask-rules.sh.
+. "$(dirname "$0")/ask-rules.sh" || exit 1
+ask_rules msg "$1" || exit 1
+exit 0

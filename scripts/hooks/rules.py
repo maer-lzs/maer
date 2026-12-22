@@ -6,11 +6,13 @@
 """The rules every commit of this repository keeps, in one place.
 
 `rules.py msg <file>` reads a commit message, `rules.py staged` the added
-lines of the staged change. Each prints what breaks a rule, one line each,
-and exits 1; a clean change exits 0. A change under Sources/ without the
-changelog only earns a hint. English is an approximation: umlauts and a list
-of German function words, two hits make a German line; a false alarm goes
-into english-exceptions.txt with its reason.
+lines of the staged change. Each prints what breaks a rule to standard error,
+one line each, and exits 1; a clean change exits 0. The answer is one line on
+standard output that repeats the whole question: `answer <question>: clean`
+or `answer <question>: refused`; ask-rules.sh takes nothing else. A change
+under Sources/ without the changelog only earns a hint. English is an
+approximation: umlauts and a list of German function words, two hits make a
+German line; a false alarm goes into english-exceptions.txt with its reason.
 """
 import os
 import re
@@ -45,6 +47,8 @@ def role_names():
     if not match:
         raise SystemExit(f"rules.py: no roleNames in {FENCE}")
     names = re.findall(r'"([^"]+)"', match.group(1))
+    if not names:
+        raise SystemExit(f"rules.py: no names in roleNames in {FENCE}")
     return sorted({n.lower() for n in names} | set(FURTHER_NAMES))
 
 
@@ -307,6 +311,7 @@ def main():
         print(hint, file=sys.stderr)
     for item in found:
         print(f"refused: {item}", file=sys.stderr)
+    print(f"answer {' '.join(sys.argv[1:])}: {'refused' if found else 'clean'}")
     return 1 if found else 0
 
 
