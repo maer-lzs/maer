@@ -2139,9 +2139,10 @@ fi
 
 # 132. The hook reads no note itself.
 notes_reads() { grep -n 'git notes' "$1" | grep -v '^[0-9]*: *#' | cut -d: -f1; }
+# The probe is a copy of the hook itself with a comment and a read at its end.
 probe_notes="$WORK/notes-probe.sh"
-printf '%s\n' '# git notes named in a comment' 'git notes --ref=lauf show "$c"' > "$probe_notes"
-if [ -z "$(notes_reads "$REAL/scripts/hooks/pre-push")" ] && [ "$(notes_reads "$probe_notes")" = "2" ]; then
+{ cat "$REAL/scripts/hooks/pre-push"; printf '%s\n' '# git notes named in a comment' 'git notes --ref=lauf show "$c"'; } > "$probe_notes"
+if [ -z "$(notes_reads "$REAL/scripts/hooks/pre-push")" ] && [ "$(notes_reads "$probe_notes")" = "$(wc -l < "$probe_notes" | tr -d ' ')" ]; then
     ok "132 the hook reads notes only through lauf.sh"
 else
     fail "132 the hook reads notes only through lauf.sh" "reads at $(notes_reads "$REAL/scripts/hooks/pre-push" | paste -sd ',' -); probe: $(notes_reads "$probe_notes" | paste -sd ',' -)"
@@ -2151,10 +2152,152 @@ fi
 lonely="$WORK/lonely/hooks"; rm -rf "$WORK/lonely"; mkdir -p "$lonely"
 cp scripts/hooks/* "$lonely/"
 out_m5="$(hook_push "$lonely" refs/heads/dev "$clean_c")"; rc_m5=$?
-if [ $rc_m5 -ne 0 ]; then
+if [ $rc_m5 -ne 0 ] && echo "$out_m5" | grep -q "konnte nicht fragen"; then
     ok "133 a hook without lauf.sh beside it refuses"
 else
     fail "133 a hook without lauf.sh beside it refuses" "rc=$rc_m5 $out_m5"
+fi
+# The hook asks lauf.sh, and only an answer counts: a line that repeats the
+# whole question (the command and every argument) with yes or no, and the
+# return that belongs to it. A bare 0 is no answer: an empty lauf.sh ended
+# with 0 and let a commit without a note through as one from before the
+# script (measured 22.12.2026).
+# fake_hooks <name>: the hooks with the lauf.sh on standard input beside them.
+fake_hooks() {
+    local dir="$WORK/ask/$1"
+    rm -rf "$dir"; mkdir -p "$dir/hooks"
+    cp scripts/hooks/* "$dir/hooks/"; cat > "$dir/lauf.sh"
+    echo "$dir/hooks"
+}
+could_not_ask() { echo "$1" | grep -q "konnte nicht fragen" && ! echo "$1" | grep -qF "aufraeumen [Zweig"; }
+fresh_branch ask-none; clear_stub
+change Sources/Models/PlaybackSkip.swift "// no final run" "A change without a final run"
+bare_c="$(git rev-parse HEAD)"
+
+# 134. A lauf.sh without the command for the note: refused, said as a
+# question that could not be asked, without the usage of lauf.sh.
+h="$(sed 's/^vermerk)$/vermerk-missing)/' scripts/lauf.sh | fake_hooks nocommand)"
+out_a1="$(hook_push "$h" refs/heads/dev "$clean_c")"; rc_a1=$?
+if ! grep -q '^vermerk)$' "$h/../lauf.sh" && [ $rc_a1 -ne 0 ] && could_not_ask "$out_a1"; then
+    ok "134 a lauf.sh without the command is a question not asked"
+else
+    fail "134 a lauf.sh without the command is a question not asked" "rc=$rc_a1 $out_a1"
+fi
+
+# 135. A lauf.sh that ends with 2: the same.
+h="$(echo 'exit 2' | fake_hooks two)"
+out_a2="$(hook_push "$h" refs/heads/dev "$clean_c")"; rc_a2=$?
+if [ $rc_a2 -ne 0 ] && could_not_ask "$out_a2"; then
+    ok "135 a lauf.sh that ends with 2 is a question not asked"
+else
+    fail "135 a lauf.sh that ends with 2 is a question not asked" "rc=$rc_a2 $out_a2"
+fi
+
+# 136. A lauf.sh that ends with 0 and does not answer this question: empty,
+# other words, yes to another commit, yes to a question with one argument
+# less. For a commit without a note, one with a marked note, and a branch
+# with code before its test (R8).
+h_empty="$(printf '' | fake_hooks empty)"
+h_words="$(echo 'echo "all is well"' | fake_hooks words)"
+cat > "$WORK/fake-other.sh" <<FAKE
+args="\$*"
+for a in "\$@"; do [ \${#a} = 40 ] && args="\${args/\$a/$DEV_NOW}"; done
+echo "antwort \$args: ja"
+FAKE
+cat > "$WORK/fake-less.sh" <<'FAKE'
+[ "$1" = vor-dem-skript ] && { echo "antwort $*: nein, no"; exit 1; }
+echo "antwort $1 ${!#}: ja"
+FAKE
+h_other="$(fake_hooks other < "$WORK/fake-other.sh")"
+h_less="$(fake_hooks less < "$WORK/fake-less.sh")"
+through=""
+for kind in empty words other less; do
+    eval "h=\$h_$kind"
+    for ask in "none refs/heads/dev $bare_c" "marked refs/heads/dev $marked_c" "r8 refs/heads/ask-none $bare_c"; do
+        read -r what ref sha <<< "$ask"
+        out_a3="$(hook_push "$h" "$ref" "$sha")"; rc_a3=$?
+        { [ $rc_a3 -ne 0 ] && could_not_ask "$out_a3"; } || through="$through $kind/$what(rc=$rc_a3)"
+    done
+done
+if [ -z "$through" ]; then
+    ok "136 a 0 without the answer to this question is no yes"
+else
+    fail "136 a 0 without the answer to this question is no yes" "taken or said otherwise:$through"
+fi
+
+# 137. Guard: a missing note is said as a missing note, not as a question
+# that could not be asked.
+out_a4="$(hook_push scripts/hooks refs/heads/dev "$bare_c")"; rc_a4=$?
+if [ $rc_a4 -ne 0 ] && echo "$out_a4" | grep -q "kein Vermerk" && ! echo "$out_a4" | grep -q "konnte nicht fragen"; then
+    ok "137 a missing note is said as one"
+else
+    fail "137 a missing note is said as one" "rc=$rc_a4 $out_a4"
+fi
+
+# 138. Guard: a real commit from before the script still goes through (the
+# repository of case 57).
+out_a5="$(cd "$OLDREPO" && printf '%s %s refs/heads/dev %s\n' "$OLD" "$OLD" 0000000000000000000000000000000000000000 \
+    | LAUF_PUSH=1 bash scripts/hooks/pre-push origin "$WORK/old-origin.git" 2>&1)"; rc_a5=$?
+if [ $rc_a5 = 0 ]; then
+    ok "138 a commit from before the script goes through the hook"
+else
+    fail "138 a commit from before the script goes through the hook" "rc=$rc_a5 $out_a5"
+fi
+
+# 139. Guard: main at a release, the marked note refused and named, the
+# clean one taken.
+git tag v9.71 "$marked_c"; git tag v9.72 "$clean_c"
+out_a6="$(hook_push scripts/hooks refs/heads/main "$marked_c" v9.71)"; rc_a6=$?
+out_a6c="$(hook_push scripts/hooks refs/heads/main "$clean_c" v9.72)"; rc_a6c=$?
+git tag -d v9.71 v9.72 >/dev/null
+if [ $rc_a6 -ne 0 ] && echo "$out_a6" | grep -q "marke" && [ $rc_a6c = 0 ]; then
+    ok "139 main at a release takes only a clean final run"
+else
+    fail "139 main at a release takes only a clean final run" "marked=$rc_a6 $out_a6 / clean=$rc_a6c $out_a6c"
+fi
+
+# 140. The answers of lauf.sh repeat the whole question, with 0 for yes and
+# 1 for no; a wrong call ends with 2 and answers nothing.
+said() { # <want rc> <want line, a prefix for no> <args of lauf.sh...>
+    local want="$1" line="$2" got rc; shift 2
+    got="$(bash scripts/lauf.sh "$@" 2>/dev/null)"; rc=$?
+    case "$line" in
+        *": ja") [ "$got" = "$line" ] ;;
+        "") [ -z "$got" ] ;;
+        *) [ "${got#"$line"}" != "$got" ] && [ "$(echo "$got" | wc -l | tr -d ' ')" = 1 ] ;;
+    esac && [ $rc = "$want" ] || wrong="$wrong [$*: rc=$rc $got]"
+}
+wrong=""
+said 0 "antwort vermerk $clean_c abschluss 27,18.6: ja" vermerk "$clean_c" abschluss 27,18.6
+said 1 "antwort vermerk $marked_c abschluss 27,18.6: nein, " vermerk "$marked_c" abschluss 27,18.6
+said 1 "antwort vermerk $bare_c abschluss 27,18.6: nein, " vermerk "$bare_c" abschluss 27,18.6
+said 2 "" vermerk
+said 1 "antwort vor-dem-skript $clean_c: nein, " vor-dem-skript "$clean_c"
+said 0 "antwort r8 form-ask $bare_c: ja" r8 form-ask "$bare_c"
+said 1 "antwort r8 ask-none $bare_c: nein, " r8 ask-none "$bare_c"
+if [ -z "$wrong" ]; then
+    ok "140 lauf.sh answers the hook with the whole question"
+else
+    fail "140 lauf.sh answers the hook with the whole question" "$wrong"
+fi
+
+# 141. The hook starts a script only in ask. The probes are lines in a copy
+# of the hook itself, one per form of the call.
+calls_outside_ask() {
+    awk '/^[a-z_]+\(\) *\{/ { fn = $1 } /^\}/ { fn = "" }
+         /^[ \t]*#/ { next }
+         fn != "ask()" && (/(^|[ \t;&|!(])(bash|sh|env|exec|source)[ \t]/ || /"\$\{?lauf\}?"[ \t]+[a-z]/ || /lauf\.sh"[ \t]+[a-z"$]/) { print NR }' "$1"
+}
+unseen=""
+for form in 'bash "$HOOKS/../lauf.sh" r8 a b' 'if ! bash "$lauf" vermerk a b; then :; fi' 'why="$(bash "$lauf" r8 a b)"' '"$lauf" r8 a b'; do
+    { cat "$REAL/scripts/hooks/pre-push"; echo "$form"; } > "$WORK/ask-probe.sh"
+    calls_outside_ask "$WORK/ask-probe.sh" | grep -qx "$(wc -l < "$WORK/ask-probe.sh" | tr -d ' ')" || unseen="$unseen [$form]"
+done
+outside="$(calls_outside_ask "$REAL/scripts/hooks/pre-push" | paste -sd ',' -)"
+if [ -z "$outside" ] && [ -z "$unseen" ] && grep -q '^ask() {' "$REAL/scripts/hooks/pre-push"; then
+    ok "141 the hook asks lauf.sh only in one place"
+else
+    fail "141 the hook asks lauf.sh only in one place" "outside ask at $outside; probes not seen:$unseen"
 fi
 restore_dev; clear_stub
 
