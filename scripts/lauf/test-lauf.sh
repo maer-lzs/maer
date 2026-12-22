@@ -2078,6 +2078,86 @@ else
 fi
 unpin; restore_dev; clear_stub
 
+# The hook reads the note of the final run through lauf.sh, the one judge
+# of notes (note_ok): a note made under the mark of a testbed is taken
+# neither for dev nor for a release, and a hook that cannot ask refuses.
+# Each case calls the hook as git does, with LAUF_PUSH set by hand.
+fresh_branch hook-note; clear_stub
+change Sources/Models/PlaybackSkip.swift "// a marked final run" "A change with a marked final run"
+marked_c="$(git rev-parse HEAD)"
+git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27,18.6 ergebnis=gruen baum=$(git rev-parse 'HEAD^{tree}') datum=2026-12-22T10:00:00 pruefstaende=marke" HEAD
+change Sources/Models/PlaybackSkip.swift "// a clean final run" "A change with a clean final run"
+clean_c="$(git rev-parse HEAD)"
+git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27,18.6 ergebnis=gruen baum=$(git rev-parse 'HEAD^{tree}') datum=2026-12-22T10:00:00 pruefstaende=lauf" HEAD
+hook_push() { # <hooks dir> <ref> <sha> [release]
+    printf '%s %s %s %s\n' "$3" "$3" "$2" "$( [ "$2" = refs/heads/dev ] && echo "$DEV_NOW" || echo 0000000000000000000000000000000000000000)" \
+        | LAUF_PUSH=1 LAUF_RELEASE="${4:-}" bash "$1/pre-push" origin "$WORK/origin.git" 2>&1
+}
+
+# 127. dev: the marked note is refused, the mark named.
+out_m1="$(hook_push scripts/hooks refs/heads/dev "$marked_c")"; rc_m1=$?
+if [ $rc_m1 -ne 0 ] && echo "$out_m1" | grep -q "marke"; then
+    ok "127 the hook refuses a marked final run for dev"
+else
+    fail "127 the hook refuses a marked final run for dev" "rc=$rc_m1 $out_m1"
+fi
+
+# 128. dev: the same note without the mark goes through.
+out_m2="$(hook_push scripts/hooks refs/heads/dev "$clean_c")"; rc_m2=$?
+if [ $rc_m2 = 0 ]; then
+    ok "128 the hook takes a clean final run for dev"
+else
+    fail "128 the hook takes a clean final run for dev" "rc=$rc_m2 $out_m2"
+fi
+
+# 129. A release: the marked note is refused for its tag, the mark named.
+out_m3="$(hook_push scripts/hooks refs/tags/v9.8 "$marked_c" v9.8)"; rc_m3=$?
+if [ $rc_m3 -ne 0 ] && echo "$out_m3" | grep -q "marke"; then
+    ok "129 the hook refuses a marked final run for a release"
+else
+    fail "129 the hook refuses a marked final run for a release" "rc=$rc_m3 $out_m3"
+fi
+
+# 130. A release: the clean note goes through.
+out_m4="$(hook_push scripts/hooks refs/tags/v9.8 "$clean_c" v9.8)"; rc_m4=$?
+if [ $rc_m4 = 0 ]; then
+    ok "130 the hook takes a clean final run for a release"
+else
+    fail "130 the hook takes a clean final run for a release" "rc=$rc_m4 $out_m4"
+fi
+
+# 131. lauf.sh vermerk gives the judgement of note_ok: 0 with a fitting
+# green note, 1 without, 1 with the mark, each with its reason.
+out_v1="$(bash scripts/lauf.sh vermerk "$clean_c" abschluss 27,18.6 2>&1)"; rc_v1=$?
+out_v2="$(bash scripts/lauf.sh vermerk "$DEV_NOW" abschluss 27,18.6 2>&1)"; rc_v2=$?
+out_v3="$(bash scripts/lauf.sh vermerk "$marked_c" abschluss 27,18.6 2>&1)"; rc_v3=$?
+if [ $rc_v1 = 0 ] && [ $rc_v2 = 1 ] && echo "$out_v2" | grep -q "Vermerk" && [ $rc_v3 = 1 ] && echo "$out_v3" | grep -q "marke"; then
+    ok "131 lauf.sh vermerk judges a note as note_ok does"
+else
+    fail "131 lauf.sh vermerk judges a note as note_ok does" "clean=$rc_v1 none=$rc_v2 marked=$rc_v3 $out_v2 / $out_v3"
+fi
+
+# 132. The hook reads no note itself.
+notes_reads() { grep -n 'git notes' "$1" | grep -v '^[0-9]*: *#' | cut -d: -f1; }
+probe_notes="$WORK/notes-probe.sh"
+printf '%s\n' '# git notes named in a comment' 'git notes --ref=lauf show "$c"' > "$probe_notes"
+if [ -z "$(notes_reads "$REAL/scripts/hooks/pre-push")" ] && [ "$(notes_reads "$probe_notes")" = "2" ]; then
+    ok "132 the hook reads notes only through lauf.sh"
+else
+    fail "132 the hook reads notes only through lauf.sh" "reads at $(notes_reads "$REAL/scripts/hooks/pre-push" | paste -sd ',' -); probe: $(notes_reads "$probe_notes" | paste -sd ',' -)"
+fi
+
+# 133. A hook that cannot ask lauf.sh refuses, also for a clean note.
+lonely="$WORK/lonely/hooks"; rm -rf "$WORK/lonely"; mkdir -p "$lonely"
+cp scripts/hooks/* "$lonely/"
+out_m5="$(hook_push "$lonely" refs/heads/dev "$clean_c")"; rc_m5=$?
+if [ $rc_m5 -ne 0 ]; then
+    ok "133 a hook without lauf.sh beside it refuses"
+else
+    fail "133 a hook without lauf.sh beside it refuses" "rc=$rc_m5 $out_m5"
+fi
+restore_dev; clear_stub
+
 # 104. A fixture that wants red counts only a run that reached the tests and
 # was red there: a run that stops before them (here at the disk) ends with 1
 # as well, and is no red.
