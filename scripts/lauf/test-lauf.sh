@@ -1795,15 +1795,15 @@ fi
 bench_calls() { cat "$STUB/bench.log" 2>/dev/null | grep -c "^bench $1 "; }
 head_note() { git notes --ref=lauf show HEAD 2>/dev/null; }
 
-# 110. A change beside the hooks runs test-hooks.sh, not test-lauf.sh, and
-# the note names it.
+# 110. A change beside the hooks runs both testbeds, and the note names
+# them: the cases of pre-push are in test-lauf.sh.
 fresh_branch bench-hooks; clear_stub
 change scripts/hooks/bench-witness.txt "a line" "A line beside the hooks"
 out_b1="$(bash scripts/lauf.sh auswahl --basis "$DEV_NOW" 2>&1)"; rc_b1=$?
-if [ $rc_b1 = 0 ] && [ "$(bench_calls hooks)" = 1 ] && [ "$(bench_calls lauf)" = 0 ] && head_note | grep -q "pruefstaende=hooks"; then
-    ok "110 a change of the hooks runs their testbed and the note names it"
+if [ $rc_b1 = 0 ] && [ "$(bench_calls hooks)" = 1 ] && [ "$(bench_calls lauf)" = 1 ] && head_note | grep -q "pruefstaende=hooks,lauf"; then
+    ok "110 a change of the hooks runs both testbeds and the note names them"
 else
-    fail "110 a change of the hooks runs their testbed and the note names it" "rc=$rc_b1 hooks=$(bench_calls hooks) lauf=$(bench_calls lauf) note=$(head_note) $out_b1"
+    fail "110 a change of the hooks runs both testbeds and the note names them" "rc=$rc_b1 hooks=$(bench_calls hooks) lauf=$(bench_calls lauf) note=$(head_note) $out_b1"
 fi
 
 # 111. A red testbed is a red of the selection: no green note, its red case named.
@@ -2399,6 +2399,423 @@ rules_verdict "149 a yes of lauf.sh with another return than 0 is no answer"
 wrong=""; wrong_ends "nein, no" 0 2
 rules_verdict "150 a no of lauf.sh with another return than 1 is no answer"
 restore_dev; clear_stub
+
+# A git that ends with an error at one call: what it did not say is no
+# answer, neither an empty list nor an equal tree. Before, push dev moved dev
+# with a commit without a note, and a final run noted green at an open tree
+# (measured 22.12.2026). The stand-in lies before git on the path, ends with
+# 128 at the call FAKE_GIT_BREAK names, with FAKE_GIT_HALF after the first
+# line of the real answer, and is git otherwise. A hook git starts itself has
+# git's own folder first on the path and never meets the stand-in, so the
+# hook is started here as in the cases above.
+GIT_REAL="$(command -v git)"; export GIT_REAL
+mkdir -p "$WORK/fakegit"
+cat > "$WORK/fakegit/git" <<'EOF'
+#!/bin/bash
+if [ -n "${FAKE_GIT_BREAK:-}" ] && printf '%s\n' "$*" | grep -qE -- "$FAKE_GIT_BREAK"; then
+    echo "$*" >> "$FAKE_GIT_LOG"
+    [ -n "${FAKE_GIT_HALF:-}" ] && "$GIT_REAL" "$@" | head -1
+    echo "fatal: broken by the testbed" >&2
+    exit 128
+fi
+exec "$GIT_REAL" "$@"
+EOF
+chmod +x "$WORK/fakegit/git"
+export FAKE_GIT_LOG="$WORK/fakegit.log"
+# with_git <regex> <command...>: the command with git broken at that call,
+# whole with an empty one; RC, SAID, and HITS, the broken calls.
+with_git() {
+    local call="$1"; shift
+    : > "$FAKE_GIT_LOG"
+    SAID="$(FAKE_GIT_BREAK="$call" PATH="$WORK/fakegit:$PATH" "$@" 2>&1)"; RC=$?
+    HITS="$(grep -c . "$FAKE_GIT_LOG")"
+}
+# stopped <what> [words]: the call was broken, the run ended with an error
+# and said so.
+stopped() {
+    [ "$HITS" -gt 0 ] && [ "$RC" -ne 0 ] && echo "$SAID" | grep -qE -- "${2:-git .*scheiterte}" && return 0
+    wrong="$wrong [$1: rc=$RC hits=$HITS $(echo "$SAID" | tail -1 | cut -c1-90)]"
+}
+went() { [ "$RC" = 0 ] || wrong="$wrong [$1: rc=$RC $(echo "$SAID" | tail -1 | cut -c1-90)]"; }
+green_note() { # <kind> [commit]: a green note at its own tree
+    git notes --ref=lauf add -f -m "lauf art=$1 laufzeiten=27,18.6 ergebnis=gruen baum=$(git rev-parse "${2:-HEAD}^{tree}") datum=2026-12-22T10:00:00" "${2:-HEAD}" 2>/dev/null
+}
+server_state() { git ls-remote origin | grep -v refs/notes/; }
+hook_line() { # <local ref> <sha> <remote ref> [release]
+    printf '%s %s %s 0000000000000000000000000000000000000000\n' "$1" "$2" "$3" \
+        | LAUF_PUSH=1 LAUF_RELEASE="${4:-}" bash scripts/hooks/pre-push origin "$WORK/origin.git"
+}
+
+# 151. The list of the new commits, failed at once and after its first line.
+fresh_branch form-git-list
+change Sources/Models/PlaybackSkip.swift "// a dash below" "The row — four buttons"
+change Sources/Models/PlaybackSkip.swift "// a clean head" "The row has four buttons"
+list_c="$(git rev-parse HEAD)"; wrong=""
+with_git "" hook_line "$list_c" "$list_c" refs/heads/form-git-list
+{ [ $RC -ne 0 ] && echo "$SAID" | grep -q "carries a dash"; } || wrong="$wrong whole(rc=$RC)"
+with_git '^rev-list .*--not' hook_line "$list_c" "$list_c" refs/heads/form-git-list; stopped list
+FAKE_GIT_HALF=1 with_git '^rev-list .*--not' hook_line "$list_c" "$list_c" refs/heads/form-git-list; stopped half-a-list
+rules_verdict "151 pre-push: a list of commits git did not finish refuses"
+
+# 152. The message of a commit.
+wrong=""; with_git '^log -1' hook_line "$dash_c" "$dash_c" refs/heads/form-rules-bad; stopped message
+rules_verdict "152 pre-push: a message git did not read refuses"
+
+# 153. The commit of a tag: without it no note was asked for.
+wrong=""; with_git "" hook_line "$plain_c" "$plain_c" refs/tags/v9.8 v9.8
+{ [ $RC -ne 0 ] && echo "$SAID" | grep -q "Vermerk"; } || wrong="$wrong whole(rc=$RC)"
+with_git '^rev-parse [0-9a-f]+\^\{commit\}$' hook_line "$plain_c" "$plain_c" refs/tags/v9.8 v9.8; stopped tag
+rules_verdict "153 pre-push: a tag whose commit git did not read refuses"
+
+# 154. The branch that moved during the push.
+wrong=""; git branch -q -f form-rules-moved "$list_c"
+with_git "" hook_line refs/heads/form-rules-moved "$plain_c" refs/heads/form-rules-moved
+{ [ $RC -ne 0 ] && echo "$SAID" | grep -q "gewandert"; } || wrong="$wrong whole(rc=$RC)"
+with_git '^rev-parse -q --verify refs/heads/form-rules-moved$' hook_line refs/heads/form-rules-moved "$plain_c" refs/heads/form-rules-moved
+stopped moved
+git branch -q -D form-rules-moved
+rules_verdict "154 pre-push: a branch git did not read refuses"
+
+# 155. The order of R8: not measured is neither yes nor no. lauf.sh ends
+# with 2 without an answer, and the hook says that it could not ask.
+unanswered() { # <what>
+    [ "$RC" = 2 ] && ! echo "$SAID" | grep -q '^antwort ' && { [ -n "${NO_BREAK:-}" ] || [ "$HITS" -gt 0 ]; } && return 0
+    wrong="$wrong [$1: rc=$RC hits=$HITS $(echo "$SAID" | tail -1 | cut -c1-90)]"
+}
+fresh_branch git-order; clear_stub
+change docs/a.md "a document first" "A document first"
+change Sources/Models/PlaybackSkip.swift "// code first" "Code without a test before it"
+order_c="$(git rev-parse HEAD)"; wrong=""
+with_git "" bash scripts/lauf.sh r8 git-order "$order_c"; [ $RC = 1 ] || wrong="$wrong whole(rc=$RC)"
+with_git '^rev-list --reverse' bash scripts/lauf.sh r8 git-order "$order_c"; unanswered list
+FAKE_GIT_HALF=1 with_git '^rev-list --reverse' bash scripts/lauf.sh r8 git-order "$order_c"; unanswered half-a-list
+with_git '^diff-tree' bash scripts/lauf.sh r8 git-order "$order_c"; unanswered paths
+with_git '^rev-list --reverse' hook_line "$order_c" "$order_c" refs/heads/git-order; stopped hook "konnte nicht fragen"
+fresh_branch git-order-red
+change MaerTests/PlaybackSkipTests.swift "// a test" "A test whose red is of another tree"
+git notes --ref=lauf add -f -m "lauf art=rot gebaut=ja gelaufen=5 rot=1 baum=1111111111111111111111111111111111111111" HEAD 2>/dev/null
+change Sources/Models/PlaybackSkip.swift "// its code" "The code after it"
+with_git "" bash scripts/lauf.sh r8 git-order-red; [ $RC = 1 ] || wrong="$wrong whole-red(rc=$RC)"
+with_git '\^\{tree\}$' bash scripts/lauf.sh r8 git-order-red; unanswered tree-of-the-red
+with_git '^notes --ref=lauf show' bash scripts/lauf.sh r8 git-order-red; unanswered note-of-the-red
+# origin/dev missing here is the same state: not measured.
+git update-ref -d refs/remotes/origin/dev
+NO_BREAK=1 with_git "" bash scripts/lauf.sh r8 git-order "$order_c"; NO_BREAK=1 unanswered no-origin-dev
+git fetch -q origin
+rules_verdict "155 an order git did not read is no answer"
+
+# 156. The judgement of a note: its tree, the note itself.
+wrong=""
+git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27,18.6 ergebnis=gruen baum=1111111111111111111111111111111111111111" "$order_c" 2>/dev/null
+with_git "" bash scripts/lauf.sh vermerk "$order_c" abschluss 27,18.6
+{ [ $RC = 1 ] && echo "$SAID" | grep -q "passt nicht"; } || wrong="$wrong whole(rc=$RC)"
+with_git '\^\{tree\}$' bash scripts/lauf.sh vermerk "$order_c" abschluss 27,18.6; unanswered tree
+with_git '^notes --ref=lauf show' bash scripts/lauf.sh vermerk "$order_c" abschluss 27,18.6; unanswered note
+rules_verdict "156 a note git did not read is no answer"
+
+# 157. The package at push dev and push zweig: its list, and whether a
+# commit is a merge. dev does not move. Whole, both packages are refused for
+# the commit without its green note.
+pushed_nothing() { # <what>
+    [ "$(server_state)" = "$server_before" ] || { wrong="$wrong [$1 moved the server]"
+        git -c core.hooksPath=/dev/null push -q origin ":refs/heads/$(git branch --show-current)" 2>/dev/null; restore_dev; }
+}
+fresh_branch nachzug-git-list; clear_stub; wrong=""
+change Sources/Models/PlaybackSkip.swift "// first" "A first change without a note"
+change Sources/Models/PlaybackSkip.swift "// second" "The head with a note"
+green_note abschluss; server_before="$(server_state)"
+for target in dev zweig; do
+    with_git "" bash scripts/lauf.sh push $target
+    { [ $RC -ne 0 ] && echo "$SAID" | grep -q "ohne Vermerk im Paket"; } || wrong="$wrong whole-$target(rc=$RC)"
+    pushed_nothing "whole-$target"
+    with_git '^rev-list --reverse' bash scripts/lauf.sh push $target; stopped "list-$target"; pushed_nothing "list-$target"
+done
+fresh_branch nachzug-git-side
+change MaerTests/PlaybackSkipTests.swift "// the side" "The side of a merge"; green_note auswahl
+fresh_branch nachzug-git-merge
+change docs/a.md "the main side" "The main side of a merge"; green_note auswahl
+git merge -q --no-verify --no-ff -m "Merge the side" nachzug-git-side >/dev/null 2>&1
+git notes --ref=lauf add -f -m "lauf art=rot gebaut=ja gelaufen=5 rot=1 baum=$(git rev-parse 'HEAD^{tree}')" HEAD 2>/dev/null
+merge_c="$(git rev-parse HEAD)"
+change docs/a.md "the head" "The head after a merge"; green_note abschluss
+with_git "" bash scripts/lauf.sh push dev
+{ [ $RC -ne 0 ] && echo "$SAID" | grep -q "$(git rev-parse --short "$merge_c")"; } || wrong="$wrong whole-merge(rc=$RC)"
+pushed_nothing whole-merge
+with_git '(\^2$|^rev-list --parents)' bash scripts/lauf.sh push dev; stopped merge; pushed_nothing merge
+rules_verdict "157 a package git did not read pushes nothing"
+
+# 158. The commit to push: an empty one would name a deletion at the server
+# (:refs/heads/...). Each target stops there and says git, and the server
+# stays as it was.
+fresh_branch nachzug-git-head; wrong=""
+change docs/a.md "a green head" "A head with its note"; green_note abschluss
+git -c core.hooksPath=/dev/null push -q origin HEAD:refs/heads/nachzug-git-head 2>/dev/null
+server_before="$(server_state)"
+for target in zweig dev nachzug doku; do
+    with_git '^rev-parse HEAD$' bash scripts/lauf.sh push $target; stopped "$target" "git rev-parse.*scheiterte"
+    [ "$(server_state)" = "$server_before" ] || wrong="$wrong [$target moved the server]"
+done
+git -c core.hooksPath=/dev/null push -q origin :refs/heads/nachzug-git-head 2>/dev/null
+rules_verdict "158 a head git did not read pushes nothing and says so"
+
+# 159. zwischen: a package git did not list is not one that carries its notes.
+all_noted="jeder Commit des Pakets traegt seinen Vermerk"
+git checkout -q nachzug-git-list; clear_stub; wrong=""
+with_git '^rev-list --reverse' bash scripts/lauf.sh zwischen; stopped list
+echo "$SAID" | grep -q "$all_noted" && wrong="$wrong list-said-all"
+git checkout -q nachzug-git-merge
+with_git '(\^2$|^rev-list --parents)' bash scripts/lauf.sh zwischen; stopped merge
+echo "$SAID" | grep -q "$all_noted" && wrong="$wrong merge-said-all"
+rules_verdict "159 zwischen stops at a package git did not read"
+
+# 160. The state of the tree: an open tree is never clean because git did
+# not say so. No note is written, nothing is pushed.
+no_new_note() { [ -z "$(head_note)" ] || { wrong="$wrong [$1 noted: $(head_note | tail -1 | cut -c1-70)]"; git notes --ref=lauf remove HEAD >/dev/null 2>&1; }; }
+fresh_branch nachzug-git-open; wrong=""
+change docs/a.md "an open tree" "A commit under an open tree"
+echo "// open" >> Sources/Models/Lonely.swift
+clear_stub; with_git "" bash scripts/lauf.sh abschluss
+{ [ $RC -ne 0 ] && echo "$SAID" | grep -q "nicht sauber"; } || wrong="$wrong whole(rc=$RC)"
+for way in "auswahl --basis $DEV_NOW" abschluss zwischen; do
+    clear_stub; with_git '^status' bash scripts/lauf.sh $way; stopped "${way%% *}"; no_new_note "${way%% *}"
+done
+green_note abschluss; server_before="$(server_state)"
+with_git '^status' bash scripts/lauf.sh push dev; stopped push; pushed_nothing push
+git checkout -q -- .
+rules_verdict "160 a tree git did not read is not a clean one"
+
+# 161. The stamp of the release program: two answers git did not give are
+# not two equal ones.
+fresh_branch nachzug-git-stamp; clear_stub; touch "$STUB/stale-stamp"; wrong=""
+change docs/a.md "a stamp" "A commit with a foreign program"
+with_git "" bash scripts/lauf.sh abschluss; { [ $RC -ne 0 ] && [ -z "$(head_note)" ]; } || wrong="$wrong whole(rc=$RC)"
+with_git '^rev-parse --short' bash scripts/lauf.sh abschluss
+{ [ "$HITS" -gt 0 ] && [ $RC -ne 0 ]; } || wrong="$wrong stamp(rc=$RC hits=$HITS)"
+no_new_note stamp
+clear_stub
+rules_verdict "161 a stamp git did not read notes nothing"
+
+# 162. The testbeds a change touches: a change git did not list touches not
+# none of them.
+fresh_branch bench-git; clear_stub; wrong=""
+change scripts/hooks/bench-witness.txt "a line" "A line beside the hooks"
+with_git '^diff --name-only [0-9a-f]{40}$' bash scripts/lauf.sh auswahl --basis "$DEV_NOW"; stopped changed; no_new_note changed
+clear_stub; with_git '^ls-files --others --exclude-standard -- scripts$' bash scripts/lauf.sh auswahl --basis "$DEV_NOW"; stopped untracked; no_new_note untracked
+fresh_branch bench-git-red; clear_stub; touch "$STUB/bench-red"
+change scripts/lauf/test-lauf.sh "# a red witness" "Red: a witness of the run script"
+with_git '^diff --name-only HEAD\^ HEAD$' bash scripts/lauf.sh auswahl --basis "$DEV_NOW"; stopped red-bench; no_new_note red-bench
+clear_stub
+rules_verdict "162 testbeds of a change git did not read note nothing"
+
+# 163. The note itself: one git did not write is said, and none stands
+# without its tree.
+append='^notes --ref=lauf append'; tree='^rev-parse HEAD\^\{tree\}$'
+fresh_branch nachzug-git-write; wrong=""
+change docs/a.md "a note" "A commit to note"
+for way in "auswahl --basis $DEV_NOW" abschluss; do
+    clear_stub; with_git "$append" bash scripts/lauf.sh $way; stopped "append-${way%% *}"; no_new_note "append-${way%% *}"
+    clear_stub; with_git "$tree" bash scripts/lauf.sh $way; stopped "tree-${way%% *}"; no_new_note "tree-${way%% *}"
+done
+fresh_branch git-write-red
+change MaerTests/PlaybackSkipTests.swift "// a red to note" "Red: a witness to note"
+for call in "$append" "$tree"; do
+    clear_stub; touch "$STUB/red"; with_git "$call" bash scripts/lauf.sh auswahl --basis "$DEV_NOW"; stopped "red $call"; no_new_note "red $call"
+done
+git checkout -q bench-git-red
+for call in "$append" "$tree"; do
+    clear_stub; touch "$STUB/bench-red"; with_git "$call" bash scripts/lauf.sh auswahl --basis "$DEV_NOW"; stopped "bench $call"; no_new_note "bench $call"
+done
+clear_stub
+rules_verdict "163 a note git did not write is said"
+
+# 164. aufraeumen: the worktrees, the list of the branches, and the mark of
+# a branch without a commit of its own.
+fresh_branch git-tidy; wrong=""
+git -c core.hooksPath=/dev/null push -q origin "$DEV_NOW:refs/heads/git-held" 2>/dev/null
+git branch -q -f git-held "$DEV_NOW"; git worktree add -q "$WORK/wt-git-held" git-held
+with_git "" bash scripts/lauf.sh aufraeumen git-held; { [ $RC -ne 0 ] && on git-held; } || wrong="$wrong whole(rc=$RC)"
+with_git '^worktree list' bash scripts/lauf.sh aufraeumen git-held; stopped worktrees
+on git-held || { wrong="$wrong [deleted a branch a worktree holds]"; git -c core.hooksPath=/dev/null push -q origin "$DEV_NOW:refs/heads/git-held" 2>/dev/null; }
+# reason: in the work folder of the testbed, which its trap deletes whole.
+git worktree remove --force "$WORK/wt-git-held"
+with_git "" bash scripts/lauf.sh aufraeumen; went list
+with_git '^for-each-ref' bash scripts/lauf.sh aufraeumen; stopped branches
+with_git '^rev-parse refs/remotes/origin/' bash scripts/lauf.sh aufraeumen; stopped own-commit
+echo "$SAID" | grep -q "ohne eigenen Commit" && wrong="$wrong [said without a commit of its own]"
+git -c core.hooksPath=/dev/null push -q origin :refs/heads/git-held 2>/dev/null
+rules_verdict "164 aufraeumen stops at what git did not read"
+
+# 165. release: a server that did not answer has no word on the tag; a tag
+# that git did not take back is not gone; without a fetch no release.
+wrong=""; git config remote.origin.tagOpt --no-tags
+git -c core.hooksPath=/dev/null push -q origin "$REL:refs/tags/v9.61" 2>/dev/null; git tag -d v9.61 >/dev/null 2>&1
+with_git "" bash scripts/lauf.sh release v9.61 961 --sha "$REL"
+{ [ $RC -ne 0 ] && echo "$SAID" | grep -q "am Server schon da"; } || wrong="$wrong whole(rc=$RC)"
+with_git '^ls-remote' bash scripts/lauf.sh release v9.61 961 --sha "$REL"; stopped ls-remote "git ls-remote.*scheiterte"
+git tag -d v9.61 >/dev/null 2>&1
+with_git '^(push|tag -d)' bash scripts/lauf.sh release v9.62 962 --sha "$REL"; stopped tag-stays "Tag v9.62 .*noch"
+echo "$SAID" | grep -q "wieder weg" && wrong="$wrong [said the tag is gone]"
+git tag -d v9.62 >/dev/null 2>&1
+with_git '^fetch' bash scripts/lauf.sh release v9.63 963 --sha "$REL"; stopped fetch "origin nicht erreicht"
+[ -z "$(remote_ref refs/tags/v9.63)" ] || wrong="$wrong [released without a fetch]"
+git tag -d v9.63 >/dev/null 2>&1
+git -c core.hooksPath=/dev/null push -q origin :refs/tags/v9.61 :refs/tags/v9.63 2>/dev/null
+git config --unset remote.origin.tagOpt
+rules_verdict "165 release stops at what git did not say"
+
+# 166. The selection: a search git did not finish found not nothing.
+fresh_branch git-choice; wrong=""
+printf 'enum Alt {}\n' >> Sources/Models/Lonely.swift
+printf 'struct AltTests { let a = Alt.self }\n' > MaerTests/AltTests.swift
+git add -A; git commit -q --no-verify -m "A second type in a file"; alt_base="$(git rev-parse HEAD)"
+printf 'struct Lonely {}\n' > Sources/Models/Lonely.swift
+git add -A; git commit -q --no-verify -m "The second type goes"
+with_git "" bash scripts/lauf.sh auswahl --basis "$alt_base" --nur-zeigen; went whole
+echo "$SAID" | grep -q "datei AltTests" || wrong="$wrong whole-without-AltTests"
+with_git '^grep ' bash scripts/lauf.sh auswahl --basis "$alt_base" --nur-zeigen; stopped search "git grep"
+with_git '^show ' bash scripts/lauf.sh auswahl --basis "$alt_base" --nur-zeigen; stopped file "git show"
+rules_verdict "166 a selection git did not finish stops"
+
+# 167. Guard: what git answers with nothing stays an answer: an empty
+# package, a branch without Sources/, a commit without a note, a type no
+# test names, a file that is new, gone or moved.
+fresh_branch git-nothing; clear_stub; wrong=""
+with_git "" bash scripts/lauf.sh zwischen; went empty-package; echo "$SAID" | grep -q "$all_noted" || wrong="$wrong empty-package-unsaid"
+with_git "" bash scripts/lauf.sh r8 git-nothing; went empty-order
+change docs/a.md "no sources" "A document only"
+with_git "" bash scripts/lauf.sh r8 git-nothing; went no-sources
+with_git "" bash scripts/lauf.sh vermerk "$(git rev-parse HEAD)" abschluss 27,18.6
+{ [ $RC = 1 ] && echo "$SAID" | grep -q "nein, kein Vermerk am Commit"; } || wrong="$wrong no-note(rc=$RC)"
+change Sources/Models/Lonely.swift "extension Lonely {}" "A type no test names"
+with_git "" bash scripts/lauf.sh auswahl --basis HEAD^ --nur-zeigen; went no-test
+echo "$SAID" | grep -q "keine eigene Suite getroffen" || wrong="$wrong no-test-unsaid"
+before_files="$(git rev-parse HEAD)"
+printf 'struct Fresh {}\n' > Sources/Models/Fresh.swift
+git rm -q Sources/Models/Gone.swift; git mv Sources/Views/RowView.swift Sources/Views/RowThere.swift
+git add -A; git commit -q --no-verify -m "A file comes, one goes, one moves"
+with_git "" bash scripts/lauf.sh auswahl --basis "$before_files" --nur-zeigen; went files
+{ echo "$SAID" | grep -qx "datei GoneTests" && echo "$SAID" | grep -qx "datei RowViewTests"; } || wrong="$wrong files-not-chosen"
+rules_verdict "167 what git answers with nothing stays an answer"
+
+# 168. Every call of git in the hooks and in lauf.sh reads its end, or says
+# beside it why not (a comment with "git:" on its line or the line above). A
+# loop over $(git ...), a pipe after git and a comparison with $(git ...)
+# lose the end; an assignment and a bare call keep it only when it is read
+# on the line or the next. The probes are lines in a copy of the hook, one
+# per form. rules.py and auswahl.py start git in one place that reads it.
+unread_git() {
+    python3 -I - "$1" <<'PY'
+import re, sys
+lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+CALL = re.compile(r'(?<![\w./"-])git (?:-C "\$ROOT" )?[a-z][a-z-]+')
+RETURN = re.compile(r"^\s*(?:local\s+)?\w*rc\w*=\$\?|;\s*\w*rc\w*=\$\?")
+
+def inner(line, start):
+    """How deep the call stands in $(...) or <(...), and where that ends."""
+    opened = [m.end() for m in re.finditer(r"[$<]\(", line[:start])]
+    for begin in reversed(opened):
+        depth = 1
+        for i in range(begin, len(line)):
+            depth += {"(": 1, ")": -1}.get(line[i], 0)
+            if depth == 0:
+                break
+        if i >= start:
+            return begin, i
+    return None
+
+def read(n, line, call):
+    after = lines[n + 1] if n + 1 < len(lines) else ""
+    place = inner(line, call.start())
+    stretch = line[call.start():place[1] if place else len(line)]
+    if re.search(r"(?<!\|)\|(?!\|)", re.sub(r"'[^']*'|\"[^\"]*\"", "", stretch)):
+        return False
+    if place is None:
+        # What follows && alone is skipped without a word when git fails.
+        if re.search(r"^\s*(?:if|elif|while|until)\s|\|\||;\s*\w*rc\w*=\$\?", line):
+            return True
+        return after.strip() == "}" or bool(RETURN.search(after))
+    before, rest = line[:place[0]], line[place[1] + 1:].lstrip('"')
+    if re.search(r"<\($", before) or not re.search(r"(?:^|;|\bif !?|\{|&&|\|\|)\s*\w+=\"?\$\($", before):
+        return False
+    return bool(re.match(r"\s*(?:\|\||&&|;\s*\w*rc\w*=\$\?|;\s*then)", rest)) or (not rest.strip() and bool(RETURN.search(after)))
+
+for n, line in enumerate(lines):
+    if line.lstrip().startswith("#"):
+        continue
+    # A statement that goes on in the next line is read with it.
+    if line.endswith("\\") and n + 1 < len(lines):
+        line = line[:-1] + " " + lines[n + 1].lstrip()
+    reason = re.search(r"#.*\bgit: ", line) or (n > 0 and re.match(r"\s*#.*\bgit: ", lines[n - 1]))
+    for call in CALL.finditer(line):
+        if not reason and not read(n, line, call):
+            print(n + 1)
+            break
+PY
+}
+wrong=""
+for file in scripts/lauf.sh scripts/hooks/pre-commit scripts/hooks/pre-push scripts/hooks/commit-msg scripts/hooks/ask-rules.sh; do
+    at="$(unread_git "$REAL/$file")" || wrong="$wrong [$file: the fence itself failed]"
+    [ -z "$at" ] || wrong="$wrong [$file at $(echo $at | tr ' ' ',')]"
+done
+probe_git() { # <seen|quiet> <line>: whether the fence names that last line
+    local last; { cat "$REAL/scripts/hooks/pre-push"; printf '%s\n' "$2"; } > "$WORK/git-probe.sh"
+    last="$(wc -l < "$WORK/git-probe.sh" | tr -d ' ')"
+    if unread_git "$WORK/git-probe.sh" | grep -qx "$last"; then [ "$1" = seen ]; else [ "$1" = quiet ]; fi || wrong="$wrong [probe $1: $2]"
+}
+probe_git seen 'for c in $(git rev-list HEAD); do'
+probe_git seen 'if git diff --name-only | grep -q docs; then'
+probe_git seen '[ -z "$(git status --porcelain)" ]'
+probe_git seen 'tree="$(git write-tree)"'
+probe_git seen 'local tree="$(git write-tree)" || exit 1'
+probe_git seen 'done < <(git rev-list HEAD)'
+probe_git seen 'git notes --ref=lauf append -m x HEAD'
+probe_git seen 'git notes --ref=lauf append -m x HEAD && echo noted'
+probe_git quiet $'git merge-base --is-ancestor a b \\\n    || exit 1'
+probe_git quiet 'tree="$(git write-tree)" || exit 1'
+probe_git quiet 'tree="$(git write-tree)"; rc=$?'
+probe_git quiet 'if git merge-base --is-ancestor a b; then'
+probe_git quiet 'git fetch -q origin || exit 1'
+probe_git quiet 'git worktree prune # git: only tidies its list'
+[ "$(grep -c '\["git"' "$REAL/scripts/hooks/rules.py")" = 1 ] || wrong="$wrong [rules.py starts git at $(grep -c '\["git"' "$REAL/scripts/hooks/rules.py") places]"
+[ "$(grep -c '\["git"' "$REAL/scripts/lauf/auswahl.py")" = 1 ] || wrong="$wrong [auswahl.py starts git at more than one place]"
+loose="$(grep -n 'check=False' "$REAL/scripts/lauf/auswahl.py" | grep -v '# git: ' | cut -d: -f1 | paste -sd ',' -)"
+[ -z "$loose" ] || wrong="$wrong [auswahl.py unread at $loose]"
+rules_verdict "168 every call of git reads its end or says why not"
+
+# 169, 170. A change of pre-push alone, and of ask-rules.sh alone, runs both
+# testbeds: the cases of pre-push are in test-lauf.sh, and a note without
+# them says green for a hook nobody asked.
+both_benches() { # <file>
+    fresh_branch bench-one; clear_stub; wrong=""
+    change "$1" "# a line" "A line in one file of the hooks"
+    with_git "" bash scripts/lauf.sh auswahl --basis "$DEV_NOW"; went run
+    { [ "$(bench_calls hooks)" = 1 ] && [ "$(bench_calls lauf)" = 1 ] && head_note | grep -q "pruefstaende=hooks,lauf"; } \
+        || wrong="$wrong hooks=$(bench_calls hooks) lauf=$(bench_calls lauf) $(head_note | grep -o 'pruefstaende=[a-z,]*')"
+}
+both_benches scripts/hooks/pre-push; rules_verdict "169 a change of pre-push alone runs both testbeds"
+both_benches scripts/hooks/ask-rules.sh; rules_verdict "170 a change of ask-rules.sh alone runs both testbeds"
+
+# 171. Guard: a change of lauf.sh alone runs only its own testbed.
+fresh_branch bench-one-lauf; clear_stub; wrong=""
+change scripts/lauf.sh "# a line" "A line in the run script"
+with_git "" bash scripts/lauf.sh auswahl --basis "$DEV_NOW"; went run
+{ [ "$(bench_calls hooks)" = 0 ] && [ "$(bench_calls lauf)" = 1 ]; } || wrong="$wrong hooks=$(bench_calls hooks) lauf=$(bench_calls lauf)"
+rules_verdict "171 a change of lauf.sh alone runs its own testbed"
+
+# 172. Without the server push and zwischen go on against the last known
+# origin/dev, which leaves more commits to measure, not fewer, and say so.
+fresh_branch nachzug-git-fetch; clear_stub; wrong=""
+change docs/a.md "no server" "A commit without the server"; green_note abschluss
+for way in zwischen "push dev"; do
+    with_git "" bash scripts/lauf.sh $way; went "whole-$way"
+    echo "$SAID" | grep -q "origin nicht erreicht" && wrong="$wrong [whole-$way said it]"
+    restore_dev
+    with_git '^fetch' bash scripts/lauf.sh $way; went "$way"
+    { [ "$HITS" -gt 0 ] && echo "$SAID" | grep -q "origin nicht erreicht"; } || wrong="$wrong [$way unsaid]"
+    restore_dev
+done
+rules_verdict "172 a fetch that failed is said, and the run goes on"
+restore_dev; git fetch -q origin; clear_stub
 
 # 104. A fixture that wants red counts only a run that reached the tests and
 # was red there: a run that stops before them (here at the disk) ends with 1

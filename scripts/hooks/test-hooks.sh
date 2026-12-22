@@ -482,6 +482,72 @@ done
 [ "$(rules_calls "$HOOKS/ask-rules.sh" 2>/dev/null | wc -l | tr -d ' ')" = 1 ] || wrong="$wrong ask-rules.sh:no-single-call"
 verdict "only ask-rules.sh starts rules.py"
 
+# A git that ends with an error at one call: what it did not say is no
+# answer. Before, a failed diff was read as nothing staged, and the hook let
+# the change through (measured 22.12.2026). The stand-in lies before git on
+# the path, ends with 128 at the call FAKE_GIT_BREAK names and is git
+# otherwise. The hook is started here, not by git, which puts its own folder
+# first on the path. The cases of pre-push and lauf.sh are in test-lauf.sh.
+GIT_REAL="$(command -v git)"; export GIT_REAL
+mkdir -p "$WORK/fakegit"
+cat > "$WORK/fakegit/git" <<'EOF'
+#!/bin/bash
+if [ -n "${FAKE_GIT_BREAK:-}" ] && printf '%s\n' "$*" | grep -qE -- "$FAKE_GIT_BREAK"; then
+    echo "$*" >> "$FAKE_GIT_LOG"
+    echo "fatal: broken by the testbed" >&2
+    exit 128
+fi
+exec "$GIT_REAL" "$@"
+EOF
+chmod +x "$WORK/fakegit/git"
+export FAKE_GIT_LOG="$WORK/fakegit.log"
+# staged_with <regex>: pre-commit over what is staged, git broken at that
+# call; its return in RC, its words in SAID, the broken calls in HITS.
+staged_with() {
+    : > "$FAKE_GIT_LOG"
+    SAID="$(FAKE_GIT_BREAK="$1" PATH="$WORK/fakegit:$PATH" MAER_ROLE_FENCE="$NAMES" MAER_DECISION_FENCE="$SHAPES" sh "$HOOKS/pre-commit" 2>&1)"; RC=$?
+    HITS="$(grep -c . "$FAKE_GIT_LOG")"
+}
+
+# rules.py: the diff, the staged file, the author, the top of the tree, the
+# mark of a throwaway tree. Whole, the same clean change goes through.
+wrong=""
+printf '// The row is shown once\n' > Sources/Ask.swift; git add Sources/Ask.swift
+staged_with ""; [ $RC = 0 ] || wrong="$wrong whole(rc=$RC)"
+for call in 'diff --cached -M' '^show :' '^var ' '^rev-parse --show-toplevel' '(^cat-file -e|^ls-files .*wegwerf)'; do
+    staged_with "$call"
+    { [ $RC -ne 0 ] && [ "$HITS" -gt 0 ] && echo "$SAID" | grep -q "could not ask"; } || wrong="$wrong [$call: rc=$RC hits=$HITS]"
+done
+git reset -q --hard HEAD
+verdict "pre-commit: a git that fails in rules.py is a question not asked"
+
+# The diff of the text gate: refused, and the reason is git, not the mark.
+wrong=""
+printf 'a line\n' >> docs/base.md; git add docs/base.md
+staged_with ""; { [ $RC -ne 0 ] && echo "$SAID" | grep -q "lauf.sh texte"; } || wrong="$wrong whole(rc=$RC)"
+staged_with '^diff --cached --name-only'
+{ [ $RC -ne 0 ] && [ "$HITS" -gt 0 ] && echo "$SAID" | grep -q "git diff failed" && ! echo "$SAID" | grep -q "lauf.sh texte"; } \
+    || wrong="$wrong broken(rc=$RC hits=$HITS)"
+git reset -q --hard HEAD
+verdict "pre-commit: a git that fails at the text gate is no change without documents"
+
+# Guard: what git answers with nothing stays an answer: nothing staged, a
+# file that moved, a file that goes, a source without a comment.
+wrong=""
+staged_with ""; [ $RC = 0 ] || wrong="$wrong nothing-staged(rc=$RC)"
+printf '// The row is shown once\nstruct Moved {}\n' > Sources/Moved.swift; git add Sources/Moved.swift
+git commit -q --no-verify -m "A file to move"
+git mv Sources/Moved.swift Sources/There.swift
+staged_with ""; [ $RC = 0 ] || wrong="$wrong moved(rc=$RC)"
+git reset -q --hard HEAD
+git rm -q Sources/Moved.swift
+staged_with ""; [ $RC = 0 ] || wrong="$wrong gone(rc=$RC)"
+git reset -q --hard HEAD
+printf 'struct Plain {}\n' > Sources/Plain.swift; git add Sources/Plain.swift
+staged_with ""; [ $RC = 0 ] || wrong="$wrong no-comment(rc=$RC)"
+git reset -q --hard HEAD
+verdict "pre-commit: nothing staged, a moved, a gone and an uncommented file go through"
+
 # The time a commit takes with both hooks: under two seconds.
 printf 'speed\n' > docs/h.md && git add docs/h.md && mark_texts
 start=$(python3 -c 'import time; print(time.time())')
