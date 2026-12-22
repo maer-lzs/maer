@@ -1888,6 +1888,23 @@ if [ $rc_b9 -ne 0 ] && [ -z "$(head_note)" ] && echo "$out_b9" | grep -q "failur
 else
     fail "118 a testbed without its last line notes neither green nor red" "rc=$rc_b9 note=$(head_note) $out_b9"
 fi
+# 119. lauf.sh texte runs the testbeds its staged change touches, as the
+# selection does, and marks nothing when one is red.
+fresh_branch bench-texte; clear_stub
+printf '%s\n' "a line beside the hooks" >> scripts/hooks/bench-witness.txt
+printf '%s\n' "a line of the documents" >> docs/a.md
+git add scripts/hooks/bench-witness.txt docs/a.md
+staged_b="$(git write-tree)"
+marks_b="$(git rev-parse --path-format=absolute --git-common-dir)/lauf/texte"
+rm -f "$marks_b"; touch "$STUB/bench-red"
+bash scripts/lauf.sh texte >/dev/null 2>&1; rc_b10=$?
+hooks_b10="$(bench_calls hooks)"
+if [ $rc_b10 -ne 0 ] && [ "$hooks_b10" = 1 ] && ! grep -q "^texte baum=$staged_b" "$marks_b" 2>/dev/null; then
+    ok "119 the run of the text fences runs the touched testbeds and marks nothing when one is red"
+else
+    fail "119 the run of the text fences runs the touched testbeds and marks nothing when one is red" "rc=$rc_b10 hooks=$hooks_b10 $(cat "$marks_b" 2>/dev/null)"
+fi
+git reset -q --hard HEAD; rm -f "$marks_b"
 restore_dev; clear_stub
 
 # 104. A fixture that wants red counts only a run that reached the tests and
