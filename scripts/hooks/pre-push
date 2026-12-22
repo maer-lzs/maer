@@ -63,10 +63,16 @@ while read -r local_ref local_sha remote_ref remote_sha; do
             || refuse "kein Vorspulen auf $remote_ref: Geschichte wird nicht umgeschrieben"
     fi
     [ "$remote_ref" = refs/notes/lauf ] && continue
-    if [ -n "$noted" ] && ! bash "$HOOKS/../lauf.sh" vor-dem-skript "$noted" >/dev/null 2>&1; then
-        tree="$(git rev-parse "$noted^{tree}")"
-        git notes --ref=lauf show "$noted" 2>/dev/null | grep "art=abschluss" | grep "laufzeiten=27,18.6" | grep "ergebnis=gruen" | grep -q "baum=$tree" \
-            || refuse "${remote_ref#refs/heads/} verlangt den Vermerk des vollen Laufs auf 27 und 18.6 an $(git rev-parse --short "$noted")"
+    # The note is judged by lauf.sh alone (note_ok), the one judge of notes:
+    # a note made under the mark of a testbed is taken nowhere. A hook that
+    # cannot ask it refuses: not knowing is no green.
+    if [ -n "$noted" ]; then
+        lauf="$HOOKS/../lauf.sh"
+        [ -f "$lauf" ] || refuse "kein lauf.sh neben dem Haken: der Vermerk an $(git rev-parse --short "$noted") ist nicht zu pruefen"
+        if ! bash "$lauf" vor-dem-skript "$noted" >/dev/null 2>&1; then
+            why="$(bash "$lauf" vermerk "$noted" abschluss 27,18.6 2>&1)" \
+                || refuse "${remote_ref#refs/heads/} verlangt den Vermerk des vollen Laufs auf 27 und 18.6 an $(git rev-parse --short "$noted"): $why"
+        fi
     fi
     # Only commits new to the server: main and a tag point at commits that
     # are on dev already.

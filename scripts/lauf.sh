@@ -962,6 +962,15 @@ vor-dem-skript)
     # For the pre-push hook: exit 0 when the commit is from before this script.
     before_the_script "$(git rev-parse --verify -q "${1:-}^{commit}")"
     ;;
+vermerk)
+    # For the pre-push hook: the judgement of note_ok, the one judge of a
+    # note, with its reason. vermerk <commit> <kinds> [runtimes]
+    [ -n "${1:-}" ] && [ -n "${2:-}" ] || stop "vermerk <commit> <arten> [laufzeiten]" 2
+    commit="$(git rev-parse --verify -q "$1^{commit}")" || { echo "kein Commit: $1"; exit 1; }
+    why="$(note_ok "$commit" "$2" "${3:-}")" && exit 0
+    echo "$why"
+    exit 1
+    ;;
 release)
     tag="${1:-}"; build="${2:-}"; shift 2 2>/dev/null || stop "release <tag> <build> [--sha S] [--main]" 2
     sha=""; main=""
