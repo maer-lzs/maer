@@ -263,13 +263,36 @@ end_child() {
     for i in $(seq 1 20); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.5; done
     kill -KILL "$1" 2>/dev/null
 }
+# Removes a throwaway worktree of this script. One that stays is said with
+# its path and remembered: the run ends with 6, its result standing. After a
+# failed removal git no longer lists the worktree, only its folder stays.
+LEFT_STANDING=""
+remove_throwaway() {
+    local place="$1"
+    [ -n "$place" ] || return 0
+    git -C "$ROOT" worktree remove --force "$place" >/dev/null 2>&1 || [ ! -e "$place" ] || {
+        say "der Wegwerf-Worktree blieb stehen: $place"
+        LEFT_STANDING="${LEFT_STANDING:+$LEFT_STANDING }$place"
+        return 1
+    }
+    git -C "$ROOT" worktree prune >/dev/null 2>&1
+    return 0
+}
+# The end of a run that left a throwaway worktree standing.
+end_standing() {
+    [ -n "$LEFT_STANDING" ] || return 0
+    say "stehengeblieben: $LEFT_STANDING"
+    exit 6
+}
+
 cleanup() {
     [ -n "$LOWER" ] && kill "$LOWER" 2>/dev/null
     [ -n "$CHILD" ] && end_child "$CHILD"
     [ -n "$STORE" ] && rm -rf -- "$STORE"
     [ -n "$BOOTED_SIM" ] && $SIMCTL shutdown "$BOOTED_SIM" >/dev/null 2>&1
-    [ -n "${TEXTE_WT:-}" ] && git -C "$ROOT" worktree remove --force "$TEXTE_WT" >/dev/null 2>&1
-    STORE=""; CHILD=""; LOWER=""; BOOTED_SIM=""; TEXTE_WT=""
+    [ -n "${TEXTE_WT:-}" ] && remove_throwaway "$TEXTE_WT"
+    [ -n "${ZWISCHEN_WT:-}" ] && remove_throwaway "$ZWISCHEN_WT"
+    STORE=""; CHILD=""; LOWER=""; BOOTED_SIM=""; TEXTE_WT=""; ZWISCHEN_WT=""
 }
 trap 'cleanup' EXIT
 trap 'cleanup; exit 143' TERM INT
@@ -748,11 +771,14 @@ texte)
     cd "$TEXTE_WT" || stop "der Wegwerf-Worktree fehlt" 2
     measured "$base" "$SIM_ARBEIT" "${args[@]+"${args[@]}"}"; rc=$?
     cd "$ROOT" || exit 2
-    git worktree remove --force "$TEXTE_WT" >/dev/null 2>&1; TEXTE_WT=""
+    # A worktree that stays is said; it stays remembered, so the trap at the
+    # end tries again.
+    remove_throwaway "$TEXTE_WT" && TEXTE_WT=""
     [ $rc = 0 ] || stop "die Textzaeune sind rot: kein Vermerk" 1
     mkdir -p "$(dirname "$marks")"
     line="texte baum=$staged ergebnis=gruen datum=$(date +%Y-%m-%dT%H:%M:%S)"
     echo "$line" >> "$marks" && say "Vermerk: $line"
+    end_standing
     ;;
 abschluss)
     clean_tree || stop "der Baum ist nicht sauber: $(git status --porcelain | head -5 | tr '\n' ' ')"
@@ -850,13 +876,31 @@ zwischen)
             say "$short traegt sein Rot: bleibt"; continue
         fi
         place="$(mktemp -d "${TMPDIR:-/tmp}/lauf-zwischen.XXXXXX")" || stop "kein Ort fuer den Worktree" 2
-        git worktree add -q --detach "$place" "$c" || stop "kein Worktree an $short" 2
+        # The trap knows the place from here on: an end in the middle, a
+        # failed add among them, removes it.
+        ZWISCHEN_WT="$place"
+        if ! git worktree add -q --detach "$place" "$c"; then
+            # A failed add can leave an empty place or a half worktree;
+            # nobody worked in it, so it goes whole.
+            git worktree remove --force "$place" >/dev/null 2>&1 || rm -rf -- "$place"
+            rm -rf -- "$place"; git worktree prune >/dev/null 2>&1
+            [ -e "$place" ] && say "der Wegwerf-Worktree blieb stehen: $place"
+            ZWISCHEN_WT=""
+            stop "kein Worktree an $short" 2
+        fi
         say "Auswahl an $short"
-        (cd "$place" && LAUF_ZWISCHEN=1 bash scripts/lauf.sh auswahl --basis "$c^1"); rc=$?
-        git worktree remove --force "$place" 2>/dev/null
+        # In the background, so the trap can end it before it removes the
+        # place.
+        (cd "$place" && LAUF_ZWISCHEN=1 bash scripts/lauf.sh auswahl --basis "$c^1") &
+        CHILD=$!
+        wait "$CHILD"; rc=$?
+        CHILD=""
+        remove_throwaway "$place"
+        ZWISCHEN_WT=""
         [ $rc -eq 0 ] || stop "zwischen: rot an $short, kein Vermerk" 1
     done
     say "jeder Commit des Pakets traegt seinen Vermerk"
+    end_standing
     ;;
 r8)
     # For the pre-push hook: the order of R8 on a branch.
