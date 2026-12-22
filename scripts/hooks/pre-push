@@ -23,6 +23,11 @@ release="${LAUF_RELEASE:-}"
 remote_name="$1"
 zero=0000000000000000000000000000000000000000
 refuse() { echo "pre-push: $*" >&2; exit 1; }
+# A git that ends with an error has not answered: what it did not say is
+# neither an empty list nor a ref that stands still, so the push is refused.
+unmeasured() { refuse "git $1 scheiterte: $2 nicht geprueft"; }
+# The short form of a commit for a message; the given name without one.
+short() { git rev-parse --short "$1" 2>/dev/null || echo "$1"; }
 # The one place that asks lauf.sh, the one beside this hook. Only an answer
 # counts: the line that repeats the whole question with yes and 0, or with
 # no, the reason and 1. Anything else (no lauf.sh, no such command, another
@@ -69,10 +74,11 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         refs/tags/*)
             [ -n "$release" ] && [ "$remote_ref" = "refs/tags/$release" ] || refuse "ein Tag nur ueber lauf.sh release: $remote_ref"
             [ "$remote_sha" = "$zero" ] || refuse "ein Tag wird nicht verschoben: $remote_ref"
-            noted="$(git rev-parse "$local_sha^{commit}")";;
+            noted="$(git rev-parse "$local_sha^{commit}")" || unmeasured rev-parse "der Commit von $release ist";;
         refs/heads/main)
             [ -n "$release" ] || refuse "main nur ueber lauf.sh release"
-            [ "$local_sha" = "$(git rev-parse -q --verify "refs/tags/$release^{commit}")" ] || refuse "main nur auf den Commit von $release"
+            tagged="$(git rev-parse -q --verify "refs/tags/$release^{commit}")" || tagged=""
+            [ "$local_sha" = "$tagged" ] || refuse "main nur auf den Commit von $release"
             noted="$local_sha";;
         refs/heads/dev) noted="$local_sha";;
         refs/heads/*)
@@ -87,23 +93,26 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     # a note made under the mark of a testbed is taken nowhere.
     if [ -n "$noted" ] && ! ask vor-dem-skript "$noted"; then
         ask vermerk "$noted" abschluss 27,18.6 \
-            || refuse "${remote_ref#refs/heads/} verlangt den Vermerk des vollen Laufs auf 27 und 18.6 an $(git rev-parse --short "$noted"): $why"
+            || refuse "${remote_ref#refs/heads/} verlangt den Vermerk des vollen Laufs auf 27 und 18.6 an $(short "$noted"): $why"
     fi
     # Only commits new to the server: main and a tag point at commits that
     # are on dev already.
     range=("$local_sha" --not --remotes=origin)
     [ "$remote_sha" = "$zero" ] || range+=("^$remote_sha")
-    for commit in $(git rev-list "${range[@]}"); do
+    commits="$(git rev-list "${range[@]}")" || unmeasured rev-list "die neuen Commits sind"
+    for commit in $commits; do
         message="$(mktemp)"
-        git log -1 --format=%B "$commit" > "$message"
+        git log -1 --format=%B "$commit" > "$message" || { rm -f "$message"; unmeasured log "die Meldung von $(short "$commit") ist"; }
         why="$(ask_rules msg "$message" 2>&1)"; rc=$?
         rm -f "$message"
-        [ $rc -ne 1 ] || refuse "Commit $(git rev-parse --short "$commit") bricht die Regeln der Meldung: $why"
-        [ $rc -eq 0 ] || refuse "Commit $(git rev-parse --short "$commit"): die Regeln der Meldung sind nicht geprueft: $why"
+        [ $rc -ne 1 ] || refuse "Commit $(short "$commit") bricht die Regeln der Meldung: $why"
+        [ $rc -eq 0 ] || refuse "Commit $(short "$commit"): die Regeln der Meldung sind nicht geprueft: $why"
     done
     # The ref still points where git measured it: a commit during the push
     # moves the ref, and the server would get another commit than this one.
-    now="$(git rev-parse -q --verify "$local_ref" 2>/dev/null)"
-    [ -z "$now" ] || [ "$now" = "$local_sha" ] || refuse "$local_ref ist gewandert: geprueft $(git rev-parse --short "$local_sha"), jetzt $(git rev-parse --short "$now")"
+    # A ref that is gone ends git with 1, a failure with more.
+    now="$(git rev-parse -q --verify "$local_ref" 2>/dev/null)"; rc=$?
+    [ $rc -le 1 ] || unmeasured rev-parse "ob $local_ref gewandert ist, ist"
+    [ -z "$now" ] || [ "$now" = "$local_sha" ] || refuse "$local_ref ist gewandert: geprueft $(short "$local_sha"), jetzt $(short "$now")"
 done
 exit 0

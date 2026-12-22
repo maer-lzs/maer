@@ -42,9 +42,11 @@ TYPE = re.compile(r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|private|filepriva
                   r"(?:class|struct|enum|actor|protocol|extension|typealias)\s+([A-Z]\w*)", re.M)
 
 
-def git(*args, check=True):
+def git(*args, answers=(0,)):
+    """What git says, the one place that starts it. A return outside answers
+    is a failure and stops the selection: a smaller one would look whole."""
     result = subprocess.run(["git", *args], capture_output=True, text=True)
-    if check and result.returncode != 0:
+    if result.returncode not in answers:
         raise SystemExit(f"git {' '.join(args)}: {result.stderr.strip()}")
     return result.stdout
 
@@ -134,7 +136,7 @@ def content(rev, path):
             return open(path, encoding="utf-8", errors="replace").read()
         except OSError:
             return ""
-    return git("show", f"{rev}:{path}", check=False)
+    return git("show", f"{rev}:{path}")
 
 
 def names_of(rev, path):
@@ -156,7 +158,8 @@ def files_naming(rev, names):
         args += ["--untracked", "--", TESTS]
     else:
         args += [rev, "--", TESTS]
-    out = git(*args, check=False)
+    # git grep ends with 1 when no file names the type.
+    out = git(*args, answers=(0, 1))
     found = set()
     for line in out.split("\n"):
         path = line.split(":", 1)[1] if rev is not None and ":" in line else line

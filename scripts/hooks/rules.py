@@ -208,6 +208,16 @@ def check_message(text):
     return found
 
 
+def git(*args):
+    """What git says, the one place that starts it. A git that ends with an
+    error has not answered: the run ends without an answer, so the hook says
+    that it could not ask."""
+    result = subprocess.run(["git", *args], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise SystemExit(f"rules.py: git {' '.join(args)} failed: {result.stderr.strip()}")
+    return result.stdout
+
+
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
@@ -218,8 +228,7 @@ def added_lines():
     # holds a space with a tab, which is no part of the name. Renames are
     # found whatever the configuration says, so a moved file shows only
     # the lines added to it.
-    diff = subprocess.run(["git", "-c", "core.quotepath=false", "diff", "--cached", "-M", "-U0", "--no-color"],
-                          capture_output=True, text=True).stdout
+    diff = git("-c", "core.quotepath=false", "diff", "--cached", "-M", "-U0", "--no-color")
     path, number = None, 0
     for line in diff.split("\n"):
         if line.startswith("+++ "):
@@ -236,7 +245,7 @@ def staged_comments(path, cache):
     """The comments of the staged file by line, read from the index; None for
     a language without a reader. Raises tokenized.Unreadable."""
     if path not in cache:
-        text = subprocess.run(["git", "show", f":{path}"], capture_output=True, text=True).stdout
+        text = git("show", f":{path}")
         try:
             cache[path] = tokenized.comments(path, text)
         except tokenized.Unreadable as error:
@@ -249,16 +258,16 @@ def staged_comments(path, cache):
 def check_staged():
     allowed = exceptions()
     found = []
-    ident = subprocess.run(["git", "var", "GIT_AUTHOR_IDENT"], capture_output=True, text=True).stdout
+    ident = git("var", "GIT_AUTHOR_IDENT")
     author = re.sub(r"\s+\d+\s+[+-]\d{4}\s*$", "", ident.strip())
     if author not in AUTHORS:
         found.append(f"the author is not the agreed one: {author}")
-    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+    top = git("rev-parse", "--show-toplevel").strip()
     real = os.path.realpath(top) + "/"
     if real.startswith(TEMP_ROOTS) or "/scratchpad/" in real:
-        # The mark counts in the index, as everything the hook reads.
-        marked = subprocess.run(["git", "cat-file", "-e", ":.wegwerf"], capture_output=True).returncode == 0
-        if not marked:
+        # The mark counts in the index, as everything the hook reads. Asked
+        # as a list: cat-file ends a missing file and a failure alike.
+        if not git("ls-files", "--cached", "--", ":(top).wegwerf").strip():
             found.append(f"the working tree lies in a temporary path without .wegwerf: {top}")
     files = set()
     read = {}

@@ -6,10 +6,13 @@
 # worktree finds it.
 . "$(dirname "$0")/ask-rules.sh" || exit 1
 ask_rules staged || exit 1
-if git diff --cached --name-only | grep -qE '(^docs/|^site/|\.md$|^README)'; then
-    tree="$(git write-tree)" || exit 1
-    marks="$(git rev-parse --path-format=absolute --git-common-dir)/lauf/texte"
-    if ! grep -q "^texte baum=$tree ergebnis=gruen" "$marks" 2>/dev/null; then
+# A git that ends with an error has not said that no document is staged.
+failed() { echo "pre-commit: git $1 failed: whether the text gate is asked is not known" >&2; exit 1; }
+paths="$(git diff --cached --name-only)" || failed diff
+if echo "$paths" | grep -qE '(^docs/|^site/|\.md$|^README)'; then
+    tree="$(git write-tree)" || failed write-tree
+    marks="$(git rev-parse --path-format=absolute --git-common-dir)" || failed rev-parse
+    if ! grep -q "^texte baum=$tree ergebnis=gruen" "$marks/lauf/texte" 2>/dev/null; then
         echo "pre-commit: a change of a document, the changelog or a readme needs a green run of the text fences for this staged tree: scripts/lauf.sh texte" >&2
         exit 1
     fi
