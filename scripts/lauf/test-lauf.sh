@@ -483,6 +483,7 @@ if [ $rc -ne 0 ] && [ ! -s "$STUB/xcodebuild.log" ] && echo "$out" | grep -q "op
 clear_stub
 git worktree add -q "$TEMP/wt" -b temp-tree
 out="$(cd "$TEMP/wt" && bash scripts/lauf.sh abschluss 2>&1)"; rc=$?
+# reason: in the work folder of the testbed, which its trap deletes whole.
 git worktree remove --force "$TEMP/wt"; git branch -q -D temp-tree
 if [ $rc -ne 0 ] && [ ! -s "$STUB/xcodebuild.log" ] && echo "$out" | grep -q "$TEMP/wt"; then ok "15 final run refuses a temporary tree"; else fail "15 final run refuses a temporary tree" "$out"; fi
 
@@ -1358,6 +1359,7 @@ o3="$(LAUF_PUSH=1 LAUF_AUFRAEUMEN=1 git push origin :refs/heads/offen 2>&1)"; r3
 o4="$(LAUF_PUSH=1 LAUF_AUFRAEUMEN=1 git push origin :refs/heads/dev 2>&1)"; r4=$?
 o5="$(bash scripts/lauf.sh aufraeumen belegt 2>&1)"; r5=$?
 o6="$(bash scripts/lauf.sh aufraeumen fertig 2>&1)"; r6=$?
+# reason: in the work folder of the testbed, which its trap deletes whole.
 git worktree remove --force "$WORK/wt-belegt"
 if [ $r0 -ne 0 ] && echo "$list" | grep -qx "lauf: geht: fertig (ohne eigenen Commit, steht auf dev)" && ! echo "$list" | grep -q "geht: offen" \
     && ! echo "$list" | grep -q "geht: belegt" && ! echo "$list" | grep -qE "geht: (dev|main)$" \
@@ -2016,16 +2018,48 @@ fi
 git reset -q --hard HEAD; unpin
 
 # 125. Every removal of a worktree in lauf.sh has a consequence when it
-# fails: an || on its line. Only lauf.sh: the testbeds remove worktrees in
-# their own work folder, which their trap deletes whole.
-silent_removals() { grep -n 'worktree remove' "$1" | grep -v '^[0-9]*: *#' | grep -v '||' | cut -d: -f1; }
+# fails: an || on its line that does more than swallow (|| true, || : do
+# not count). In the testbeds a removal may instead carry a reason comment
+# on the line above (their worktrees lie in their own work folder, which
+# their trap deletes whole); the case names each such place by file and
+# line. In lauf.sh no reason counts.
+# removals <file> <may-reason>: prints "line bare" or "line reason" for
+# every git worktree remove without a consequence.
+removals() {
+    python3 -I - "$1" "$2" <<'PY'
+import re, sys
+lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+for i, line in enumerate(lines):
+    # A call inside single quotes is text (a probe, a pattern), not a call.
+    code = re.sub(r"'[^']*'", "''", line)
+    if code.strip().startswith("#") or not re.search(r"(^|&&|;|\bthen\b|\()\s*(\S+=\S+\s+)*git(\s+-C\s+\S+)?\s+worktree\s+remove\b", code):
+        continue
+    after = code.split("||", 1)[1].strip() if "||" in code else ""
+    if after and not re.match(r"(true|:)(\s|;|$)", after):
+        continue
+    if sys.argv[2] == "1" and i > 0 and lines[i - 1].strip().startswith("# reason:"):
+        print(f"{i + 1} reason")
+    else:
+        print(f"{i + 1} bare")
+PY
+}
 probe_rm="$WORK/remove-probe.sh"
-printf '%s\n' 'git worktree remove --force "$a" >/dev/null 2>&1' 'git worktree remove --force "$b" || say "stays: $b"' > "$probe_rm"
-silent_w5="$(silent_removals "$REAL/scripts/lauf.sh" | paste -sd ',' -)"
-if [ -z "$silent_w5" ] && [ "$(silent_removals "$probe_rm")" = "1" ]; then
-    ok "125 every removal of a worktree in lauf.sh says when it fails"
+printf '%s\n' 'git worktree remove --force "$a" >/dev/null 2>&1' 'git worktree remove --force "$b" || say "stays: $b"' \
+    'git worktree remove --force "$c" || true' '# reason: in the work folder' 'git worktree remove --force "$d"' \
+    '[ -n "$e" ] && git -C "$f" worktree remove --force "$e" >/dev/null 2>&1' > "$probe_rm"
+bare_w5=""; reasons_w5=""
+for f in scripts/lauf.sh:0 scripts/hooks/test-hooks.sh:1 scripts/lauf/test-lauf.sh:1; do
+    file="${f%:*}"; may="${f##*:}"
+    while read -r n kind; do
+        [ -n "$n" ] || continue
+        if [ "$kind" = bare ]; then bare_w5="$bare_w5 $file:$n"; else reasons_w5="$reasons_w5 $file:$n"; fi
+    done < <(removals "$REAL/$file" "$may")
+done
+probe_got="$(removals "$probe_rm" 1 | paste -sd ',' -)"
+if [ -z "$bare_w5" ] && [ "$probe_got" = "1 bare,3 bare,5 reason,6 bare" ]; then
+    ok "125 every removal of a worktree says when it fails; with a reason in the testbeds:$reasons_w5"
 else
-    fail "125 every removal of a worktree in lauf.sh says when it fails" "silent at lines $silent_w5; probe: $(silent_removals "$probe_rm" | paste -sd ',' -)"
+    fail "125 every removal of a worktree says when it fails" "without a consequence:$bare_w5; with a reason:$reasons_w5; probe: $probe_got"
 fi
 
 # 126. A failed add in zwischen leaves no place and no worktree behind (the

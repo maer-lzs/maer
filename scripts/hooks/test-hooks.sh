@@ -336,6 +336,7 @@ git worktree add -q --detach "$WORK/linked" HEAD
     echo "$failures" > "$WORK/linked-failures"
 )
 failures="$(cat "$WORK/linked-failures")"
+# reason: in the work folder of the testbed, which its trap deletes whole.
 git worktree remove --force "$WORK/linked"
 
 # The time a commit takes with both hooks: under two seconds.
