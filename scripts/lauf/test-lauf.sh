@@ -1914,6 +1914,21 @@ fi
 git reset -q --hard HEAD; rm -f "$marks_b"
 restore_dev; clear_stub
 
+# 120. Every way to a note goes through the one entry `measured`: outside
+# it only wiederhole, which notes nothing, calls run_tests itself.
+direct_runs() {
+    awk '/^[a-z_]+\(\) *\{/ { fn = $1 } /^[a-z|]+\)$/ { fn = $1 }
+         /(^|[^_a-z])run_tests / && !/run_tests\(\)/ && !/^[ \t]*#/ && fn != "measured()" && fn != "wiederhole)" { print NR }' "$1"
+}
+direct="$(direct_runs "$REAL/scripts/lauf.sh")"
+probe_runs="$WORK/direct-probe.sh"
+printf '%s\n' 'measured() {' '    run_tests "$@"' '}' 'auswahl)' '    run_tests "$SIM"' '    ;;' > "$probe_runs"
+if [ -z "$direct" ] && [ "$(direct_runs "$probe_runs" | paste -sd ',' -)" = "5" ]; then
+    ok "120 every way to a note runs the suite through the one entry"
+else
+    fail "120 every way to a note runs the suite through the one entry" "direct at $(echo $direct | tr ' ' ','); probe: $(direct_runs "$probe_runs" | paste -sd ',' -)"
+fi
+
 # 104. A fixture that wants red counts only a run that reached the tests and
 # was red there: a run that stops before them (here at the disk) ends with 1
 # as well, and is no red.

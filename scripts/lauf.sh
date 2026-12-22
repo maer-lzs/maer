@@ -479,8 +479,109 @@ for name in sys.stdin.read().split():
 clean_tree() { [ -z "$(git status --porcelain)" ]; }
 tree_of_head() { git rev-parse 'HEAD^{tree}'; }
 
+# The testbeds of the scripts: test-hooks.sh for the hooks, test-lauf.sh for
+# the run script and its selection. A note runs the ones its change touches
+# and names them; before, a commit of only scripts got a green note without
+# them.
+BENCH_NOTE=""
+# The testbeds a change since the base touches, the working tree included;
+# without a base, both.
+benches_touched() {
+    local base="$1" paths list=""
+    [ -n "$base" ] || { echo "hooks,lauf"; return; }
+    paths="$(git diff --name-only "$base" 2>/dev/null; git ls-files --others --exclude-standard -- scripts)"
+    echo "$paths" | grep -q '^scripts/hooks/' && list="hooks"
+    echo "$paths" | grep -qE '^scripts/lauf(\.sh$|/)' && list="${list:+$list,}lauf"
+    echo "$list"
+}
+# Runs the touched testbeds, each under the mark of a run inside a testbed.
+# Returns 0 green, 1 a proven red (its last line `failures: N`, N above 0),
+# 2 a testbed that ended without that line, neither green nor red. Under the
+# mark none starts, and the note says so (pruefstaende=marke): no push takes
+# that note, the mark is a way past the testbeds.
+run_benches() {
+    local list="$1" bench script log n
+    BENCH_NOTE=""; BENCH_RAN=0; BENCH_RED=0; BENCH_RED_NAMES=""; BENCH_RED_OF=""
+    [ -n "$list" ] || return 0
+    if [ -n "${LAUF_IM_PRUEFSTAND:-}" ]; then
+        say "unter der Marke eines Pruefstands: keiner startet, der Vermerk sagt es"
+        BENCH_NOTE="marke"; return 0
+    fi
+    # The testbeds of the tree the run measures: in texte the throwaway
+    # worktree of the staged tree, not the tree it started in.
+    local top
+    top="$(git rev-parse --show-toplevel)"
+    for bench in $(echo "$list" | tr ',' ' '); do
+        case "$bench" in
+            hooks) script="${LAUF_PRUEFSTAND_HOOKS:-$top/scripts/hooks/test-hooks.sh}";;
+            *) script="${LAUF_PRUEFSTAND_LAUF:-$top/scripts/lauf/test-lauf.sh}";;
+        esac
+        log="$(mktemp "${TMPDIR:-/tmp}/lauf-bench.XXXXXX")"
+        say "Pruefstand $bench"
+        # Without the settings of the run around it: under zwischen the
+        # testbed of the run script noted no red of its own witnesses. Every
+        # LAUF_ variable goes, a later one as well; only the names of the
+        # testbeds stay, and the mark is set.
+        local keep=() name
+        while IFS= read -r name; do
+            case "$name" in LAUF_PRUEFSTAND_HOOKS|LAUF_PRUEFSTAND_LAUF) ;; LAUF_*) keep+=(-u "$name");; esac
+        done < <(compgen -e)
+        env "${keep[@]+"${keep[@]}"}" LAUF_IM_PRUEFSTAND=1 bash "$script" > "$log" 2>&1
+        n="$(tail -1 "$log" | sed -n 's/^failures: \([0-9][0-9]*\)$/\1/p')"
+        BENCH_RAN=$((BENCH_RAN + $(grep -cE '^(ok |FAIL )' "$log")))
+        if [ -z "$n" ]; then
+            grep -E '^FAIL' "$log" | head -10
+            say "Pruefstand $bench endete ohne seine Schlusszeile (failures: N): weder gruen noch rot"
+            rm -f "$log"; return 2
+        fi
+        if [ "$n" -gt 0 ]; then
+            grep -E '^FAIL' -A3 "$log" | head -30
+            BENCH_RED=$((BENCH_RED + n)); BENCH_RED_OF="${BENCH_RED_OF:+$BENCH_RED_OF,}$bench"
+            BENCH_RED_NAMES="${BENCH_RED_NAMES:+$BENCH_RED_NAMES;}$(grep -E '^FAIL' "$log" | sed 's/^FAIL *//' | paste -sd ';' -)"
+        fi
+        rm -f "$log"
+    done
+    BENCH_NOTE="$list"
+    [ "$BENCH_RED" -eq 0 ]
+}
+# Whether the head commit changes only testbeds of the scripts: its red is
+# the proof of R8 for the code after it.
+only_benches() {
+    local paths
+    paths="$(git diff --name-only HEAD^ HEAD 2>/dev/null)"
+    [ -n "$paths" ] && ! echo "$paths" | grep -vqxE 'scripts/hooks/test-hooks\.sh|scripts/lauf/test-lauf\.sh'
+}
+# The one entry of every way to a note (auswahl and voll, abschluss, texte,
+# and zwischen through auswahl): the suite, and after its first green run
+# the testbeds of the scripts the change since the base touches, once per
+# run of this script. Returns the suite's return; the testbeds stop the run
+# themselves. Only wiederhole calls run_tests beside it: it notes nothing.
+BENCHES_DONE=""
+measured() {
+    local base="$1"; shift
+    run_tests "$@" || return $?
+    [ -n "$BENCHES_DONE" ] && return 0
+    benches_after "$base"
+    BENCHES_DONE=1
+}
+
+# The testbeds after a green run of the suite: green goes on, a red at a
+# commit of only testbeds notes its proven red, anything else stops.
+benches_after() {
+    local base="$1" rc line
+    run_benches "$(benches_touched "$base")"; rc=$?
+    [ $rc = 0 ] && return 0
+    [ $rc = 2 ] && stop "ein Pruefstand endete ohne seine Schlusszeile: kein Vermerk" 1
+    if [ "$kind" = auswahl ] && [ -z "${LAUF_ZWISCHEN:-}" ] && clean_tree && only_benches; then
+        line="lauf art=rot gebaut=ja gelaufen=$BENCH_RAN rot=$BENCH_RED baum=$(tree_of_head) datum=$(date +%Y-%m-%dT%H:%M:%S) pruefstand=$BENCH_RED_OF faelle=$BENCH_RED_NAMES"
+        git notes --ref=lauf append -m "$line" HEAD && say "Vermerk: $line"
+    fi
+    stop "Pruefstand rot ($BENCH_RED_OF): kein gruener Vermerk" 1
+}
+
 write_note() {
     local line="lauf art=$1 laufzeiten=$2 ergebnis=gruen baum=$(tree_of_head) datum=$(date +%Y-%m-%dT%H:%M:%S)"
+    [ -n "$BENCH_NOTE" ] && line="$line pruefstaende=$BENCH_NOTE"
     [ -n "$LOAD_START" ] && line="$line last_beginn=$LOAD_START last_ende=$(load_now)"
     git notes --ref=lauf append -m "$line" HEAD && say "Vermerk: $line"
 }
@@ -492,16 +593,20 @@ note_ok() {
     notes="$(git notes --ref=lauf show "$commit" 2>/dev/null)"
     [ -n "$notes" ] || { echo "kein Vermerk am Commit $(git rev-parse --short "$commit")"; return 1; }
     tree="$(git rev-parse "$commit^{tree}")"
-    local line kind fits=""
+    local line kind fits="" marked=""
     while read -r line; do
         kind="$(echo "$line" | sed -n 's/.*art=\([a-z]*\).*/\1/p')"
         case " $kinds " in *" $kind "*) ;; *) continue;; esac
         echo "$line" | grep -q "ergebnis=gruen" || continue
+        # A note made under the mark of a run inside a testbed ran none of
+        # them: it is never taken.
+        if echo "$line" | grep -q "pruefstaende=marke"; then marked=1; continue; fi
         if [ -n "$runtimes" ]; then echo "$line" | grep -q "laufzeiten=$runtimes" || continue; fi
         fits=1
         echo "$line" | grep -q "baum=$tree" && return 0
     done <<< "$notes"
     if [ -n "$fits" ]; then echo "der Vermerk passt nicht zum Inhalt des Commits $(git rev-parse --short "$commit")"; return 1; fi
+    if [ -n "$marked" ]; then echo "der Vermerk am Commit $(git rev-parse --short "$commit") entstand unter der Marke eines Pruefstands (pruefstaende=marke): kein Push nimmt ihn"; return 1; fi
     echo "kein Vermerk der Art ($kinds${runtimes:+, $runtimes}) am Commit $(git rev-parse --short "$commit")"
     return 1
 }
@@ -591,7 +696,7 @@ auswahl|voll)
     [ "$kind" = voll ] && wait_for_quiet
     wait_for_foreign "$SIM_ARBEIT"
     silence "$SIM_ARBEIT"
-    if ! run_tests "$SIM_ARBEIT" "${args[@]+"${args[@]}"}"; then
+    if ! measured "${basis:-$(git merge-base origin/dev HEAD 2>/dev/null)}" "$SIM_ARBEIT" "${args[@]+"${args[@]}"}"; then
         # A commit of only tests that is red at the selection notes its red
         # cases: the proof of R8 that the witnesses were red before the code.
         # Only a red at the behaviour: a build that failed, or a run in which
@@ -641,7 +746,7 @@ texte)
     wait_for_foreign "$SIM_ARBEIT"
     silence "$SIM_ARBEIT"
     cd "$TEXTE_WT" || stop "der Wegwerf-Worktree fehlt" 2
-    run_tests "$SIM_ARBEIT" "${args[@]+"${args[@]}"}"; rc=$?
+    measured "$base" "$SIM_ARBEIT" "${args[@]+"${args[@]}"}"; rc=$?
     cd "$ROOT" || exit 2
     git worktree remove --force "$TEXTE_WT" >/dev/null 2>&1; TEXTE_WT=""
     [ $rc = 0 ] || stop "die Textzaeune sind rot: kein Vermerk" 1
@@ -685,7 +790,7 @@ abschluss)
         say "voller Lauf auf $runtime ($name)"
         # The run boots the simulator itself, so it shuts it down again,
         # green or red: the next one would wait for it as foreign.
-        if ! run_tests "$udid"; then
+        if ! measured "$(git merge-base origin/dev HEAD 2>/dev/null)" "$udid"; then
             stop "rot auf $runtime: kein Vermerk" 1
         fi
         $SIMCTL shutdown "$udid" >/dev/null 2>&1
