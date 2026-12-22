@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.11.4 (Build 76)
 
 **A stop reaches the server at once.** When you stop while the player is
 just writing its position, that write now finishes and your stop's position
@@ -14,15 +14,15 @@ its regular check reads only what the connection does not announce. When
 the connection drops, the next check reads everything again, and returning
 to the app reads as before.
 
-**A cold start no longer stalls on the free catalogues.** The kept stock of
-a catalogue (up to 13 MB) is read off the main thread, so Start and Music
-answer while it loads; a row or a page that waits for it shows its loading
-placeholder instead of standing empty, and no shelf asks the network while
-the stock is still loading. The bars of the free catalogues follow each
-answer of the index instead of being built anew from all of them, and are
-written once per turn. Project Gutenberg music appears on Music and on the
-Browse page once its stock is read, without a restart; its own row on Music
-shows the loading placeholder meanwhile.
+**The free catalogues load in the background at a cold start.** The kept
+stock of a catalogue (up to 13 MB) is read off the main thread; a row or a
+page that waits for it shows its loading placeholder instead of standing
+empty, and no shelf asks the network while the stock is still loading. The
+bars of the free catalogues follow each answer of the index instead of being
+built anew from all of them, and are written once per turn. Project
+Gutenberg music appears on Music and on the Browse page once its stock is
+read, without a restart; its own row on Music shows the loading placeholder
+meanwhile.
 
 **Switching tabs draws only what changed.** A switch between tabs no
 longer makes Start, Music and Radio draw again behind the tab you see, and
