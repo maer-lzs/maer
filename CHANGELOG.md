@@ -8,6 +8,12 @@ follows it to the server. Before, the stop broke the write off, and the
 position waited on the device until the next start, so another device
 resumed from the older place in the meantime.
 
+**Mär Sync asks less while you listen.** While something plays, the phone
+no longer fetches what the open connection to Mär Sync already brings it:
+its regular check reads only what the connection does not announce. When
+the connection drops, the next check reads everything again, and returning
+to the app reads as before.
+
 **A cold start no longer stalls on the free catalogues.** The kept stock of
 a catalogue (up to 13 MB) is read off the main thread, so Start and Music
 answer while it loads; a row or a page that waits for it shows its loading
