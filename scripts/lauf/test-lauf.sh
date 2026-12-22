@@ -2299,6 +2299,105 @@ if [ -z "$outside" ] && [ -z "$unseen" ] && grep -q '^ask() {' "$REAL/scripts/ho
 else
     fail "141 the hook asks lauf.sh only in one place" "outside ask at $outside; probes not seen:$unseen"
 fi
+
+# The hook asks rules.py for the message of every new commit, and only an
+# answer counts, as with the two commit hooks (their cases, and the fence of
+# the one call, are in test-hooks.sh). The branches are named form-, so the
+# order of R8 lets them through and only the message decides.
+fresh_branch form-rules-bad; clear_stub
+change Sources/Models/PlaybackSkip.swift "// a dash" "The row — four buttons"
+dash_c="$(git rev-parse HEAD)"
+fresh_branch form-rules-good
+change Sources/Models/PlaybackSkip.swift "// no dash" "The row has four buttons"
+plain_c="$(git rev-parse HEAD)"
+rules_hooks() { fake_hooks "$1" < scripts/lauf.sh; }
+ask_push() { # <hooks dir> <bad|good>: RC and SAID of the push of that branch
+    local sha="$dash_c"; [ "$2" = good ] && sha="$plain_c"
+    SAID="$(hook_push "$1" "refs/heads/form-rules-$2" "$sha")"; RC=$?
+}
+rules_not_asked() { [ "$RC" -ne 0 ] && echo "$SAID" | grep -q "could not ask" || wrong="$wrong $1(rc=$RC)"; }
+rules_verdict() { if [ -z "$wrong" ]; then ok "$1"; else fail "$1" "taken or said otherwise:$wrong"; fi; }
+answering() { # <dir> <word> <end>: a rules.py that repeats the question
+    printf 'import sys\nprint("answer " + " ".join(sys.argv[1:]) + ": %s")\nsys.exit(%s)\n' "$2" "$3" > "$1/rules.py"
+}
+
+# 142. An empty rules.py.
+wrong=""; h="$(rules_hooks r-empty)"; : > "$h/rules.py"
+ask_push "$h" bad; rules_not_asked empty
+rules_verdict "142 pre-push: an empty rules.py is a question not asked"
+
+# 143. A 0 without the answer to this question.
+wrong=""; h="$(rules_hooks r-other)"
+echo 'print("all is well")' > "$h/rules.py"; ask_push "$h" bad; rules_not_asked words
+sed '/^if __name__/,$d' scripts/hooks/rules.py > "$h/rules.py"; ask_push "$h" bad; rules_not_asked nomain
+echo 'print("answer msg /another/file: clean")' > "$h/rules.py"; ask_push "$h" bad; rules_not_asked other-file
+echo 'print("answer staged: clean")' > "$h/rules.py"; ask_push "$h" bad; rules_not_asked other-kind
+answering "$h" 'clean\nand more' 0; ask_push "$h" bad; rules_not_asked a-line-more
+rules_verdict "143 pre-push: a 0 without the answer to this question is no yes"
+
+# 144. The answer and the return belong together.
+wrong=""
+for pair in "clean 1" "clean 3" "refused 0" "refused 2"; do
+    answering "$h" ${pair% *} ${pair#* }; ask_push "$h" bad; rules_not_asked "${pair% *}-${pair#* }"
+done
+rules_verdict "144 pre-push: an answer whose return says otherwise is none"
+
+# 145. Guard: the same made answer with its own return is taken.
+wrong=""; answering "$h" clean 0; ask_push "$h" bad
+[ $RC = 0 ] || wrong="$wrong clean-0(rc=$RC)"
+answering "$h" refused 1; ask_push "$h" bad
+{ [ $RC -ne 0 ] && ! echo "$SAID" | grep -q "could not ask"; } || wrong="$wrong refused-1(rc=$RC)"
+rules_verdict "145 pre-push: an answer with its own return is taken"
+
+# 146. rules.py missing, the list of names missing or empty.
+wrong=""; h="$(rules_hooks r-missing)"
+echo '    static let roleNames = []' > "$WORK/empty-list.swift"
+MAER_ROLE_FENCE="$WORK/no-such-list.swift" ask_push "$h" bad; rules_not_asked no-names
+MAER_ROLE_FENCE="$WORK/empty-list.swift" ask_push "$h" good; rules_not_asked empty-names
+rm "$h/rules.py"; ask_push "$h" bad; rules_not_asked no-rules.py
+rules_verdict "146 pre-push: what rules.py cannot read is a question not asked"
+
+# 147. The shared question itself missing or empty: a clean message is refused.
+wrong=""; h="$(rules_hooks r-shared)"; rm -f "$h/ask-rules.sh"
+ask_push "$h" good; [ $RC -ne 0 ] || wrong="$wrong missing(rc=0)"
+: > "$h/ask-rules.sh"; ask_push "$h" good; [ $RC -ne 0 ] || wrong="$wrong empty(rc=0)"
+rules_verdict "147 pre-push: without ask-rules.sh nothing goes through"
+
+# 148. Guard: a breach is said with its rule, a clean message goes through.
+wrong=""; ask_push scripts/hooks bad
+{ [ $RC -ne 0 ] && echo "$SAID" | grep -q "carries a dash" && ! echo "$SAID" | grep -q "could not ask"; } || wrong="$wrong breach(rc=$RC)"
+ask_push scripts/hooks good; [ $RC = 0 ] || wrong="$wrong clean(rc=$RC)"
+rules_verdict "148 pre-push: a breach is said with its rule, a clean message goes through"
+
+# lauf.sh beside the hook answers one question with the right line and a
+# return that does not belong to it; the other questions are answered as a
+# green commit answers them.
+one_wrong() { # <question> <word> <end>: the hooks beside such a lauf.sh
+    printf '%s\n' "[ \"\$1\" = $1 ] && { echo \"antwort \$*: $2\"; exit $3; }" \
+        '[ "$1" = vor-dem-skript ] && { echo "antwort $*: nein, no"; exit 1; }' \
+        'echo "antwort $*: ja"' | fake_hooks one-wrong
+}
+wrong_ends() { # <word> <end...>: which of them the hook takes, or says otherwise
+    local word="$1" question end; shift
+    for question in vor-dem-skript vermerk r8; do
+        for end in "$@"; do
+            h="$(one_wrong $question "$word" "$end")"
+            if [ $question = r8 ]; then ask_push "$h" good; else SAID="$(hook_push "$h" refs/heads/dev "$clean_c")"; RC=$?; fi
+            { [ $RC -ne 0 ] && could_not_ask "$SAID"; } || wrong="$wrong $question-$end(rc=$RC)"
+        done
+    done
+}
+
+# 149. Guard: yes with a return that is not 0. The counterpart: the same
+# lauf.sh with the right returns lets both pushes through.
+wrong=""; wrong_ends ja 1 3
+h="$(one_wrong none ja 0)"; ask_push "$h" good; [ $RC = 0 ] || wrong="$wrong right-branch(rc=$RC)"
+hook_push "$h" refs/heads/dev "$clean_c" >/dev/null; rc_q=$?; [ $rc_q = 0 ] || wrong="$wrong right-dev(rc=$rc_q)"
+rules_verdict "149 a yes of lauf.sh with another return than 0 is no answer"
+
+# 150. Guard: no with a return that is not 1.
+wrong=""; wrong_ends "nein, no" 0 2
+rules_verdict "150 a no of lauf.sh with another return than 1 is no answer"
 restore_dev; clear_stub
 
 # 104. A fixture that wants red counts only a run that reached the tests and

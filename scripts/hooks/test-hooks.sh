@@ -339,6 +339,149 @@ failures="$(cat "$WORK/linked-failures")"
 # reason: in the work folder of the testbed, which its trap deletes whole.
 git worktree remove --force "$WORK/linked"
 
+# The hooks ask rules.py, and only an answer counts: the line that repeats
+# the whole question with clean and 0, or with refused and 1. A bare 0 is no
+# answer: an empty rules.py ended with 0, and every hook read that as no rule
+# broken (measured 22.12.2026). The cases of pre-push are in test-lauf.sh.
+NAMES="$HOOKS/../../MaerTests/PublicReadmeFenceTests.swift"
+SHAPES="$HOOKS/../../MaerTests/ProjectFileIntegrityTests.swift"
+# rules_copy <name>: a copy of the hooks for a case to break.
+rules_copy() {
+    local dir="$WORK/rules/$1"
+    rm -rf "$dir"; mkdir -p "$dir"; cp "$HOOKS"/* "$dir/" 2>/dev/null
+    echo "$dir"
+}
+# ask_hook <dir> <commit-msg|pre-commit> <bad|good> [list of names]: runs the
+# hook as git does and leaves its return in RC and its words in SAID.
+ask_hook() {
+    local dir="$1" hook="$2" args=()
+    case "$2/$3" in
+        commit-msg/bad)  printf 'The row — four buttons\n' > "$WORK/ask-msg" ;;
+        commit-msg/good) printf 'The row has four buttons\n' > "$WORK/ask-msg" ;;
+        pre-commit/bad)  printf '// Die Zeile wird nicht mehr gezeigt\n' > Sources/Ask.swift ;;
+        pre-commit/good) printf '// The row is shown once\n' > Sources/Ask.swift ;;
+    esac
+    if [ "$hook" = commit-msg ]; then args=("$WORK/ask-msg"); else git add Sources/Ask.swift; fi
+    SAID="$(MAER_ROLE_FENCE="${4:-$NAMES}" MAER_DECISION_FENCE="$SHAPES" sh "$dir/$hook" "${args[@]+"${args[@]}"}" 2>&1)"; RC=$?
+    git reset -q --hard HEAD
+}
+# not_asked <what>: the hook refused and said that it could not ask.
+not_asked() {
+    [ "$RC" -ne 0 ] && echo "$SAID" | grep -q "could not ask" && return 0
+    wrong="$wrong $1(rc=$RC)"
+}
+# verdict <name>: green when nothing went wrong since wrong was emptied.
+verdict() {
+    if [ -z "$wrong" ]; then echo "ok   ask   $1"; else
+        echo "FAIL ask   $1: taken or said otherwise:$wrong"; failures=$((failures + 1)); fi
+}
+# answering <dir> <word> <end>: a rules.py that repeats the question.
+answering() {
+    printf 'import sys\nprint("answer " + " ".join(sys.argv[1:]) + ": %s")\nsys.exit(%s)\n' "$2" "$3" > "$1/rules.py"
+}
+for hook in commit-msg pre-commit; do
+    wrong=""; dir="$(rules_copy empty)"; : > "$dir/rules.py"
+    ask_hook "$dir" $hook bad; not_asked empty
+    verdict "$hook: an empty rules.py is a question not asked"
+
+    # Ends with 0 without the answer to this question: other words, no call
+    # of main, another file, the other kind, a line more than the answer.
+    wrong=""; dir="$(rules_copy words)"; echo 'print("all is well")' > "$dir/rules.py"
+    ask_hook "$dir" $hook bad; not_asked words
+    dir="$(rules_copy nomain)"; sed '/^if __name__/,$d' "$HOOKS/rules.py" > "$dir/rules.py"
+    ask_hook "$dir" $hook bad; not_asked nomain
+    dir="$(rules_copy other)"; echo 'print("answer msg /another/file: clean")' > "$dir/rules.py"
+    ask_hook "$dir" $hook bad; not_asked other-file
+    dir="$(rules_copy kind)"
+    if [ $hook = commit-msg ]; then echo 'print("answer staged: clean")'; else echo 'print("answer msg: clean")'; fi > "$dir/rules.py"
+    ask_hook "$dir" $hook bad; not_asked other-kind
+    dir="$(rules_copy more)"; answering "$dir" 'clean\nand more' 0
+    ask_hook "$dir" $hook bad; not_asked a-line-more
+    verdict "$hook: a 0 without the answer to this question is no yes"
+
+    # The answer and the return belong together.
+    wrong=""; dir="$(rules_copy ends)"
+    for pair in "clean 1" "clean 3" "refused 0" "refused 2"; do
+        answering "$dir" ${pair% *} ${pair#* }
+        ask_hook "$dir" $hook bad; not_asked "${pair% *}-${pair#* }"
+    done
+    verdict "$hook: an answer whose return says otherwise is none"
+
+    # Guard: the same made answer with its own return is taken.
+    wrong=""; answering "$dir" clean 0; ask_hook "$dir" $hook bad
+    [ $RC = 0 ] || wrong="$wrong clean-0(rc=$RC)"
+    answering "$dir" refused 1; ask_hook "$dir" $hook bad
+    { [ $RC -ne 0 ] && ! echo "$SAID" | grep -q "could not ask"; } || wrong="$wrong refused-1(rc=$RC)"
+    verdict "$hook: an answer with its own return is taken"
+
+    # What rules.py needs and cannot read is no breach of a rule: the file
+    # itself, the list of names missing or empty, the reader of comments
+    # empty or broken for a staged source.
+    wrong=""; dir="$(rules_copy missing)"; rm "$dir/rules.py"
+    ask_hook "$dir" $hook bad; not_asked no-rules.py
+    dir="$(rules_copy names)"
+    ask_hook "$dir" $hook bad "$WORK/no-such-list.swift"; not_asked no-names
+    echo '    static let roleNames = []' > "$WORK/empty-list.swift"
+    ask_hook "$dir" $hook good "$WORK/empty-list.swift"; not_asked empty-names
+    if [ $hook = pre-commit ]; then
+        dir="$(rules_copy reader)"; : > "$dir/comments.py"
+        ask_hook "$dir" $hook bad; not_asked empty-comments.py
+        echo 'def (' > "$dir/comments.py"
+        ask_hook "$dir" $hook bad; not_asked broken-comments.py
+    fi
+    verdict "$hook: what rules.py cannot read is a question not asked"
+
+    # The shared question itself missing or empty: a clean change is refused.
+    wrong=""; dir="$(rules_copy shared)"; rm -f "$dir/ask-rules.sh"
+    ask_hook "$dir" $hook good; [ $RC -ne 0 ] || wrong="$wrong missing(rc=0)"
+    : > "$dir/ask-rules.sh"
+    ask_hook "$dir" $hook good; [ $RC -ne 0 ] || wrong="$wrong empty(rc=0)"
+    verdict "$hook: without ask-rules.sh nothing goes through"
+
+    # Guard: a real breach is said with its rule, a clean one goes through.
+    wrong=""; ask_hook "$HOOKS" $hook bad
+    { [ $RC -ne 0 ] && echo "$SAID" | grep -qE "carries a dash|not English" && ! echo "$SAID" | grep -q "could not ask"; } \
+        || wrong="$wrong breach(rc=$RC)"
+    ask_hook "$HOOKS" $hook good; [ $RC = 0 ] || wrong="$wrong clean(rc=$RC)"
+    verdict "$hook: a breach is said with its rule, a clean one goes through"
+done
+
+# rules.py answers with the whole question on standard output, the reasons
+# beside it; a wrong call ends with 2 and answers nothing.
+answers() { # <want rc> <want line> <args of rules.py...>
+    local want="$1" line="$2" got rc; shift 2
+    got="$(python3 -I "$HOOKS/rules.py" "$@" 2>/dev/null)"; rc=$?
+    [ "$got" = "$line" ] && [ $rc = "$want" ] || wrong="$wrong [$1: rc=$rc $got]"
+}
+wrong=""
+printf 'The row has four buttons\n' > "$WORK/clean-msg"; printf 'The row — four buttons\n' > "$WORK/bad-msg"
+answers 0 "answer msg $WORK/clean-msg: clean" msg "$WORK/clean-msg"
+answers 1 "answer msg $WORK/bad-msg: refused" msg "$WORK/bad-msg"
+printf '// The row is shown once\n' > Sources/Ask.swift; git add Sources/Ask.swift
+answers 0 "answer staged: clean" staged
+printf '// Die Zeile wird nicht mehr gezeigt\n' > Sources/Ask.swift; git add Sources/Ask.swift
+answers 1 "answer staged: refused" staged
+git reset -q --hard HEAD
+answers 2 "" msg
+answers 2 "" nothing
+verdict "rules.py answers with the whole question"
+
+# Only ask-rules.sh starts rules.py. The probes are lines in a copy of each
+# hook, one per form of the call.
+rules_calls() { grep -nE 'rules\.py|python' "$1" | grep -vE '^[0-9]+:[[:space:]]*#' | cut -d: -f1; }
+wrong=""
+for file in "$HOOKS"/*; do
+    hook="$(basename "$file")"
+    case "$hook" in *.*|__pycache__) continue ;; esac
+    [ -z "$(rules_calls "$file")" ] || wrong="$wrong $hook:$(rules_calls "$file" | paste -sd ',' -)"
+    for form in 'python3 -I "$(dirname "$0")/rules.py" staged || exit 1' 'exec python3 -I "$HOOKS/rules.py" msg "$1"' 'why="$(python3 -I "$rules" msg "$message" 2>&1)"'; do
+        { cat "$file"; echo "$form"; } > "$WORK/rules-probe"
+        rules_calls "$WORK/rules-probe" | grep -qx "$(wc -l < "$WORK/rules-probe" | tr -d ' ')" || wrong="$wrong $hook:probe-not-seen[$form]"
+    done
+done
+[ "$(rules_calls "$HOOKS/ask-rules.sh" 2>/dev/null | wc -l | tr -d ' ')" = 1 ] || wrong="$wrong ask-rules.sh:no-single-call"
+verdict "only ask-rules.sh starts rules.py"
+
 # The time a commit takes with both hooks: under two seconds.
 printf 'speed\n' > docs/h.md && git add docs/h.md && mark_texts
 start=$(python3 -c 'import time; print(time.time())')
