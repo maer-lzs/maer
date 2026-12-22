@@ -691,6 +691,17 @@ archive_program() {
     done
 }
 
+# The answer to a question of the pre-push hook: one line that repeats the
+# whole question, the command and every argument, with yes or no and the
+# reason, and the return that belongs to it (0 yes, 1 no). The hook takes
+# nothing else, so an empty or broken lauf.sh is no yes.
+answer() { # <0 for yes> <reason of a no> <question...>
+    local yes="$1" why="$2"; shift 2
+    if [ "$yes" = 0 ]; then echo "antwort $*: ja"; exit 0; fi
+    echo "antwort $*: nein, $(echo "$why" | tr '\n' ' ' | sed 's/ *$//')"
+    exit 1
+}
+
 kind="${1:-}"; shift || true
 case "$kind" in
 auswahl|voll)
@@ -904,7 +915,8 @@ zwischen)
     ;;
 r8)
     # For the pre-push hook: the order of R8 on a branch.
-    r8_order "${1:-}" "${2:-HEAD}"
+    [ -n "${1:-}" ] || stop "r8 <zweig> [commit]" 2
+    why="$(r8_order "$1" "${2:-HEAD}")"; answer $? "$why" r8 "$@"
     ;;
 wiederhole)
     target="${1:-}"; count="${2:-100}"
@@ -959,17 +971,16 @@ aufraeumen)
     LAUF_PUSH=1 LAUF_AUFRAEUMEN=1 git push origin "${refs[@]}" || stop "das Loeschen wurde abgelehnt"
     ;;
 vor-dem-skript)
-    # For the pre-push hook: exit 0 when the commit is from before this script.
-    before_the_script "$(git rev-parse --verify -q "${1:-}^{commit}")"
+    # For the pre-push hook: whether the commit is from before this script.
+    [ -n "${1:-}" ] || stop "vor-dem-skript <commit>" 2
+    before_the_script "$(git rev-parse --verify -q "$1^{commit}")"; answer $? "der Commit ist nicht von vor dem Skript" vor-dem-skript "$@"
     ;;
 vermerk)
     # For the pre-push hook: the judgement of note_ok, the one judge of a
     # note, with its reason. vermerk <commit> <kinds> [runtimes]
     [ -n "${1:-}" ] && [ -n "${2:-}" ] || stop "vermerk <commit> <arten> [laufzeiten]" 2
-    commit="$(git rev-parse --verify -q "$1^{commit}")" || { echo "kein Commit: $1"; exit 1; }
-    why="$(note_ok "$commit" "$2" "${3:-}")" && exit 0
-    echo "$why"
-    exit 1
+    commit="$(git rev-parse --verify -q "$1^{commit}")" || answer 1 "kein Commit: $1" vermerk "$@"
+    why="$(note_ok "$commit" "$2" "${3:-}")"; answer $? "$why" vermerk "$@"
     ;;
 release)
     tag="${1:-}"; build="${2:-}"; shift 2 2>/dev/null || stop "release <tag> <build> [--sha S] [--main]" 2

@@ -23,6 +23,23 @@ release="${LAUF_RELEASE:-}"
 remote_name="$1"
 zero=0000000000000000000000000000000000000000
 refuse() { echo "pre-push: $*" >&2; exit 1; }
+# The one place that asks lauf.sh, the one beside this hook. Only an answer
+# counts: the line that repeats the whole question with yes and 0, or with
+# no, the reason and 1. Anything else (no lauf.sh, no such command, another
+# return, other words, the answer to another question) was no answer, and
+# not knowing is no green: refused, and said so. Leaves the reason in why.
+ask() {
+    local lauf="$HOOKS/../lauf.sh" said rc
+    why=""
+    [ -f "$lauf" ] || refuse "konnte nicht fragen ($*): kein lauf.sh neben dem Haken"
+    said="$(bash "$lauf" "$@" 2>/dev/null </dev/null)"; rc=$?
+    [ $rc = 0 ] && [ "$said" = "antwort $*: ja" ] && return 0
+    if [ $rc = 1 ] && [ "${said#"antwort $*: nein, "}" != "$said" ]; then
+        why="${said#"antwort $*: nein, "}"
+        return 1
+    fi
+    refuse "konnte nicht fragen ($*): lauf.sh endete mit $rc ohne Antwort auf diese Frage"
+}
 
 [ "${LAUF_PUSH:-}" = 1 ] || refuse "Push nur ueber scripts/lauf.sh push <zweig|dev|nachzug|doku>"
 [ "$remote_name" = origin ] || refuse "nur nach origin, nicht nach $remote_name"
@@ -56,7 +73,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
             noted="$local_sha";;
         refs/heads/dev) noted="$local_sha";;
         refs/heads/*)
-            why="$(bash "$HOOKS/../lauf.sh" r8 "${remote_ref#refs/heads/}" "$local_sha" 2>&1)" || refuse "R8: $why";;
+            ask r8 "${remote_ref#refs/heads/}" "$local_sha" || refuse "R8: $why";;
     esac
     if [ "$remote_sha" != "$zero" ]; then
         git cat-file -e "$remote_sha" 2>/dev/null && git merge-base --is-ancestor "$remote_sha" "$local_sha" \
@@ -64,15 +81,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     fi
     [ "$remote_ref" = refs/notes/lauf ] && continue
     # The note is judged by lauf.sh alone (note_ok), the one judge of notes:
-    # a note made under the mark of a testbed is taken nowhere. A hook that
-    # cannot ask it refuses: not knowing is no green.
-    if [ -n "$noted" ]; then
-        lauf="$HOOKS/../lauf.sh"
-        [ -f "$lauf" ] || refuse "kein lauf.sh neben dem Haken: der Vermerk an $(git rev-parse --short "$noted") ist nicht zu pruefen"
-        if ! bash "$lauf" vor-dem-skript "$noted" >/dev/null 2>&1; then
-            why="$(bash "$lauf" vermerk "$noted" abschluss 27,18.6 2>&1)" \
-                || refuse "${remote_ref#refs/heads/} verlangt den Vermerk des vollen Laufs auf 27 und 18.6 an $(git rev-parse --short "$noted"): $why"
-        fi
+    # a note made under the mark of a testbed is taken nowhere.
+    if [ -n "$noted" ] && ! ask vor-dem-skript "$noted"; then
+        ask vermerk "$noted" abschluss 27,18.6 \
+            || refuse "${remote_ref#refs/heads/} verlangt den Vermerk des vollen Laufs auf 27 und 18.6 an $(git rev-parse --short "$noted"): $why"
     fi
     # Only commits new to the server: main and a tag point at commits that
     # are on dev already.
