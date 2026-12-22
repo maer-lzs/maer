@@ -267,7 +267,7 @@ chmod +x "$STUB/xcodebuild" "$STUB/simctl" "$STUB/sysctl" "$STUB/nm" "$STUB/dema
 for bench in hooks lauf; do
     cat > "$STUB/bench-$bench" <<EOF
 #!/bin/bash
-echo "bench $bench mark=\${LAUF_IM_PRUEFSTAND:-}" >> "$STUB/bench.log"
+echo "bench $bench mark=\${LAUF_IM_PRUEFSTAND:-} zwischen=\${LAUF_ZWISCHEN:-} erfunden=\${LAUF_ERFUNDEN_ZEUGE:-}" >> "$STUB/bench.log"
 [ -f "$STUB/bench-abort" ] && { echo "ok   one case"; exit 2; }
 echo "ok   one case"; echo "ok   another case"
 if [ -f "$STUB/bench-red" ]; then echo "FAIL a red case of $bench"; echo "failures: 1"; exit 1; fi
@@ -1856,11 +1856,18 @@ fi
 fresh_branch bench-zwischen; clear_stub
 change scripts/hooks/bench-witness.txt "a line" "A line beside the hooks"
 change Sources/Models/PlaybackSkip.swift "// head" "The head after it"
-bash scripts/lauf.sh zwischen >/dev/null 2>&1; rc_b7=$?
-if [ "$(bench_calls hooks)" -ge 1 ] && git notes --ref=lauf show HEAD~1 2>/dev/null | grep -q "pruefstaende=hooks"; then
+# An invented setting of the run script, set around the run: it must not
+# reach the testbed, as no setting of the run around it does.
+LAUF_ERFUNDEN_ZEUGE=ja bash scripts/lauf.sh zwischen >/dev/null 2>&1; rc_b7=$?
+# The testbed runs under the mark and without the settings of the run
+# around it: under zwischen a testbed of the run script would note no red
+# of its own witnesses (measured 22.12.2026, every R8 case of the real
+# testbed red).
+if [ "$(bench_calls hooks)" -ge 1 ] && git notes --ref=lauf show HEAD~1 2>/dev/null | grep -q "pruefstaende=hooks" \
+    && ! grep "^bench hooks " "$STUB/bench.log" | grep -vqx "bench hooks mark=1 zwischen= erfunden="; then
     ok "116 zwischen runs the testbeds of the scripts"
 else
-    fail "116 zwischen runs the testbeds of the scripts" "rc=$rc_b7 hooks=$(bench_calls hooks) $(git notes --ref=lauf show HEAD~1 2>/dev/null)"
+    fail "116 zwischen runs the testbeds of the scripts" "rc=$rc_b7 hooks=$(bench_calls hooks) $(cat "$STUB/bench.log" 2>/dev/null) $(git notes --ref=lauf show HEAD~1 2>/dev/null)"
 fi
 
 # 117. A red commit of only a testbed of the scripts notes its red in the
