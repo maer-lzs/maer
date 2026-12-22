@@ -102,6 +102,14 @@ fi
 cat "$LAUF_STUB_DIR/warnings" 2>/dev/null
 now() { python3 -c 'import time; print(int(time.time()*1000))'; }
 echo "start $(now) $*" >> "$log"
+# With the file pin the run leaves a file in its working directory that no
+# one may delete (chflags uchg): a throwaway worktree of lauf.sh can then not
+# be removed, as a file held open or a full disk would keep it.
+# The file is excluded, so the tree stays clean and the run notes as it would.
+if [ -f "$LAUF_STUB_DIR/pin" ]; then
+    echo pinned >> "$(git rev-parse --path-format=absolute --git-common-dir)/info/exclude"
+    touch pinned; chflags uchg pinned
+fi
 echo "xcodebuild start $*" >> "$LAUF_STUB_DIR/order.log"
 echo "nice $(ps -o nice= -p $$ | tr -d ' ')" >> "$log"
 if [ -n "${MAER_SERVER_ACCESS_FILE:-}" ]; then echo "access set" >> "$log"; else echo "access unset" >> "$log"; fi
@@ -295,7 +303,7 @@ unset LAUF_PUSH
 clear_stub() { rm -f "$STUB/xcodebuild.log" "$STUB/simctl.log" "$STUB/sysctl.log" "$STUB/red" "$STUB/booted-foreign" "$STUB/load" \
     "$STUB/order.log" "$STUB/booted-once" "$STUB/booted" "$STUB/load-after-boot" "$STUB/release-symbols" "$STUB/keep-program" "$STUB/stale-stamp" "$STUB/moved" "$STUB/privacy-fails" "$STUB/keychain-fails" "$STUB/sticky" "$STUB/stuck" "$STUB/listapps-fails" "$STUB"/uninstalled.* \
     "$STUB/idle" "$STUB/mem" "$STUB/top.log" "$STUB/warnings" "$STUB/warnings-release" "$STUB/dia" "$STUB/dia-release" "$STUB/empty" \
-    "$STUB/broken" "$STUB/nothing-ran" "$STUB/bench.log" "$STUB/bench-red" "$STUB/bench-abort"; }
+    "$STUB/broken" "$STUB/nothing-ran" "$STUB/bench.log" "$STUB/bench-red" "$STUB/bench-abort" "$STUB/pin"; }
 # A simulator the script has not seen: its mark is gone, the next final run erases it.
 forget_marks() { rm -f "$DEV"/bau/*/stand; }
 
@@ -1928,6 +1936,113 @@ if [ -z "$direct" ] && [ "$(direct_runs "$probe_runs" | paste -sd ',' -)" = "5" 
 else
     fail "120 every way to a note runs the suite through the one entry" "direct at $(echo $direct | tr ' ' ','); probe: $(direct_runs "$probe_runs" | paste -sd ',' -)"
 fi
+
+# The throwaway worktrees of lauf.sh: one that cannot be removed is said
+# with its path, the trap at the end tries again, and the run ends with 6
+# while its result stands; an aborted zwischen leaves none, and a failed add
+# leaves no place behind.
+# The runs of these cases put their throwaway worktrees into a place of
+# their own; a worktree whose removal failed is no longer listed by git, only
+# its folder stays, so both are read.
+wt_places="$WORK/wt-places"; mkdir -p "$wt_places"
+throwaways() {
+    { git worktree list --porcelain | sed -n 's/^worktree //p' | grep -F "$wt_places/"
+      find "$wt_places" -mindepth 1 -maxdepth 1 -name 'lauf-*' 2>/dev/null; } | sort -u
+}
+unpin() {
+    local place
+    for place in $(throwaways); do chflags -R nouchg "$place" 2>/dev/null; rm -rf "$place"; done
+    git worktree prune
+}
+
+# 121. texte: a worktree that cannot be removed is said twice, with its
+# path, and the run ends with 6, its mark written.
+fresh_branch wt-texte; clear_stub; unpin
+printf '%s\n' "a line of the documents" >> docs/a.md; git add docs/a.md
+staged_w="$(git write-tree)"
+marks_w="$(git rev-parse --path-format=absolute --git-common-dir)/lauf/texte"; rm -f "$marks_w"
+touch "$STUB/pin"
+out_w1="$(TMPDIR="$wt_places" bash scripts/lauf.sh texte 2>&1)"; rc_w1=$?
+left_w1="$(throwaways | head -1)"
+said_w1="$(echo "$out_w1" | grep -c "Wegwerf-Worktree blieb stehen: $left_w1")"
+if [ $rc_w1 = 6 ] && [ -n "$left_w1" ] && [ "$said_w1" -ge 2 ] && grep -q "^texte baum=$staged_w ergebnis=gruen" "$marks_w" 2>/dev/null; then
+    ok "121 texte says a worktree it cannot remove, twice, and ends with 6"
+else
+    fail "121 texte says a worktree it cannot remove, twice, and ends with 6" "rc=$rc_w1 left=$left_w1 said=$said_w1 $(echo "$out_w1" | tail -3)"
+fi
+unpin; git reset -q --hard HEAD; rm -f "$marks_w"
+
+# 122. zwischen: the same, with the path, its note written, the run ends with 6.
+fresh_branch wt-zwischen; clear_stub; unpin
+change Sources/Models/PlaybackSkip.swift "// pinned" "A change in a pinned worktree"
+touch "$STUB/pin"
+out_w2="$(TMPDIR="$wt_places" bash scripts/lauf.sh zwischen 2>&1)"; rc_w2=$?
+left_w2="$(throwaways | head -1)"
+if [ $rc_w2 = 6 ] && [ -n "$left_w2" ] && echo "$out_w2" | grep -q "Wegwerf-Worktree blieb stehen: $left_w2" && [ -n "$(head_note)" ]; then
+    ok "122 zwischen says a worktree it cannot remove and ends with 6"
+else
+    fail "122 zwischen says a worktree it cannot remove and ends with 6" "rc=$rc_w2 left=$left_w2 note=$(head_note) $(echo "$out_w2" | tail -3)"
+fi
+unpin
+
+# 123. zwischen ended by TERM during a selection leaves no worktree.
+fresh_branch wt-term; clear_stub; unpin
+change Sources/Models/PlaybackSkip.swift "// ended" "A change whose selection is ended"
+# reason: started in the background and ended by the case, which reads what the run left.
+TMPDIR="$wt_places" LAUF_STUB_SLEEP=20 bash scripts/lauf.sh zwischen >/dev/null 2>&1 &
+run=$!; for i in $(seq 1 50); do [ -n "$(throwaways)" ] && break; sleep 0.2; done
+sleep 1; kill -TERM "$run"; wait "$run" 2>/dev/null
+for i in $(seq 1 25); do pgrep -f "LAUF_STUB_SLEEP|stub/xcodebuild" >/dev/null || break; sleep 0.2; done
+left_w3="$(throwaways)"
+if [ -z "$left_w3" ]; then
+    ok "123 an ended zwischen leaves no worktree"
+else
+    fail "123 an ended zwischen leaves no worktree" "left: $left_w3"
+fi
+unpin
+
+# 124. Guard: a normal texte and zwischen leave no worktree.
+fresh_branch wt-normal; clear_stub; unpin
+change Sources/Models/PlaybackSkip.swift "// normal" "A normal change"
+TMPDIR="$wt_places" bash scripts/lauf.sh zwischen >/dev/null 2>&1; rc_w4=$?
+printf '%s\n' "another line of the documents" >> docs/a.md; git add docs/a.md
+TMPDIR="$wt_places" bash scripts/lauf.sh texte >/dev/null 2>&1; rc_w4t=$?
+left_w4="$(throwaways)"
+if [ $rc_w4 = 0 ] && [ $rc_w4t = 0 ] && [ -z "$left_w4" ]; then
+    ok "124 a normal texte and zwischen leave no worktree"
+else
+    fail "124 a normal texte and zwischen leave no worktree" "zwischen=$rc_w4 texte=$rc_w4t left: $left_w4"
+fi
+git reset -q --hard HEAD; unpin
+
+# 125. Every removal of a worktree in lauf.sh has a consequence when it
+# fails: an || on its line. Only lauf.sh: the testbeds remove worktrees in
+# their own work folder, which their trap deletes whole.
+silent_removals() { grep -n 'worktree remove' "$1" | grep -v '^[0-9]*: *#' | grep -v '||' | cut -d: -f1; }
+probe_rm="$WORK/remove-probe.sh"
+printf '%s\n' 'git worktree remove --force "$a" >/dev/null 2>&1' 'git worktree remove --force "$b" || say "stays: $b"' > "$probe_rm"
+silent_w5="$(silent_removals "$REAL/scripts/lauf.sh" | paste -sd ',' -)"
+if [ -z "$silent_w5" ] && [ "$(silent_removals "$probe_rm")" = "1" ]; then
+    ok "125 every removal of a worktree in lauf.sh says when it fails"
+else
+    fail "125 every removal of a worktree in lauf.sh says when it fails" "silent at lines $silent_w5; probe: $(silent_removals "$probe_rm" | paste -sd ',' -)"
+fi
+
+# 126. A failed add in zwischen leaves no place and no worktree behind (the
+# hook after the checkout fails, set for this call only).
+fresh_branch wt-add; clear_stub; unpin
+change Sources/Models/PlaybackSkip.swift "// no add" "A change whose worktree cannot be added"
+failing_hooks="$WORK/failing-hooks"; mkdir -p "$failing_hooks"
+printf '#!/bin/sh\nexit 1\n' > "$failing_hooks/post-checkout"; chmod +x "$failing_hooks/post-checkout"
+places="$WORK/places"; rm -rf "$places"; mkdir -p "$places"
+out_w6="$(TMPDIR="$places" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$failing_hooks" bash scripts/lauf.sh zwischen 2>&1)"; rc_w6=$?
+left_w6="$(ls -A "$places")$(throwaways)"
+if [ $rc_w6 -ne 0 ] && [ -z "$left_w6" ]; then
+    ok "126 a failed add in zwischen leaves no place behind"
+else
+    fail "126 a failed add in zwischen leaves no place behind" "rc=$rc_w6 left: $left_w6 $(echo "$out_w6" | tail -2)"
+fi
+unpin; restore_dev; clear_stub
 
 # 104. A fixture that wants red counts only a run that reached the tests and
 # was red there: a run that stops before them (here at the disk) ends with 1
