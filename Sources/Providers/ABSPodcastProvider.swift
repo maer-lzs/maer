@@ -123,6 +123,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     func streamAuthHeaders(forItemId itemId: String, to url: URL) -> [String: String]? {
         client.streamAuthHeaders(forItemId: itemId, to: url)
     }
+    func confirmAccess() async { await client.confirmAccess() }
     /// Only when the user explicitly enabled ABS as a podcast source.
     var isAvailable: Bool { AppStorageKeys.absPodcastsActive && hasPodcasts }
     /// The server's access, read by the sign-in: its podcasts are not

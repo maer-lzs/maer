@@ -138,6 +138,18 @@ final class AuthViewModel: ObservableObject {
             guard let self, self.isLoggedIn else { return }
             self.markSessionSuspect()
         }
+        apiClient.onAuthorized = { [weak self] in self?.endDoubt() }
+    }
+
+    /// The server took a request of this sign-in: a doubt, also one that
+    /// already offered a new sign-in, was wrong or is over.
+    private func endDoubt() {
+        guard sessionSuspect else { return }
+        sessionSuspect = false
+        needsReauth = false
+        serverWasUpdated = false
+        errorMessage = nil
+        Logger.library.notice("ABS session RECOVERED, a request went through")
     }
 
     /// A password sign-in of an earlier build left the server's renewal
@@ -503,6 +515,7 @@ final class AuthViewModel: ObservableObject {
             // `needsReauth` is set, so nothing else would have cleared them.
             sessionSuspect = false
             needsReauth = false
+            serverWasUpdated = false
             accessUnknown = false
             apiClient.accessUnknown = false
             Logger.library.notice("AUTH signed in host=\(url.host ?? "-", privacy: .public) switched=\(switched, privacy: .public)")
@@ -576,9 +589,16 @@ final class AuthViewModel: ObservableObject {
                 Logger.library.notice("ABS session RECOVERED — server answered again")
                 return
             case .rejected:
+                // An access without an expiry ends with the update to 3.0:
+                // the person is told that, not that something expired.
+                let updated = apiClient.holdsLongLivedAccess
+                    ? ServerRelease.endedLongLivedAccess(version: await apiClient.serverVersion()) : false
                 guard Self.rejectionOffersSignIn(stillSuspect: sessionSuspect) else { return }
+                serverWasUpdated = updated
                 needsReauth = true
-                errorMessage = String(localized: "Session expired. Please sign in again.")
+                errorMessage = updated
+                    ? ServerRelease.updatedSentence
+                    : String(localized: "Session expired. Please sign in again.")
                 Logger.library.warning("ABS session REJECTED by a reachable server — sign-in offered, token kept")
                 return
             case .unreachable:
@@ -602,6 +622,7 @@ final class AuthViewModel: ObservableObject {
         isLoggedIn = false
         sessionSuspect = false
         needsReauth = false
+        serverWasUpdated = false
         accessUnknown = false
         apiClient.accessUnknown = false
         signInNotKept = nil

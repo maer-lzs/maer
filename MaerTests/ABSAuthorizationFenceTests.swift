@@ -33,7 +33,7 @@ struct ABSAuthorizationFenceTests {
 
     /// The two files that build a request or the stream with the header.
     nonisolated static let stock: [String: (count: Int, reason: String)] = [
-        "APIClient.swift": (6, "the five requests of the client set the header, and a renewal hands the renewed header to the request it asks again"),
+        "APIClient.swift": (5, "the four requests of the client set the header, and a renewal hands the renewed header to the request it asks again"),
         "ABSProvider.swift": (1, "the stream's header in `streamAuthHeaders`"),
     ]
 

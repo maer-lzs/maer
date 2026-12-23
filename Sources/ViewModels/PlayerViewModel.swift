@@ -241,6 +241,23 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// The tracks of this item that went to Gutenberg's mirror after www
     /// failed them; each goes once (`gutenbergMirrorStep`).
     private var gutenbergMirrored: Set<Int> = []
+    /// The sign-in each stream of this title was last planned with, by the
+    /// address of its track, and the one each queued item carries: an item
+    /// keeps its own while its address is planned again (`accessChanged`).
+    private var plannedSignIn: [URL: [String: String]] = [:]
+    private var itemSignIn: [ObjectIdentifier: [String: String]] = [:]
+    /// The failed items whose source was asked for a renewed access; each
+    /// asks once (`renewedAccessStep`).
+    private var askedForAccess: Set<ObjectIdentifier> = []
+    /// The first failed track of the queue whose source is being asked, and
+    /// the usual way of its failure (`renewedAccessStep`).
+    private var accessStep: (queue: Int, index: Int, ahead: Bool, then: () -> Void)?
+    /// Asks the source during a wait on the stream whether its access holds
+    /// (`watchTheWait`); ends with the wait.
+    private var waitWatch: Task<Void, Never>?
+    /// The place a jump on its way goes to: a queue built meanwhile starts
+    /// there, not at the place before the jump.
+    private var jumpTarget: Double?
     /// Every queue built counts, so a step that waited knows whether the
     /// queue it failed in is still the one.
     private var queueBuilds = 0
@@ -694,6 +711,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         shortLocalTracks = []
         dropShortLocalFiles(tracks: sortedTracks)
         trackAttempts = FailedLoad.TrackAttempts()
+        plannedSignIn = [:]
+        jumpTarget = nil
         gutenbergMirrored = []
         observeTrackFailures()
         // Self-heal: a "downloaded" book with missing/corrupt tracks fetches
@@ -800,11 +819,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // the end of its redirects (`SignInStream.plan`).
         let provider = self.provider
         let itemId = item.id
-        let planner = StreamPlanner { url in
+        let planner = StreamPlanner { [weak self] url in
             let signIn: @Sendable (URL) async -> [String: String]? = { address in
                 await MainActor.run { provider.streamAuthHeaders(forItemId: itemId, to: address) }
             }
             guard let sourceHeaders = await signIn(url) else { return .waiting }
+            await MainActor.run { [weak self] in
+                if self?.item?.id == itemId { self?.plannedSignIn[url] = sourceHeaders }
+            }
             let byServer = await ServerHeaders.stream(for: url, sourceHeaders: sourceHeaders)
             guard byServer == .plain, !sourceHeaders.isEmpty else { return byServer }
             return await SignInStream.plan(for: url, sourceHeaders: sourceHeaders, signIn: signIn)
@@ -1187,10 +1209,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
         heldAhead = nil
         for observer in itemStatusObservers { observer.invalidate() }
         itemStatusObservers.removeAll()
+        askedForAccess.removeAll()
 
         let isRadio = self.item.map { ItemNamespace.isRadio($0.id) } == true
         var items: [AVPlayerItem] = []
         itemTrackIndex.removeAll()
+        itemSignIn.removeAll()
         icyStreamTitle = nil   // never carry a song title across items
         icySongArtwork = nil   // nor its resolved cover
         // The next station loads its own logo; the same one keeps it.
@@ -1313,6 +1337,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         }
         hangSound(on: item, isRadio: isRadio)
         itemTrackIndex[ObjectIdentifier(item)] = index
+        if case .stream = request { itemSignIn[ObjectIdentifier(item)] = plannedSignIn[url] }
         // Surface a load failure that never starts playback (ATS block,
         // dead stream, 404). Otherwise it stalls silently.
         // @Sendable: KVO fires on an arbitrary thread; an inheriting closure
@@ -1342,6 +1367,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// fires on an arbitrary thread; only the Bool crosses onto the main actor.
     private func observeStalls(of newPlayer: AVQueuePlayer) {
         waitsOnTheStream = false
+        waitWatch?.cancel()
         stallObserver = newPlayer.observe(\.timeControlStatus, options: [.new]) { @Sendable [weak self] observed, _ in
             let waits = observed.timeControlStatus == .waitingToPlayAtSpecifiedRate
                 && observed.reasonForWaitingToPlay == .toMinimizeStalls
@@ -1349,7 +1375,134 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 guard let self, self.waitsOnTheStream != waits else { return }
                 self.waitsOnTheStream = waits
                 Logger.player.notice("STALL \(waits ? "waiting on the stream" : "stream runs or paused", privacy: .public)")
+                self.waitWatch?.cancel()
+                if waits { self.watchTheWait() }
             }
+        }
+    }
+
+    // MARK: - An access that expires
+
+    /// Whether the source's sign-in for this address changed since `built`:
+    /// the one judge for the player (`StreamAccess`).
+    private func accessChanged(since built: [String: String]?, at url: URL) -> Bool {
+        StreamAccess.changed(built: built, now: provider.streamAuthHeaders(forItemId: item?.id ?? "", to: url))
+    }
+
+    /// The sign-in the playing stream carries and its address; nil for a
+    /// file and for a stream built without one.
+    private var playingAccess: (signIn: [String: String], url: URL)? {
+        guard let playing = player?.currentItem, let signIn = itemSignIn[ObjectIdentifier(playing)], !signIn.isEmpty,
+              let index = itemTrackIndex[ObjectIdentifier(playing)], let url = resolveTrackURL(index: index) else { return nil }
+        return (signIn, url)
+    }
+
+    /// Whether the playing stream carries an access that no longer holds.
+    private var playingAccessChanged: Bool {
+        playingAccess.map { accessChanged(since: $0.signIn, at: $0.url) } ?? false
+    }
+
+    /// Lets every plan go that holds the access before: the next queue asks
+    /// them anew. Called before each queue that is built for a jump, a
+    /// rebuild or the later files.
+    private func dropPlansOfChangedAccess() {
+        for (url, signIn) in plannedSignIn where accessChanged(since: signIn, at: url) { streamPlanner?.forget(url) }
+    }
+
+    /// While the player waits on the stream, asks now and then whether the
+    /// access still holds. A refused range is no error of the player: it
+    /// waits for good (measured at Audiobookshelf 3.0.0), so the wait itself
+    /// is the only sign of an access that expired.
+    private func watchTheWait() {
+        waitWatch = Task { [weak self] in
+            var ask = 0
+            while !Task.isCancelled {
+                // The sleep only ends early when the wait is over.
+                try? await Task.sleep(for: StreamAccess.wait(beforeAsk: ask))
+                guard !Task.isCancelled, let self else { return }
+                if await self.goesOnWithRenewedAccess() { return }
+                ask += 1
+            }
+        }
+    }
+
+    /// Asks the source to confirm its access and builds the waiting stream
+    /// anew at its place when the access changed. An access that did not
+    /// change leaves the wait as it is: then the network is the cause.
+    /// Returns whether a queue is being built.
+    private func goesOnWithRenewedAccess() async -> Bool {
+        guard isPlaying, waitsOnTheStream, playingAccess != nil else { return false }
+        let asked = mirrorMoment()
+        if !playingAccessChanged { await provider.confirmAccess() }
+        // A pause, a stop, another title or another queue came meanwhile.
+        guard isPlaying, waitsOnTheStream, asked == mirrorMoment(), playingAccessChanged else { return false }
+        if let jumpTarget { currentTime = jumpTarget }
+        Logger.player.notice("PLAY the access was renewed, the waiting stream is built anew track=\(self.trackIndex(for: self.currentTime))")
+        rebuildAtHeldPosition(reason: "access renewed")
+        return true
+    }
+
+    /// A stream planned with a sign-in failed: its access may have expired.
+    /// The source is asked once per failed item; with a renewed access the
+    /// playing track is built anew at its place, and a later one joins the
+    /// queue again with the ones behind it. An access that did not change
+    /// goes the usual way (`then`). An expiry fails the files of a queue all
+    /// at once: they share one ask, and the first of them in the book's
+    /// order decides, never the one whose failure or answer came first.
+    /// Returns whether it took the failure.
+    private func renewedAccessStep(index: Int, item failed: ObjectIdentifier, then: @escaping () -> Void) -> Bool {
+        guard isOnline(), itemTrackIndex[failed] != nil, !askedForAccess.contains(failed), index >= currentTrackIndex,
+              localTrackFiles[index] == nil, let url = resolveTrackURL(index: index),
+              let signIn = itemSignIn[failed], !signIn.isEmpty else { return false }
+        askedForAccess.insert(failed)
+        let ahead = index > currentTrackIndex
+        // Playback stands at a failure already: a later file's one must not
+        // move it to that file. The next play builds all of them anew.
+        if ahead, loadFailureNoted { return true }
+        let running = accessStep.flatMap { $0.queue == queueBuilds ? $0 : nil }
+        if let running, running.index <= index { return true }
+        // The queue would skip a failed item and play the file behind it: it
+        // ends before a later one, and at the playing one, while the source
+        // is asked.
+        cutQueue(from: ahead ? index : index + 1)
+        observeBookEnd(lastItem: ahead ? player?.items().last : nil)
+        queueAppendIndex = min(queueAppendIndex, ahead ? index : index + 1)
+        accessStep = (queueBuilds, index, ahead, then)
+        // Nothing sounds meanwhile: the player shows its wait, not a playing.
+        if !ahead, isPlaying { waitsOnTheStream = true }
+        guard running == nil else { return true }
+        let asked = mirrorMoment()
+        Task { [weak self] in
+            guard let self else { return }
+            if !self.accessChanged(since: signIn, at: url) { await self.provider.confirmAccess() }
+            guard asked == self.mirrorMoment(), let step = self.accessStep else { return }
+            self.accessStep = nil
+            guard self.accessChanged(since: signIn, at: url) else {
+                if !step.ahead { self.waitsOnTheStream = false }
+                return step.then()
+            }
+            Logger.player.notice("PLAY the access was renewed, track=\(step.index) is built anew ahead=\(step.ahead)")
+            if step.ahead { self.queueAgain(from: step.index) } else { self.rebuildAtHeldPosition(reason: "access renewed") }
+        }
+        return true
+    }
+
+    /// The tracks from `index` on join the queue again, each planned with
+    /// the access that holds now. A queue that ran out meanwhile goes on
+    /// when the first of them lands.
+    private func queueAgain(from index: Int) {
+        guard let player else { return }
+        // The track before may have ended while the source was asked, and
+        // the queue taken the track again with the access before.
+        cutQueue(from: index)
+        queueAppendIndex = min(queueAppendIndex, index)
+        dropPlansOfChangedAccess()
+        let last = player.items().last
+        if FailedLoad.endHasPassed(position: last?.currentTime().seconds, duration: last?.duration.seconds) {
+            waitsForPlannedTrack = true
+            awaitPlanOfDryQueue(at: index)
+        } else {
+            planWindow(from: index)
         }
     }
 
@@ -1471,9 +1624,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
         standEpoch = ListeningStore.ownerEpoch()
         refreshClaim(forced: true)
         activateAudioSession()
-        applySmartRewindIfNeeded()
+        let rewinds = applySmartRewindIfNeeded()
         // A failed item plays nothing at any rate: build the queue first.
-        rebuildIfLoadFailed()
+        // One whose access was renewed during the pause is built anew at
+        // its place by a jump there; a rewind is such a jump already.
+        if !rebuildIfLoadFailed(), !rewinds, playingAccessChanged {
+            Task { await seek(to: currentTime, userInitiated: false) }
+        }
         // In case a sleep fade was interrupted mid-way: full volume.
         player?.volume = 1
         player?.rate = playbackRate
@@ -1487,20 +1644,22 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// pause jumps back a little so the listener regains context. Only for
     /// pauses in THIS session. After a relaunch the position is loaded
     /// fresh anyway. Not user-initiated: no immediate forced server write.
-    private func applySmartRewindIfNeeded() {
-        guard let pausedAt else { return }
+    /// Returns whether it jumps.
+    private func applySmartRewindIfNeeded() -> Bool {
+        guard let pausedAt else { return false }
         self.pausedAt = nil
-        guard AppStorageKeys.smartRewindValue else { return }
+        guard AppStorageKeys.smartRewindValue else { return false }
         let gap = Date().timeIntervalSince(pausedAt)
         let rewind: Double
         switch gap {
-        case ..<120: return                 // short pause: resume in place
+        case ..<120: return false           // short pause: resume in place
         case ..<600: rewind = 10            // 2–10 min
         case ..<3600: rewind = 20           // 10–60 min
         default: rewind = 30                // an hour or more
         }
-        guard currentTime > 0 else { return }
+        guard currentTime > 0 else { return false }
         Task { await seek(to: max(0, currentTime - rewind), userInitiated: false) }
+        return true
     }
 
     /// Starts playback, but first briefly reconciles with the server.
@@ -1722,8 +1881,25 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let clamped = max(0, min(time, max(duration, 0)))
         let targetIndex = trackIndex(for: clamped)
         let offsetWithinTrack = max(0, clamped - trackAbsoluteStart(targetIndex))
+        jumpTarget = clamped
+        defer { if seekCount == jump { jumpTarget = nil } }
 
-        if targetIndex == currentTrackIndex, let player {
+        // A stream whose access was renewed since it was built is refused at
+        // every new place: it is planned and built anew at the target.
+        let renewed = targetIndex == currentTrackIndex && playingAccessChanged
+        dropPlansOfChangedAccess()
+        if renewed, let planner = streamPlanner, let url = resolveTrackURL(index: targetIndex) {
+            await awaitPlanShowingTheWait(url, of: planner, for: "a jump")
+            guard streamPlanner === planner, seekCount == jump, !isStopped else {
+                Logger.player.notice("SEEK superseded while its stream was asked again: track=\(targetIndex)")
+                return
+            }
+        }
+        // A stream that could not be asked now moves in the item it has; the
+        // wait that follows asks again (`watchTheWait`).
+        let builds: Bool
+        if renewed, case .stream = trackRequest(index: targetIndex) { builds = true } else { builds = false }
+        if targetIndex == currentTrackIndex, !builds, let player {
             // Jump stays within the currently loaded track.
             await player.seek(to: CMTime(seconds: offsetWithinTrack, preferredTimescale: 1000))
         } else {
@@ -2224,6 +2400,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     private func handleTrackFailure(_ playerItem: AVPlayerItem) {
         guard let index = itemTrackIndex[ObjectIdentifier(playerItem)] else { return }
         if gutenbergMirrorStep(index: index, cause: .server, then: { [weak self] in self?.handleTrackFailure(playerItem) }) { return }
+        if renewedAccessStep(index: index, item: ObjectIdentifier(playerItem),
+                             then: { [weak self] in self?.handleTrackFailure(playerItem) }) { return }
         // Only drop the file when streaming can take over; offline the
         // retry re-reads the same file (it may fail transiently) and keeps
         // the file's way to the server for a later failure with network.
@@ -2314,6 +2492,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     private func handleItemLoadFailure(trackIndex index: Int, item failedItem: ObjectIdentifier,
                                        errorDescription: String?, cause errorCause: NoticeCause) {
         if gutenbergMirrorStep(index: index, cause: errorCause, then: { [weak self] in
+            self?.handleItemLoadFailure(trackIndex: index, item: failedItem, errorDescription: errorDescription, cause: errorCause)
+        }) { return }
+        if renewedAccessStep(index: index, item: failedItem, then: { [weak self] in
             self?.handleItemLoadFailure(trackIndex: index, item: failedItem, errorDescription: errorDescription, cause: errorCause)
         }) { return }
         let isRadio = item.map { ItemNamespace.isRadio($0.id) } == true
@@ -2467,10 +2648,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Before a play: a queue whose current item failed to load is built
     /// anew. The position is the one this device holds, never one fetched
     /// for the rebuild, so the rebuild itself moves nobody back.
-    private func rebuildIfLoadFailed() {
+    /// Returns whether it builds one.
+    private func rebuildIfLoadFailed() -> Bool {
         let failed = player?.currentItem?.status == .failed
-        guard FailedLoad.rebuildsBeforePlay(currentItemFailed: failed, noted: loadFailureNoted) else { return }
+        guard FailedLoad.rebuildsBeforePlay(currentItemFailed: failed, noted: loadFailureNoted) else { return false }
         rebuildAtHeldPosition(reason: "play")
+        return true
     }
 
     /// The network path changed: a stopped load failure is built anew once
@@ -2553,6 +2736,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             done(rebuildNow(from: index, seekWithin: seekWithin, reason: reason))
             return
         }
+        dropPlansOfChangedAccess()
         planner.forget(url)
         Task { [weak self] in
             await Self.awaitPlan(url, of: planner, for: "a rebuild")
@@ -2634,6 +2818,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         itemStatusObservers.removeAll()
         stallObserver?.invalidate()
         stallObserver = nil
+        waitWatch?.cancel()
         waitsOnTheStream = false
         player = nil
         endSyncLoop()

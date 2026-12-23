@@ -147,6 +147,7 @@ struct FloatToWholeFenceTests {
         "SQLiteStatements.swift": (6, integer),
         "SearchScreen.swift": (1, geometry),
         "ServerHeaders.swift": (1, constant),
+        "ServerRelease.swift": (1, text),
         "ServiceKeyFingerprint.swift": (1, integer),
         "SettingsView.swift": (2, choices),
         "SignInDerivation.swift": (2, integer),

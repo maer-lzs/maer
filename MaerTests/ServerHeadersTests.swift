@@ -909,7 +909,12 @@ struct ServerHeadersFenceTests {
     @Test("Rebuild after a load failure: one place lets the track's plan go, and every way builds through it", .needsTheSources)
     func everyRebuildAfterALoadFailureAsksThePlanAnew() throws {
         let player = try Self.code("Sources/ViewModels/PlayerViewModel.swift")
-        #expect(player.components(separatedBy: ".forget(").count - 1 == 1, "a plan is let go in another place")
+        // Two places: the one of the rebuild, and the one that lets every
+        // plan of an access go that no longer holds.
+        #expect(player.components(separatedBy: ".forget(").count - 1 == 2, "a plan is let go in another place")
+        let changed = try #require(functionBody(of: "private func dropPlansOfChangedAccess(", in: player))
+        #expect(changed.contains("where accessChanged(since: signIn, at: url) { streamPlanner?.forget(url) }"),
+                "a plan of an access that holds is let go")
         let place = try #require(functionBody(of: "private func rebuildAfterLoadFailure(", in: player))
         #expect(place.contains("planner.forget(url)"), "the one place does not let the plan go")
         for way in ["private func handleTrackFailure(", "private func stopAtHeldFailure(", "private func rebuildAtHeldPosition("] {
@@ -949,7 +954,7 @@ struct ServerHeadersFenceTests {
         #expect(player.contains("if ServerHeaders.needsPlan(url) { return true }\n        return provider.streamAuthHeaders(forItemId: self.item?.id ?? \"\", to: url)?.isEmpty == false"))
         // The start asks one track ahead and the rest after the queue is built.
         let load = try #require(player.range(of: "func load(item: LibraryItemDetail"))
-        let gate = try #require(player.range(of: "let planner = StreamPlanner { url in", range: load.upperBound..<player.endIndex))
+        let gate = try #require(player.range(of: "let planner = StreamPlanner { [weak self] url in", range: load.upperBound..<player.endIndex))
         // The plan asks the source's sign-in for the address it plans, waits
         // while it cannot be read, and plans a stream with a sign-in by the
         // end of its redirects.

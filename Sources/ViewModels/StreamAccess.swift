@@ -12,6 +12,23 @@ import Foundation
 /// at 3.0.0), so a renewal reaches a stream only through a new asset.
 nonisolated enum StreamAccess {
     /// Whether the sign-in of the source changed since the stream was built
-    /// with `built`. Pure.
-    static func changed(built: [String: String]?, now: [String: String]?) -> Bool { false }
+    /// with `built`. A stream built without one (a file, a station, a free
+    /// source) never changes, and neither does one whose source has none
+    /// now or cannot read it: nothing better could be built. Pure.
+    static func changed(built: [String: String]?, now: [String: String]?) -> Bool {
+        guard let built, !built.isEmpty, let now, !now.isEmpty else { return false }
+        return built != now
+    }
+
+    /// How long a stream stands still before its source is asked whether
+    /// the access holds, for each ask of one wait. The waits grow: the
+    /// access can also expire during a long wait for the network.
+    static func wait(beforeAsk ask: Int) -> Duration {
+        switch ask {
+        case 0: .seconds(2)
+        case 1: .seconds(10)
+        case 2: .seconds(30)
+        default: .seconds(60)
+        }
+    }
 }

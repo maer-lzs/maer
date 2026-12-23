@@ -44,6 +44,8 @@ enum NetworkStatus {
     /// NOT be mistaken for "offline". The set lives in `NetworkReach` (Models),
     /// which the error sentence asks too.
     static func isOfflineError(_ error: Error) -> Bool {
-        NetworkReach.isOffline(error as NSError)
+        // A renewal without an answer is a server not reached.
+        if case APIError.accessNotRenewed = error { return true }
+        return NetworkReach.isOffline(error as NSError)
     }
 }

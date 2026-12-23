@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+**Books from Audiobookshelf 3.0 keep playing.** From 3.0 on, the server
+gives an access that expires after an hour. A book that played longer than
+that could stand still after a jump, after a pause or when it needed its
+next part, although the player still showed it as playing, and a book of
+many files could stop at another place than the one you chose. Mär now
+fetches the renewed access and goes on at the same place, with your speed
+and your sleep timer.
+
+**A late answer no longer reaches another account.** When you changed the
+server or the account while a request was still on its way, its refusal
+could be answered with the access of the new account, or put the new
+sign-in in doubt. Such a request now ends with the sign-in it belongs to.
+
+**A server that cannot be reached is not a refusal.** When the renewal of an
+expired access got no answer, for example without a network, Mär could say
+that your sign-in had expired. It now asks again later and keeps you signed
+in; only a refusal by the server itself asks you to sign in again.
+
+**After the server's update to 3.0, Mär says what happened.** The update
+ends the sign-ins of older servers. Mär then says that your server was
+updated and asks you to sign in once more; your downloads and your listening
+progress stay.
+
 ## v3.11.4 (Build 76)
 
 **A stop reaches the server at once.** When you stop while the player is

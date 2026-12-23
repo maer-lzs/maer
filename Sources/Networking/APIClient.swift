@@ -13,11 +13,16 @@ enum APIError: LocalizedError, ReportedStatus {
     case decoding(String)
     /// The stored access could not be read yet: nothing was sent.
     case accessUnknown
+    /// The access expired and its renewal got no answer: nothing is known
+    /// about the sign-in, and the next request renews.
+    case accessNotRenewed
 
     var errorDescription: String? {
         switch self {
         case .accessUnknown:
             return String(localized: "The server access can be read once this device is unlocked.")
+        case .accessNotRenewed:
+            return String(localized: "Cannot reach the server.")
         case .invalidURL:
             return String(localized: "Invalid server address.")
         case .invalidResponse:
@@ -97,6 +102,9 @@ final class APIClient {
     /// it to switch back to the setup screen automatically, instead of just
     /// showing an error in the middle of the library.
     var onUnauthorized: (() -> Void)?
+    /// Called when the server took a request with the access of the sign-in
+    /// that still holds: a doubt raised before is over.
+    var onAuthorized: (() -> Void)?
 
     /// ABS is a SOURCE like the others. Without a signed-in server it
     /// is simply unavailable (tab hidden, search fan-out skips it) instead of
@@ -135,11 +143,27 @@ final class APIClient {
     /// it stays where it is kept (only a sign-in replaces it, only the
     /// sign-out deletes it).
     private var refusedRenewal: Secret?
-    /// The renewal that runs; a second refused request waits for it.
-    private var renewing: Task<String?, Never>?
+    /// What a request may do after its 401. Only `refused` says something
+    /// about the sign-in.
+    enum AccessAnswer: Sendable {
+        /// Ask again with this authorization.
+        case renewed(String)
+        /// The server refused the renewal, or the access has none.
+        case refused
+        /// The renewal got no usable answer, or its token cannot be read
+        /// now: nothing is known, the next request renews.
+        case unanswered
+        /// The request belongs to a sign-in that no longer holds: neither
+        /// its access nor its refusal concerns the one that does.
+        case otherSignIn
+    }
+
+    /// The renewal that runs and the sign-in it runs for; a second refused
+    /// request of that sign-in waits for it.
+    private var renewing: (signIn: Int, task: Task<AccessAnswer, Never>)?
     /// Counts the changes of the sign-in this client holds (address,
     /// token, renewal token, sign-out): a renewal that answers after one
-    /// keeps nothing.
+    /// keeps nothing, and a request sent before one is never asked again.
     private var signIn = 0
 
     /// Whether the renewal token could not be read when it was asked for
@@ -150,10 +174,15 @@ final class APIClient {
     /// The renewal token of the access this client holds; nil for an
     /// access that does not expire.
     func updateRenewal(_ renewal: Secret?) {
+        hold(renewal)
+        signIn += 1
+    }
+
+    /// The renewal token held from now on; the sign-in stays the same.
+    private func hold(_ renewal: Secret?) {
         self.renewal = renewal.flatMap { $0.isEmpty ? nil : $0 }
         renewalUnread = false
         refusedRenewal = nil
-        signIn += 1
     }
 
     /// The renewal token as its door read it: a token, none, or unknown
@@ -180,34 +209,37 @@ final class APIClient {
         signIn += 1
     }
 
-    /// The authorization a refused request is asked again with, or nil
-    /// when there is none to ask with. A request sent before a renewal
-    /// that has since run takes the renewed access; one renewal serves
-    /// every request refused while it runs. The renewal goes to the server
-    /// of the sign-in (`TokenRenewal.ask`); what it brings is kept only
-    /// while the sign-in it ran for still holds.
-    private func renewedAuthorization(sentWith sent: String?) async -> String? {
-        if let sent, let current = authorization, sent != current { return current }
-        if let renewing { return await renewing.value }
+    /// What a refused request sent under the sign-in `started` may do now.
+    /// A request sent before a renewal that has since run takes the renewed
+    /// access; one renewal serves every request refused while it runs. The
+    /// renewal goes to the server of the sign-in (`TokenRenewal.ask`); what
+    /// it brings is kept only while the sign-in it ran for still holds.
+    private func renewedAccess(sentWith sent: String?, in started: Int) async -> AccessAnswer {
+        guard signIn == started else { return .otherSignIn }
+        if let sent, let current = authorization, sent != current { return .renewed(current) }
+        if let renewing, renewing.signIn == started { return await renewing.task.value }
         // A renewal token that could not be read is read again now; still
         // unreadable, the access is not renewed and nothing is refused.
         if renewal == nil, renewalUnread {
-            let read = renewalDoor.read()
-            if case .unreadable = read {
+            switch renewalDoor.read() {
+            case .unreadable:
                 Logger.library.notice("AUTH renewal token still unreadable: not renewed now")
-                return nil
+                return .unanswered
+            case .value(let value):
+                hold(value)
+            case .missing, .undecodable:
+                hold(nil)
             }
-            updateRenewal(read: read)
         }
-        guard let renewal, renewal != refusedRenewal else { return nil }
-        let base = baseURL, door = renewalDoor, started = signIn
-        let task = Task { [weak self] () -> String? in
+        guard let renewal, renewal != refusedRenewal else { return .refused }
+        let base = baseURL, door = renewalDoor
+        let task = Task { [weak self] () -> AccessAnswer in
             let outcome = await TokenRenewal.ask(base: base, renewal: renewal)
-            guard let self else { return nil }
-            self.renewing = nil
+            guard let self else { return .otherSignIn }
+            if self.renewing?.signIn == started { self.renewing = nil }
             guard self.signIn == started else {
                 Logger.library.notice("AUTH renewal answer kept nothing: the sign-in changed while it ran")
-                return nil
+                return .otherSignIn
             }
             switch outcome {
             case .renewed(let tokens):
@@ -218,15 +250,16 @@ final class APIClient {
                 let kept = TokenRenewal.kept(old: self.renewal, answered: tokens.renewal)
                 self.renewal = kept
                 if let next = tokens.renewal { door.saveRenewal(next) }
-                return self.authorization
+                guard let renewed = self.authorization else { return .refused }
+                return .renewed(renewed)
             case .refused:
                 self.refusedRenewal = renewal
-                return nil
+                return .refused
             case .failed:
-                return nil
+                return .unanswered
             }
         }
-        renewing = task
+        renewing = (started, task)
         return await task.value
     }
 
@@ -729,8 +762,25 @@ final class APIClient {
     /// itself, not a request that may ask it again.
     enum AuthorizationProbe { case authorized, rejected, unreachable }
 
+    /// An access that expired is renewed first: its 401 is no answer about
+    /// the sign-in, only a refused renewal is.
     func probeAuthorization() async -> AuthorizationProbe {
-        guard let authorization else { return .rejected }
+        guard let sent = authorization else { return .rejected }
+        let started = signIn
+        let first = await probe(with: sent)
+        guard first == .rejected else { return first }
+        switch await renewedAccess(sentWith: sent, in: started) {
+        case .renewed(let next):
+            guard signIn == started else { return .unreachable }
+            let second = await probe(with: next)
+            // A switch while it was asked: the refusal is not the next one's.
+            return second == .rejected && signIn != started ? .unreachable : second
+        case .refused: return .rejected
+        case .unanswered, .otherSignIn: return .unreachable
+        }
+    }
+
+    private func probe(with authorization: String) async -> AuthorizationProbe {
         var request = URLRequest(url: baseURL.appendingPathComponent("api/me"))
         request.setValue(authorization, forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 15
@@ -743,6 +793,27 @@ final class APIClient {
         if http.statusCode == 401 { return .rejected }
         // 502/503/504 are the proxy still coming up. Not an answer about us.
         return .unreachable
+    }
+
+    /// Whether the access held is one without an expiry: no renewal token
+    /// came with it, and none is waiting to be read.
+    var holdsLongLivedAccess: Bool { authorization != nil && renewal == nil && !renewalUnread }
+
+    /// The version the server names at `/status`, asked without an access;
+    /// nil when it does not answer or names none.
+    func serverVersion() async -> String? {
+        struct Status: Decodable { let serverVersion: String? }
+        var request = URLRequest(url: baseURL.appendingPathComponent("status"))
+        request.timeoutInterval = 5
+        guard CleartextConsent.mayReach(baseURL.absoluteString) else { return nil }
+        do {
+            let (data, http) = try await HTTP.data(for: request, lane: .stream)
+            guard http?.statusCode == 200 else { return nil }
+            return try JSONDecoder().decode(Status.self, from: data).serverVersion
+        } catch {
+            Logger.library.notice("AUTH server version unknown reason=\(FailureReason.of(error), privacy: .public)")
+            return nil
+        }
     }
 
     /// ONE request path with the self-healing policy. A 401 is probed
@@ -759,29 +830,61 @@ final class APIClient {
         guard CleartextConsent.mayReach(baseURL.absoluteString) else {
             throw CleartextRefusal(host: baseURL.host ?? "")
         }
+        // The sign-in this request belongs to: it was built just now, with
+        // no wait between.
+        let started = signIn
+        let sent = request.value(forHTTPHeaderField: "Authorization")
         // The door runs the policy (401 probed once, 429 and 5xx backed off
         // twice, transient URL errors likewise) and hands back the LAST
         // response; the logout hook stays here, at the one place that
         // knows what a confirmed 401 means for this client.
         let (data, http) = try await HTTP.data(for: request, lane: .api, repeatable: repeatable)
         guard let http else { throw APIError.invalidResponse }
-        if (200...299).contains(http.statusCode) { return data }
+        if (200...299).contains(http.statusCode) {
+            noteTaken(request, in: started)
+            return data
+        }
+        guard http.statusCode == 401 else {
+            throw APIError.http(http.statusCode, String(data: data, encoding: .utf8) ?? "")
+        }
         // A confirmed 401 of an access that expires is renewed once and the
         // request asked again with the new access: the server stored
         // nothing for a refused request, so a write is asked again too.
-        if http.statusCode == 401, request.value(forHTTPHeaderField: "Authorization") != nil,
-           let renewed = await renewedAuthorization(sentWith: request.value(forHTTPHeaderField: "Authorization")) {
+        // Without a token in the request there is nothing to renew.
+        let answer: AccessAnswer = sent == nil
+            ? (signIn == started ? .refused : .otherSignIn)
+            : await renewedAccess(sentWith: sent, in: started)
+        switch answer {
+        case .renewed(let renewed):
             var again = request
             again.setValue(renewed, forHTTPHeaderField: "Authorization")
             let (againData, againHTTP) = try await HTTP.data(for: again, lane: .api, repeatable: repeatable)
             guard let againHTTP else { throw APIError.invalidResponse }
-            if (200...299).contains(againHTTP.statusCode) { return againData }
-            if againHTTP.statusCode == 401 { onUnauthorized?() }
+            if (200...299).contains(againHTTP.statusCode) {
+                noteTaken(again, in: started)
+                return againData
+            }
+            if againHTTP.statusCode == 401, signIn == started { onUnauthorized?() }
             throw APIError.http(againHTTP.statusCode, String(data: againData, encoding: .utf8) ?? "")
+        case .refused:
+            // Only a CONFIRMED 401 (survived the probe retry) raises doubt.
+            onUnauthorized?()
+            throw APIError.http(http.statusCode, String(data: data, encoding: .utf8) ?? "")
+        case .unanswered:
+            throw APIError.accessNotRenewed
+        case .otherSignIn:
+            Logger.library.notice("AUTH a refusal of a sign-in that no longer holds: not asked again")
+            throw CancellationError()
         }
-        // Only a CONFIRMED 401 (survived the probe retry) logs out.
-        if http.statusCode == 401 { onUnauthorized?() }
-        throw APIError.http(http.statusCode, String(data: data, encoding: .utf8) ?? "")
+    }
+
+    /// The server took this request with an access of the sign-in that
+    /// still holds. Only the paths that need one say so: `/status` answers
+    /// everybody.
+    private func noteTaken(_ request: URLRequest, in started: Int) {
+        guard signIn == started, request.value(forHTTPHeaderField: "Authorization") != nil,
+              request.url?.path.contains("/api/") == true else { return }
+        onAuthorized?()
     }
 
     private func patch(path: String, body: [String: Any]) async throws -> Data {

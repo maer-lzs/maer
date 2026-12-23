@@ -44601,6 +44601,34 @@
         }
       }
     },
+    "Your address and user name are already filled in." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresse und Benutzername sind schon ausgefüllt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu dirección y tu nombre de usuario ya están rellenados."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre adresse et votre nom d’utilisateur sont déjà renseignés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Indirizzo e nome utente sono già compilati."
+          }
+        }
+      }
+    },
     "Your Audiobookshelf account credentials. On servers with the new token system, playback may sign out when the token expires. Use an API key there instead." : {
       "localizations" : {
         "de" : {
@@ -45103,6 +45131,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Il tuo server ha rifiutato l'accesso salvato."
+          }
+        }
+      }
+    },
+    "Your server was updated. Please sign in once more; your downloads and listening progress stay." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server wurde aktualisiert. Bitte melde dich einmal neu an, deine Downloads und dein Hörstand bleiben erhalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu servidor se ha actualizado. Inicia sesión una vez más; tus descargas y tu progreso de escucha se conservan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre serveur a été mis à jour. Reconnectez-vous une fois ; vos téléchargements et votre progression d’écoute sont conservés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Il tuo server è stato aggiornato. Accedi ancora una volta; i tuoi download e i tuoi progressi di ascolto restano."
           }
         }
       }

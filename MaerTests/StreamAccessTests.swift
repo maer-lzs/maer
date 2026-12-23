@@ -154,8 +154,9 @@ struct StreamAccessTests {
             }
             let end = min(to + 1, from + bytesPerSecond / 10)
             connection.send(content: bytes(from..<end), completion: .contentProcessed { [self] error in
-                guard error == nil else { return }
-                DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { [self] in send(connection, from: end, to: to) }
+                if error == nil {
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { [self] in send(connection, from: end, to: to) }
+                }
             })
         }
     }
@@ -378,6 +379,7 @@ struct StreamAccessTests {
         host.expire(to: "a2")
         await model.seek(to: 130)
         await waitFor { !model.isPlaying }
+        // No event says that no later file moves the place any more.
         try await Task.sleep(for: .seconds(3))
         #expect(!model.isPlaying, "still said to play")
         #expect(abs(model.currentTime - 130) < 1.5, "stands at \(model.currentTime)")
@@ -442,6 +444,8 @@ struct StreamAccessTests {
         host.fallSilent()
         let before = try #require(model.player?.currentItem)
         await model.seek(to: 2800)
+        // No event says that no queue is built: the asks after 2 s and
+        // before the next one fall into this window.
         try await Task.sleep(for: .seconds(9))
         #expect(model.player?.currentItem === before, "the stream was built anew with the same access")
         #expect(source.confirmed <= 3, "asked \(source.confirmed) times in nine seconds")
@@ -461,6 +465,7 @@ struct StreamAccessTests {
         await waitFor { !model.isPlaying }
         #expect(!model.isPlaying && model.sourceHint != nil, "playing \(model.isPlaying) hint \(String(describing: model.sourceHint))")
         let asked = host.requests.count
+        // No event says that no further request comes.
         try await Task.sleep(for: .seconds(3))
         #expect(host.requests.count <= asked + 2, "it asks on and on")
         model.stop()
@@ -478,6 +483,7 @@ struct StreamAccessTests {
         let before = model.player?.currentItem
         model.pause()
         source.held = false
+        // No event says that the answer built nothing.
         try await Task.sleep(for: .seconds(1))
         #expect(!model.isPlaying && model.player?.rate == 0)
         #expect(model.player?.currentItem === before, "a paused title was built anew")

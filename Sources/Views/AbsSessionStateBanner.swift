@@ -23,17 +23,25 @@ struct AbsSessionStateBanner: View {
         if auth.sessionSuspect {
             VStack(alignment: .leading, spacing: 8) {
                 Label {
-                    Text(auth.needsReauth
-                         ? "Your server rejected the saved sign-in."
-                         : "Your server isn’t answering, checking again.")
-                        .font(.subheadline.weight(.medium))
+                    Group {
+                        if auth.needsReauth, auth.serverWasUpdated {
+                            Text(verbatim: ServerRelease.updatedSentence)
+                        } else {
+                            Text(auth.needsReauth
+                                 ? "Your server rejected the saved sign-in."
+                                 : "Your server isn’t answering, checking again.")
+                        }
+                    }
+                    .font(.subheadline.weight(.medium))
                 } icon: {
                     Image(systemName: auth.needsReauth
                           ? "person.badge.key" : "arrow.triangle.2.circlepath")
                         .foregroundStyle(auth.needsReauth ? .orange : .secondary)
                 }
                 Text(auth.needsReauth
-                     ? "Nothing was deleted. Sign in again to continue. Your address and user name are already filled in."
+                     ? (auth.serverWasUpdated
+                        ? "Your address and user name are already filled in."
+                        : "Nothing was deleted. Sign in again to continue. Your address and user name are already filled in.")
                      : "Your saved sign-in is untouched. Downloaded titles keep playing.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

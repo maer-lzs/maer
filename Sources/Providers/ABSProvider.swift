@@ -30,4 +30,10 @@ extension APIClient: AudioProvider {
     func streamAuthHeaders(forItemId itemId: String, to url: URL) -> [String: String]? {
         SignInReach.mayCarry(own: baseURL, target: url) ? streamAuthHeaders : [:]
     }
+
+    /// The probe renews an expired access; a refusal raises the doubt as on
+    /// every request.
+    func confirmAccess() async {
+        if await probeAuthorization() == .rejected { onUnauthorized?() }
+    }
 }
