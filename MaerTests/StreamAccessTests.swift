@@ -328,7 +328,9 @@ struct StreamAccessTests {
         host.expire(to: "a3")
         await waitFor({ model.currentTime > 17 }, seconds: 30)
         #expect(model.isPlaying && model.currentTime > 17, "stands at \(model.currentTime)")
-        #expect(host.served("a1", "/part-0.wav") > 0 && host.served("a1", "/part-2.wav") == 0)
+        // The files are small: one may be loaded whole before an expiry. At
+        // least one later file met it, or nothing was measured.
+        #expect(host.requests.contains { $0.path != "/part-0.wav" && $0.status == 401 }, "not measured: no later file was refused")
         model.stop()
     }
 
@@ -360,6 +362,25 @@ struct StreamAccessTests {
         #expect(model.currentTime >= 2799 && model.currentTime < 2830, "\(model.currentTime)")
         #expect(model.player?.rate == 1.5 && model.playbackRate == 1.5)
         #expect((model.sleepTimerRemaining ?? 0) > 1700)
+        model.stop()
+    }
+
+    /// A place shown for a moment would be recorded and travel as a stand.
+    @Test("while a waiting stream is built anew no other place is shown than the one it stood at", .needsAudio)
+    func noOtherPlaceIsShown() async throws {
+        let host = try await longBook()
+        defer { host.stop() }
+        let (model, _) = try await playing(host)
+        host.expire(to: "a2")
+        await model.seek(to: 2800)
+        var lowest = model.currentTime
+        let deadline = Date().addingTimeInterval(12)
+        while Date() < deadline {
+            lowest = min(lowest, model.currentTime)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(host.served("a2") > 0, "not measured: the stream was never built anew")
+        #expect(lowest >= 2799, "\(lowest) was shown on the way")
         model.stop()
     }
 
