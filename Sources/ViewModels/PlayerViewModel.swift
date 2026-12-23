@@ -255,6 +255,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Asks the source during a wait on the stream whether its access holds
     /// (`watchTheWait`); ends with the wait.
     private var waitWatch: Task<Void, Never>?
+    /// Looks whether the place moves while the player says it plays
+    /// (`watchThePlace`); ends when it says anything else.
+    private var placeWatch: Task<Void, Never>?
     /// The place a jump on its way goes to: a queue built meanwhile starts
     /// there, not at the place before the jump.
     private var jumpTarget: Double?
@@ -1371,11 +1374,15 @@ final class PlayerViewModel: NSObject, ObservableObject {
     private func observeStalls(of newPlayer: AVQueuePlayer) {
         waitsOnTheStream = false
         waitWatch?.cancel()
+        placeWatch?.cancel()
         stallObserver = newPlayer.observe(\.timeControlStatus, options: [.new]) { @Sendable [weak self] observed, _ in
             let waits = observed.timeControlStatus == .waitingToPlayAtSpecifiedRate
                 && observed.reasonForWaitingToPlay == .toMinimizeStalls
+            let plays = observed.timeControlStatus == .playing
             Task { @MainActor [weak self] in
-                guard let self, self.waitsOnTheStream != waits else { return }
+                guard let self else { return }
+                if plays { self.watchThePlace() } else { self.placeWatch?.cancel() }
+                guard self.waitsOnTheStream != waits else { return }
                 self.waitsOnTheStream = waits
                 Logger.player.notice("STALL \(waits ? "waiting on the stream" : "stream runs or paused", privacy: .public)")
                 self.waitWatch?.cancel()
@@ -1415,16 +1422,48 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// While the player waits on the stream, asks now and then whether the
     /// access still holds. A refused range is no error of the player: it
     /// waits for good (measured at Audiobookshelf 3.0.0), so the wait itself
-    /// is the only sign of an access that expired.
-    private func watchTheWait() {
+    /// is the only sign of an access that expired. A stand that was seen to
+    /// last already (`stood`) is asked for at once.
+    private func watchTheWait(stood: Bool = false) {
         waitWatch = Task { [weak self] in
             var ask = 0
             while !Task.isCancelled {
                 // The sleep only ends early when the wait is over.
-                try? await Task.sleep(for: StreamAccess.wait(beforeAsk: ask))
+                if !stood || ask > 0 { try? await Task.sleep(for: StreamAccess.wait(beforeAsk: ask)) }
                 guard !Task.isCancelled, let self else { return }
                 if await self.goesOnWithRenewedAccess() { return }
                 ask += 1
+            }
+        }
+    }
+
+    /// Looks now and then whether the place moves while the player says it
+    /// plays. A file whose stream breaks off after it became ready says
+    /// nothing at its turn: no wait, no error, only the time stands
+    /// (measured on iOS 18.6 and 27). Such a stand is a wait on the stream,
+    /// shown and asked for as every other. Runs only while a stream with a
+    /// sign-in plays: it begins when the player starts and at each new track,
+    /// since a book can go from files on the device over to streams.
+    private func watchThePlace() {
+        placeWatch?.cancel()
+        guard isPlaying, playingAccess != nil else { return }
+        placeWatch = Task { [weak self] in
+            var seen: (item: ObjectIdentifier, time: CMTime)?
+            var stands = false
+            while !Task.isCancelled {
+                // The sleep only ends early when the player says something else.
+                try? await Task.sleep(for: StreamAccess.look)
+                guard !Task.isCancelled, let self, self.isPlaying, self.playingAccess != nil,
+                      let item = self.player?.currentItem else { return }
+                let now = (item: ObjectIdentifier(item), time: item.currentTime())
+                let stood = seen.map { $0 == now } == true
+                seen = now
+                guard stood != stands else { continue }
+                stands = stood
+                self.waitsOnTheStream = stood
+                Logger.player.notice("STALL \(stood ? "the player says it plays, the place stands" : "the place moves again", privacy: .public)")
+                self.waitWatch?.cancel()
+                if stood { self.watchTheWait(stood: true) }
             }
         }
     }
@@ -2161,6 +2200,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
                     // Playback reached the next track: the one after the
                     // window is asked now.
                     self.planWindow(from: idx)
+                    self.watchThePlace()
                     if self.durationsEstimated {
                         Task { [weak self] in await self?.readRealDurationsAgain(by: "next part") }
                     }
@@ -2822,6 +2862,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         stallObserver?.invalidate()
         stallObserver = nil
         waitWatch?.cancel()
+        placeWatch?.cancel()
         waitsOnTheStream = false
         player = nil
         endSyncLoop()

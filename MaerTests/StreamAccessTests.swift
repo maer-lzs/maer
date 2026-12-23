@@ -27,9 +27,15 @@ struct StreamAccessTests {
         struct Asked: Sendable { let path: String; let access: String; let from: Int; let status: Int }
 
         static let rate = 8_000
+        private static let heldAt = 44 + 2 * rate * 2
         let seconds: Int
         private let bytesPerSecond: Int
         private let cutsAtExpiry: Bool
+        /// Sends only the first two seconds of a later file until the access
+        /// changes, so it is ready and never whole, however busy the machine
+        /// is. The player looks at the end of a file before it is ready; that
+        /// is answered.
+        private let holdsLaterFiles: Bool
         private let listener: NWListener
         private let lock = NSLock()
         private var accepted = "a1"
@@ -38,10 +44,11 @@ struct StreamAccessTests {
         private var open: [ObjectIdentifier: NWConnection] = [:]
         private(set) var port: UInt16 = 0
 
-        init(seconds: Int, bytesPerSecond: Int, cutsAtExpiry: Bool = false) throws {
+        init(seconds: Int, bytesPerSecond: Int, cutsAtExpiry: Bool = false, holdsLaterFiles: Bool = false) throws {
             self.seconds = seconds
             self.bytesPerSecond = bytesPerSecond
             self.cutsAtExpiry = cutsAtExpiry
+            self.holdsLaterFiles = holdsLaterFiles
             listener = try LoopbackListener.make()
         }
 
@@ -50,6 +57,9 @@ struct StreamAccessTests {
         func served(_ access: String, _ path: String = "/book.wav") -> Int {
             requests.filter { $0.access == access && $0.path == path && $0.status == 206 }.count
         }
+        /// The access every file but the first takes, when it is another one.
+        func laterFilesTake(_ access: String) { lock.withLock { later = access } }
+        private var later: String?
         /// The access from now on; the one before is refused.
         func expire(to access: String) {
             let cut = lock.withLock { () -> [NWConnection] in
@@ -59,7 +69,7 @@ struct StreamAccessTests {
             }
             cut.forEach { $0.cancel() }
         }
-        var holds: String { lock.withLock { accepted } }
+        var holds: String { lock.withLock { later ?? accepted } }
         /// From now on no request is answered, and what is under way ends.
         func fallSilent() {
             let cut = lock.withLock { () -> [NWConnection] in
@@ -128,7 +138,7 @@ struct StreamAccessTests {
                 let from = bounds.first.flatMap { $0 } ?? 0
                 let to = min((bounds.count > 1 ? bounds[1] : nil) ?? size - 1, size - 1)
                 let (quiet, taken) = lock.withLock { () -> (Bool, Bool) in
-                    let taken = access == accepted
+                    let taken = access == (path.hasSuffix("-0.wav") ? accepted : later ?? accepted)
                     asked.append(Asked(path: path, access: access, from: from, status: silent ? 0 : (taken ? 206 : 401)))
                     if taken, !silent { open[ObjectIdentifier(connection)] = connection }
                     return (silent, taken)
@@ -141,12 +151,14 @@ struct StreamAccessTests {
                 }
                 let answer = "HTTP/1.1 206 Partial Content\r\nContent-Type: audio/wav\r\nAccept-Ranges: bytes\r\nContent-Range: bytes \(from)-\(to)/\(size)\r\nContent-Length: \(to - from + 1)\r\nConnection: close\r\n\r\n"
                 connection.send(content: Data(answer.utf8), completion: .contentProcessed { [self] error in
-                    if error == nil { send(connection, from: from, to: to) }
+                    let held = holdsLaterFiles && access == "a1" && !path.hasSuffix("-0.wav") && from < Self.heldAt
+                    if error == nil { send(connection, from: from, to: to, holdAt: held ? Self.heldAt : nil) }
                 })
             }
         }
 
-        private func send(_ connection: NWConnection, from: Int, to: Int) {
+        private func send(_ connection: NWConnection, from: Int, to: Int, holdAt: Int?) {
+            if let holdAt, from >= holdAt { return }
             guard from <= to else {
                 _ = lock.withLock { open.removeValue(forKey: ObjectIdentifier(connection)) }
                 DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { connection.cancel() }
@@ -155,7 +167,7 @@ struct StreamAccessTests {
             let end = min(to + 1, from + bytesPerSecond / 10)
             connection.send(content: bytes(from..<end), completion: .contentProcessed { [self] error in
                 if error == nil {
-                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { [self] in send(connection, from: end, to: to) }
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { [self] in send(connection, from: end, to: to, holdAt: holdAt) }
                 }
             })
         }
@@ -199,7 +211,7 @@ struct StreamAccessTests {
     }
 
     /// The title of `parts` files at the host, playing.
-    private func playing(_ host: ExpiringHost, parts: Int = 1) async throws -> (PlayerViewModel, ExpiringSource) {
+    private func playing(_ host: ExpiringHost, parts: Int = 1, onTheDevice: [Int: URL] = [:]) async throws -> (PlayerViewModel, ExpiringSource) {
         let paths = parts == 1 ? ["/book.wav"] : (0..<parts).map { "/part-\($0).wav" }
         let length = Double(host.seconds)
         let detail = LibraryItemDetail(
@@ -211,7 +223,7 @@ struct StreamAccessTests {
                                     }),
             userMediaProgress: nil)
         let source = ExpiringSource(host)
-        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let model = PlayerViewModel(provider: source, localTracks: { _ in onTheDevice }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: detail)
         model.play()
         await waitFor { (model.player?.currentTime().seconds ?? 0) > 0.5 }
@@ -336,18 +348,19 @@ struct StreamAccessTests {
     }
 
     /// The next file is ready before its turn, and its stream breaks off.
-    /// Measured on iOS 18.6 and 27: at its turn the player still says it
-    /// plays, the item has no error, and the time stands.
-    private func readyAndBroken(renewed access: String) async throws -> (ExpiringHost, PlayerViewModel, ExpiringSource) {
-        let host = try ExpiringHost(seconds: 8, bytesPerSecond: 32_000, cutsAtExpiry: true)
+    /// Measured on iOS 18.6 and 27: at its turn the player may still say it
+    /// plays, the item has no error, and the time stands. With no renewed
+    /// access the host answers nothing more, as a network that is gone.
+    private func readyAndBroken(renewed access: String?, onTheDevice: [Int: URL] = [:]) async throws -> (ExpiringHost, PlayerViewModel, ExpiringSource) {
+        let host = try ExpiringHost(seconds: 12, bytesPerSecond: 64_000, cutsAtExpiry: true, holdsLaterFiles: true)
         try await host.start()
-        let (model, source) = try await playing(host, parts: 2)
+        let (model, source) = try await playing(host, parts: 2, onTheDevice: onTheDevice)
         func next() -> AVPlayerItem? { (model.player as? AVQueuePlayer)?.items().dropFirst().first }
         await waitFor { next()?.status == .readyToPlay }
-        let loaded = next()?.loadedTimeRanges.map(\.timeRangeValue.end.seconds).max() ?? 0
-        try #require(next()?.status == .readyToPlay && loaded < 8 && model.currentTime < 8,
-                     "the precondition: the next file is ready before its turn, and not whole: \(loaded) s")
-        host.expire(to: access)
+        let loaded = next()?.loadedTimeRanges.map(\.timeRangeValue.duration.seconds).reduce(0, +) ?? 0
+        try #require(next()?.status == .readyToPlay && loaded < 12 && model.currentTime < 12,
+                     "not measured: the next file was not ready before its turn, or whole already: \(loaded) s")
+        if let access { host.expire(to: access) } else { host.fallSilent() }
         return (host, model, source)
     }
 
@@ -355,28 +368,41 @@ struct StreamAccessTests {
     func aReadyFileRefusedAfter() async throws {
         let (host, model, source) = try await readyAndBroken(renewed: "a2")
         defer { host.stop() }
-        await waitFor { model.currentTime >= 8 }
+        await waitFor { model.currentTime >= 12 }
         // Read closely: the first place shown in the next file is its start.
         let first = model.currentTime
-        await waitFor { model.currentTime > 10 }
-        #expect(first < 9.1, "the start of the file was passed over: \(first)")
-        #expect(model.isPlaying && model.currentTime > 10, "stands at \(model.currentTime)")
+        await waitFor { model.currentTime > 16 }
+        #expect(first < 13.1, "the start of the file was passed over: \(first)")
+        #expect(model.isPlaying && model.currentTime > 16, "stands at \(model.currentTime)")
         #expect(host.served("a2", "/part-1.wav") > 0, "\(host.requests.suffix(4))")
         #expect(source.confirmed == 1, "asked \(source.confirmed) times, while it played as well")
         #expect(!model.waitsOnTheStream, "still said to wait")
         model.stop()
     }
 
+    @Test("a book whose first file lies on the device goes over to a stream that breaks off, and plays on", .needsAudio)
+    func aStreamAfterAFileOnTheDevice() async throws {
+        let first = try TickWorkTests().tone(seconds: 12)
+        defer { try? FileManager.default.removeItem(at: first) }
+        let (host, model, _) = try await readyAndBroken(renewed: "a2", onTheDevice: [0: first])
+        defer { host.stop() }
+        await waitFor({ model.currentTime > 16 }, seconds: 30)
+        #expect(model.isPlaying && model.currentTime > 16, "stands at \(model.currentTime)")
+        #expect(!host.requests.contains { $0.path == "/part-0.wav" }, "not measured: the first file came from the host")
+        model.stop()
+    }
+
     @Test("a stand that no expiry caused is shown as a wait and builds nothing; a pause ends it", .needsAudio)
     func aStandWithTheSameAccess() async throws {
-        let (host, model, source) = try await readyAndBroken(renewed: "a1")
+        let (host, model, source) = try await readyAndBroken(renewed: nil)
         defer { host.stop() }
         await waitFor { model.waitsOnTheStream && source.confirmed > 0 }
         #expect(model.waitsOnTheStream && source.confirmed > 0, "the player says it plays, and nobody asked: at \(model.currentTime)")
         #expect(model._testQueuedTracks() == [1], "\(model._testQueuedTracks())")
+        let place = model.currentTime
         model.pause()
         await waitFor({ !model.waitsOnTheStream }, seconds: 3)
-        #expect(!model.waitsOnTheStream && abs(model.currentTime - 8) < 0.5, "at \(model.currentTime)")
+        #expect(!model.waitsOnTheStream && abs(model.currentTime - place) < 0.5, "at \(model.currentTime), stood at \(place)")
         model.stop()
     }
 
@@ -436,8 +462,9 @@ struct StreamAccessTests {
         let host = try ExpiringHost(seconds: 12, bytesPerSecond: 64_000)
         try await host.start()
         defer { host.stop() }
+        // Refused from its first request on: the file never becomes ready.
+        host.laterFilesTake("a2")
         let (model, _) = try await playing(host, parts: 3)
-        host.expire(to: "a2")
         await waitFor { host.requests.contains { $0.path == "/part-1.wav" && $0.access == "a2" } }
         #expect(host.requests.contains { $0.path == "/part-1.wav" && $0.access == "a2" }, "\(host.requests.suffix(5))")
         #expect(model.isPlaying && model.currentTime < 12 && model._testQueuedTracks() == [0, 1, 2], "\(model._testQueuedTracks())")

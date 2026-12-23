@@ -20,6 +20,10 @@ nonisolated enum StreamAccess {
         return built != now
     }
 
+    /// How often a playing stream is looked at whether its place moves: two
+    /// looks at the same place are a stand.
+    static let look: Duration = .seconds(2)
+
     /// How long a stream stands still before its source is asked whether
     /// the access holds, for each ask of one wait. The waits grow: the
     /// access can also expire during a long wait for the network.
