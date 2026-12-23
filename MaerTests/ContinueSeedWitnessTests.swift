@@ -101,5 +101,21 @@ struct ContinueSeedWitnessTests {
         let shown = LibraryViewModel.makeEntry(item: Self.book(id, "Seed Book Old"), progress: progress, queued: queued)
         #expect((shown.progress?.currentTime == waiting) == goesOut, "the row shows \(String(describing: shown.progress))")
     }
+
+    @Test("a jump back that waits is shown while the server still holds the place this device sent before it", .ownStores)
+    @MainActor
+    func aWaitingJumpBackIsShown() async {
+        let id = "seed-book-old"
+        let now = Date().timeIntervalSince1970 * 1000
+        ListeningStore.noteFlushed(id, position: 1440, atMs: now - 60_000)
+        let progress = [id: BookProgress(fraction: 0.4, isFinished: false, lastUpdate: now - 50_000, currentTime: 1440)]
+        let queued = [id: SyncQueue.PendingUpdate(currentTime: 100, duration: 3600, isFinished: false, queuedAt: now)]
+        let shown = LibraryViewModel.makeEntry(item: Self.book(id, "Seed Book Old"), progress: progress, queued: queued)
+        #expect(shown.progress?.currentTime == 100, "the row shows \(String(describing: shown.progress))")
+        let host = Host(progress)
+        let queue = SyncQueue(storage: Waiting(queued), defaults: AppStorageKeys.store)
+        await queue.flush { _ in ProgressTarget(key: "abs", client: host) }
+        #expect(host.written == [100], "the sync sent \(host.written)")
+    }
 }
 #endif

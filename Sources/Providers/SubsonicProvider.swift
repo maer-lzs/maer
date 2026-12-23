@@ -18,9 +18,20 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     static let shared = SubsonicProvider()
     private init() { reloadConfig() }
     #if DEBUG
-    /// For witnesses: a provider of their own over a client of their own.
-    init(client: SubsonicClient) { self.client = client }
+    /// For witnesses: a provider of their own over a client of their own,
+    /// with folders of their own where a case hands them in.
+    init(client: SubsonicClient, folders: ((MediaType) -> [String])? = nil) {
+        self.client = client
+        givenFolders = folders
+    }
+    /// For witnesses: the lists the pages show, gone as after a reload of
+    /// the settings.
+    func _testForgetShownSongs() { songsByItemId = [:] }
     #endif
+    func takeAccount(server: String, user: String) {}
+    nonisolated static func hasNoBookmarks(_ error: Error) -> Bool { false }
+    /// The folders of each kind in place of the ones the person chose.
+    private var givenFolders: ((MediaType) -> [String])?
 
     private var client: SubsonicClient?
 
@@ -370,6 +381,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// single-mode source ever gets, so its requests stay byte-for-byte what
     /// they always were.
     func folderScope(for type: MediaType) -> [String] {
+        if let givenFolders { return givenFolders(type) }
         let modes = AppStorageKeys.subsonicModes
         guard modes.count > 1 else { return [] }
         return SourceLibraries.libraries(
@@ -587,19 +599,19 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         }
     }
 
-    func genreAlbums(genre: String, offset: Int, size: Int) async throws -> [LibraryItem] {
+    func genreAlbums(genre: String, offset: Int, size: Int) async throws -> MusicPage<LibraryItem> {
         guard let client else { return [] }
-        return remember(await Self.mapAlbums(
+        return MusicPage(remember(await Self.mapAlbums(
             try await client.albumsByGenre(genre: genre, size: size, offset: offset,
-                                           musicFolderIds: folderScope(for: .music))))
+                                           musicFolderIds: folderScope(for: .music)))))
     }
 
-    func genreSongs(genre: String, offset: Int, size: Int) async throws -> [MusicTopSong] {
+    func genreSongs(genre: String, offset: Int, size: Int) async throws -> MusicPage<MusicTopSong> {
         guard let client else { return [] }
         let songs = try await client.songsByGenre(genre: genre, count: size, offset: offset,
                                                   musicFolderIds: folderScope(for: .music))
         learnCovers(songs)
-        return songs.map { MusicTopSong(item: Self.songItem(from: $0), albumName: $0.album) }
+        return MusicPage(songs.map { MusicTopSong(item: Self.songItem(from: $0), albumName: $0.album) })
     }
 
     func allArtists() async throws -> [MusicArtist] {
@@ -833,7 +845,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// The kept list's name from a server address: the client's own, or the
     /// stored one read the way the client reads it, so the list can be
     /// found while music is off on this device.
-    nonisolated static func songCatalogName(forAddress url: URL) -> String {
+    nonisolated static func songCatalogName(forAddress url: URL, user: String = "") -> String {
         "song-catalog-\(PodcastIdentity.stableHash(url.absoluteString)).json"
     }
 
@@ -867,7 +879,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
 
     /// The same for a given address; a witness hands in its own removal
     /// (nil: the documents store).
-    func forgetSongCatalog(at address: URL?,
+    func forgetSongCatalog(at address: URL?, user: String = AppStorageKeys.subsonicUsernameValue,
                            removing: ((String) async throws -> Void)? = nil) async -> SongListDrop {
         guard let address else { return .noAddress }
         let name = Self.songCatalogName(forAddress: address)

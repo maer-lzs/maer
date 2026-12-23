@@ -117,13 +117,44 @@ struct PlayedTailTests {
         #expect(PlayedTail.seconds(forItemId: "rss:abc:ep1", defaults: defaults) == 60, "standard")
         defaults.set(30.0, forKey: PlayedTail.generalKey)
         #expect(PlayedTail.seconds(forItemId: "rss:abc:ep1", defaults: defaults) == 30, "general")
-        defaults.set(300.0, forKey: PlayedTail.key("rss:abc"))
+        defaults.set(300.0, forKey: PlayedTail.key("feed:abc"))
         #expect(PlayedTail.seconds(forItemId: "rss:abc:ep1", defaults: defaults) == 300, "the episode reads its show")
         #expect(PlayedTail.seconds(forItemId: "rss:other:ep1", defaults: defaults) == 30)
         defaults.set(0.0, forKey: PlayedTail.key("book-1"))
         #expect(PlayedTail.seconds(forItemId: "book-1", defaults: defaults) == 0, "a book reads its own")
         defaults.set(45.0, forKey: PlayedTail.key("book-2"))
         #expect(PlayedTail.seconds(forItemId: "book-2", defaults: defaults) == 30, "an unknown value falls back")
+    }
+
+    /// The show and its episode as the feed gives them: what the sheet
+    /// stores under the show's id is what a title of it reads.
+    @Test("A value stored for a followed show reaches its episodes: when it counts as played, and the speed")
+    func aShowsOwnValuesReachItsEpisodes() throws {
+        let suite = "show-values-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let feed = """
+        <rss version="2.0"><channel><title>Show</title><item><title>One</title><guid>https://show.example/1:a</guid>
+        <enclosure url="https://show.example/1.mp3" type="audio/mpeg"/></item></channel></rss>
+        """
+        let show = try #require(RSSFeedParser(feedURL: "https://show.example/feed.xml").parse(Data(feed.utf8)))
+        let episode = try #require(show.episodes.first)
+        #expect(PodcastIdentity.showId(ofEpisode: episode.guid) == show.id)
+        #expect(AppStorageKeys.podcastShowRateValue(forItemId: episode.guid, in: defaults) == nil)
+
+        defaults.set(300.0, forKey: PlayedTail.key(show.id))
+        defaults.set(Float(1.5), forKey: AppStorageKeys.podcastShowRate(show.id))
+        #expect(PlayedTail.seconds(forItemId: episode.guid, defaults: defaults) == 300,
+                "the show's own value never reached its episode")
+        #expect(AppStorageKeys.podcastShowRateValue(forItemId: episode.guid, in: defaults) == 1.5,
+                "the show's speed never reached its episode")
+
+        // A server's show carries the id its episodes begin with.
+        defaults.set(0.0, forKey: PlayedTail.key("abspod:item"))
+        defaults.set(Float(0.8), forKey: AppStorageKeys.podcastShowRate("abspod:item"))
+        #expect(PlayedTail.seconds(forItemId: "abspod:item:ep", defaults: defaults) == 0)
+        #expect(AppStorageKeys.podcastShowRateValue(forItemId: "abspod:item:ep", in: defaults) == 0.8)
+        #expect(AppStorageKeys.podcastShowRateValue(forItemId: "book-1", in: defaults) == nil)
     }
 
     @Test("The choice travels: general and per show or book")

@@ -16,11 +16,20 @@ nonisolated enum AppLogLines {
     /// log of the process holds every line of the system's frameworks too,
     /// and handing out each of them takes longer the longer the run lasts.
     static func library(since moment: Date, prefix: String) throws -> [String] {
+        try lines(of: "library", since: moment, prefix: prefix)
+    }
+
+    /// The same for the category `rss`.
+    static func rss(since moment: Date, prefix: String) throws -> [String] {
+        try lines(of: "rss", since: moment, prefix: prefix)
+    }
+
+    private static func lines(of category: String, since moment: Date, prefix: String) throws -> [String] {
         let store = try OSLogStore(scope: .currentProcessIdentifier)
-        let ofTheApp = NSPredicate(format: "subsystem == %@ AND category == %@", AppLogSubsystem.value, "library")
+        let ofTheApp = NSPredicate(format: "subsystem == %@ AND category == %@", AppLogSubsystem.value, category)
         return try store.getEntries(at: store.position(date: moment), matching: ofTheApp)
             .compactMap { $0 as? OSLogEntryLog }
-            .filter { $0.subsystem == AppLogSubsystem.value && $0.category == "library" }
+            .filter { $0.subsystem == AppLogSubsystem.value && $0.category == category }
             .map(\.composedMessage)
             .filter { $0.hasPrefix(prefix) }
     }

@@ -87,7 +87,9 @@ struct FeedAuthOwnerTests {
                                                        saving: self.save, reading: self.read,
                                                        deleting: { self.items[$0] = nil })
                 },
-                clearRest: { PodcastFeedAuth.clearRest(of: $0, feedKeys: $1, deleting: { self.items[$0] = nil }) })
+                clearRest: { PodcastFeedAuth.clearRest(of: $0, feedKeys: $1, deleting: { self.items[$0] = nil }) },
+                removals: { PodcastFeedAuth.removals(defaults: self.defaults) },
+                setRemovals: { PodcastFeedAuth.setRemovals($0, defaults: self.defaults) })
         }
     }
 
@@ -208,6 +210,67 @@ struct FeedAuthOwnerTests {
         #expect(resting == ["feedAuthRest.\(Self.identityB.scope).\(Self.premium)"],
                 "B's credential does not rest, or A's copy stayed beside the live one: \(resting)")
         withExtendedLifetime(rig.runner) {}
+    }
+
+    /// The other device's block under one account, as it stands in the pot.
+    private func otherDevice(_ entries: [String: FeedAuthBlock.Entry]) throws -> FakeTransport.Stored {
+        let plain = try #require(FeedAuthBlock.encode(entries))
+        let sealed = try #require(FeedAuthCrypto.seal(plain, feed: FeedKeySealingTests.feedK))
+        return .init(body: sealed, format: FeedAuthCrypto.format, version: 1)
+    }
+
+    @Test("a sign-in removed here stays removed while another device holds it, also after another account; the other device keeps it, a newer one arrives")
+    func aRemovedSignInStaysRemoved() async throws {
+        let rig = rig(feed: FeedKeySealingTests.feedK, code: nil)
+        defer { rig.cleanup() }
+        let pad = FakeTransport.key(MaerSyncSession.feedAuthKind, "dev-pad")
+        let defaults = rig.keychain.defaults
+        func rounds() async {
+            for _ in 0..<3 { await rig.session.refresh(by: "witness"); await rig.runner.settled() }
+            _ = await rig.runner.noteLocalChange(by: "witness")
+            // The block goes out on its own; one more round waits for it.
+            await rig.session.refresh(by: "witness")
+        }
+        rig.transport.documents[pad] = try otherDevice([Self.premium: FeedKeySealingTests.entry("anna", at: 1000)])
+        rig.runner.start(session: rig.session, by: "witness")
+        await rounds()
+        #expect(rig.keychain.live[Self.premium]?.credentials.user == "anna", "the precondition: it arrived from the other device")
+
+        PodcastFeedAuth.set(feedKey: Self.premium, user: "", password: "", now: Date(timeIntervalSince1970: 2),
+                            defaults: defaults, deleting: { rig.keychain.items[$0] = nil })
+        await rounds()
+        #expect(rig.keychain.live[Self.premium] == nil, "the removed sign-in came back")
+        #expect(ownBlock(rig)?[Self.premium] == nil, "this device still carries the removed sign-in")
+        #expect(rig.transport.documents[pad] != nil, "a removal reached the other device")
+
+        // Another account on this device and back: the removal is A's.
+        var pots: [String: [String: FakeTransport.Stored]] = [:]
+        pots[Self.identityB.scope] = [pad: try otherDevice([Self.premium: FeedKeySealingTests.entry("bert", at: 1000)])]
+        await switchTo(rig, Self.identityB, pots: &pots)
+        #expect(rig.keychain.live[Self.premium]?.credentials.user == "bert", "A's removal holds B's sign-in back")
+        await switchTo(rig, Self.identityA, pots: &pots)
+        #expect(rig.keychain.live[Self.premium] == nil, "the removed sign-in came back with the account")
+
+        // Entered anew on the other device, after the removal.
+        rig.transport.documents[pad] = .init(body: try otherDevice([Self.premium: FeedKeySealingTests.entry("carla", at: 3000)]).body,
+                                             format: FeedAuthCrypto.format, version: 2)
+        await rounds()
+        #expect(rig.keychain.live[Self.premium]?.credentials.user == "carla", "a sign-in entered anew does not arrive")
+        withExtendedLifetime(rig.runner) {}
+    }
+
+    @Test("entered again here the removal is gone, and a failed add is no removal")
+    func enteredAgainAndAFailedAdd() throws {
+        let suite = "feed-removed-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        PodcastFeedAuth.set(feedKey: "a", user: "", password: "", now: Date(timeIntervalSince1970: 2), defaults: defaults, deleting: { _ in })
+        #expect(PodcastFeedAuth.removals(defaults: defaults) == ["a": 2000], "the removal is not noted")
+        #expect(PodcastFeedAuth.set(feedKey: "a", user: "u", password: "p", defaults: defaults, writing: { _, _, _ in true }))
+        #expect(PodcastFeedAuth.removals(defaults: defaults).isEmpty, "the removal outlived the new sign-in")
+        PodcastFeedAuth.takeBack(feedKey: "a", removedAtMs: 2000, defaults: defaults, deleting: { _ in })
+        PodcastFeedAuth.takeBack(feedKey: "b", removedAtMs: nil, defaults: defaults, deleting: { _ in })
+        #expect(PodcastFeedAuth.removals(defaults: defaults) == ["a": 2000], "a failed add reads as a removal")
     }
 
     @Test("an open replacement of an earlier run and a third account: B's rest carries no credential of A, A's keeps resting with A")
@@ -409,6 +472,7 @@ struct FeedAuthOwnerTests {
     /// and the change of account. A third needs its reason here first.
     nonisolated static let removalStock: [String: String] = [
         "set": "the person cleared the sign-in",
+        "takeBack": "an add that failed takes back the sign-in it had just stored",
         "clearRest": "the account's own credentials are live again and settled, its resting copies go",
         "remove": "the person disconnected the feed",
         "replaceForNewOwner": "another account owns the device; the credential rests under the name of the account before, read back",

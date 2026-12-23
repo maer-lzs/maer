@@ -247,6 +247,7 @@ nonisolated enum UserChoiceCatalog {
         "podcastIndexSecret": .machine,
         "gpodderServerURL": .machine,
         "gpodderUsername": .machine,
+        "gpodderUnsubscribesSpent": .machine,
         "subsonicServerURL": .machine,
         "subsonicUsername": .machine,
         "subsonicKeyFieldMoved": .machine,
@@ -284,6 +285,7 @@ nonisolated enum UserChoiceCatalog {
         // the owner of the stock on this device, the memo of resolved covers.
         "gpodderLastReport": .machine,
         "maerSyncStockOwner": .machine,
+        "maerSyncStockServices": .machine,
         ArtworkMemoKey.name: .machine,
         "gpodderPendingRemoveLocal": .machine,
         "gpodderPendingRemoveServer": .machine,
@@ -297,10 +299,16 @@ nonisolated enum UserChoiceCatalog {
         "serverHeaderMoments": .machine,
         "absSignedInServer": .machine,
         "absSignedInUser": .machine,
+        "absAccountChanges": .machine,
+        "absSignedInName": .machine,
+        "absUserUnanswered": .machine,
+        "syncQueueLeftAccounts": .machine,
         "absLastFullLoadServer": .machine,
         "absServerSwitchedAt": .machine,
         "absMoreThanOneServer": .machine,
         "absSpellingMarkReviewed": .machine,
+        "searchBooksOwed": .machine,
+        "searchBooksOldSignOut": .machine,
         // Machine: migration/repair markers
         "listenLogBackfilled": .machine,
         // Machine: setup state and derived caches

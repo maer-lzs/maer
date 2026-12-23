@@ -106,6 +106,31 @@ nonisolated enum ServerAddressSwitch {
         }
     }
 
+    /// Who signed in at a server, as far as it is known: the id the server
+    /// names, and the name typed with a password. A token and a single
+    /// sign-on bring no name.
+    struct Person: Equatable, Sendable {
+        var id = ""
+        var name = ""
+        var isKnown: Bool { !id.isEmpty || !name.isEmpty }
+    }
+
+    /// What two sign-ins at one server say about each other. `unknown` is
+    /// neither: nothing of the one before goes out, and nothing is forgotten.
+    enum Verdict: Equatable, Sendable {
+        case same, another, unknown
+    }
+
+    /// Whether the person who signed in at a server (`answer` to the
+    /// question who it is, and the typed `name`) is the one from before. Two
+    /// ids decide, or two typed names where one id is missing. A server that
+    /// named the user before and names none now has another one, unless the
+    /// name is the same. A question that failed is never read as an answer.
+    static func verdict(former: Person, answer: UserAnswer, name: String) -> Verdict {
+        let (address, server) = ("https://abs.example", "https://abs.example")
+        return signInSwitches(fromAddress: address, storedUser: former.id, toAddress: server, answer: answer) ? .another : .same
+    }
+
     /// The password field of a form after a new address or user, and
     /// whether the stored password is forgotten. On a switch of the account
     /// the stored password goes with it: a field that still shows it is

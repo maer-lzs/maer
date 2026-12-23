@@ -113,16 +113,17 @@ struct ServerAddressSwitchTests {
         }
     }
 
-    @Test("Audiobookshelf: a sign-in again whose question about the user fails keeps the noted user; without a note the stored token is asked who it belongs to")
+    @Test("Audiobookshelf: a sign-in again whose question about the user fails names nobody until it is answered; without a note the stored token is asked who it belongs to")
     func theSignInAsksWhoSignedIn() async throws {
-        func signInAgain(at server: LoopbackServer) async -> Bool {
+        let queue = SyncQueue(storage: SyncQueueSwitchTests.Storage(), defaults: AppStorageKeys.store)
+        func signInAgain(at server: LoopbackServer) async -> AuthViewModel {
             KeychainStore.save(server.url().absoluteString, forKey: KeychainKey.serverURL)
             KeychainStore.save("old", forKey: KeychainKey.apiToken)
-            let auth = AuthViewModel()
+            let auth = AuthViewModel(syncQueue: queue)
             auth.loginMode = .token
             auth.apiToken = "new"
             await auth.connect()
-            return auth.apiClient.token == "new"
+            return auth
         }
         func asked(_ server: LoopbackServer) -> [String?] {
             server.requests.filter { $0.path == "/api/me" }.map { $0.header("Authorization") }
@@ -130,35 +131,37 @@ struct ServerAddressSwitchTests {
         let silent = try await audiobookshelf(users: [:])
         defer { silent.stop() }
         AppStorageKeys.set("u-1", for: AppStorageKeys.absSignedInUser)
-        #expect(await signInAgain(at: silent))
-        #expect(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == "u-1", "a failed ask erases the noted user")
+        let auth = await signInAgain(at: silent)
+        #expect(auth.apiClient.token == "new")
+        #expect(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == nil, "the user before is taken for the one nobody named")
         #expect(asked(silent) == ["Bearer new"], "a noted user is not asked for again")
+        await auth.learnUser()
+        #expect(asked(silent).count == 2, "a pass asks more than once, or not at all")
+        #expect(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == nil)
+        silent.reply { _ in .answer(.json(#"{"id":"u-1"}"#)) }
+        await auth.learnUser()
+        #expect(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == "u-1")
+        await auth.learnUser()
+        #expect(asked(silent).count == 3, "an answered question is asked again")
 
         let answering = try await audiobookshelf(users: ["Bearer new": "u-1", "Bearer old": "u-1"])
         defer { answering.stop() }
         AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInUser)
-        #expect(await signInAgain(at: answering))
+        #expect(await signInAgain(at: answering).apiClient.token == "new")
         #expect(asked(answering) == ["Bearer new", "Bearer old"], "a sign-in without a note does not ask who the stored token belongs to")
         #expect(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == "u-1")
     }
 
-    @Test("Audiobookshelf: a failed question about the user is no switch; two identifiers or an answer without an identifier for a known user are one")
-    func aFailedAskIsNoSwitch() {
-        typealias Rule = ServerAddressSwitch
-        let a = "https://abs.a.example"
-        #expect(!Rule.signInSwitches(fromAddress: a, storedUser: "u-1", toAddress: a, answer: .notRead),
-                "a sign-in again whose ask for the user failed dropped the waiting stands")
-        #expect(!Rule.signInSwitches(fromAddress: a, storedUser: "", toAddress: a, answer: .notRead))
-        #expect(Rule.signInSwitches(fromAddress: a, storedUser: "u-1", toAddress: a, answer: .id("u-2")))
-        #expect(!Rule.signInSwitches(fromAddress: a, storedUser: "u-1", toAddress: a, answer: .id("U-1")))
-        #expect(Rule.signInSwitches(fromAddress: a, storedUser: "u-1", toAddress: a, answer: .carriesNone),
-                "an answer without an id counted as the known user")
-        #expect(!Rule.signInSwitches(fromAddress: a, storedUser: "", toAddress: a, answer: .carriesNone),
-                "an unknown stored user counted as another")
-        #expect(!Rule.signInSwitches(fromAddress: a, storedUser: "", toAddress: a, answer: .id("u-2")),
-                "an unknown stored user counted as another")
-        #expect(Rule.signInSwitches(fromAddress: a, storedUser: "u-1", toAddress: "https://abs.b.example", answer: .notRead),
-                "another server is another account, asked or not")
+    @Test("Audiobookshelf: a failed question about the user says nothing; two ids decide, then two typed names; what neither tells is unknown", arguments: [
+        ("u-1", "anna", .notRead, "anna", .unknown), ("", "", .notRead, "", .unknown),
+        ("u-1", "", .id("u-2"), "", .another), ("u-1", "", .id("U-1"), "", .same), ("u-1", "anna", .id("u-2"), "anna", .another),
+        ("", "anna", .id("u-2"), "Anna ", .same), ("", "anna", .id("u-2"), "ben", .another), ("", "", .id("u-2"), "ben", .unknown),
+        ("u-1", "", .carriesNone, "anna", .another), ("u-1", "anna", .carriesNone, "anna", .same),
+        ("", "anna", .carriesNone, "anna", .same), ("", "anna", .carriesNone, "ben", .another), ("", "anna", .carriesNone, "", .unknown),
+    ] as [(String, String, ServerAddressSwitch.UserAnswer, String, ServerAddressSwitch.Verdict)])
+    func whatASignInSaysOfTheOneBefore(id: String, name: String, answer: ServerAddressSwitch.UserAnswer, typed: String,
+                                       verdict: ServerAddressSwitch.Verdict) {
+        #expect(ServerAddressSwitch.verdict(former: .init(id: id, name: name), answer: answer, name: typed) == verdict)
     }
 
     @Test("the waiting positions of a server go when the user switches, those of other servers stay")

@@ -96,7 +96,7 @@ final class CloudKitStatsCarrier: StatsCarrier {
         mirror = Self.records(of: rows.rows(Self.mirrorKey))
         queued = Self.records(of: rows.rows(Self.queueKey)).values.first
         migrated = defaults.bool(forKey: Self.migratedKey)
-        rows.forgetUntilRead({ round.forgetToken() }, then: { [weak self] in self?.takeTheReadRows() })
+        rows.forgetUntilRead(owner: Self.mirrorKey, { round.forgetToken() }, then: { [weak self] in self?.takeTheReadRows() })
         // A store that waits for the first state asks again: the
         // key-value pot answers from now on.
         round.onNoAccount = { [weak self] in self?.onChange?() }

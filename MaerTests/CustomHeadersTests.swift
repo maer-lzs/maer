@@ -94,6 +94,152 @@ struct CustomHeadersTests {
         }
     }
 
+    private static let gate = ServerHeaderRule.Header(name: "X-Gate", value: "secret-of-the-first")
+
+    /// A sheet as the person uses it: every state of the field, then closed.
+    @MainActor
+    private static func sheet(opened: String, saved: String, types: [String], savedAtTheEnd: String? = nil,
+                              entering rows: [CustomHeadersSection.Row] = []) -> CustomHeadersDraft {
+        var draft = CustomHeadersDraft()
+        draft.open(typed: opened, saved: saved)
+        for state in types { draft.addressTyped(state) }
+        draft.rows += rows
+        draft.keep(typed: types.last ?? opened, saved: savedAtTheEnd ?? saved)
+        return draft
+    }
+
+    @MainActor
+    private static func row(_ name: String, _ value: String) -> CustomHeadersSection.Row {
+        var row = CustomHeadersSection.Row()
+        row.name = name
+        row.value = value
+        return row
+    }
+
+    @Test("Typing: an address on the way that is another server's takes nothing from it, signed in at the end or not",
+          arguments: [["https://home.example", "https://home.example/jel", "https://home.example/jellyfin"],
+                      ["https://home.example", "https://home.example:80", "https://home.example:8096"],
+                      ["https://home.example", "https://home.example.org"]], [false, true])
+    @MainActor
+    func anAddressOnTheWayKeepsItsHeaders(states: [String], signsIn: Bool) throws {
+        let keys = Keys()
+        let first = try #require(URL(string: "https://home.example"))
+        let end = try #require(states.last)
+        let typed = try #require(URL(string: end))
+        ServerHeaders.$witness.withValue(keys.keys()) {
+            ServerHeaders.set([Self.gate], for: first)
+            let draft = Self.sheet(opened: "", saved: "", types: states, savedAtTheEnd: signsIn ? end : "")
+            #expect(ServerHeaders.stored(for: first) == [Self.gate], "the server on the way lost its headers")
+            #expect(ServerHeaders.stored(for: typed) == [], "the typed address got another server's headers")
+            #expect(draft.rows.isEmpty, "the sheet shows another server's headers")
+        }
+    }
+
+    @Test("Appearing again: rows not kept yet stay, a new empty one too, and nothing is written; rows nobody changed show what the server has by now")
+    @MainActor
+    func appearingAgainKeepsTheRows() throws {
+        let keys = Keys()
+        let address = "https://again.example"
+        let base = try #require(URL(string: address))
+        let other = ServerHeaderRule.Header(name: "X-Gate", value: "secret-of-later")
+        ServerHeaders.$witness.withValue(keys.keys()) {
+            ServerHeaders.set([Self.gate], for: base)
+            var draft = CustomHeadersDraft()
+            draft.open(typed: address, saved: address)
+            ServerHeaders.set([other], for: base)
+            draft.open(typed: address, saved: address)
+            #expect(draft.rows.map(\.value) == [other.value], "the sheet shows headers its server no longer has")
+            draft.rows += [Self.row("X-New", "typed"), CustomHeadersSection.Row()]
+            let entered = draft.rows
+            draft.open(typed: address, saved: address)
+            #expect(draft.rows == entered, "rows the person was entering are gone")
+            #expect(ServerHeaders.stored(for: base) == [other], "appearing wrote to the keychain")
+        }
+    }
+
+    @Test("Appearing again after the server was saved under another address: its headers still move there")
+    @MainActor
+    func appearingAgainKeepsTheMove() throws {
+        let keys = Keys()
+        let old = "https://before.example", new = "https://after.example"
+        let oldURL = try #require(URL(string: old)), newURL = try #require(URL(string: new))
+        ServerHeaders.$witness.withValue(keys.keys()) {
+            ServerHeaders.set([Self.gate], for: oldURL)
+            var draft = CustomHeadersDraft()
+            draft.open(typed: old, saved: old)
+            draft.addressTyped(new)
+            draft.open(typed: new, saved: new)
+            draft.keep(typed: new, saved: new)
+            draft.keep(typed: new, saved: new)
+            #expect(ServerHeaders.stored(for: newURL) == [Self.gate], "the headers did not follow their server")
+            #expect(ServerHeaders.stored(for: oldURL) == [], "the headers stayed under the address before")
+        }
+    }
+
+    @Test("Typing: a changed address the person does not sign in to leaves the server's headers where they are; saved, they move")
+    @MainActor
+    func theHeadersMoveOnlyWithASavedAddress() throws {
+        let old = "https://old.example/abs", new = "https://new.example/abs"
+        let oldURL = try #require(URL(string: old)), newURL = try #require(URL(string: new))
+        let left = Keys()
+        ServerHeaders.$witness.withValue(left.keys()) {
+            ServerHeaders.set([Self.gate], for: oldURL)
+            _ = Self.sheet(opened: old, saved: old, types: [new])
+            #expect(ServerHeaders.stored(for: oldURL) == [Self.gate], "closing without a sign-in moved the headers")
+            #expect(ServerHeaders.stored(for: newURL) == [])
+        }
+        let moved = Keys()
+        ServerHeaders.$witness.withValue(moved.keys()) {
+            ServerHeaders.set([Self.gate], for: oldURL)
+            let draft = Self.sheet(opened: old, saved: old, types: [new], savedAtTheEnd: new)
+            #expect(ServerHeaders.stored(for: newURL) == [Self.gate], "the headers did not follow the saved address")
+            #expect(ServerHeaders.stored(for: oldURL) == [])
+            #expect(draft.rows.map(\.name) == ["X-Gate"])
+        }
+    }
+
+    @Test("Entering: rows for a server not set up are laid down before the sign-in, follow a corrected address, and never replace a server's own")
+    @MainActor
+    func enteredRowsBelongToTheTypedServer() throws {
+        let typo = "https://musik.example", right = "https://music.example"
+        let typoURL = try #require(URL(string: typo)), rightURL = try #require(URL(string: right))
+        let keys = Keys()
+        ServerHeaders.$witness.withValue(keys.keys()) {
+            var draft = Self.sheet(opened: "", saved: "", types: [typo], entering: [Self.row("X-Gate", "mine")])
+            #expect(ServerHeaders.stored(for: typoURL) == [.init(name: "X-Gate", value: "mine")], "the sign-in would go out without the row")
+            draft.addressTyped(right)
+            draft.keep(typed: right, saved: "")
+            #expect(ServerHeaders.stored(for: rightURL) == [.init(name: "X-Gate", value: "mine")], "the row did not follow the corrected address")
+            #expect(ServerHeaders.stored(for: typoURL) == [])
+        }
+        let held = Keys()
+        ServerHeaders.$witness.withValue(held.keys()) {
+            ServerHeaders.set([Self.gate], for: rightURL)
+            var draft = CustomHeadersDraft()
+            draft.open(typed: "", saved: "")
+            draft.rows = [Self.row("X-Gate", "mine")]
+            draft.addressTyped(right)
+            draft.keep(typed: right, saved: "")
+            #expect(ServerHeaders.stored(for: rightURL) == [Self.gate], "a server's own headers were replaced")
+        }
+    }
+
+    @Test("Changing: a row added or taken away at the server's own address is kept there")
+    @MainActor
+    func rowsAtTheOwnAddress() throws {
+        let own = "https://own.example"
+        let url = try #require(URL(string: own))
+        let keys = Keys()
+        ServerHeaders.$witness.withValue(keys.keys()) {
+            ServerHeaders.set([Self.gate], for: url)
+            var draft = Self.sheet(opened: own, saved: own, types: [], entering: [Self.row("X-Second", "b")])
+            #expect(ServerHeaders.stored(for: url) == [Self.gate, .init(name: "X-Second", value: "b")])
+            draft.rows.removeAll()
+            draft.keep(typed: own, saved: own)
+            #expect(ServerHeaders.stored(for: url) == [], "a deleted row stayed")
+        }
+    }
+
     @Test("One key: two spellings of a server are one entry, and both read the same rows")
     func twoSpellingsAreOneEntry() throws {
         let keys = Keys()
@@ -207,7 +353,7 @@ struct CustomHeadersTests {
         let section = try FetchAnswerTests.squeezedSource("Sources/Views/CustomHeadersSection.swift")
         #expect(section.contains("case .notTaken: notKept = true return"), "a move not taken passes in silence")
         #expect(section.contains("guard ServerHeaders.set(headers, for: base) else { notKept = true"), "a set not taken passes in silence")
-        #expect(section.contains("if notKept { Text(\"The headers could not be saved."), "the sheet does not say it")
+        #expect(section.contains("if draft.notKept { Text(\"The headers could not be saved."), "the sheet does not say it")
         let store = try FetchAnswerTests.squeezedSource("Sources/Networking/ServerHeaders.swift")
         #expect(store.contains("SERVERHEADERS headers not kept"), "set does not write a line when it is not taken")
         #expect(store.contains("SERVERHEADERS not moved host=\\(new.host ?? \"-\", privacy: .public): the keychain cannot be read"))

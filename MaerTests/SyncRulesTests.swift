@@ -153,24 +153,105 @@ struct SyncRulesTests {
         ) == .send)
     }
 
-    // MARK: - Crash safeguard (shouldRestoreLocalPosition)
-
-    @Test func restoresNewerLocalPosition() {
-        #expect(SyncRules.shouldRestoreLocalPosition(
-            savedTime: 200, savedAtMs: 2000, serverTime: 100, serverUpdateMs: 1000
-        ))
+    @Test("a server that still holds what this device sent last is not ahead: a later stand goes out also behind it")
+    func aLaterStandBehindTheOwnSentOneGoesOut() {
+        func fate(queuedAt: Double?, sent: SyncRules.DeviceStand?, server: Double = 40) -> SyncRules.QueuedFate {
+            SyncRules.queuedFate(queuedTime: 8, queuedIsFinished: false, duration: 1000,
+                                 server: BookProgress(fraction: 0, isFinished: false, lastUpdate: 1_000, currentTime: server),
+                                 queuedAtMs: queuedAt, sent: sent)
+        }
+        let sent = SyncRules.DeviceStand(position: 40, atMs: 1_000)
+        #expect(fate(queuedAt: 2_000, sent: sent) == .send, "the jump back is dropped")
+        #expect(fate(queuedAt: 2_000, sent: sent, server: 60) == .drop, "another device went on")
+        #expect(fate(queuedAt: 500, sent: sent) == .drop, "the stand was queued before the sent one")
+        #expect(fate(queuedAt: nil, sent: sent) == .drop, "an entry without its moment stays as before")
+        #expect(fate(queuedAt: 2_000, sent: nil) == .drop)
     }
 
-    @Test func ignoresOlderLocalPosition() {
-        #expect(!SyncRules.shouldRestoreLocalPosition(
-            savedTime: 200, savedAtMs: 1000, serverTime: 100, serverUpdateMs: 2000
-        ))
+    nonisolated static let apart: [(own: Double, ownMs: Double, heardOn: SyncRules.ApartWinner, restored: SyncRules.ApartWinner)] = [
+        (own: 60.0, ownMs: 1_000.0, heardOn: .own, restored: .own),           // ahead, heard earlier
+        (own: 60.0, ownMs: 3_000.0, heardOn: .own, restored: .own),           // ahead, heard later
+        (own: 36.0, ownMs: 1_000.0, heardOn: .own, restored: .own),           // within the tolerance
+        (own: 20.0, ownMs: 1_000.0, heardOn: .server, restored: .server),     // behind, heard earlier
+        (own: 20.0, ownMs: 3_000.0, heardOn: .server, restored: .own),        // behind, heard later
+    ]
+
+    @Test("a device that listened apart: the place further ahead goes on; only a later stand kept on the device goes over it", arguments: apart)
+    func listenedApart(own: Double, ownMs: Double, heardOn: SyncRules.ApartWinner, restored: SyncRules.ApartWinner) {
+        func winner(_ way: SyncRules.ApartWay) -> SyncRules.ApartWinner {
+            SyncRules.listenedApart(ownTime: own, ownMs: ownMs, serverTime: 40, serverUpdateMs: 2_000, way: way)
+        }
+        #expect(winner(.heardOn) == heardOn)
+        #expect(winner(.restored) == restored)
     }
 
-    @Test func ignoresLocalPositionMatchingServer() {
-        #expect(!SyncRules.shouldRestoreLocalPosition(
-            savedTime: 102, savedAtMs: 2000, serverTime: 100, serverUpdateMs: 1000
-        ))
+    @Test("the server's entry is this device's own while it holds the sent place, and a finished mark set elsewhere is not")
+    func theOwnEntry() {
+        let sent = SyncRules.DeviceStand(position: 40, atMs: 1_000)
+        func ours(_ server: Double, _ standMs: Double, marked: Bool = false, sent: SyncRules.DeviceStand? = sent) -> Bool {
+            SyncRules.entryIsOurs(serverTime: server, sent: sent, standMs: standMs, markedElsewhere: marked)
+        }
+        #expect(ours(40.4, 2_000))
+        #expect(!ours(43, 2_000), "another device moved on by seconds")
+        #expect(!ours(40, 500), "the stand is older than the sent one")
+        #expect(!ours(40, 2_000, marked: true))
+        #expect(!ours(40, 2_000, sent: nil))
+        #expect(SyncRules.markedElsewhere(finished: true, sent: sent, duration: 600))
+        #expect(SyncRules.markedElsewhere(finished: true, sent: nil, duration: 600))
+        #expect(!SyncRules.markedElsewhere(finished: true, sent: sent, duration: 40), "this device sent the end itself")
+        #expect(!SyncRules.markedElsewhere(finished: false, sent: sent, duration: 600))
+    }
+
+    nonisolated static let ends: [(at: Double, duration: Double, marked: Double?, ends: Bool)] = [
+        (at: 60.0, duration: 60.0, marked: nil, ends: true),
+        (at: 120.0, duration: 60.0, marked: 120, ends: true),
+        (at: 80.0, duration: 60.0, marked: 120, ends: false),
+        (at: 80.0, duration: 60.0, marked: nil, ends: false),
+        (at: 30.0, duration: 60.0, marked: nil, ends: false),
+        (at: 0.0, duration: 0.0, marked: nil, ends: false),
+        (at: ProgressMark.playedSentinel, duration: 60.0, marked: nil, ends: true),
+    ]
+
+    @Test("a title stands at its end by the longest length known", arguments: ends)
+    func standsAtItsEnd(at position: Double, duration: Double, marked: Double?, ends: Bool) {
+        #expect(SyncRules.standsAtItsEnd(position: position, duration: duration, markedDuration: marked) == ends)
+    }
+
+    // MARK: - The saved stand at a start (startStand)
+
+    private func begins(saved: Double, at savedAtMs: Double, serverUpdateMs: Double) -> SyncRules.StartStand {
+        SyncRules.startStand(serverTime: 100, serverUpdateMs: serverUpdateMs, detailIsKept: false,
+                             saved: SyncRules.DeviceStand(position: saved, atMs: savedAtMs), sent: nil)
+    }
+
+    @Test func aNewerSavedStandBeginsTheTitle() {
+        let start = begins(saved: 200, at: 2000, serverUpdateMs: 1000)
+        #expect(start == SyncRules.StartStand(source: .saved, position: 200, atMs: 2000, leavesServer: true))
+    }
+
+    @Test func anOlderSavedStandDoesNot() {
+        #expect(begins(saved: 200, at: 1000, serverUpdateMs: 2000).source == .server)
+    }
+
+    @Test("a newer saved stand beside the server's entry begins the title and is not worth a write")
+    func aSavedStandBesideTheEntry() {
+        let start = begins(saved: 102, at: 2000, serverUpdateMs: 1000)
+        #expect(start.source == .saved && start.position == 102)
+        #expect(!start.leavesServer)
+    }
+
+    @Test("a start over begins at 0, whatever the device and the server hold")
+    func aStartOver() {
+        let start = SyncRules.startStand(serverTime: 100, serverUpdateMs: 1000, detailIsKept: true,
+                                         saved: SyncRules.DeviceStand(position: 200, atMs: 3000),
+                                         sent: SyncRules.DeviceStand(position: 300, atMs: 2000), restart: true)
+        #expect(start.source == .beginning && start.position == 0 && start.atMs == nil)
+    }
+
+    @Test("an entry of the store without its moment is no stand")
+    func anEntryWithoutItsMoment() {
+        #expect(SyncRules.DeviceStand([40]) == nil && SyncRules.DeviceStand(nil) == nil)
+        #expect(SyncRules.DeviceStand([40, 5, 60]) == SyncRules.DeviceStand(position: 40, atMs: 5))
     }
 
     // MARK: - Suspicious step back (isSuspiciousDrop)
@@ -191,12 +272,17 @@ struct SyncRulesTests {
 /// produced on the simulator, not an invented one.
 @Suite("The flushed witness carries the start only when the server says nothing better")
 struct FlushedWitnessTests {
+    private func sentBegins(flushedTime: Double, flushedAtMs: Double, serverTime: Double, serverUpdateMs: Double,
+                            detailIsKept: Bool = false) -> Bool {
+        SyncRules.startStand(serverTime: serverTime, serverUpdateMs: serverUpdateMs, detailIsKept: detailIsKept, saved: nil,
+                             sent: SyncRules.DeviceStand(position: flushedTime, atMs: flushedAtMs)).source == .sent
+    }
 
     /// The measured incident: downloaded book, crash backup deleted, cached
     /// detail without progress, server silent (offline). Without the witness
     /// the start is 0.
     @Test func serverSilentMakesOurPushTheOnlyTruth() {
-        #expect(SyncRules.shouldPreferFlushedWitness(
+        #expect(sentBegins(
             flushedTime: 40, flushedAtMs: 1_000, serverTime: 0, serverUpdateMs: 0))
     }
 
@@ -206,14 +292,14 @@ struct FlushedWitnessTests {
     /// higher. Until 17.09.2026 this case drove the same inputs as the
     /// silent server above and bore a comment about a case nobody drove.
     @Test func answerWithoutDateDoesNotBeatTheWitness() {
-        #expect(SyncRules.shouldPreferFlushedWitness(
+        #expect(sentBegins(
             flushedTime: 40, flushedAtMs: 1_000, serverTime: 90, serverUpdateMs: 0))
     }
 
     /// The guard that matters: another device that is genuinely ahead keeps
     /// winning. Otherwise the fix would trade a null start for a rollback.
     @Test func newerForeignDeviceStillWins() {
-        #expect(!SyncRules.shouldPreferFlushedWitness(
+        #expect(!sentBegins(
             flushedTime: 40, flushedAtMs: 1_000, serverTime: 900, serverUpdateMs: 2_000))
     }
 
@@ -221,13 +307,13 @@ struct FlushedWitnessTests {
     /// Taking the witness here would be pointless, not wrong. But it must
     /// not fire, so the server stays the store of record.
     @Test func ownEchoDoesNotFire() {
-        #expect(!SyncRules.shouldPreferFlushedWitness(
+        #expect(!sentBegins(
             flushedTime: 40, flushedAtMs: 1_000, serverTime: 40, serverUpdateMs: 1_500))
     }
 
     /// A witness at 0 is no witness. A fresh install must not be dragged to 0.
     @Test func zeroIsNotAWitness() {
-        #expect(!SyncRules.shouldPreferFlushedWitness(
+        #expect(!sentBegins(
             flushedTime: 0, flushedAtMs: 9_999, serverTime: 0, serverUpdateMs: 0))
     }
 
@@ -235,14 +321,21 @@ struct FlushedWitnessTests {
     /// nil branch lives at the call site, so the rule only has to stay honest
     /// about a witness that is older than the server's answer.
     @Test func olderOwnPushLosesAgainstADatedServerAnswer() {
-        #expect(!SyncRules.shouldPreferFlushedWitness(
+        #expect(!sentBegins(
             flushedTime: 300, flushedAtMs: 1_000, serverTime: 100, serverUpdateMs: 5_000))
     }
 
-    /// Below the tolerance nothing changes. The same 5 s the sibling rule uses.
-    @Test func tinyDifferenceIsNotWorthAJump() {
-        #expect(!SyncRules.shouldPreferFlushedWitness(
-            flushedTime: 103, flushedAtMs: 5_000, serverTime: 100, serverUpdateMs: 1_000))
+    /// How near the two lie does not decide where the title begins.
+    @Test func aNewerPushBesideTheEntryBegins() {
+        #expect(sentBegins(flushedTime: 103, flushedAtMs: 5_000, serverTime: 100, serverUpdateMs: 1_000))
+    }
+
+    /// A kept detail can be from before a jump back this device sent; an
+    /// answer given now already knows what it took.
+    @Test func aPushBehindTheEntryBeginsOnlyOverAKeptDetail() {
+        #expect(sentBegins(flushedTime: 40, flushedAtMs: 5_000, serverTime: 100, serverUpdateMs: 1_000, detailIsKept: true))
+        #expect(!sentBegins(flushedTime: 40, flushedAtMs: 5_000, serverTime: 100, serverUpdateMs: 1_000))
+        #expect(!sentBegins(flushedTime: 40, flushedAtMs: 1_000, serverTime: 100, serverUpdateMs: 5_000, detailIsKept: true))
     }
 }
 

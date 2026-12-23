@@ -39,6 +39,21 @@ struct StationEncodeTests {
             case .recent: RadioStore.replaceRecents([station], times: [station.id: 1], defaults: defaults)
             }
         }
+        func holds(_ station: RadioStation, in defaults: UserDefaults) -> Bool {
+            switch self {
+            case .favorite: RadioStore.favorites(defaults: defaults).contains { $0.id == station.id }
+            case .manual: RadioStore.manualStations(defaults: defaults).contains { $0.id == station.id }
+            case .recent: RadioStore.recents(defaults: defaults).contains { $0.id == station.id }
+            }
+        }
+        @MainActor
+        func note(_ station: RadioStation, to sync: UserChoiceCloudSync) {
+            switch self {
+            case .favorite: sync.noteFavorite(station, added: true)
+            case .manual: sync.noteManualStation(station, removed: false)
+            case .recent: sync.noteRecentStation(station, removed: false)
+            }
+        }
     }
 
     /// The round encodes with the one encoding of the choices: what it sends
@@ -60,6 +75,48 @@ struct StationEncodeTests {
         let raw = try #require(blob[stock.prefix + station.id], "the round did not send the \(stock) station")
         let entry = try #require(UserChoiceEntry.from(plist: raw))
         #expect(entry.value == .data(Data("marked station-encode".utf8)), "\(stock): encoded past the rule")
+    }
+
+    /// A station chosen at 5000 while the sync was off, which does not
+    /// encode at the round after it is on; `cloud` holds what other devices
+    /// said about it.
+    @MainActor
+    private func roundOverARefusal(_ stock: Stock, _ own: OwnDefaults, _ cloud: UserChoiceFakeCloud) {
+        stock.plant(station, in: own.defaults)
+        var isOn = false
+        let sync = UserChoiceCloudSync(defaults: own.defaults, cloud: cloud, syncEnabled: { isOn },
+                                       now: { 5_000 }, idFormSettled: { true })
+        stock.note(station, to: sync)
+        isOn = true
+        sync.stationEncode = { _ in throw Refused() }
+        sync.reconcile()
+    }
+
+    @Test("a round says nothing about a station that does not encode: no removal goes out, and it stays here", arguments: Stock.allCases)
+    @MainActor
+    private func theRoundKeepsSilent(_ stock: Stock) {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let cloud = UserChoiceFakeCloud()
+        roundOverARefusal(stock, own, cloud)
+        let blob = cloud.storage[UserChoiceCloudSync.blobKey] as? [String: Any] ?? [:]
+        let sent = blob[stock.prefix + station.id]
+        #expect(sent == nil, "\(stock): the round sent \(String(describing: sent))")
+        #expect(stock.holds(station, in: own.defaults), "\(stock): the station went")
+    }
+
+    /// The recents are built from the document as a whole, by a rule of
+    /// their own, so the two lists a person keeps stand here.
+    @Test("a station that does not encode stays against an older removal of another device and goes with a newer one",
+          arguments: [Stock.favorite, .manual], [(4_000.0, true), (6_000.0, false)])
+    @MainActor
+    private func aRemovalCountsByItsMoment(_ stock: Stock, _ removal: (at: Double, stays: Bool)) {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let cloud = UserChoiceFakeCloud()
+        cloud.storage[UserChoiceCloudSync.blobKey] = [stock.prefix + station.id: UserChoiceEntry(value: nil, t: removal.at).plist]
+        roundOverARefusal(stock, own, cloud)
+        #expect(stock.holds(station, in: own.defaults) == removal.stays, "\(stock): a removal at \(removal.at)")
     }
 }
 #endif

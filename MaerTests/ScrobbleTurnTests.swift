@@ -38,7 +38,7 @@ struct ScrobbleTurnTests {
 
     /// The booking a provider's `updateProgress` keeps, driven call by call
     /// with a server that refuses once.
-    @Test("the book of counts: once per song, a refused one counts anew at the next call, a newly loaded piece counts again")
+    @Test("the book of counts: once per song, a refused one counts anew at the next call, a newly started piece counts again at its beginning")
     @MainActor
     func theBookCountsOncePerSongAndAsksARefusalAgain() async {
         final class Server { var sent: [String] = []; var refuses = false }
@@ -61,9 +61,10 @@ struct ScrobbleTurnTests {
         #expect(book.last["album"] == "b")
         _ = await book.count(ScrobbleTurn.song(at: 10, in: songs), in: "other", send: send)
         #expect(server.sent.last == "a" && book.last["other"] == "a", "each item counts on its own")
-        book.forget("album")
-        _ = await book.count(ScrobbleTurn.song(at: 220, in: songs), in: "album", send: send)
-        #expect(server.sent.last == "b", "a reloaded item counts its song again")
+        _ = await book.count(ScrobbleTurn.song(at: 390, in: songs), offset: 210, length: 220, in: "album", send: send)
+        book.starts("album", songs: nil)
+        _ = await book.count(ScrobbleTurn.song(at: 185, in: songs), offset: 5, length: 220, in: "album", send: send)
+        #expect(server.sent == ["a", "b", "b", "a", "b"], "an item started anew counts its song again")
     }
 
     @Test("both music providers ask the one rule and no longer count a song themselves", .needsTheSources)
@@ -72,7 +73,10 @@ struct ScrobbleTurnTests {
             let code = SyncContractFenceTests.stripped(try String(
                 contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/\(name)"), encoding: .utf8))
             #expect(code.contains("await scrobbles.count("), "\(name) no longer counts through the book")
-            #expect(code.contains("scrobbles.forget(itemId)"), "\(name) does not count a reloaded item again")
+            #expect(code.contains("scrobbles.starts(itemId, songs: songsByItemId[itemId])"), "\(name) does not count a started item again")
+            #expect(code.contains("scrobbles.songs(of: itemId, learned: songsByItemId[itemId])"),
+                    "\(name) places what plays on the list its pages show")
+            #expect(code.contains("takeAccount(server: AppStorageKeys."), "\(name) keeps the book of the account before")
             #expect(!code.contains("lastScrobbledSong"), "\(name) keeps a booking of its own again")
             #expect(!code.contains("$0.start <= currentTime"), "\(name) finds the playing song itself again")
             #expect(!code.contains("try? await client.markPlayed") && !code.contains("try? await client.scrobble"),

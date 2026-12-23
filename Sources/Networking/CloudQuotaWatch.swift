@@ -81,12 +81,16 @@ final class CloudQuotaWatch {
         record(String(localized: "The data does not fit into iCloud's shared space (\(reckoning.total) of \(reckoning.limit) bytes), so nothing was written."))
     }
 
+    static func sentence(for failure: CloudStandFailure) -> String? { nil }
+
+    nonisolated static let silence: TimeInterval = 3600
+
     /// The user reads the sync history, not the log: a refused write is a
     /// failed run there, permanent like a tripped guard.
-    private static func record(_ error: String) {
-        SyncHistoryStore.shared.append(SyncHistory.entry(
+    static func record(_ error: String, into history: any SyncHistoryStoring = SyncHistoryStore.shared, now: Date = Date()) {
+        history.append(SyncHistory.entry(
             service: .iCloud, direction: .up, counters: [], duration: 0,
-            error: error, deviceId: SyncHistoryStore.entryDeviceId))
+            error: error, deviceId: SyncHistoryStore.entryDeviceId, startedAt: now))
     }
 
     /// Whether a reason code means "the channel is full". Named so a caller

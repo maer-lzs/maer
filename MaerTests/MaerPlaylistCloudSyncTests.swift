@@ -71,5 +71,76 @@ struct MaerPlaylistCloudSyncTests {
         #expect(carrier.stores.count == sentBefore, "applying the far side sends nothing back")
         withExtendedLifetime(runner) {}
     }
+
+    private func place() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("playlist-round-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    /// Rows the start could not read are unknown, not empty.
+    @Test("over lists the start could not read no round runs, and once they are read the newer list of this device wins", .ownStores)
+    func noRoundOverUnreadLists() async throws {
+        let directory = try place()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("maer.sqlite").path
+        let before = MaerPlaylists(database: MaerDatabase(path: file))
+        let list = before.create(name: "Unterwegs")
+        _ = before.add(itemId: "rss:a", to: list.id)
+        await before.awaitPendingWrites()
+        let mine = try #require(before.playlist(id: list.id))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file)
+        let store = MaerPlaylists(database: MaerDatabase(path: file))
+        #expect(store.playlists.isEmpty && store.startIncomplete, "the precondition: the start read nothing")
+        let carrier = RecordingCarrier()
+        carrier.snapshot.lists[list.id] = .init(name: "Alt", updatedAt: mine.updatedAt - 500, itemIds: [])
+        let runner = MaerPlaylistCloudSync(carrier: carrier, playlists: store, identity: { nil }, idFormSettled: { true },
+                                           syncEnabled: { true })
+        runner.reconcile()
+        #expect(store.playlists.isEmpty, "the carrier's older list stands for the one nobody read")
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file)
+        runner.reconcile()
+        #expect(store.playlist(id: list.id)?.name == "Unterwegs")
+        #expect(store.playlist(id: list.id)?.itemIds == ["rss:a"])
+        #expect(carrier.snapshot.lists[list.id]?.name == "Unterwegs", "the newer list did not reach the carrier")
+        await store.awaitPendingWrites()
+        #expect(MaerPlaylists(database: MaerDatabase(path: file)).playlist(id: list.id)?.name == "Unterwegs")
+    }
+
+    @Test("what the store makes of a merged list reaches the carrier in the same round", .ownStores)
+    func whatFollowsAMergeTravelsWithIt() async throws {
+        let directory = try place()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = MaerPlaylists(database: MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path))
+        let carrier = RecordingCarrier()
+        var far = MaerPlaylistMerge.Entry(name: "Folgen", updatedAt: 1_000, itemIds: ["rss:a"])
+        far.passedFields = PassedFields(["later": "x"])
+        carrier.snapshot.lists["l"] = far
+        let runner = MaerPlaylistCloudSync(carrier: carrier, playlists: store, identity: { nil }, idFormSettled: { true },
+                                           syncEnabled: { true }, afterMerge: { $0.rename(playlistId: "l", to: "Ordner") })
+        store.changed = { [weak runner] in runner?.noteLocalChange() }
+        runner.reconcile()
+        #expect(store.playlist(id: "l")?.name == "Ordner", "the precondition: the store changed the merged list")
+        #expect(carrier.snapshot.lists["l"]?.name == "Ordner", "the change waits for the next round")
+        #expect(carrier.snapshot.lists["l"]?.passedFields == far.passedFields, "a later build's fields left the list")
+        #expect(carrier.stores.count == 1)
+    }
+
+    @Test("a show stays in its folder when the folder it should go to is gone", .ownStores)
+    func aMissingFolderTakesNoShow() async throws {
+        let directory = try place()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = MaerPlaylists(database: MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path))
+        let folder = store.createFolder(name: "Morgens", show: "feed-a")
+        store.file(show: "feed-a", into: "gone")
+        #expect(store.playlist(id: folder.id)?.itemIds == [PodcastFolder.entry(feedKey: "feed-a")], "the show left its folder for none")
+        let next = store.create(name: "Abends")
+        store.file(show: "feed-a", into: next.id)
+        #expect(store.playlist(id: folder.id) == nil, "a folder without a show goes")
+        #expect(store.playlist(id: next.id)?.itemIds == [PodcastFolder.entry(feedKey: "feed-a")])
+    }
 }
 #endif

@@ -4,7 +4,6 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import SwiftUI
-import Combine
 import OSLog
 
 struct PlayerView: View {
@@ -41,8 +40,8 @@ struct PlayerView: View {
     @State private var showBookmarks = false
     /// Up-Next home at the player: the global queue opens as a sheet from here.
     @State private var showQueue = false
-    /// Lyrics of the CURRENT song (nil = none/still loading) + panel state.
-    @State private var songLyrics: SongLyrics?
+    /// Lyrics of the current song and the state of their panel.
+    @StateObject private var songWords = SongWords()
     @AppStorage(AppStorageKeys.musicLyricsOnlineLookup) private var lyricsOnline = true
     @State private var showLyrics = false
     /// Transcript of the CURRENT episode (nil = no tag/unparseable).
@@ -247,17 +246,16 @@ struct PlayerView: View {
         // The task id carries the opt-out. A flip re-evaluates
         // IMMEDIATELY (off drops cached web lyrics, no app restart).
         .task(id: "\(viewModel.currentMusicSong?.id ?? "-")-\(lyricsOnline)") {
-            guard let song = viewModel.currentMusicSong else { songLyrics = nil; return }
-            let lyrics = await LyricsService.shared.lyrics(
-                songId: song.id, itemId: song.itemId, artist: song.artist, title: song.title,
-                duration: song.duration)
-            guard !Task.isCancelled else { return }
-            songLyrics = lyrics
+            await songWords.show(viewModel.currentMusicSong.map { song in
+                { await LyricsService.shared.lyrics(
+                    songId: song.id, itemId: song.itemId, artist: song.artist, title: song.title,
+                    duration: song.duration) }
+            })
         }
         .sheet(isPresented: $showLyrics) {
             Group {
-                if let songLyrics, let song = viewModel.currentMusicSong {
-                    LyricsPanel(lyrics: songLyrics, songStart: song.start, viewModel: viewModel)
+                if let words = songWords.words, let song = viewModel.currentMusicSong {
+                    LyricsPanel(lyrics: words, songStart: song.start, viewModel: viewModel)
                 }
             }
             .followsAppearanceChoice()
@@ -337,12 +335,7 @@ struct PlayerView: View {
         } // GeometryReader
     }
 
-    /// The cached answer of the what-plays-next line. CACHED on purpose:
-    /// computing the cascade in the body would put a subscription scan on
-    /// the main actor every time the body runs, on the surface the hitch
-    /// probes measure. The truth changes only when the lists, the progress
-    /// store or the title change, and exactly those recompute it.
-    @State private var upNextItem: LibraryItem?
+    @StateObject private var upNext = UpNextLine()
 
     /// The TRUTH of the cascade, readable without a tap: what actually
     /// plays when this title ends. Same computation as the jump itself
@@ -350,27 +343,14 @@ struct PlayerView: View {
     /// never an invented continuation.
     @ViewBuilder
     private var upNextLine: some View {
-        Group {
-            if let next = upNextItem {
-                Text("Up Next: \(next.title)")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.75))
-                    .lineLimit(1)
-                    .padding(.horizontal)
-                    .accessibilityIdentifier("player-up-next-line")
-            }
+        if let next = upNext.item {
+            Text("Up Next: \(next.title)")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.75))
+                .lineLimit(1)
+                .padding(.horizontal)
+                .accessibilityIdentifier("player-up-next-line")
         }
-        .task(id: viewModel.item?.id) { recomputeUpNext() }
-        .onReceive(PlayQueue.shared.objectWillChange) { _ in recomputeUpNext() }
-        .onReceive(PlaybackContext.shared.objectWillChange) { _ in recomputeUpNext() }
-        // The binge answer turns with progress (an episode marked played
-        // moves the next-unheard pointer); the tick computation used to
-        // cover that by accident, the cached form names its trigger.
-        .onReceive(PodcastProgressStore.shared.objectWillChange) { _ in recomputeUpNext() }
-    }
-
-    private func recomputeUpNext() {
-        upNextItem = coordinator.upNextPreview()
     }
 
     // MARK: - Building blocks
@@ -1033,7 +1013,7 @@ struct PlayerView: View {
         return PlayerToolRule.tools(for: .init(
             content: content,
             providerKeepsBookmarks: viewModel.provider.capabilities.contains(.bookmarks),
-            hasLyrics: songLyrics != nil,
+            hasLyrics: songWords.words != nil,
             hasTranscript: transcript != nil,
             isCatalogue: ItemNamespace.isCatalog(id)))
     }
@@ -1172,6 +1152,8 @@ struct PlayerView: View {
     /// tappable. They keep their own height; the cover gives way (`PlayerFit`).
     private var controlsBlock: some View {
         VStack(spacing: 20) { controlsColumn }
+            // Here and not on the line, which is no view while it is empty.
+            .task(id: viewModel.item?.id) { upNext.follow { [weak coordinator] in coordinator?.upNextPreview() } }
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                 controlsHeight = DetailCoverSide.settled(controlsHeight, measured: $0)

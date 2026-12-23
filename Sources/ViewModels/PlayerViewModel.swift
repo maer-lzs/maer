@@ -272,6 +272,16 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Another account holds the source of this title now: no round of this
     /// model writes to the server or into the queue any more.
     var accountReplaced = false
+    /// The account the server of a title has now; a witness hands in its own.
+    var musicAccount: @MainActor (String) -> MusicAccountSwitch.Account? = MusicAccountSwitch.stored(for:)
+    /// The account this title was loaded under.
+    private var loadedAccount: MusicAccountSwitch.Account?
+    /// Whether the title belongs to an account that was replaced: said by
+    /// the coordinator to the player it holds, or seen at the server.
+    /// A player it let go before hears no word, and its last round may wait.
+    var isOfAnotherAccount: Bool {
+        accountReplaced || MusicAccountSwitch.isLeft(loadedAccount, now: item.flatMap { musicAccount($0.id) })
+    }
     /// Every queue built counts, so a step that waited knows whether the
     /// queue it failed in is still the one.
     private var queueBuilds = 0
@@ -325,6 +335,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Counts the jumps, so a jump that waited for a plan knows a later one.
     private var seekCount = 0
     var sleepTask: Task<Void, Never>?
+    /// The wait between two counts of the sleep timer; a witness hands in its own.
+    var sleepTickPause: @MainActor (Double) async -> Void = PlayerViewModel.sleepTick
     /// The chapter entry's range, what runs on a jump out and at its end, and
     /// whether that end came (`watchChapterRange`); the clock's every move
     /// asks it.
@@ -380,6 +392,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// The `artworkKey` the lock screen's cover was last asked for; the
     /// tick loads the cover again when the playing song's key differs.
     var loadedArtworkKey: String?
+    /// Loads a cover of the lock screen; a witness hands in its own answers.
+    var loadsCover: @MainActor (URL) async -> UIImage? = PlayerViewModel.loadImage
     /// The address `songCoverURL` built last, with its cover-art id.
     private var builtSongCover: (coverArt: String, url: URL?)?
     /// How often the lock screen's info was written and how often an artwork
@@ -454,6 +468,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// must not push. At 00:00 it would overwrite a server that is hours
     /// ahead, and the suspicious-drop guard has no reference to stop it.
     var startSourceResolved = false
+    /// The moment of the stand this start holds back until its server
+    /// answered: a backup restored on the device, a start over, or a jump of
+    /// the person meanwhile. The answer compares it with the server's moment
+    /// (`SyncRules.openStart`); nil when nothing is held back.
+    var openStandMs: Double?
+    /// Where a start reads the claim of another device; a witness hands in
+    /// its own.
+    var foreignClaim: @MainActor () -> (claim: PlaybackClaim?, receivedMs: Double?) = PlayerViewModel.heldForeignClaim
     /// The further tries of a start's reconcile that did not answer in time
     /// (`SyncRules.reconcileRetryDelay`); one at a time.
     var reconcileRetry: Task<Void, Never>?
@@ -561,11 +583,15 @@ final class PlayerViewModel: NSObject, ObservableObject {
             }
             guard let reasonValue = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                   AVAudioSession.RouteChangeReason(rawValue: reasonValue) == .oldDeviceUnavailable else { return }
-            Task { @MainActor [weak self] in
-                guard let self, self.isPlaying else { return }
-                self.pause()
-            }
+            Task { @MainActor [weak self] in self?.outputLost() }
         }
+    }
+
+    /// The device the sound went out on is gone. Its own function, so a
+    /// witness reaches one model without the notification every live model hears.
+    func outputLost() {
+        guard isPlaying else { return }
+        pause()
     }
 
     /// Where the system says that its media services were reset; a witness
@@ -576,6 +602,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// services. Both come from the system and from no task, so a witness
     /// puts what its own task holds around them.
     var answering: @MainActor (() -> Void) -> Void = { $0() }
+
+    /// Takes the word that an item failed to load. It comes from the player,
+    /// at a moment nobody chooses; a witness holds it until the queue stands
+    /// where the case wants it.
+    var takingLoadFailure: @MainActor (@escaping @MainActor () -> Void) -> Void = { $0() }
 
     /// The audio daemon restarted: all player objects are invalid. Rebuild
     /// the queue at the current position (paused), otherwise the app stays
@@ -684,9 +715,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
         UnlockSentence.of(UnlockSentence.kind(itemId: item?.id ?? "", isMusic: isMusicItem))
     }
 
+    /// Makes the app's sound the one that plays; a witness hands in a refusal.
+    var takesTheSession: @MainActor () throws -> Void = { try AVAudioSession.sharedInstance().setActive(true) }
+
     private func activateAudioSession() {
         do {
-            try AVAudioSession.sharedInstance().setActive(true)
+            try takesTheSession()
         } catch {
             cannotPlay(String(localized: "Audio session could not be activated: \(ErrorSentence.of(error))"))
         }
@@ -715,7 +749,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     ///   (server + iCloud/gpodder) without the conflict guard blocking the
     ///   intended backward jump. Makes "replay a finished episode" reliable for
     ///   every source, not just feeds without server progress.
-    func load(item: LibraryItemDetail, isOfflineFallback: Bool = false, restart: Bool = false) async {
+    func load(item: LibraryItemDetail, isOfflineFallback: Bool = false, detailIsKept: Bool? = nil, restart: Bool = false) async {
         // A fresh load starts with NO event. Restoring is loading,
         // not listening. A deliberate restart is the user acting, so it counts.
         eventSinceLoad = restart
@@ -729,6 +763,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         endChapterEntry()
         bookEndedAsEntry = false
         self.item = item
+        loadedAccount = musicAccount(item.id)
         applySkipInterval(forItemId: item.id)
         let sortedTracks = ChapterModel.ordered(item.media.tracks ?? [])
         tracks = sortedTracks
@@ -1400,8 +1435,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
             let cause = NoticeCause.of(observedItem.error, online: true)
             let failedItem = ObjectIdentifier(observedItem)
             Task { @MainActor [weak self] in
-                self?.handleItemLoadFailure(trackIndex: failedIndex, item: failedItem,
-                                            errorDescription: description, cause: cause)
+                guard let self else { return }
+                self.takingLoadFailure { [weak self] in
+                    self?.handleItemLoadFailure(trackIndex: failedIndex, item: failedItem,
+                                                errorDescription: description, cause: cause)
+                }
             }
         }
         itemStatusObservers.append(observation)
@@ -1720,6 +1758,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         Haptics.tap()
     }
 
+    var serverSave: PodcastServerSave { PodcastServerSave.shared }
+
     /// Smart Rewind (settings toggle, default ON): resuming after a longer
     /// pause jumps back a little so the listener regains context. Only for
     /// pauses in THIS session. After a relaunch the position is loaded
@@ -1779,11 +1819,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // fresher than any pot. Newer than the local mark wins.
         if let item {
             let nowMs = Date().timeIntervalSince1970 * 1000
-            let claim = PlaybackClaimSync.shared.current
+            let (claim, receivedMs) = foreignClaim()
             if let claimed = PlaybackClaimRules.takeoverPosition(
                     claim: claim, itemId: item.id,
                     ownDeviceId: SyncHistoryStore.deviceId, nowMs: nowMs,
-                    receivedMs: claim.flatMap { PlaybackClaimSync.shared.arrivalMs(of: $0) }),
+                    receivedMs: receivedMs),
                (claim?.t ?? 0) >= (ListeningStore.mark(item.id)?.updatedAtMs ?? 0),
                abs(claimed - currentTime) > 2 {
                 Logger.player.notice("CLAIM start-at item=\(item.id, privacy: .private(mask: .hash)) position=\(WholeNumber.logged(claimed))")
@@ -1902,6 +1942,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
         return PlaybackClaimSync.shared.stampMs(itemId)
     }
 
+    /// The last claim another device wrote, and when it arrived here; a
+    /// witness hands in its own.
+    static func heldForeignClaim() -> (claim: PlaybackClaim?, receivedMs: Double?) {
+        let claim = PlaybackClaimSync.shared.current
+        return (claim, claim.flatMap { PlaybackClaimSync.shared.arrivalMs(of: $0) })
+    }
+
     /// The longest a start waits for the reconcile with the server.
     nonisolated static let reconcileWaitLimit: Duration = .milliseconds(1500)
 
@@ -1950,7 +1997,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// - Parameter userInitiated: true for all deliberate user actions
     ///   (scrubber, chapter, skip, lock screen). Such jumps are written to the
     ///   server immediately and without confirmation. Also backwards.
-    func seek(to time: Double, userInitiated: Bool = true) async {
+    /// - Parameter settles: whether the jump chooses the place; only a move
+    ///   around the place playback stands at (a smart rewind, a stream asked
+    ///   anew) does not.
+    func seek(to time: Double, userInitiated: Bool = true, settles: Bool = true) async {
         if isStopped {
             Logger.player.notice("PLAYER seek on a stopped model, nothing moves to=\(WholeNumber.logged(time))")
             return
@@ -2014,6 +2064,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
             await syncProgress(.seek)
         }
     }
+
+    /// Whether a jump can be made: a title whose load built no queue is
+    /// loaded again first.
+    func readyForAJump() async -> Bool { true }
 
     /// Counts from the target of a skip still on its way: the time is set
     /// only after the player's seek, and two fast taps on +30 both counted
@@ -2330,7 +2384,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         self.refreshNowPlayingIfDue()
         // Download-on-play: save a feed-only episode of an ABS show to
         // the server after ~30 s (no-op if nothing is registered).
-        PodcastServerSave.shared.playbackTick(itemId: self.item?.id, currentTime: self.currentTime)
+        self.serverSave.playbackTick(itemId: self.item?.id, currentTime: self.currentTime)
         // Check the buffering status here too. Uses the same clean
         // MainActor context, no separate KVO observer needed.
         // Published only when it changes: every set wakes each
@@ -2783,6 +2837,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
     func _testStopAtHeld() {
         if let held = heldAhead { stopAtHeldFailure(held) }
     }
+    /// For witnesses: an item of the queue says that it failed.
+    func _testLoadFailed(_ item: AVPlayerItem) {
+        guard let index = itemTrackIndex[ObjectIdentifier(item)] else { return }
+        handleItemLoadFailure(trackIndex: index, item: ObjectIdentifier(item), errorDescription: nil, cause: .server)
+    }
+    /// For witnesses: a jump waits for the player or for its stream.
+    var _testJumps: Bool { jumpTarget != nil }
     /// For witnesses: the playing item failed mid-play for the first time.
     func _testFailPlaying() {
         if let current = player?.currentItem { handleTrackFailure(current) }
@@ -2917,6 +2978,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
     var canSleepUntilTrackEnd: Bool {
         guard let end = currentTrackEndTime() else { return false }
         return end < duration - 1
+    }
+
+    /// Whether the menu offers a sleep until the end of the chapter. Music
+    /// has no chapter boundary: the end of the track is the song's.
+    var canSleepUntilChapterEnd: Bool {
+        !chapters.isEmpty && !isMusicItem
     }
 
     private func updateCurrentChapter() {

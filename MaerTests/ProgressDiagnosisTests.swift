@@ -25,6 +25,26 @@ struct ProgressDiagnosisTests {
         #expect(ProgressDiagnosis.verdict(entry(position: 3_420, updatedAt: 1_000, duration: 3_420), tail: 0) == .played)
     }
 
+    @Test("a mark without a known length reads as played, as the app shows it")
+    func theMarkWithoutALength() {
+        let mark = entry(position: ProgressMark.playedSentinel, updatedAt: 1_000, duration: 0)
+        #expect(ProgressDiagnosis.verdict(mark, tail: 0) == .played)
+        #expect(ProgressDiagnosis.verdict(entry(position: 500, updatedAt: 1_000, duration: 0), tail: 0) == .unplayed)
+    }
+
+    @Test("a stand of the book that waits for its server is counted as owed, beside its bookmarks", .ownStores)
+    @MainActor
+    func theQueuedStandIsOwed() async {
+        let id = "owed-\(UUID().uuidString)"
+        let book = LibraryEntry(item: LibraryItem(id: id, media: nil, addedAt: nil), progress: nil)
+        let before = BookProgressReport.text(for: book)
+        await SyncQueue.shared.enqueue(itemId: id, currentTime: 50, duration: 100, isFinished: false)
+        let after = BookProgressReport.text(for: book)
+        await SyncQueue.shared.remove(itemId: id, ifStill: SyncQueue.shared.pendingUpdate(itemId: id))
+        #expect(before.contains("offene Sync-Aufträge: 0"), "the precondition: nothing waits")
+        #expect(after.contains("offene Sync-Aufträge: 1"), "the report says nothing waits while a stand does")
+    }
+
     @Test("the timestamp separates the two theses, that is the whole purpose")
     func timestampSeparatesTheCauses() {
         let sync: Double = 10_000
@@ -53,6 +73,34 @@ struct ProgressDiagnosisTests {
         #expect(text.contains("3600"))
         #expect(text.contains("Dauer-These"), "die Deutung des Zeitstempels muss dastehen")
         #expect(text.contains("rss:x:26"))
+    }
+
+    @Test("the report names no address and no secret, neither as an id nor as a title, and stays searchable")
+    func reportCarriesNoAddress() {
+        func entry(_ title: String, _ guid: String) -> ProgressDiagnosis.Entry {
+            .init(title: title, guid: guid, position: 60, updatedAt: 5_000, feedDuration: 3_600, markedDuration: nil)
+        }
+        let sound = "https://cdn.paid.example/ep1.mp3?token=geheim-1"
+        let plain = "https://open.example/episode/7"
+        let text = ProgressDiagnosis.report(
+            show: "https://user:geheim-2@paid.example/private/geheim-3.rss",
+            entries: [entry("Folge 1", "rss:key1:\(sound)"),
+                      entry("Neu: https://user:geheim-4@paid.example/x#geheim-5 (Teil 2)", "rss:key1:\(plain)"),
+                      entry("Folge 3", "rss:key1:tag-2026-3")],
+            lastSync: 10_000, now: 20_000, format: { String(Int($0)) })
+        #expect(!text.contains("geheim"), "the copied report carries a secret")
+        #expect(!text.contains("://"), "the copied report carries an address")
+        #expect(text.contains("paid.example"), "the show is named by its host")
+        #expect(text.contains("Folge 1") && text.contains("Neu: ") && text.contains("(Teil 2)"), "a title lost its words")
+        #expect(text.contains("rss:key1:h:\(PodcastIdentity.stableHash(sound))"), "the episode cannot be found by its id")
+        #expect(text.contains("rss:key1:h:\(PodcastIdentity.stableHash(plain))"))
+        #expect(text.contains("rss:key1:tag-2026-3"), "a GUID that is no address is hidden")
+        let book = ProgressDiagnosis.bookReport(
+            title: "https://user:geheim-6@books.example/a", sources: .init(
+                serverPosition: nil, serverUpdatedAtMs: nil, localPosition: nil, localSavedAtMs: nil,
+                cachedPosition: nil, cachedUpdatedAtMs: nil, duration: 0, isDownloaded: false, pendingSyncOperations: 0),
+            now: 1, format: { String(Int($0)) }, formatTime: { String(Int($0)) })
+        #expect(!book.contains("geheim") && book.contains("books.example"))
     }
 
     @Test("without stored positions the report says so, instead of being empty")
@@ -111,7 +159,14 @@ struct BookProgressDiagnosisTests {
                                                   now: 3_000, format: stamp, formatTime: time)
         #expect(report.contains("Server-Stand: —"))
         #expect(report.contains("Dauer: unbekannt"))
-        #expect(report.contains("Nicht beide Seiten bekannt"))
+        #expect(report.contains("LOKALEN Stand"), "the one stand known is where the start begins")
+        let none = ProgressDiagnosis.BookSources(
+            serverPosition: nil, serverUpdatedAtMs: nil,
+            localPosition: nil, localSavedAtMs: nil,
+            cachedPosition: nil, cachedUpdatedAtMs: nil,
+            duration: 0, isDownloaded: false, pendingSyncOperations: 0)
+        #expect(ProgressDiagnosis.bookReport(title: "X", sources: none, now: 3_000, format: stamp, formatTime: time)
+            .contains("Nicht beide Seiten bekannt"))
     }
 }
 #endif

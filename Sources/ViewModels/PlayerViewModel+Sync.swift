@@ -608,6 +608,8 @@ extension PlayerViewModel {
         Logger.player.notice("SYNC queued origin=\(origin.rawValue, privacy: .public) item=\(itemId, privacy: .private(mask: .hash)): the start has no answer yet")
     }
 
+    func askAboutHeldStart() async {}
+
     /// The app's wait between two tries of `keepAskingUntilAnswered`.
     static func retryPause(_ seconds: Double) async {
         // bearable, because the tries ask for the cancel right after the wait

@@ -61,10 +61,11 @@ extension PlayerViewModel {
     /// finishes. A value that did not move (paused) is neither written nor
     /// faded again.
     private func runSleepTicks(_ remainingNow: @escaping @MainActor (PlayerViewModel) -> Double?) {
+        let pause = sleepTickPause
         sleepTask = Task { [weak self] in
             // The model is bound per pass, after the sleep.
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                await pause(1)
                 guard let self, !Task.isCancelled else { break }
                 guard let remaining = remainingNow(self) else { break }
                 if self.sleepTimerRemaining != remaining {
@@ -77,6 +78,12 @@ extension PlayerViewModel {
                 }
             }
         }
+    }
+
+    /// The app's wait between two counts. A cancel ends it early, and the
+    /// loop asks for the cancel right after it.
+    static func sleepTick(_ seconds: Double) async {
+        try? await Task.sleep(for: .seconds(seconds))
     }
 
     func cancelSleepTimer() {

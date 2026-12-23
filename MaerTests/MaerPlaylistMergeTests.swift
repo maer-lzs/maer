@@ -166,6 +166,23 @@ struct MaerPlaylistMergeTests {
         #expect(out.rescued.isEmpty)
     }
 
+    @Test("a rule the merge drops leaves nothing of itself, and every entry that stays keeps what either side knew")
+    func aDroppedRuleLeavesNothing() throws {
+        let kept = try #require(RoutineRule(kind: .newest, feedKey: "show")).id
+        let dropped = try #require(RoutineRule(kind: .next(count: 1), feedKey: "show")).id
+        func side(_ at: Double, _ ids: [String]) -> MaerPlaylistMerge.Entry {
+            .init(name: "Abend", updatedAt: at, itemIds: ids,
+                  titles: Dictionary(uniqueKeysWithValues: ids.map { ($0, "T \($0)") }),
+                  snapshots: Dictionary(uniqueKeysWithValues: ids.map { ($0, CarriedItem(id: $0, title: $0, subtitle: "S", duration: 60)) }),
+                  added: Dictionary(uniqueKeysWithValues: ids.map { ($0, at) }))
+        }
+        let united = MaerPlaylistMerge.unite(side(200, [kept, "a"]), side(100, [dropped, "b"]), list: "l")
+        #expect(united.itemIds == [kept, "a", "b"])
+        #expect(Set(united.titles.keys) == [kept, "a", "b"])
+        #expect(Set(united.snapshots.keys) == [kept, "a", "b"])
+        #expect(Set(united.added.keys) == [kept, "a", "b"])
+    }
+
     @Test("the same rescue is not created twice")
     func rescueDoesNotMultiply() {
         let candidate = entry("Abend", 100, ["x", "y"])

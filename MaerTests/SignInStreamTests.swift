@@ -89,6 +89,7 @@ struct SignInStreamTests {
         origin.redirect(to: try #require(URL(string: "http://localhost:\(other.port)/final.caf?sig=abc&exp=1794300000")))
         let model = PlayerViewModel(provider: ServerHeadersWayTests.HostBoundProvider(host: "127.0.0.1"),
                                     localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { if !model.isStopped { model.stop() } }
         try await ServerHeaders.$witness.withValue(ServerHeadersWayTests.MemoryKeys().keys()) {
             await model.load(item: book("http://127.0.0.1:\(origin.port)/start-book.caf"))
             try #require(model.player != nil, "the precondition: the load built a player")
@@ -100,9 +101,10 @@ struct SignInStreamTests {
             let beforeJump = other.recorded.count
             await model.seek(to: 45, userInitiated: false)
             await waitFor { other.recorded.dropFirst(beforeJump).contains { $0.contains("/final.caf") } }
+            try #require(other.recorded.dropFirst(beforeJump).contains { $0.contains("/final.caf") }, "the jump asked nothing")
             model.stop()
         }
-        // A window with its reason (F? of row 35): a stopped AVPlayer names
+        // A window with its reason: a stopped AVPlayer names
         // no moment after which it sends nothing more (stop() drops the
         // player); the window lets a head already on its way be recorded.
         try await Task.sleep(for: .milliseconds(400))

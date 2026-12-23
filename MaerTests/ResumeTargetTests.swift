@@ -299,6 +299,68 @@ struct ResumeTargetTests {
         #expect(coordinator.activeItem?.id == other.id, "the door opened its title over the one opened meanwhile")
     }
 
+    /// The start of the app waits while the last title resolves; a title
+    /// opened meanwhile stays.
+    @Test("the restore at the start opens the last title, but not over one opened while it resolved", .ownStores, arguments: [true, false])
+    func theRestoreYieldsToATitleOpenedMeanwhile(opensMeanwhile: Bool) async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let last = "last-\(UUID().uuidString)", other = "meanwhile-\(UUID().uuidString)"
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        AppStorageKeys.lastPlayedItemIdValue = last
+        coordinator._testStandbyAnswer = { [unowned coordinator] id in
+            if opensMeanwhile { await coordinator.open(item: TitleHost.item(other), autoplay: false) }
+            return TitleHost.item(id)
+        }
+        await Reachability.$assumed.withValue(true) { await coordinator.restoreLastSession(from: []) }
+        #expect(coordinator.activeItem?.id == (opensMeanwhile ? other : last))
+        #expect(host.asked == [opensMeanwhile ? other : last], "the restore asked for its title too")
+    }
+
+    /// Holds the first open that asks the network, and says when it does.
+    @MainActor
+    private final class FirstOpen {
+        private var held = false
+        private let arrived = AsyncStream.makeStream(of: Void.self)
+        private let goes = AsyncStream.makeStream(of: Void.self)
+        var tap: Task<Void, Never>?
+        func asks() async {
+            guard !held else { return }
+            held = true
+            arrived.continuation.yield()
+            for await _ in goes.stream { break }
+        }
+        func untilItAsks() async { for await _ in arrived.stream { break } }
+        func release() { goes.continuation.yield() }
+    }
+
+    /// An open names its title only after the download scan and the network
+    /// question: until then no title is open and one is on its way.
+    @Test("the restore at the start leaves an open that still asks the network its turn", .ownStores)
+    func theRestoreYieldsToAnOpenOnItsWay() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let last = "last-\(UUID().uuidString)", other = "on-its-way-\(UUID().uuidString)"
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        AppStorageKeys.lastPlayedItemIdValue = last
+        let first = FirstOpen()
+        coordinator._testAfterNetworkQuestion = { await first.asks() }
+        coordinator._testStandbyAnswer = { [unowned coordinator] id in
+            first.tap = Task { await coordinator.open(item: TitleHost.item(other), autoplay: false) }
+            await first.untilItAsks()
+            return TitleHost.item(id)
+        }
+        try await Reachability.$assumed.withValue(true) {
+            await coordinator.restoreLastSession(from: [])
+            first.release()
+            try await TaskWait.required(first.tap, "the tapped open")
+        }
+        #expect(coordinator.activeItem?.id == other, "the restore opened its title over the tapped one")
+        #expect(host.asked == [other])
+    }
+
     /// The play on a foreign claim waits while its title resolves; a title
     /// opened meanwhile wins over it (`WaitWindow`).
     @Test("the play on a foreign claim opens nothing over a title opened while it resolved", .ownStores)
@@ -315,6 +377,43 @@ struct ResumeTargetTests {
         await Reachability.$assumed.withValue(true) { await coordinator.playForeignClaim(claimed) }
         #expect(coordinator.activeItem?.id == other, "the claim opened its title over the one opened meanwhile")
         #expect(host.asked == [other])
+    }
+
+    /// The later wish wins: the title that resolves late opens nothing over
+    /// a shuffle asked for after it.
+    @Test("a shuffle asked for while the door or a foreign claim resolves its title plays, and the earlier title does not open",
+          .ownStores, arguments: [false, true])
+    func aLaterShuffleOutlastsTheDoor(claims: Bool) async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let early = "early-\(UUID().uuidString)", drawn = "drawn-\(UUID().uuidString)"
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        let gate = AsyncStream<Void>.makeStream()
+        var resolves = false
+        coordinator._testStandbyAnswer = { id in
+            resolves = true
+            for await _ in gate.stream {}
+            return TitleHost.item(id)
+        }
+        let library = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
+        await Reachability.$assumed.withValue(true) {
+            let first = Task {
+                if claims {
+                    await coordinator.playForeignClaim(early)
+                } else {
+                    _ = await coordinator.resume(namedItemId: early, by: .view, library: library, lastPlayedId: nil)
+                }
+            }
+            await eventually("the earlier title resolves") { resolves }
+            await ShufflePlayButton.start(pool: {
+                gate.continuation.finish()
+                await first.value
+                return .songs([TitleHost.item(drawn)])
+            }, isOnline: true, coordinator: coordinator)
+        }
+        #expect(coordinator.activeItem?.id == drawn, "the later wish was dropped")
+        #expect(!host.asked.contains(early), "the earlier title opened over it")
     }
 
     /// The mirror follows a later foreign pointer; a play that came while

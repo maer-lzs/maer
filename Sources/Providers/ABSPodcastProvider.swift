@@ -44,6 +44,8 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     private let known: ABSKnownEpisodes
     /// The episodes the last answer named as not finished, across starts.
     private let heldUnfinished: HeldUnfinished
+    /// Where the places heard without the server wait; a witness hands its own.
+    var standQueue: () -> SyncQueue = { SyncQueue.shared }
 
     /// The server left the device (`AuthViewModel.forgetFormerServer`): the
     /// episodes it named and held unfinished are no baseline for the next
@@ -82,6 +84,9 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
                            heldUnfinished: HeldUnfinished(database: nil, kind: .absEpisodes), server: client)
     }
     #endif
+
+    /// Seam: nothing asks the next server yet.
+    func loadIfServerChanged() async {}
 
     /// Loaded shows with their episodes (for the podcast UI). Filled by
     /// `refresh()`.
@@ -156,11 +161,16 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
         let (showId, episodeId) = Self.split(itemId)
         guard let episodeId else { throw ItemNotHere.episodeNotOnServer }
+        return try await Self.fetchEpisodeDetail(itemId: itemId, showId: showId, episodeId: episodeId, client: client)
+    }
+
+    static func fetchEpisodeDetail(itemId: String, showId: String, episodeId: String,
+                                   client: APIClient) async throws -> LibraryItemDetail {
         let detail = try await client.fetchItemDetail(itemId: showId)
         guard let episode = detail.media.episodes?.first(where: { $0.id == episodeId }) else {
             throw ItemNotHere.episodeNotOnServer
         }
-        return Self.episodeDetail(itemId: itemId, show: detail, episode: episode)
+        return episodeDetail(itemId: itemId, show: detail, episode: episode)
     }
 
     func coverURL(forItemId itemId: String) -> URL? {

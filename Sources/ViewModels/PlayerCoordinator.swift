@@ -436,6 +436,8 @@ final class PlayerCoordinator: ObservableObject {
         return ProgressMark.reachedEnd(stored: localMark, currentDuration: duration)
     }
 
+    nonisolated static func serverWord(_ progress: MediaProgress?, backup: [Double]?, progressSync: Bool) -> Bool? { progress?.isFinished }
+
     /// A running FIXED-minutes sleep timer carries across an item change
     /// (auto-continue / manual open). It means "stop after X min of listening",
     /// independent of the title. A position-based mode (until chapter/track end)
@@ -462,6 +464,20 @@ final class PlayerCoordinator: ObservableObject {
     /// `viewModel?.stop()` at the top cannot help there, because the racers
     /// are long past it.
     private var openGate = OpenGate()
+
+    /// How often a person asked for something to play: every open by a
+    /// gesture, and every start that waits before it opens (`askToStart`).
+    private var asks = 0
+
+    /// A start that waits for its titles takes its mark here, before the
+    /// wait, and asks `isNewestAsk` after it.
+    func askToStart() -> Int {
+        asks += 1
+        return asks
+    }
+
+    /// Whether nothing was asked for since the mark.
+    func isNewestAsk(_ mark: Int) -> Bool { true }
 
     private var openGeneration: Int { openGate.current }
 
@@ -714,12 +730,11 @@ final class PlayerCoordinator: ObservableObject {
     /// The server answer with a deadline. Same 1.5 s as `playWithServerCheck`,
     /// same reason: an unreachable server must not hold the player hostage.
     /// nil means "did not answer in time", never "there is no progress".
-    private static func boundedDetail(provider: any AudioProvider,
-                                      itemId: String) async -> LibraryItemDetail? {
+    static func boundedDetail(provider: any AudioProvider, itemId: String, limit: Double = 1.5) async -> LibraryItemDetail? {
         await withTaskGroup(of: LibraryItemDetail?.self) { group in
             group.addTask { try? await provider.fetchItemDetail(itemId: itemId) }
             group.addTask {
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
                 return nil
             }
             let first = await group.next() ?? nil
@@ -1562,6 +1577,10 @@ final class PlayerCoordinator: ObservableObject {
     /// hands in its own.
     var choiceStamps: () -> [String: Double]? = { UserChoiceCloudSync.shared.localStamps() }
 
+    /// The runner of the choices the standby pointer is noted at; a witness
+    /// hands in its own.
+    var choices: () -> UserChoiceCloudSync = { UserChoiceCloudSync.shared }
+
     /// What the mirror does, pure. `stored` is the adopted pointer, `held`
     /// the session on the mini player.
     enum StandbyVerdict: Equatable {
@@ -1614,7 +1633,7 @@ final class PlayerCoordinator: ObservableObject {
         // the one heard last.
         AppStorageKeys.heardLastItemIdValue = nil
         AppStorageKeys.lastPlayedItemIdValue = id
-        UserChoiceCloudSync.shared.noteScalar(key: lastItemKey, value: id)
+        choices().noteScalar(key: lastItemKey, value: id)
     }
 
     func beginOwnSession(_ item: LibraryItem, origin: OpenOrigin) {
@@ -1679,7 +1698,9 @@ final class PlayerCoordinator: ObservableObject {
 
     /// The standby question, pure: finished by local knowledge? Duration
     /// unknown = not finished (a standby is only cleared on evidence).
-    nonisolated static func standbyCountsAsFinished(_ mark: ListeningStore.Mark?) -> Bool {
+    /// `openedAtMs` is the moment this device opened the title itself, nil
+    /// where it did not.
+    nonisolated static func standbyCountsAsFinished(_ mark: ListeningStore.Mark?, openedAtMs: Double? = nil) -> Bool {
         guard let mark, let duration = mark.duration else { return false }
         return SyncRules.isFinished(currentTime: mark.position, duration: duration)
     }

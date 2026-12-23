@@ -236,7 +236,7 @@ struct ChoiceStampRowsTests {
         await coordinator.refreshStandbyFromTruth()
         #expect(coordinator.activeItem?.id == id, "the standby was cleared over stamps nobody read")
 
-        coordinator.choiceStamps = { [:] }
+        coordinator.choiceStamps = { [AppStorageKeys.lastPlayedItemId: 5_000] }
         await coordinator.refreshStandbyFromTruth()
         #expect(coordinator.activeItem == nil, "the precondition: with the stamps read the same round clears it")
     }

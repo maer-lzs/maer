@@ -57,6 +57,7 @@ struct HaltWhilePlayingTests {
         await model.load(item: try await server.fetchItemDetail(itemId: "halt-load-\(UUID().uuidString)"))
         await model.reconcileWithServer()
         let written = server.writes
+        model.takesTheSession = {}
         // The file may have failed in the load already; the hint has to
         // come from this start.
         model.sourceHint = nil

@@ -35,9 +35,14 @@ struct CloudKitStandCarrierTests {
         /// lands between the round's entry and its zone.
         var onAccount: (@MainActor () -> Void)?
 
-        func accountAvailable() async -> Bool {
+        /// The name of the account signed in.
+        var owner = "account-a"
+        /// The account question has no answer now.
+        var accountUnsure = false
+        func account() async -> CloudAccount {
             if let onAccount { await onAccount() }
-            return available
+            if accountUnsure { return .unsure }
+            return available ? .available(owner: owner) : .none
         }
         func ensureZone() async throws { zoneEnsured += 1 }
         var subscriptions = 0
@@ -52,8 +57,11 @@ struct CloudKitStandCarrierTests {
         /// How many pages still follow the next one.
         var morePages = 0
         var pagesAsked = 0
+        /// The pull does not reach the zone.
+        var failPulls = false
         func changes(since token: Data?) async throws -> CloudStandChanges {
             pagesAsked += 1
+            if failPulls { throw CloudStandFailure.transport("offline") }
             if let onPage { await onPage() }
             if expireTokenOnce, token != nil {
                 expireTokenOnce = false
@@ -213,6 +221,71 @@ struct CloudKitStandCarrierTests {
         #expect(carrier.stands()["rss:x"] == nil)
     }
 
+    /// A device that heard offline and comes back: what waits there is
+    /// compared with the cloud before it goes out.
+    @Test("a stand that waited does not go over a newer one in the cloud; a newer one that waited, a new title and a removal go out",
+          arguments: ["round", "next write", "new process"])
+    func whatWaitedIsComparedFirst(sentBy way: String) async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let db = FakeDatabase()
+        var (carrier, _) = carrier(database: db, defaults: defaults)
+        carrier.start {}
+        carrier.write(upserts: ["rss:old": [10, 1_000], "rss:new": [10, 1_000], "rss:gone": [10, 1_000], "rss:again": [10, 1_000]],
+                      removing: [], by: "play")
+        await carrier.refresh(by: "witness")
+        #expect(db.records.count == 4, "the precondition: the stands are in the zone")
+
+        // Without network: this device goes on, and so does another one.
+        db.refuseEveryModify = .transport("offline")
+        carrier.write(upserts: ["rss:old": [20, 2_000], "rss:new": [90, 9_000], "rss:only": [5, 2_000]],
+                      removing: ["rss:gone", "rss:again"], by: "play")
+        await carrier.refresh(by: "tick")
+        db.foreignWrite(CloudStandRecord(itemId: "rss:old", entry: [500, 5_000], tombstone: false))
+        db.foreignWrite(CloudStandRecord(itemId: "rss:new", entry: [50, 5_000], tombstone: false))
+        db.foreignWrite(CloudStandRecord(itemId: "rss:again", entry: [70, 5_000], tombstone: false))
+        db.refuseEveryModify = nil
+        switch way {
+        case "round":
+            await carrier.refresh(by: "tick")
+        case "next write":
+            // The write's own flush comes before any round.
+            carrier.write(upserts: ["rss:else": [1, 9_500]], removing: [], by: "play")
+            for _ in 0..<500 where db.records["rss:else"] == nil { await Task.yield() }
+        default:
+            carrier.stop()
+            carrier = self.carrier(database: db, defaults: defaults).0
+            carrier.start {}
+            await carrier.refresh(by: "start")
+        }
+        #expect(db.records["rss:old"]?.record.entry == [500, 5_000], "the older stand went over the newer one")
+        #expect(!db.modifies.flatMap(\.save).contains { $0.itemId == "rss:old" && $0.entry == [20, 2_000] })
+        #expect(carrier.stands()["rss:old"] == [500, 5_000], "this device does not show the newer stand")
+        #expect(db.records["rss:new"]?.record.entry == [90, 9_000], "what was heard offline did not go out")
+        #expect(carrier.stands()["rss:new"] == [90, 9_000])
+        #expect(db.records["rss:only"]?.record.entry == [5, 2_000])
+        #expect(db.records["rss:gone"] == nil, "the removal did not travel")
+        #expect(db.records["rss:again"]?.record.entry == [70, 5_000], "an old removal took a stand written since")
+        carrier.stop()
+    }
+
+    @Test("a cloud that does not answer the pull gets nothing of what waits")
+    func unansweredNothingGoesOut() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let db = FakeDatabase()
+        db.failPulls = true
+        let (carrier, _) = carrier(database: db, defaults: defaults)
+        carrier.start {}
+        carrier.write(upserts: ["rss:a": [10, 1_000]], removing: [], by: "play")
+        await carrier.refresh(by: "tick")
+        #expect(db.modifies.isEmpty, "sent without knowing what the cloud holds")
+        db.failPulls = false
+        await carrier.refresh(by: "tick")
+        #expect(db.records["rss:a"]?.record.entry == [10, 1_000], "what waited is lost")
+        carrier.stop()
+    }
+
     @Test("a refused write stays in the queue, survives the restart and goes out on the next pass")
     func queueSurvivesARefusal() async {
         let (defaults, name) = suite()
@@ -292,6 +365,36 @@ struct CloudKitStandCarrierTests {
         #expect(db.records["rss:a"]?.record.entry == [20, 4_000], "the cloud holds what the mirror says")
         #expect(db.modifies[0].save.map(\.entry) == [[10, 3_000]])
         #expect(db.modifies[1].save.map(\.entry) == [[20, 4_000]])
+    }
+
+    /// The removal is under way when the same stand is written anew: the
+    /// answer to the removal says nothing about the new one.
+    @Test("a stand written anew while its removal is on the way is shown before the next fetch; one only removed is not")
+    func aStandWrittenDuringItsRemovalStays() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let db = FakeDatabase()
+        let (carrier, _) = carrier(database: db, defaults: defaults)
+        carrier.start {}
+        // The fold first: a stand written before it stands in the old blob
+        // too, which is read beside the cloud.
+        await carrier.refresh(by: "witness")
+        carrier.write(upserts: ["rss:a": [10, 1_000], "rss:b": [10, 1_000]], removing: [], by: "play")
+        await carrier.refresh(by: "witness")
+        #expect(db.records.count == 2, "the precondition: both stands are in the zone")
+        let fetches = db.pagesAsked
+
+        db.holdNextModify = true
+        carrier.write(upserts: [:], removing: ["rss:a", "rss:b"], by: "forget")
+        await db.modifyHeld()
+        carrier.write(upserts: ["rss:a": [20, 2_000]], removing: [], by: "play")
+        db.releaseModify()
+        for _ in 0..<500 where db.records["rss:a"]?.record.entry != [20, 2_000] { await Task.yield() }
+        #expect(db.records["rss:a"]?.record.entry == [20, 2_000], "the precondition: the new stand went out")
+        #expect(db.pagesAsked == fetches, "the precondition: no fetch brought it back")
+        #expect(carrier.stands()["rss:a"] == [20, 2_000], "the new stand is missing until the next fetch")
+        #expect(carrier.stands()["rss:b"] == nil, "a removed stand is still shown")
+        carrier.stop()
     }
 
     /// The same window, now with a stop in it: a carrier that was stopped
@@ -512,10 +615,10 @@ struct CloudKitStandCarrierTests {
     @Test("the error translator: a partial failure names the error of the first record, with the server's sentence; a refused record is an error of the write")
     func failureTranslation() {
         let missingType = CKError(.invalidArguments, userInfo: ["ServerErrorDescription": "Cannot create new type Stand in production schema"])
-        #expect(CloudZoneFailures.failure(from: missingType) == .transport("ck 12 Cannot create new type Stand in production schema"))
+        #expect(CloudZoneFailures.failure(from: missingType) == .refused(12, "ck 12 Cannot create new type Stand in production schema"))
         let recordID = CKRecord.ID(recordName: "r")
         let partial = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [recordID: missingType]])
-        #expect(CloudZoneFailures.failure(from: partial) == .transport("ck 12 Cannot create new type Stand in production schema"))
+        #expect(CloudZoneFailures.failure(from: partial) == .refused(12, "ck 12 Cannot create new type Stand in production schema"))
         #expect(CloudZoneFailures.failure(from: CKError(.notAuthenticated)) == .noAccount)
         #expect(CloudZoneFailures.firstRefusal([.success(()), .failure(missingType)]) != nil)
         #expect(CloudZoneFailures.firstRefusal([.success(()), .success(())]) == nil)

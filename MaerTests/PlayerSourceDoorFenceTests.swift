@@ -40,12 +40,13 @@ struct PlayerSourceDoorFenceTests {
         let router = PlayerSourceRouter(log: { steps.append("log \($0)") })
         router.open(.book(itemId: "li_1"))
         #expect(!router.canRoute)
-        #expect(steps == ["log PLAYERSOURCE route target=book li_1 handler=false"], "a tap without a receiver leaves no trace")
+        #expect(steps == ["log PLAYERSOURCE route target=\(PlayerSourceTarget.book(itemId: "li_1").logged) handler=false"], "a tap without a receiver leaves no trace")
         steps = []
         router.handler = { target in steps.append("call \(target.logged)") }
         #expect(router.canRoute)
         router.open(.podcastEpisode(itemId: "rss:f:1"))
-        #expect(steps == ["log PLAYERSOURCE route target=podcastEpisode rss:f:1 handler=true", "call podcastEpisode rss:f:1"])
+        let episode = PlayerSourceTarget.podcastEpisode(itemId: "rss:f:1").logged
+        #expect(steps == ["log PLAYERSOURCE route target=\(episode) handler=true", "call \(episode)"])
     }
 }
 #endif

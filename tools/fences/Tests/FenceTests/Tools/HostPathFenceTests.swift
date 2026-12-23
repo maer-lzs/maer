@@ -52,8 +52,6 @@ extension SourceFences {
         static let decisions = [
             OneDecision("PodcastIdentity.shownFeedAddress(", in: "Sources/Models/PodcastIdentity.swift", askedIn: [
                 "Sources/Views/GPodderConflictResolutionView.swift": ["PodcastIdentity.shownFeedAddress(raw ?? feed)"],
-                "Sources/Views/PlayerSourceNavigation.swift": ["PodcastIdentity.shownFeedAddress(feedURL)"],
-                "Sources/Views/Radio/RadioComponents.swift": ["PodcastIdentity.shownFeedAddress(station.streamURL)"],
                 "Sources/Views/ShownAddressText.swift": ["PodcastIdentity.shownFeedAddress(raw)"],
             ]),
             OneDecision("SyncHistory.redactedFeedLine(", in: "Sources/Models/SyncHistory.swift", askedIn: [

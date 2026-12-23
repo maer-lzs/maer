@@ -124,6 +124,32 @@ struct ListenHistoryRuleTests {
         #expect(history.entries[id] == entered, "the next tick entered the finished book again")
     }
 
+    /// After a jump close to the end no tick saves before the end comes.
+    @MainActor
+    @Test("a book and a song that end between two saves enter the history; a last chapter played alone enters no book", arguments: [
+        (FreeCatalog.librivoxPrefix, false, true), (FreeCatalog.jamendoPrefix, false, true), (FreeCatalog.librivoxPrefix, true, false),
+    ])
+    func theNaturalEndEnters(prefix: String, asChapter: Bool, enters: Bool) async throws {
+        let id = prefix + UUID().uuidString
+        defer { ListeningStore.forgetUserDeleted(id) }
+        let track = ABSAudioTrack(index: 0, startOffset: 0, duration: 1000, contentUrl: "one.mp3", metadata: nil)
+        let media = LibraryItemMedia(metadata: LibraryItemMetadata(
+            title: "Seed", authorName: "Author", narratorName: nil, seriesName: nil, genres: nil,
+            publishedYear: nil, description: nil), duration: 1000, chapters: nil, tracks: [track])
+        let player = PlayerViewModel(provider: MockProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await player.load(item: LibraryItemDetail(id: id, media: media, userMediaProgress: nil))
+        defer { player.stop() }
+        let history = ListenHistory(database: OwnDatabase.make(), identity: { nil })
+        player.listenHistory = history
+        player.currentTime = 100
+        player.saveLocalStand(id)
+        try #require(history.entries.isEmpty, "the precondition: a title under way has not entered")
+        player.playsChapterEntry = asChapter
+        player.currentTime = 995
+        await player.finishBook()
+        #expect((history.entries[id] != nil) == enters, "entered: \(history.entries.keys.sorted())")
+    }
+
     @MainActor
     @Test("a book marked finished enters the history with title and author, the mark taken back takes it off the page")
     func theFinishMarkReachesTheHistory() async {

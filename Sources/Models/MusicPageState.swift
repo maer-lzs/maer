@@ -64,4 +64,51 @@ nonisolated enum MusicPageState: Equatable, Sendable {
 /// the new one's.
 enum MusicAccountSwitch {
     static var generation = 0
+
+    /// An account of a server of the person: a music server's address and
+    /// user, or how often Audiobookshelf changed its account.
+    struct Account {
+        var address = ""
+        var user = ""
+        var turn = 0
+    }
+
+    /// Counts the sign-ins that replaced the account of Audiobookshelf. Not
+    /// its stored user: that one can be unknown. Counted per store, so a
+    /// witness with settings of its own counts alone.
+    private static var audiobookshelfTurns: [ObjectIdentifier: Int] = [:]
+
+    /// Called before the next access holds. Returns the count before.
+    @discardableResult
+    static func noteAudiobookshelfSwitch(in defaults: UserDefaults = AppStorageKeys.store) -> Int {
+        let before = audiobookshelfTurns[ObjectIdentifier(defaults)] ?? 0
+        audiobookshelfTurns[ObjectIdentifier(defaults)] = before + 1
+        return before
+    }
+
+    static func joinAudiobookshelfTurn(_ turn: Int, in defaults: UserDefaults = AppStorageKeys.store) {}
+
+    /// The account that holds now for the server a title belongs to, a music
+    /// server or Audiobookshelf; nil for a title of none. Each server for
+    /// itself: a new account at one leaves what plays from another alone.
+    static func stored(for itemId: String) -> Account? {
+        if ItemNamespace.isSubsonic(itemId) {
+            return Account(address: AppStorageKeys.subsonicServerURLValue, user: AppStorageKeys.subsonicUsernameValue)
+        }
+        if ItemNamespace.isJellyfin(itemId) {
+            return Account(address: AppStorageKeys.jellyfinServerURLValue, user: AppStorageKeys.jellyfinUsernameValue)
+        }
+        if ItemNamespace.isAudiobookshelf(itemId) {
+            return Account(turn: audiobookshelfTurns[ObjectIdentifier(AppStorageKeys.store)] ?? 0)
+        }
+        return nil
+    }
+
+    /// Whether another account took the place of the one before.
+    static func isLeft(_ before: Account?, now: Account?) -> Bool {
+        guard let before, let now else { return false }
+        if before.turn != now.turn { return true }
+        return ServerAddressSwitch.isAccountSwitch(fromAddress: before.address, fromUser: before.user,
+                                                   toAddress: now.address, toUser: now.user)
+    }
 }

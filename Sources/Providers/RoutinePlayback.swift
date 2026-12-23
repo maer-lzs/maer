@@ -235,13 +235,14 @@ enum RoutinePlayback {
     /// shuffled; the order is mixed as the shuffle of a list's page mixes it.
     @discardableResult
     static func start(_ list: MaerPlaylists.Playlist, in store: MaerPlaylists,
-                      on coordinator: PlayerCoordinator, shuffled: Bool = false) async -> Bool {
-        let online = await Reachability.isConnected()
+                      on coordinator: PlayerCoordinator, shuffled: Bool = false,
+                      ready: @MainActor ([RoutineRule]) async -> (online: Bool, fresh: [String: PodcastShow]) = {
+                          await readied($0)
+                      }) async -> Bool {
         // A folder starts the newest episode of each of its shows, by the
         // rule a routine uses for it.
         let itemIds = startIds(list.itemIds)
-        let fresh = online ? await refreshed(itemIds.compactMap(RoutineRule.init(id:))) : [:]
-        await DownloadManager.shared.ensureScanned()
+        let (online, fresh) = await ready(itemIds.compactMap(RoutineRule.init(id:)))
         // A folder set to all unheard plays every unheard episode of its
         // shows, oldest first (`PodcastFolderPlay.allUnheard`).
         if PodcastFolder.isFolder(list.itemIds), PodcastFolderSettings.read(folderId: list.id).start == .allUnheard {
@@ -260,8 +261,7 @@ enum RoutinePlayback {
             }
             let items = PodcastFolderPlay.allUnheard(perShow, online: online).compactMap { byId[$0] }
             Logger.library.notice("ROUTINE folder all unheard: shows=\(perShow.count) episodes=\(items.count)")
-            shuffled ? await coordinator.shufflePlay(items: items, contextSource: list.name, resuming: [])
-                : await coordinator.playInOrder(items: items, contextSource: list.name, resuming: [])
+            await playUnheard(items, name: list.name, shuffled: shuffled, on: coordinator)
             if !items.isEmpty { PlaylistPlaysStore.note(list.id) }
             return !items.isEmpty
         }
@@ -275,6 +275,20 @@ enum RoutinePlayback {
         // The moment "Listen Again" ranks the list by (`PlaylistPlays`).
         if !start.items.isEmpty { PlaylistPlaysStore.note(list.id) }
         return !start.items.isEmpty
+    }
+
+    /// What a start waits for: the network's answer, the feeds of its rules
+    /// and the scan of the downloads.
+    private static func readied(_ rules: [RoutineRule]) async -> (online: Bool, fresh: [String: PodcastShow]) {
+        let online = await Reachability.isConnected()
+        let fresh = online ? await refreshed(rules) : [:]
+        await DownloadManager.shared.ensureScanned()
+        return (online, fresh)
+    }
+
+    static func playUnheard(_ items: [LibraryItem], name: String, shuffled: Bool, on coordinator: PlayerCoordinator) async {
+        shuffled ? await coordinator.shufflePlay(items: items, contextSource: name, resuming: [])
+            : await coordinator.playInOrder(items: items, contextSource: name, resuming: [])
     }
 
     /// What the start of a list with these entries goes through: a folder
@@ -301,6 +315,25 @@ enum RoutinePlayback {
         return complete ? .missing : .wait
     }
 
+    /// The answers of these feeds, asked together, by feed key.
+    /// `bounded` is the wait a surface allows; a witness shortens it.
+    nonisolated static func answers(
+        of feeds: [String: URL],
+        fetch: @escaping @Sendable (URL) async -> PodcastShow? = { await PodcastSubscriptions.fetchAndParse(feedURL: $0) },
+        bounded: @escaping @Sendable (@escaping @Sendable () async -> [String: PodcastShow]) async -> [String: PodcastShow] = {
+            await SourceBudget.value(default: [:], $0)
+        }
+    ) async -> [String: PodcastShow] {
+        await bounded {
+            await withTaskGroup(of: (String, PodcastShow?).self) { group in
+                for (key, url) in feeds { group.addTask { (key, await fetch(url)) } }
+                var shows: [String: PodcastShow] = [:]
+                for await (key, show) in group { if let show { shows[key] = show } }
+                return shows
+            }
+        }
+    }
+
     /// The rules' shows as their feeds answer now, by feed key. A followed
     /// show takes the answer into its stock and is read from there.
     private static func refreshed(_ rules: [RoutineRule]) async -> [String: PodcastShow] {
@@ -311,20 +344,9 @@ enum RoutinePlayback {
             }
         }
         guard !asked.isEmpty else { return [:] }
-        let feeds = asked
-        let answers = await SourceBudget.value(default: [String: PodcastShow]()) {
-            await withTaskGroup(of: (String, PodcastShow?).self) { group in
-                for (key, url) in feeds {
-                    group.addTask { (key, await PodcastSubscriptions.fetchAndParse(feedURL: url)) }
-                }
-                var shows: [String: PodcastShow] = [:]
-                for await (key, show) in group { if let show { shows[key] = show } }
-                return shows
-            }
-        }
         var out: [String: PodcastShow] = [:]
         let subscriptions = PodcastSubscriptions.shared
-        for (key, answer) in answers {
+        for (key, answer) in await answers(of: asked) {
             if let followed = subscriptions.shows.first(where: { PodcastIdentity.feedKey($0.feedURL) == key }),
                await subscriptions.absorb(answer, showId: followed.id) != nil {
                 out[key] = show(feedKey: key)

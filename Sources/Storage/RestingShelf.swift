@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 
 /// Where a family's stock rests while another account owns the device
 /// (a new beginning per account): the device shows
@@ -27,6 +28,11 @@ nonisolated struct RestingShelf: Sendable {
         /// its mark (`landed`); only that mark proves the replacement landed.
         var from: String? = nil
         var replacement: String? = nil
+        /// When the owner took the stock (milliseconds since 1970), kept
+        /// when a later run ends the replacement: what the live stock got
+        /// since then the owner wrote itself. Nil in a holding of an older
+        /// build.
+        var begunAtMs: Double? = nil
     }
 
     func holding(of family: String) throws -> Holding? {
@@ -63,6 +69,22 @@ nonisolated struct RestingShelf: Sendable {
     }
 
     struct NotLaid: Error {}
+
+    /// Whether any family holds or rests a stock of `owner`.
+    /// A holding that does not decode names nobody; a folder that cannot be
+    /// listed throws.
+    func holdsStock(of owner: String) throws -> Bool {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return false }
+        for family in try FileManager.default.contentsOfDirectory(atPath: directory.path) {
+            do {
+                if try holding(of: family)?.owner == owner { return true }
+            } catch {
+                Logger.library.notice("SHELF holder of \(family, privacy: .public) not read: \(FailureReason.of(error), privacy: .public)")
+            }
+            if FileManager.default.fileExists(atPath: file(family, owner).path) { return true }
+        }
+        return false
+    }
 
     /// What a hand-over did, for the family's log line.
     enum HandOver: Equatable {

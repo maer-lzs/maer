@@ -44,6 +44,15 @@ struct SyncHistoryRedactionTests {
         #expect(PodcastIdentity.shownFeedAddress(Self.pathFeed) == "https://example.supercast.com/…")
     }
 
+    @Test("an entry masks the lines of the removed feeds, whoever builds it")
+    func everyEntryIsMasked() throws {
+        let entry = SyncHistory.entry(service: .iCloud, direction: .down, counters: [], duration: 0,
+                                      removedFeeds: Self.oldLines + ["A Show"], deviceId: "dev")
+        let lines = try #require(entry.removedFeeds)
+        #expect(lines.count == 4 && lines.last == "A Show")
+        for line in lines { #expect(!line.contains("abc"), "\(line)") }
+    }
+
     @Test("a history written before reads masked, in each of its old forms")
     func anOldHistoryReadsMasked() throws {
         let data = try JSONEncoder().encode(Self.oldEntry(Self.oldLines))

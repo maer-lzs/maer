@@ -33,9 +33,14 @@ struct CloudKitPlaylistCarrierTests {
         var onAccount: (@MainActor () -> Void)?
         var expireTokenOnce = false
 
-        func accountAvailable() async -> Bool {
+        /// The name of the account signed in.
+        var owner = "account-a"
+        /// The account question has no answer now.
+        var accountUnsure = false
+        func account() async -> CloudAccount {
             if let onAccount { onAccount() }
-            return available
+            if accountUnsure { return .unsure }
+            return available ? .available(owner: owner) : .none
         }
         func ensureZone() async throws { zoneEnsured += 1 }
         func ensureSubscription() async throws {}

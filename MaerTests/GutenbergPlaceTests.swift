@@ -235,15 +235,26 @@ struct GutenbergPlaceTests {
     /// Says estimated, and its real durations cannot be read.
     final class EstimatingProvider: AudioProvider {
         var resolves = false
+        /// The real durations were read: the source estimates no longer,
+        /// whatever the player still shows.
+        private(set) var resolved = false
+        /// The title with its real durations; nil fails to load.
+        var detail: LibraryItemDetail?
         var providerId: String { "estimating" }
         var keepsMarksOnDevice: Bool { true }
         var capabilities: ProviderCapabilities { [] }
         var streamAuthHeaders: [String: String] { [:] }
-        func estimatesDurations(itemId: String, beforeTrack index: Int) -> Bool { true }
-        func resolveDurations(itemId: String) async -> Bool { resolves }
+        func estimatesDurations(itemId: String, beforeTrack index: Int) -> Bool { !resolved }
+        func resolveDurations(itemId: String) async -> Bool {
+            if resolves { resolved = true }
+            return resolves
+        }
         func fetchLibraries() async throws -> [ABSLibrary] { [] }
         func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
-        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail { throw GutenbergUnavailable() }
+        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
+            guard let detail else { throw GutenbergUnavailable() }
+            return detail
+        }
         func coverURL(forItemId itemId: String) -> URL? { nil }
         func streamURL(forContentPath contentPath: String) -> URL? { nil }
         func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
@@ -251,6 +262,43 @@ struct GutenbergPlaceTests {
         func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
         func createBookmark(itemId: String, time: Double, title: String) async throws {}
         func deleteBookmark(itemId: String, time: Double) async throws {}
+    }
+
+    /// The source knows the real durations from then on; the player that
+    /// still shows the estimate is asked again and again, and says no until
+    /// it took them over.
+    @Test("a mark waits and no stand is written until the player itself has the real durations, whatever its source knows", .ownStores)
+    func aMarkWithoutTheTitleWaits() async {
+        func title(_ seconds: [Double]) -> LibraryItemDetail {
+            var tracks: [ABSAudioTrack] = []
+            for (index, length) in seconds.enumerated() {
+                tracks.append(ABSAudioTrack(index: index, startOffset: tracks.reduce(0) { $0 + ($1.duration ?? 0) }, duration: length,
+                                            contentUrl: "/nowhere/\(index).mp3", metadata: nil))
+            }
+            return LibraryItemDetail(id: "gut:1", media: LibraryItemMedia(metadata: nil, duration: seconds.reduce(0, +), chapters: nil,
+                                                                          tracks: tracks), userMediaProgress: nil)
+        }
+        let provider = EstimatingProvider()
+        let model = PlayerViewModel(provider: provider, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: title([10]))
+        defer { model.stop() }
+        provider.resolves = true
+        for turn in 1...2 {
+            #expect(await !model.realDurationsForAMark("gut:1"), "ask \(turn): the mark would be written with an estimated length")
+        }
+        #expect(provider.resolved, "the precondition: the source knows the real durations")
+        model.currentTime = 5
+        model.recordHaltStand()
+        #expect(ListeningStore.mark("gut:1") == nil, "a halt wrote a stand in estimated seconds")
+        model.saveLocalStand("gut:1")
+        #expect(ListeningStore.mark("gut:1") == nil, "the clock wrote a stand in estimated seconds")
+        provider.detail = title([10, 20])
+        #expect(await !model.realDurationsForAMark("gut:1"), "a title of other parts was taken for the one that plays")
+        provider.detail = title([12])
+        #expect(await model.realDurationsForAMark("gut:1"))
+        #expect(model.duration == 12 && !model.durationsEstimated, "the player shows \(model.duration)")
+        model.recordHaltStand()
+        #expect(ListeningStore.mark("gut:1") != nil, "with the real durations no stand is written")
     }
 
     @Test("a download whose real durations cannot be read keeps no detail and fails with the sentence of Gutenberg")

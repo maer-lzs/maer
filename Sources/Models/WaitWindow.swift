@@ -22,6 +22,14 @@ nonisolated struct WaitWindow: Equatable, Sendable {
     static func stillStands(_ before: WaitWindow, _ after: WaitWindow) -> Bool {
         before == after
     }
+
+    /// Whether the player was held since the mark was taken. Holds only
+    /// grow: fewer of them belong to another player that got the same
+    /// address. A player built since the mark counts from none.
+    static func held(since mark: WaitWindow?, now: WaitWindow) -> Bool {
+        let known = now.player == mark?.player ? mark?.holds ?? 0 : 0
+        return now.holds != known
+    }
 }
 
 /// A wait with a hard limit: returns when `task` ended or `limit` passed,

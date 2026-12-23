@@ -231,6 +231,8 @@ nonisolated enum PodcastAutoDownloadRules {
         return Hold(fetch: Array(missing.prefix(room)), drop: drop.map(\.id))
     }
 
+    static func dropNow(_ planned: [String], own: [Owned], limit: Int) -> [String] { planned }
+
     /// Ids the automatism no longer has to remember: everything it deleted,
     /// plus everything that is not on the device any more (deleted by hand.
     /// The note would otherwise grow forever).

@@ -35,6 +35,14 @@ struct FailedLoadTests {
         #expect(!FailedLoad.holdsAhead(failedIndex: 3, currentIndex: 0, inCurrentQueue: true, heldAt: 2))
         #expect(!FailedLoad.holdsAhead(failedIndex: 0, currentIndex: 0, inCurrentQueue: true, heldAt: nil))
         #expect(!FailedLoad.holdsAhead(failedIndex: 2, currentIndex: 0, inCurrentQueue: false, heldAt: nil))
+        func passed(_ failed: Int, heard: Bool = false, music: Bool = false, queued: Bool = true) -> Bool {
+            FailedLoad.passedUnheard(failedIndex: failed, currentIndex: 2, inCurrentQueue: queued, heard: heard, isMusic: music)
+        }
+        #expect(passed(1), "the queue ran past it, nobody heard it")
+        #expect(!passed(1, heard: true), "it played before it failed")
+        #expect(!passed(1, music: true), "a song is no chapter, the next one plays on")
+        #expect(!passed(1, queued: false), "a word from a queue already replaced")
+        #expect(!passed(2) && !passed(3), "the running file and a later one have their own rules")
         #expect(FailedLoad.localFallback(fromLocalFile: true, retried: false, online: true) == .stream)
         #expect(FailedLoad.localFallback(fromLocalFile: true, retried: false, online: false) == .unavailable)
         #expect(FailedLoad.localFallback(fromLocalFile: true, retried: true, online: true) == .unavailable)
@@ -73,6 +81,7 @@ struct FailedLoadTests {
         // Taken before it fails: the queue drops a failed item, so its
         // status alone cannot say a rebuild is due, the noted mark does.
         let failed = try #require(model.player?.currentItem, "a queue was built")
+        model.takesTheSession = {}
         model.play()
 
         await waitFor { model.sourceHint?.kind == .loadFailed }
@@ -425,7 +434,10 @@ struct FailedLoadTests {
     /// A later track that fails only after the track before has ended: the
     /// queue has moved past it by then, and its failure comes too late to
     /// hold ahead. The gap in the playing index holds it all the same.
-    @Test("a later file that fails only after the end of the file before it stops at its start, never in the file behind it", .needsAudio)
+    /// Under load the queue can run on into the file behind before the word
+    /// is taken; playback then comes back, so the case asks where it ends up
+    /// and not how far it was. `aPassedFileHoldsAtItsStart` forces that order.
+    @Test("a later file that fails only after the end of the file before it stops at its start, and nothing behind it goes on", .needsAudio)
     func aLateFailureHoldsAtItsStart() async throws {
         let first = try tone(seconds: 1)
         let third = try tone(seconds: 3)
@@ -438,23 +450,871 @@ struct FailedLoadTests {
         await model.load(item: detail([(first.path, 1), ("http://127.0.0.1:\(host.port)/slow.mp3", 1), (third.path, 3)]))
         let started = Date()
         model.play()
-        var furthest = 0.0
-        await waitFor({
-            furthest = max(furthest, model.currentTime)
-            return model.sourceHint?.kind == .loadFailed
-        }, seconds: 20)
+        await waitFor({ model.sourceHint?.kind == .loadFailed }, seconds: 20)
         #expect(Date().timeIntervalSince(started) > 1.5,
                 "the precondition: the failure came after the track before had ended")
         #expect(model.sourceHint?.kind == .loadFailed, "the late failure says so: \(String(describing: model.sourceHint))")
         #expect(!model.isPlaying, "playback stops at the failed track")
         #expect(abs(model.currentTime - 1) < 0.01, "the position is the start of the failed track: \(model.currentTime)")
-        #expect(furthest < 2, "the position never reached the track behind it: \(furthest)")
         // Nothing can move the held position any more: no item from the
         // failed track on waits in the queue and the player runs at no rate.
         // The track before may still stand there at its end.
         #expect(model._testQueuedTracks().allSatisfy { $0 < 1 }, "the track behind the failed one still waits to play: \(model._testQueuedTracks())")
         #expect(model.player?.rate == 0, "the player still runs")
         model.stop()
+    }
+
+    // MARK: The word comes after the queue has moved on
+
+    /// The words of failed items, held until the case lets them go.
+    @MainActor
+    final class HeldWords {
+        private var words: [@MainActor () -> Void] = []
+        var isEmpty: Bool { words.isEmpty }
+        func hold(on model: PlayerViewModel) {
+            model.takingLoadFailure = { [weak self] word in self?.words.append(word) }
+        }
+        func release() {
+            let held = words
+            words = []
+            for word in held { word() }
+        }
+    }
+
+    /// Plays until the queue has run past file 1, whose word is held, and
+    /// stands in file 2. The queue skips a file that failed when the one
+    /// before it ends, so this order comes every time.
+    private func playPastTheFailedFile(_ model: PlayerViewModel, _ words: HeldWords) async throws {
+        model.play()
+        await waitFor({ !words.isEmpty && model.placeTrackIndex == 2 }, seconds: 20)
+        try #require(!words.isEmpty && model.placeTrackIndex == 2 && model.isPlaying,
+                     "the precondition: file 1 failed, and the queue plays file 2")
+    }
+
+    @Test("a file that failed is passed before its word is taken: playback comes back to its start and holds there with a hint, playing or paused",
+          .needsAudio, arguments: [false, true])
+    func aPassedFileHoldsAtItsStart(paused: Bool) async throws {
+        let first = try tone(seconds: 1), third = try tone(seconds: 30)
+        defer { for url in [first, third] { try? FileManager.default.removeItem(at: url) } }
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        let title = detail([(first.path, 1), ("dead.mp3", 1), (third.path, 30)])
+        await model.load(item: title)
+        defer { model.stop() }
+        try await playPastTheFailedFile(model, words)
+        if paused {
+            model.pause()
+            let round = try #require(model.pauseRound, "the pause keeps no round")
+            await round.value
+        }
+        let moment = ListeningStore.positions()[title.id]?[1] ?? 0
+        words.release()
+
+        #expect(model.sourceHint?.kind == .loadFailed, "nothing says that a file was left out: \(String(describing: model.sourceHint))")
+        #expect(!model.isPlaying && model.player?.rate == 0, "the book plays on behind the file it left out")
+        #expect(abs(model.currentTime - 1) < 0.01, "the position is not the start of the failed file: \(model.currentTime)")
+        #expect(model._testQueuedTracks().isEmpty, "a file still waits to play: \(model._testQueuedTracks())")
+        let kept = try #require(ListeningStore.position(title.id), "the device keeps no stand")
+        #expect(abs(kept - 1) < 0.01, "the kept stand is behind the file nobody heard: \(kept)")
+        #expect((ListeningStore.positions()[title.id]?[1] ?? 0) > moment,
+                "the corrected stand is no younger than the one it replaces, a write on its way would take it off")
+
+        model.play()
+        #expect(model._testQueuedTracks() == [1, 2], "the next play does not begin at the failed file: \(model._testQueuedTracks())")
+    }
+
+    @Test("the file playback was to begin in fails and is passed: playback holds at the place it was to begin at", .needsAudio)
+    func aPassedFirstFileHoldsAtItsPlace() async throws {
+        let second = try tone(seconds: 30)
+        defer { try? FileManager.default.removeItem(at: second) }
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        let tracks = detail([("dead.mp3", 600), (second.path, 30)])
+        await model.load(item: LibraryItemDetail(
+            id: tracks.id, media: tracks.media,
+            userMediaProgress: MediaProgress(currentTime: 300, duration: 630, progress: 0.5, isFinished: false, lastUpdate: nil)))
+        defer { model.stop() }
+        try #require(model.currentTime == 300, "the precondition: the book begins inside its first file")
+        model.play()
+        await waitFor { !words.isEmpty }
+        // A queue that still stands at the failed file is moved on.
+        if model._testQueuedTracks().first == 0 { model.player?.advanceToNextItem() }
+        await eventually("the clock finds the queue in file 1", within: .seconds(15)) {
+            await model.clockCalled(at: .zero).value
+            return model.placeTrackIndex == 1
+        }
+        try #require(!words.isEmpty && model.placeTrackIndex == 1, "the precondition: the queue plays file 1")
+        words.release()
+        #expect(model.sourceHint?.kind == .loadFailed, "nothing says it: \(String(describing: model.sourceHint))")
+        #expect(!model.isPlaying, "the book plays on behind the file it left out")
+        #expect(abs(model.currentTime - 300) < 0.01, "the place is lost: \(model.currentTime)")
+    }
+
+    @Test("the next file fails, and its word comes only when the file before has left the queue: the book holds at its start with a sentence",
+          .needsAudio)
+    func aFailureOverAnEmptyQueueHolds() async throws {
+        let first = try tone(seconds: 30)
+        defer { try? FileManager.default.removeItem(at: first) }
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        await model.load(item: detail([(first.path, 30), ("dead.mp3", 1)]))
+        defer { model.stop() }
+        model.play()
+        await waitFor { !words.isEmpty && model.currentTime > 0 }
+        model.player?.removeAllItems()
+        try #require(!words.isEmpty && model.isPlaying && model.placeTrackIndex == 0,
+                     "the precondition: the word is held, and the book plays its first file")
+        words.release()
+        #expect(model.sourceHint?.kind == .loadFailed, "nothing says it: \(String(describing: model.sourceHint))")
+        #expect(!model.isPlaying, "the book says it plays while its queue is empty")
+        #expect(abs(model.currentTime - 30) < 0.01, "it does not hold at the start of the failed file: \(model.currentTime)")
+    }
+
+    @Test("a passed file whose download cannot be read plays from the server, from its start", .needsAudio)
+    func aPassedBrokenDownloadPlaysFromTheServer() async throws {
+        let first = try tone(seconds: 1), server = try tone(seconds: 30), third = try tone(seconds: 30)
+        let broken = try brokenFile()
+        defer { for url in [first, server, third, broken] { try? FileManager.default.removeItem(at: url) } }
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [1: broken] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        await model.load(item: detail([(first.path, 1), (server.path, 30), (third.path, 30)]))
+        defer { model.stop() }
+        try await playPastTheFailedFile(model, words)
+        words.release()
+        #expect(model.sourceHint == .downloadUnreadable, "the hint names the download: \(String(describing: model.sourceHint))")
+        #expect(model.isPlaying && model._testQueuedTracks() == [1, 2], "file 1 does not play: \(model._testQueuedTracks())")
+        #expect(model.currentTime >= 1 && model.currentTime < 10, "it does not begin at the start of file 1: \(model.currentTime)")
+        #expect(!FileManager.default.fileExists(atPath: broken.path), "the failed file is dropped")
+    }
+
+    /// Files, and one address that a case moves: file 1 lies where `second`
+    /// says. With a sign-in every stream is planned and can ask for a renewed one.
+    final class MovingSource: AudioProvider {
+        var second = URL(string: DeadTrack.address())!
+        var streamAuthHeaders: [String: String] = [:]
+        /// What the source does when it is asked whether its access holds.
+        var confirm: () -> Void = {}
+        private(set) var written: [Double] = []
+        /// Writes wait on their way until a case lets them go.
+        var holdsWrites = false
+        var providerId: String { "moving" }
+        var keepsMarksOnDevice: Bool { true }
+        var capabilities: ProviderCapabilities = []
+        /// The detail the source answers with; nil answers 404.
+        var answer: LibraryItemDetail?
+        func confirmAccess() async { confirm() }
+        func fetchLibraries() async throws -> [ABSLibrary] { [] }
+        func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
+        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
+            guard let answer else { throw NSError(domain: "moving", code: 404) }
+            return answer
+        }
+        func coverURL(forItemId itemId: String) -> URL? { nil }
+        func streamURL(forContentPath contentPath: String) -> URL? {
+            contentPath == "second" ? second : URL(fileURLWithPath: contentPath)
+        }
+        func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
+        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {
+            if holdsWrites { await eventually("the case lets the write go", within: .seconds(60)) { !holdsWrites } }
+            written.append(currentTime)
+        }
+        func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
+        func createBookmark(itemId: String, time: Double, title: String) async throws {}
+        func deleteBookmark(itemId: String, time: Double) async throws {}
+    }
+
+    /// The word is taken in time here, and www is asked about it; the answer
+    /// is what comes after the queue has moved on.
+    @Test("the queue passes a failed file of Gutenberg while www is asked: www down plays that file from the mirror, www up holds at its start",
+          .needsAudio, arguments: [true, false])
+    func aFilePassedWhileGutenbergIsAsked(down: Bool) async throws {
+        let first = try tone(seconds: 1), mirrored = try tone(seconds: 30), third = try tone(seconds: 30)
+        defer { for url in [first, mirrored, third] { try? FileManager.default.removeItem(at: url) } }
+        let source = MovingSource()
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        model.asksGutenberg = { [weak model] _ in
+            await eventually("the queue plays file 2 before www answers", within: .seconds(20)) { model?.placeTrackIndex == 2 }
+            source.second = mirrored
+            return down
+        }
+        let words = HeldWords()
+        words.hold(on: model)
+        await model.load(item: detail([(first.path, 1), ("second", 30), (third.path, 30)]))
+        defer { model.stop() }
+        // Taken before it fails: the queue may drop a failed item.
+        let queued = model.player?.items() ?? []
+        try #require(queued.count == 3, "the precondition: all three files are queued")
+        await waitFor { !words.isEmpty }
+        // The dead address stands for www from here on.
+        source.second = URL(string: "https://www.gutenberg.org/files/9272/mp3/9272-000.mp3")!
+        model.play()
+        model._testLoadFailed(queued[1])
+        let asked = try #require(model.mirrorRound, "nobody asks www")
+        await asked.value
+        #expect(model.currentTime >= 1 && model.currentTime < 10, "file 1 is left out: \(model.currentTime)")
+        #expect(model.isPlaying == down)
+        #expect(model._testQueuedTracks() == (down ? [1, 2] : []), "\(model._testQueuedTracks())")
+        #expect((model.sourceHint?.kind == .loadFailed) == !down, "\(String(describing: model.sourceHint))")
+    }
+
+    @Test("an expired access: the file the queue ran past plays with the renewed one, without a hint; an access that did not change holds at its start",
+          .needsAudio, arguments: [true, false])
+    func aPassedFileAsksForARenewedAccess(renews: Bool) async throws {
+        let first = try tone(seconds: 1), good = try tone(seconds: 30), third = try tone(seconds: 30)
+        defer { for url in [first, good, third] { try? FileManager.default.removeItem(at: url) } }
+        // The end of the stream can be asked, and what it sends is no sound.
+        let host = try HeaderRedirectMeasureTests.RecordingHost(body: Data(repeating: 7, count: 20_000), contentType: "audio/mpeg")
+        try await host.start()
+        defer { host.stop() }
+        let source = MovingSource()
+        source.second = try #require(URL(string: "http://127.0.0.1:\(host.port)/part.mp3"))
+        source.streamAuthHeaders = ["Authorization": "Bearer one"]
+        source.confirm = { [weak source] in
+            guard renews else { return }
+            source?.streamAuthHeaders = ["Authorization": "Bearer two"]
+            source?.second = good
+        }
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        await model.load(item: detail([(first.path, 1), ("second", 30), (third.path, 30)]))
+        defer { model.stop() }
+        await model._testPlansSettled()
+        try #require(model._testQueuedTracks() == [0, 1, 2], "the precondition: file 1 was planned and joined")
+        try await playPastTheFailedFile(model, words)
+        words.release()
+        #expect(model.placeTrackIndex == 1 && !model._testQueuedTracks().contains(2), "file 2 plays on while the source is asked")
+        await waitFor { renews ? model._testQueuedTracks() == [1, 2] : !model.isPlaying }
+        #expect(model.isPlaying == renews && model.currentTime >= 1 && model.currentTime < 10, "stands at \(model.currentTime)")
+        #expect((model.sourceHint?.kind == .loadFailed) == !renews, "\(String(describing: model.sourceHint))")
+        #expect(!model.waitsOnTheStream || renews, "the wait still shows on a book that holds")
+    }
+
+    @Test("the book ends behind the failed file before its word is taken: it is not finished, and holds at the start of that file", .needsAudio)
+    func aBookThatEndedPastTheFailedFileIsNotFinished() async throws {
+        let first = try tone(seconds: 1), third = try tone(seconds: 6)
+        defer { for url in [first, third] { try? FileManager.default.removeItem(at: url) } }
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        let title = detail([(first.path, 1), ("dead.mp3", 1), (third.path, 6)])
+        await model.load(item: title)
+        defer { model.stop() }
+        try await playPastTheFailedFile(model, words)
+        await waitFor { model.isFinished && !model.isPlaying }
+        try #require(model.isFinished, "the precondition: the book ended")
+        words.release()
+        #expect(!model.isFinished, "the book counts as finished though a file was left out")
+        #expect(abs(model.currentTime - 1) < 0.01, "stands at \(model.currentTime)")
+        #expect(model.sourceHint?.kind == .loadFailed, "\(String(describing: model.sourceHint))")
+        await waitFor { (ListeningStore.position(title.id) ?? 8) < 2 }
+        #expect((ListeningStore.position(title.id) ?? 8) < 2, "the kept stand is the end of the book")
+    }
+
+    @Test("the word comes while the write of the book's end is on its way: nothing follows the book", .needsAudio)
+    func aBookThatDidNotEndStartsNothingAfterIt() async throws {
+        let first = try tone(seconds: 1), third = try tone(seconds: 6)
+        defer { for url in [first, third] { try? FileManager.default.removeItem(at: url) } }
+        let source = MovingSource()
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        var ended: [String] = []
+        model.onBookFinished = { ended.append($0) }
+        let words = HeldWords()
+        words.hold(on: model)
+        await model.load(item: detail([(first.path, 1), ("second", 1), (third.path, 6)]))
+        defer { model.stop() }
+        try await playPastTheFailedFile(model, words)
+        source.holdsWrites = true
+        await waitFor { model.isFinished && !model.isPlaying }
+        try #require(model.isFinished, "the precondition: the book ran to its end")
+        let before = source.written.count
+        words.release()
+        source.holdsWrites = false
+        // The write of the end lands first, the corrected place after it.
+        await waitFor { source.written.count > before && (source.written.last ?? 8) < 2 }
+        try #require(source.written.count > before && (source.written.last ?? 8) < 2, "the precondition: both writes landed")
+        await waitFor { !model.syncInFlight }
+        for _ in 0..<20 { await Task { @MainActor in }.value }
+        #expect(ended.isEmpty, "the next title starts though a file was left out")
+        #expect(!model.isFinished && abs(model.currentTime - 1) < 0.01, "stands at \(model.currentTime)")
+        #expect((WidgetSnapshot.load()?.fraction ?? 1) < 0.5, "the widget shows the book at its end")
+    }
+
+    @Test("a jump has landed and its write is on its way: a file the queue passes meanwhile is not left out", .needsAudio)
+    func aFilePassedDuringTheWriteOfAJump() async throws {
+        let first = try tone(seconds: 10), third = try tone(seconds: 30)
+        defer { for url in [first, third] { try? FileManager.default.removeItem(at: url) } }
+        let source = MovingSource()
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        await model.load(item: detail([(first.path, 10), ("second", 1), (third.path, 30)]))
+        defer { model.stop() }
+        model.play()
+        await waitFor { model.currentTime > 0.5 }
+        source.holdsWrites = true
+        defer { source.holdsWrites = false }
+        let jump = Task { await model.seek(to: 8) }
+        try await playPastTheFailedFile(model, words)
+        words.release()
+        #expect(model.sourceHint?.kind == .loadFailed && !model.isPlaying, "\(String(describing: model.sourceHint))")
+        #expect(abs(model.currentTime - 10) < 0.01, "stands at \(model.currentTime)")
+        source.holdsWrites = false
+        await jump.value
+    }
+
+    @Test("www of Gutenberg answers while the write of a landed jump is on its way: playback goes on where it is, not where the jump landed", .needsAudio)
+    func aMirrorAnswerDuringTheWriteOfAJump() async throws {
+        let first = try tone(seconds: 60), mirrored = try tone(seconds: 30)
+        defer { for url in [first, mirrored] { try? FileManager.default.removeItem(at: url) } }
+        let source = MovingSource()
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        model.asksGutenberg = { [weak model] _ in
+            await eventually("playback has left the place of the jump", within: .seconds(20)) { (model?.currentTime ?? 0) >= 23 }
+            source.second = mirrored
+            return true
+        }
+        let words = HeldWords()
+        words.hold(on: model)
+        await model.load(item: detail([(first.path, 60), ("second", 30)]))
+        defer { model.stop() }
+        // Taken before it fails: the queue may drop a failed item.
+        let queued = model.player?.items() ?? []
+        try #require(queued.count == 2, "the precondition: both files are queued")
+        await waitFor { !words.isEmpty }
+        source.second = URL(string: "https://www.gutenberg.org/files/9272/mp3/9272-000.mp3")!
+        model.play()
+        model._testLoadFailed(queued[1])
+        source.holdsWrites = true
+        defer { source.holdsWrites = false }
+        @MainActor final class Returned { var value = false }
+        let returned = Returned()
+        let jump = Task { @MainActor in await model.seek(to: 20); returned.value = true }
+        let asked = try #require(model.mirrorRound, "nobody asks www")
+        await asked.value
+        #expect(!returned.value, "the precondition: the write of the jump is still on its way")
+        #expect(model.currentTime >= 22.5, "back at the place of the jump: \(model.currentTime)")
+        source.holdsWrites = false
+        await jump.value
+    }
+
+    @Test("a jump on its way is refused in the end: the word that came meanwhile counts, the book holds at the file it left out", .needsAudio)
+    func aRefusedJumpGivesTheWordBack() async throws {
+        let first = try tone(seconds: 1), third = try tone(seconds: 60)
+        defer { for url in [first, third] { try? FileManager.default.removeItem(at: url) } }
+        // It sends every ask on, after a while, to a port where nobody listens.
+        let host = try HeaderRedirectMeasureTests.RecordingHost(body: Data(), contentType: "audio/x-caf", delay: 5)
+        host.redirecting.withLock { $0 = "/net" }
+        host.redirect(to: try #require(URL(string: DeadTrack.address("gone.caf"))))
+        try await host.start()
+        defer { host.stop() }
+        let source = PlaybackEndsAndJumpsTests.PlainSource(tracks: [
+            (first.path, 1), ("/nowhere/\(UUID().uuidString).mp3", 1), (third.path, 60), ("net/far.caf", 60),
+        ])
+        source.port = host.port
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        await model.load(item: try await source.fetchItemDetail(itemId: "refused-\(UUID().uuidString)"))
+        defer { model.stop() }
+        try await playPastTheFailedFile(model, words)
+        let jump = try await underWay(model) { await model.seek(to: 72) }
+        words.release()
+        try #require(model.isPlaying && model.sourceHint == nil, "the precondition: the word waits for the jump")
+        await jump.value
+        #expect(model.sourceHint?.kind == .loadFailed && !model.isPlaying, "the word is lost: \(String(describing: model.sourceHint))")
+        #expect(abs(model.currentTime - 1) < 0.01, "stands at \(model.currentTime)")
+    }
+
+    // What stays: these play on.
+
+    @Test("a file that played and fails afterwards stops nothing", .needsAudio)
+    func aHeardFileThatFailsAfterwardsStopsNothing() async throws {
+        let first = try tone(seconds: 6), second = try tone(seconds: 30)
+        defer { for url in [first, second] { try? FileManager.default.removeItem(at: url) } }
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: detail([(first.path, 6), (second.path, 30)]))
+        defer { model.stop() }
+        let heard = try #require(model.player?.currentItem)
+        model.play()
+        await waitFor { model.currentTime >= 1 }
+        try #require(model.placeTrackIndex == 0, "the precondition: the first file is heard")
+        await waitFor { model.placeTrackIndex == 1 }
+        let playing = try #require(model.player?.currentItem, "the precondition: the second file plays")
+        model._testLoadFailed(heard)
+        #expect(model.isPlaying && model.sourceHint == nil, "a file already heard stopped the book: \(String(describing: model.sourceHint))")
+        #expect(model.player?.currentItem === playing && model.currentTime >= 6, "the place moved to \(model.currentTime)")
+    }
+
+    @Test("a jump over the failed file replaced its queue: the word that comes afterwards stops nothing", .needsAudio)
+    func aJumpOverTheFailedFileStands() async throws {
+        let first = try tone(seconds: 30), third = try tone(seconds: 30)
+        defer { for url in [first, third] { try? FileManager.default.removeItem(at: url) } }
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        await model.load(item: detail([(first.path, 30), ("dead.mp3", 10), (third.path, 30)]))
+        defer { model.stop() }
+        model.play()
+        await waitFor { !words.isEmpty }
+        await model.seek(to: 45)
+        let playing = try #require(model.player?.currentItem, "the precondition: the jump built a queue")
+        words.release()
+        #expect(model.isPlaying && model.sourceHint == nil, "the jump was taken back: \(String(describing: model.sourceHint))")
+        #expect(model.player?.currentItem === playing && model.currentTime >= 45, "the place moved to \(model.currentTime)")
+    }
+
+    @Test("the person jumps inside the file the queue ran on to: the word of the file left out does not take the jump back", .needsAudio)
+    func aJumpBehindThePassedFileStands() async throws {
+        let first = try tone(seconds: 1), third = try tone(seconds: 60)
+        defer { for url in [first, third] { try? FileManager.default.removeItem(at: url) } }
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        await model.load(item: detail([(first.path, 1), ("dead.mp3", 1), (third.path, 60)]))
+        defer { model.stop() }
+        try await playPastTheFailedFile(model, words)
+        await model.seek(to: 32)
+        words.release()
+        #expect(model.isPlaying && model.sourceHint == nil, "the jump was taken back: \(String(describing: model.sourceHint))")
+        #expect(model.currentTime >= 32, "the place moved to \(model.currentTime)")
+    }
+
+    /// Runs the jump until it waits for the player or for its stream.
+    private func underWay(_ model: PlayerViewModel, _ jump: @escaping @MainActor () async -> Void) async throws -> Task<Void, Never> {
+        let task = Task { await jump() }
+        for _ in 0..<1_000 where !model._testJumps { await Task.yield() }
+        try #require(model._testJumps, "the precondition: the jump is on its way")
+        return task
+    }
+
+    @Test("the word comes while a jump of the person is on its way, in the file behind or to another one: the jump stands and plays",
+          .needsAudio, arguments: [false, true])
+    func aJumpOnItsWayStands(toAnotherFile: Bool) async throws {
+        let first = try tone(seconds: 1), third = try tone(seconds: 60), far = try tone(seconds: 60)
+        defer { for url in [first, third, far] { try? FileManager.default.removeItem(at: url) } }
+        // Its answers take a while, so the jump there waits for its plan.
+        let host = try HeaderRedirectMeasureTests.RecordingHost(body: try Data(contentsOf: far), contentType: "audio/x-caf", delay: 5)
+        try await host.start()
+        defer { host.stop() }
+        let source = PlaybackEndsAndJumpsTests.PlainSource(tracks: [
+            (first.path, 1), ("/nowhere/\(UUID().uuidString).mp3", 1), (third.path, 60), ("net/far.caf", 60),
+        ])
+        source.port = host.port
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        await model.load(item: try await source.fetchItemDetail(itemId: "on-its-way-\(UUID().uuidString)"))
+        defer { model.stop() }
+        try await playPastTheFailedFile(model, words)
+        let target = toAnotherFile ? 72.0 : 32.0
+        let jump = try await underWay(model) { await model.seek(to: target) }
+        words.release()
+        await jump.value
+        #expect(model.isPlaying && model.sourceHint?.kind != .loadFailed, "the jump ends in silence: \(String(describing: model.sourceHint))")
+        #expect(model.currentTime >= target, "the place moved to \(model.currentTime)")
+        #expect(model.placeTrackIndex == (toAnotherFile ? 3 : 2))
+    }
+
+    @Test("a move the person did not make is on its way when the word comes: the book holds at the failed file, the move does not take it away", .needsAudio)
+    func aRewindOnItsWayGivesWay() async throws {
+        let first = try tone(seconds: 1), third = try tone(seconds: 60)
+        defer { for url in [first, third] { try? FileManager.default.removeItem(at: url) } }
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        await model.load(item: detail([(first.path, 1), ("dead.mp3", 1), (third.path, 60)]))
+        defer { model.stop() }
+        try await playPastTheFailedFile(model, words)
+        let rewind = try await underWay(model) { await model.seek(to: 32, userInitiated: false, settles: false) }
+        words.release()
+        // Its item is gone: the move ends, or it never comes back.
+        _ = await TaskWait.ends(rewind, within: 5)
+        #expect(model.sourceHint?.kind == .loadFailed && !model.isPlaying, "\(String(describing: model.sourceHint))")
+        #expect(abs(model.currentTime - 1) < 0.01, "the move took the place: \(model.currentTime)")
+    }
+
+    @Test("another device's place was taken over in the file behind: the late word does not go back over it", .needsAudio)
+    func aPlaceTakenOverStands() async throws {
+        let first = try tone(seconds: 1), third = try tone(seconds: 60)
+        defer { for url in [first, third] { try? FileManager.default.removeItem(at: url) } }
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        await model.load(item: detail([(first.path, 1), ("dead.mp3", 1), (third.path, 60)]))
+        defer { model.stop() }
+        try await playPastTheFailedFile(model, words)
+        await model.seek(to: 32, userInitiated: false)
+        words.release()
+        #expect(model.isPlaying && model.currentTime >= 32, "the place moved to \(model.currentTime)")
+    }
+
+    @Test("a newer stand of another device is stored while the book is paused: going back to the failed file writes nothing over it", .needsAudio)
+    func aNewerStandIsNotOverwritten() async throws {
+        let first = try tone(seconds: 1), third = try tone(seconds: 60)
+        defer { for url in [first, third] { try? FileManager.default.removeItem(at: url) } }
+        let source = MovingSource()
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        let title = detail([(first.path, 1), ("second", 1), (third.path, 60)])
+        await model.load(item: title)
+        defer { model.stop() }
+        try await playPastTheFailedFile(model, words)
+        model.pause()
+        let round = try #require(model.pauseRound, "the pause keeps no round")
+        await round.value
+        ListeningStore.record(title.id, position: 50, duration: 62, atMs: Date().timeIntervalSince1970 * 1000 + 60_000)
+        let before = source.written.count
+        words.release()
+        try #require(model.sourceHint?.kind == .loadFailed, "the precondition: the word was taken")
+        // A write would follow in a task of its own.
+        for _ in 0..<20 { await Task { @MainActor in }.value }
+        #expect(ListeningStore.position(title.id) == 50, "the stand is \(ListeningStore.position(title.id) ?? -1)")
+        #expect(source.written.count == before, "written: \(source.written)")
+    }
+
+    @Test("the word comes after the title was left: it drops no download and moves no stand", .needsAudio)
+    func aStoppedModelTakesNoWord() async throws {
+        let first = try tone(seconds: 1), server = try tone(seconds: 30), third = try tone(seconds: 30)
+        let broken = try brokenFile()
+        defer { for url in [first, server, third, broken] { try? FileManager.default.removeItem(at: url) } }
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [1: broken] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        await model.load(item: detail([(first.path, 1), (server.path, 30), (third.path, 30)]))
+        try await playPastTheFailedFile(model, words)
+        model.stop()
+        let left = model.currentTime
+        words.release()
+        #expect(model.currentTime == left, "the place of a title that was left moved to \(model.currentTime)")
+        #expect(FileManager.default.fileExists(atPath: broken.path), "a title that was left dropped its download")
+        #expect(model.sourceHint == nil)
+    }
+
+    @Test("a jump while a dropped download waits for its stream goes where it was sent, and the stream that comes later does not take it back", .needsAudio)
+    func aJumpDuringTheRebuildStands() async throws {
+        let far = try tone(seconds: 60), broken = try brokenFile()
+        defer { for url in [far, broken] { try? FileManager.default.removeItem(at: url) } }
+        let host = try HeaderRedirectMeasureTests.RecordingHost(body: try Data(contentsOf: far), contentType: "audio/x-caf", delay: 2)
+        try await host.start()
+        defer { host.stop() }
+        let source = PlaybackEndsAndJumpsTests.PlainSource(tracks: [("net/one.caf", 60), (far.path, 60), (far.path, 60)])
+        source.port = host.port
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [0: broken] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: try await source.fetchItemDetail(itemId: "rebuild-\(UUID().uuidString)"))
+        defer { model.stop() }
+        model.play()
+        await waitFor { !host.recorded.isEmpty }
+        try #require(!host.recorded.isEmpty, "the precondition: the stream of the dropped download is asked")
+        await model.seek(to: 130)
+        try #require(model.placeTrackIndex == 2, "the precondition: the jump built a queue")
+        await model._testPlansSettled()
+        for _ in 0..<20 { await Task { @MainActor in }.value }
+        #expect(model.placeTrackIndex == 2, "the stream took the jump back")
+        #expect(model.isPlaying && model.currentTime >= 130, "stands at \(model.currentTime)")
+    }
+
+    @Test("music: a song that failed and was passed stays passed, the next one plays on", .needsAudio)
+    func aPassedSongStaysPassed() async throws {
+        let first = try tone(seconds: 1), third = try tone(seconds: 30)
+        defer { for url in [first, third] { try? FileManager.default.removeItem(at: url) } }
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        model.listenHistory = ListenHistory(database: OwnDatabase.make(), identity: { nil })
+        let words = HeldWords()
+        words.hold(on: model)
+        let songs = detail([(first.path, 1), ("dead.mp3", 1), (third.path, 30)])
+        await model.load(item: LibraryItemDetail(id: FreeCatalog.jamendoPrefix + UUID().uuidString, media: songs.media,
+                                                 userMediaProgress: nil))
+        defer { model.stop() }
+        try #require(model.isMusicItem, "the precondition: the title is music")
+        try await playPastTheFailedFile(model, words)
+        let playing = model.player?.currentItem
+        words.release()
+        #expect(model.isPlaying && model.sourceHint == nil, "the album stopped: \(String(describing: model.sourceHint))")
+        #expect(model.player?.currentItem === playing && model.currentTime >= 2, "the place moved to \(model.currentTime)")
+    }
+
+    // MARK: A load that built nothing
+
+    @Test("a title of one file whose stream could not be asked: the next start loads it again and plays, and says so again while nobody answers",
+          .needsAudio, arguments: [true, false])
+    func aStartAfterALoadThatBuiltNothing(byATapOnTheTitle: Bool) async throws {
+        let file = try tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let host = try HeaderRedirectMeasureTests.RecordingHost(body: try Data(contentsOf: file), contentType: "audio/x-caf")
+        try await host.start()
+        defer { host.stop() }
+        // Nobody listens at its first port.
+        let source = PlaybackEndsAndJumpsTests.PlainSource(tracks: [("net/one.caf", 60)])
+        let coordinator = CoordinatorRig.make(provider: source)
+        coordinator.route = { _ in source }
+        defer { coordinator.viewModel?.stop() }
+        let title = LibraryItem(id: "unbuilt-\(UUID().uuidString)",
+                                media: LibraryItemMedia(metadata: nil, duration: 60, chapters: nil, tracks: nil), addedAt: nil)
+        try await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: title)
+            let model = try #require(coordinator.viewModel, "the precondition: the title stands in the player")
+            try #require(model.player == nil && model.sourceHint?.kind == .cannotPlay, "the precondition: the load built nothing and said so")
+            @MainActor func again() async {
+                if byATapOnTheTitle { await coordinator.open(item: title) } else { model.togglePlayPause() }
+            }
+
+            model.sourceHint = nil
+            await again()
+            await waitFor { model.sourceHint != nil }
+            #expect(model.sourceHint?.kind == .cannotPlay, "the second start says nothing")
+            #expect(!model.isPlaying && model.player == nil)
+
+            source.port = host.port
+            await again()
+            await waitFor { model.isPlaying }
+            #expect(model.isPlaying && model.player?.currentItem != nil, "the server answers, and the start still plays nothing")
+            #expect(coordinator.viewModel === model, "the title was opened a second time")
+        }
+    }
+
+    @Test("an open whose stream cannot be asked asks once and says so: the title, a place in it, a chapter of Up Next, which stays there",
+          arguments: ["title", "place", "chapter"])
+    func anOpenThatBuildsNothingAsksOnce(what: String) async throws {
+        let host = try HeaderRedirectMeasureTests.RecordingHost(body: Data(), contentType: "audio/x-caf")
+        // Every ask is sent on to a port where nobody listens.
+        host.redirecting.withLock { $0 = "/net" }
+        host.redirect(to: try #require(URL(string: DeadTrack.address("gone.caf"))))
+        try await host.start()
+        defer { host.stop() }
+        let source = PlaybackEndsAndJumpsTests.PlainSource(tracks: [("net/one.caf", 60)], chapters: [
+            ABSChapter(id: 0, start: 0, end: 30, title: "One"), ABSChapter(id: 1, start: 30, end: 60, title: "Two"),
+        ])
+        source.port = host.port
+        let coordinator = CoordinatorRig.make(provider: source)
+        coordinator.route = { _ in source }
+        defer { coordinator.viewModel?.stop() }
+        func item(_ id: String) -> LibraryItem {
+            LibraryItem(id: id, media: LibraryItemMedia(metadata: nil, duration: 60, chapters: nil, tracks: nil), addedAt: nil)
+        }
+        let id = "li_unbuilt-\(UUID().uuidString)"
+        let entry = ItemNamespace.chapterEntryId(bookId: id, startMs: 30_000)
+        coordinator.resolveBook = { item($0) }
+        coordinator.orders.playLast(entry)
+        await Reachability.$assumed.withValue(true) {
+            switch what {
+            case "place": await coordinator.open(item: item(id), thenSeekTo: 30)
+            case "chapter": await coordinator.open(item: item(entry))
+            default: await coordinator.open(item: item(id))
+            }
+        }
+        #expect(coordinator.orders.contains(entry) && coordinator.orders.running == nil, "the chapter left Up Next unheard")
+        #expect(coordinator.viewModel?.sourceHint?.kind == .cannotPlay, "the open says nothing")
+        #expect(host.recorded.count == 1, "the open asked \(host.recorded.count) times")
+    }
+
+    @Test("a chapter tapped again after its book could not be loaded: the book is loaded again, says so when it fails, and plays from the chapter when it answers", .needsAudio)
+    func aChapterTappedAgainLoadsItsBook() async throws {
+        let gone = try HeaderRedirectMeasureTests.RecordingHost(body: Data(), contentType: "audio/x-caf")
+        // Every ask is sent on to a port where nobody listens.
+        gone.redirecting.withLock { $0 = "/net" }
+        gone.redirect(to: try #require(URL(string: DeadTrack.address("gone.caf"))))
+        try await gone.start()
+        defer { gone.stop() }
+        let sound = try tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: sound) }
+        let answers = try HeaderRedirectMeasureTests.RecordingHost(body: try Data(contentsOf: sound), contentType: "audio/x-caf")
+        try await answers.start()
+        defer { answers.stop() }
+        let source = PlaybackEndsAndJumpsTests.PlainSource(tracks: [("net/one.caf", 60)], chapters: [
+            ABSChapter(id: 0, start: 0, end: 30, title: "One"), ABSChapter(id: 1, start: 30, end: 60, title: "Two"),
+        ])
+        source.port = gone.port
+        let coordinator = CoordinatorRig.make(provider: source)
+        coordinator.route = { _ in source }
+        defer { coordinator.viewModel?.stop() }
+        func item(_ id: String) -> LibraryItem {
+            LibraryItem(id: id, media: LibraryItemMedia(metadata: nil, duration: 60, chapters: nil, tracks: nil), addedAt: nil)
+        }
+        let entry = ItemNamespace.chapterEntryId(bookId: "li_again-\(UUID().uuidString)", startMs: 30_000)
+        coordinator.resolveBook = { item($0) }
+        coordinator.orders.playLast(entry)
+        try await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: item(entry))
+            let model = try #require(coordinator.viewModel)
+            try #require(model.player == nil && gone.recorded.count == 1, "the precondition: the first tap built nothing")
+            model.sourceHint = nil
+
+            await coordinator.open(item: item(entry))
+            #expect(gone.recorded.count == 2, "the second tap asked \(gone.recorded.count - 1) times")
+            #expect(model.sourceHint?.kind == .cannotPlay, "the second tap says nothing")
+            #expect(coordinator.orders.contains(entry) && coordinator.orders.running == nil, "the chapter left Up Next unheard")
+
+            source.port = answers.port
+            await coordinator.open(item: item(entry))
+            await waitFor { model.isPlaying && model.currentTime >= 30 }
+            #expect(model.isPlaying && model.currentTime >= 30, "stands at \(model.currentTime)")
+            #expect(coordinator.orders.running == entry, "the chapter does not run")
+        }
+    }
+
+    /// What a person does between the press that loads the title again and
+    /// the answer of its server.
+    @Test("while the title is loaded again: a second press is the same start, a pause keeps it silent, and a press after the pause plays",
+          .needsAudio, arguments: [["press"], ["pause"], ["press", "pause"], ["pause", "press"]])
+    func theSecondLoadIsOne(meanwhile: [String]) async throws {
+        let file = try tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let host = try HeaderRedirectMeasureTests.RecordingHost(body: try Data(contentsOf: file), contentType: "audio/x-caf", delay: 3)
+        try await host.start()
+        defer { host.stop() }
+        let source = PlaybackEndsAndJumpsTests.PlainSource(tracks: [("net/one.caf", 60)])
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: try await source.fetchItemDetail(itemId: "unbuilt-\(UUID().uuidString)"))
+        defer { model.stop() }
+        try #require(model.player == nil, "the precondition: the load built nothing")
+        source.port = host.port
+        var starts = 0
+        let hearing = model.playbackStarts.sink { starts += 1 }
+        defer { hearing.cancel() }
+        let press = Task { await model.playWithServerCheck() }
+        await waitFor { !host.recorded.isEmpty }
+        #expect(model.waitsOnTheStream, "the press shows nothing while the title is loaded")
+        for step in meanwhile {
+            if step == "pause" { model.pause() } else { await model.playWithServerCheck() }
+        }
+        await press.value
+        let plays = meanwhile.last == "press"
+        #expect(model.player != nil, "the title was not loaded again")
+        #expect(starts == (plays ? 1 : 0) && model.isPlaying == plays, "\(starts) starts")
+        #expect(host.recorded.filter { $0.contains("range: bytes=0-0") }.count == 1, "the stream was asked twice")
+    }
+
+    @Test("a jump on a title whose load built nothing loads it whole: it plays from there and writes its stand on the clock", .needsAudio)
+    func aJumpLoadsTheTitleWhole() async throws {
+        let file = try tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let host = try HeaderRedirectMeasureTests.RecordingHost(body: try Data(contentsOf: file), contentType: "audio/x-caf")
+        try await host.start()
+        defer { host.stop() }
+        let source = PlaybackEndsAndJumpsTests.PlainSource(tracks: [("net/one.caf", 60)])
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: try await source.fetchItemDetail(itemId: "unbuilt-\(UUID().uuidString)"))
+        defer { model.stop() }
+        try #require(model.player == nil && model.syncTask == nil, "the precondition: the load built nothing")
+        model.sourceHint = nil
+        await model.seek(to: 20)
+        #expect(model.sourceHint?.kind == .cannotPlay && model.player == nil, "a jump nobody answers says nothing")
+        source.port = host.port
+        await model.seek(to: 20)
+        model.play()
+        #expect(model.isPlaying && model.currentTime >= 20, "stands at \(model.currentTime)")
+        #expect(model.syncTask != nil, "the title plays and writes no stand on the clock")
+    }
+
+    @Test("a chapter of Up Next in a title whose load built nothing stays an entry when the title is loaded again", .needsAudio)
+    func aChapterEntryLoadsTheTitleFirst() async throws {
+        let file = try tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let host = try HeaderRedirectMeasureTests.RecordingHost(body: try Data(contentsOf: file), contentType: "audio/x-caf")
+        try await host.start()
+        defer { host.stop() }
+        let chapter = ABSChapter(id: 1, start: 30, end: 60, title: "Two")
+        let source = PlaybackEndsAndJumpsTests.PlainSource(tracks: [("net/one.caf", 60)], chapters: [
+            ABSChapter(id: 0, start: 0, end: 30, title: "One"), chapter,
+        ])
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: try await source.fetchItemDetail(itemId: "unbuilt-\(UUID().uuidString)"))
+        defer { model.stop() }
+        try #require(model.player == nil, "the precondition: the load built nothing")
+        source.port = host.port
+        await model.startChapterEntry(chapter)
+        #expect(model.player != nil && model.currentTime == 30, "stands at \(model.currentTime)")
+        #expect(model.playsChapterEntry, "the load ended the entry, the book would play on")
+    }
+
+    /// The detail in the player is from the first open. The stand kept on
+    /// the device is younger than it, and another device wrote since.
+    @Test("a title loaded again asks the server before it writes the stand it kept, by a press and by a jump", .needsAudio, arguments: [true, false])
+    func aSecondLoadAsksBeforeItWrites(byAPress: Bool) async throws {
+        let file = try tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let host = try HeaderRedirectMeasureTests.RecordingHost(body: try Data(contentsOf: file), contentType: "audio/x-caf")
+        try await host.start()
+        defer { host.stop() }
+        let nowMs = Date().timeIntervalSince1970 * 1000
+        let title = detail([("second", 60)])
+        func stand(_ position: Double, atMs: Double) -> LibraryItemDetail {
+            LibraryItemDetail(id: title.id, media: title.media, userMediaProgress: MediaProgress(
+                currentTime: position, duration: 60, progress: position / 60, isFinished: false, lastUpdate: atMs))
+        }
+        let source = MovingSource()
+        source.capabilities = [.progressSync]
+        source.streamAuthHeaders = ["Authorization": "Bearer one"]
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        model.syncQueue = SyncQueue(storage: SyncQueueRowStorage(database: OwnDatabase.make()))
+        ListeningStore.record(title.id, position: 40, duration: 60, atMs: nowMs - 60_000)
+        await model.load(item: stand(20, atMs: nowMs - 600_000))
+        defer { model.stop() }
+        try #require(model.player == nil && source.written.isEmpty, "the precondition: the load built nothing and wrote nothing")
+        source.answer = stand(50, atMs: nowMs - 10_000)
+        source.second = try #require(URL(string: "http://127.0.0.1:\(host.port)/one.caf"))
+        if byAPress { await model.playWithServerCheck() } else { await model.seek(to: 10) }
+        await waitFor { model.startSourceResolved }
+        #expect(!source.written.contains(40), "the kept stand went over the other device's: \(source.written)")
+        if byAPress { #expect(model.currentTime >= 50, "the other device's stand was not taken: \(model.currentTime)") }
+        if !byAPress { #expect(model.currentTime < 20, "the jump did not stand: \(model.currentTime)") }
+    }
+
+    /// What a tap on a chapter does (`BookDetailScreen.play`).
+    @Test("a tap on a chapter of a paused book plays at once, while the server still takes the jump", .needsAudio)
+    func aChapterTapDoesNotWaitForTheServer() async throws {
+        let file = try tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let source = MovingSource()
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: detail([(file.path, 60)]))
+        defer { model.stop() }
+        source.holdsWrites = true
+        defer { source.holdsWrites = false }
+        #expect(await model.readyForAJump())
+        model.jumpToChapter(ABSChapter(id: 1, start: 30, end: 60, title: "Two"))
+        model.play()
+        await waitFor { model.currentTime >= 30 }
+        #expect(model.isPlaying && model.currentTime >= 30, "stands at \(model.currentTime)")
+        #expect(!source.written.contains { $0 >= 30 }, "the precondition: the server has not taken the jump yet")
+    }
+
+    @Test("marked as played while its load had built nothing: the title shows it and is not loaded for it")
+    func aMarkOnAnUnbuiltTitleStays() async throws {
+        let host = try HeaderRedirectMeasureTests.RecordingHost(body: try HeaderRedirectMeasureTests.tone(), contentType: "audio/x-caf")
+        try await host.start()
+        defer { host.stop() }
+        let source = PlaybackEndsAndJumpsTests.PlainSource(tracks: [("net/one.caf", 60)])
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: try await source.fetchItemDetail(itemId: "unbuilt-\(UUID().uuidString)"))
+        defer { model.stop() }
+        try #require(model.player == nil, "the precondition: the load built nothing")
+        source.port = host.port
+        await model.toggleFinished()
+        #expect(model.isFinished && model.currentTime == 60, "the mark is gone, stands at \(model.currentTime)")
+        #expect(host.recorded.isEmpty, "the title was loaded for a mark")
+    }
+
+    @Test("a load failure that stops playback stands still in the widget too")
+    func aLoadFailureStopsTheWidget() async throws {
+        let model = PlayerViewModel(provider: DeadAddressProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        await model.load(item: detail([("dead.mp3", 60)]))
+        defer { model.stop() }
+        model.takesTheSession = {}
+        model.play()
+        await waitFor { !words.isEmpty }
+        try #require(WidgetSnapshot.load()?.isPlaying == true, "the precondition: the widget shows it playing")
+        words.release()
+        try #require(!model.isPlaying, "the precondition: the failure stopped playback")
+        #expect(WidgetSnapshot.load()?.isPlaying == false, "the widget runs on")
     }
 
     /// A later downloaded file that cannot load is dropped while the one
@@ -526,6 +1386,7 @@ struct FailedLoadTests {
         let hearing = model.$sourceHint.sink { if let hint = $0 { hints.append(hint.kind) } }
         defer { hearing.cancel() }
         await model.load(item: detail([("dead.mp3", 3)]))
+        model.takesTheSession = {}
         model.play()
         await waitFor { model.sourceHint?.kind == .loadFailed }
         #expect(model.sourceHint?.kind == .loadFailed, "after the one try the stream failure says so: \(String(describing: model.sourceHint))")

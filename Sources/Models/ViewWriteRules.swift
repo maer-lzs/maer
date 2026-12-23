@@ -123,16 +123,6 @@ nonisolated enum LibraryChoice {
     }
 }
 
-/// Which way a feed is subscribed when the podcast server could take it.
-/// Pure.
-nonisolated enum FeedSubscribeWay {
-    /// The server's subscription takes no login: a feed with one typed in
-    /// stays on the device.
-    static func mayGoToServer(withLogin: Bool) -> Bool {
-        !withLogin
-    }
-}
-
 nonisolated extension PodcastAutoDownloadRules {
     /// The episodes the automation still owns after a sweep: `present` is
     /// what the disk holds now. Before the disk was read (`scanned` false)

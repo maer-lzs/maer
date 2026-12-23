@@ -89,6 +89,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         var stations: @MainActor () -> (favorites: [RadioStation], recents: [RadioStation]) = {
             (RadioStore.favorites(), RadioStore.recents())
         }
+        /// The shows of both podcast sources, each once.
+        var shows: @MainActor () -> [PodcastShow] = { PodcastShowSources.active() }
         /// A station's picture and its own icon, both through the app's gate.
         var stationPicture: @MainActor (URL?, String) async -> UIImage? = {
             await RadioArtwork.gatedImage(for: $0, stationID: $1)
@@ -104,6 +106,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         var playAlbum: @MainActor (LibraryItem, Double, PlayerCoordinator) async -> Void = {
             await SharedRows.playAlbum($0, fromTrackAt: $1, on: $2)
         }
+        /// Reads what the locked device kept back.
+        var rereadAccess: @MainActor () -> Void = { AppHousekeeping.rereadAfterUnlock() }
         var detail: @MainActor (String) async throws -> LibraryItemDetail = { id in
             try await ItemRouter.live.provider(id).fetchItemDetail(itemId: id)
         }
@@ -233,6 +237,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 self.updatePlayerExtras()
             }
             .store(in: &signals)
+    }
+
+    /// The first unlock after a restart, heard from `center`.
+    func followUnlock(in center: NotificationCenter = .default) {
     }
 
     /// A newer rebuild replaces one still running; the old one stops
@@ -790,8 +798,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         return sections + pageSections(for: .podcasts)
     }
 
-    private func pushShows() async {
-        let shows = PodcastShowSources.active().prefix(reads.items())
+    func pushShows() async {
+        let shows = reads.shows().prefix(reads.items())
         // The shows' pictures side by side, in the order of the shows.
         let images = await InOrderLoads.all(shows.map(\.artworkURL)) { [weak self] address in await self?.artwork(address) }
         var rows: [CPListItem] = []
@@ -953,7 +961,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         init(_ rows: [Row]) { self.rows = rows }
     }
 
-    private func pushPlaylists() async {
+    func pushPlaylists() async {
         let answer = await serverPlaylists()
         let rows = SharedRows.musicPlaylists(server: answer.value ?? [])
             .prefix(reads.items())
@@ -1010,7 +1018,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     /// An album's or a server list's songs; a tap plays from that song, as
     /// on the album page.
-    private func pushTitles(of item: LibraryItem) async {
+    func pushTitles(of item: LibraryItem) async {
         let answer = await FetchAnswer.of("carplay album titles", logger: .music) {
             try await reads.detail(item.id)
         }

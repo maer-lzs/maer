@@ -94,8 +94,8 @@ extension SourceFences {
             "who subscribes": Places(
                 #"(?<!func )\bsubscribeUnlessOnServer\(urlString:"#, sample: "await subs.subscribeUnlessOnServer(urlString: raw)",
                 ["Sources/Networking/GPodderSync.swift": 2, "Sources/Networking/PinchflatClient.swift": 1,
-                 "Sources/Providers/PodcastSubscriptions.swift": 3, "Sources/Views/CatalogDetailExtras.swift": 1,
-                 "Sources/Views/PodcastSourceView.swift": 1, "Sources/Views/Podcasts/PodcastComponents.swift": 1]),
+                 "Sources/Providers/PodcastSubscriptions.swift": 3, "Sources/Providers/SubscribeTap.swift": 1,
+                 "Sources/Views/CatalogDetailExtras.swift": 1]),
             "a mechanism that subscribes says it is no tap": Places(
                 #"isSingleUserAct: false"#, sample: "isSingleUserAct: false",
                 ["Sources/Networking/GPodderSync.swift": 2, "Sources/Networking/PinchflatClient.swift": 1,

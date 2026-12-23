@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
+import AVFoundation
 import Foundation
 import Testing
 @testable import Maer
@@ -43,7 +44,13 @@ struct ChapterEntryWayTests {
         func coverURL(forItemId itemId: String) -> URL? { nil }
         func streamURL(forContentPath contentPath: String) -> URL? { file }
         func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
-        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
+        /// Runs once inside the next write of a stand.
+        var duringWrite: (@MainActor () async -> Void)?
+        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {
+            let once = duringWrite
+            duringWrite = nil
+            await once?()
+        }
         func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
         func createBookmark(itemId: String, time: Double, title: String) async throws {}
         func deleteBookmark(itemId: String, time: Double) async throws {}
@@ -55,6 +62,7 @@ struct ChapterEntryWayTests {
         let folder: OwnFolder
         let bookId = "way-\(UUID().uuidString)"
         let coordinator: PlayerCoordinator
+        let book: ChapterBook
         /// The ids the coordinator asked a title for (`known`).
         var asked: [String] = []
         /// The titles the advance finds; the book is none of them unless a
@@ -72,6 +80,7 @@ struct ChapterEntryWayTests {
             let coordinator = CoordinatorRig.make(provider: book, notices: PlaybackNotices(ablage: Ablage(directory: folder.url)))
             self.folder = folder
             self.coordinator = coordinator
+            self.book = book
             coordinator.isOnline = { true }
             // The mirror follows every bump of the one revision, outside the
             // stores of the case: there it finds no pointer to this book and
@@ -140,6 +149,39 @@ struct ChapterEntryWayTests {
         }
     }
 
+    @Test("a title opened while the entry's stand is written owns the session: the entry does not count as running")
+    func anOvertakenEntryDoesNotRun() async throws {
+        let rig = try Rig(stand: 0)
+        defer { rig.end() }
+        let entry = rig.entry(1), other = "other-\(UUID().uuidString)"
+        let coordinator = rig.coordinator
+        coordinator.orders.playLast(entry)
+        rig.book.duringWrite = {
+            await coordinator.open(item: Rig.title(other), autoplay: false, preservesContext: true, origin: .mirror)
+        }
+        await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: Rig.title(entry), autoplay: false, preservesContext: true, origin: .mirror)
+        }
+        try #require(coordinator.activeItem?.id == other, "the precondition: the other title took over during the write")
+        #expect(coordinator.orders.running == nil, "an entry nobody hears counts as running")
+        #expect(coordinator.orders.shownIds == [entry], "Up Next hides an entry nobody hears")
+    }
+
+    @Test("the player names nothing after a chapter played alone when the series may go on after the book, and after the book it names the next one",
+          .ownStores)
+    func theLineAsksForTheEntry() async throws {
+        let rig = try Rig(stand: 0)
+        defer { rig.end() }
+        let follower = "series-\(UUID().uuidString)"
+        rig.coordinator.nextInSeriesProvider = { _ in Rig.title(follower) }
+        AppStorageKeys.autoPlayNextInSeriesValue = true
+        _ = try await rig.open(rig.entry(0))
+        #expect(rig.coordinator.upNextPreview() == nil, "the line promises a book the end of the chapter does not open")
+        rig.coordinator.viewModel?.endChapterEntry()
+        rig.coordinator.orders.remove(rig.entry(0))
+        #expect(rig.coordinator.upNextPreview()?.id == follower, "the precondition: after the book the series goes on")
+    }
+
     // MARK: - The ways out
 
     @Test("the end of a chain's chapter puts the next one at the end of Up Next and asks what follows")
@@ -154,6 +196,56 @@ struct ChapterEntryWayTests {
                 "after the chapter Up Next holds \(rig.coordinator.orders.ids)")
         #expect(rig.coordinator.orders.running == nil, "the ended entry still counts as running")
         #expect(rig.asked.contains("rss:feed:waiting"), "nothing asked what follows the chapter")
+    }
+
+    @Test("the end of a chapter is nobody's pause: a shuffle whose songs are still asked plays after it, unless a sleep ends there",
+          .needsAudio, arguments: [false, true])
+    func aShuffleOutlastsTheChapter(sleeps: Bool) async throws {
+        let rig = try Rig(stand: 0)
+        defer { rig.end() }
+        let model = try await rig.open(rig.entry(0))
+        let drawn = "drawn-\(UUID().uuidString)"
+        model.takesTheSession = {}
+        model.player?.volume = 0
+        model.play()
+        try #require(model.isPlaying, "the precondition: the chapter plays")
+        model.sleepUntilChapterEnd = sleeps
+        await Reachability.$assumed.withValue(true) {
+            await ShufflePlayButton.start(pool: {
+                model.currentTime = 100
+                return .songs([Rig.title(drawn)])
+            }, isOnline: true, coordinator: rig.coordinator)
+        }
+        try #require(rig.coordinator.orders.running == nil && !model.isPlaying, "the precondition: the chapter ended")
+        #expect(rig.coordinator.activeItem?.id == (sleeps ? rig.bookId : drawn))
+    }
+
+    @Test("a title tapped while the advance still asks for the book of a chapter stays; the chapter waits in Up Next")
+    func aTapDuringTheAdvanceStays() async throws {
+        let rig = try Rig(stand: 0)
+        defer { rig.end() }
+        let coordinator = rig.coordinator
+        let first = "first-\(UUID().uuidString)", tapped = "tapped-\(UUID().uuidString)"
+        let entry = rig.entry(1)
+        rig.titles = [rig.bookId, entry]
+        let bookGate = AsyncStream<Void>.makeStream()
+        var bookAsked = false
+        coordinator.resolveBook = { id in
+            bookAsked = true
+            for await _ in bookGate.stream {}
+            return Rig.title(id)
+        }
+        await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: Rig.title(first), autoplay: false)
+            coordinator.orders.playLast(entry)
+            coordinator.viewModel?.onBookFinished?(first)
+            await eventually("the advance asks for the book of the chapter") { bookAsked }
+            await coordinator.open(item: Rig.title(tapped), autoplay: false, preservesContext: true)
+            bookGate.continuation.finish()
+            await eventually("the advance ended") { !coordinator.isAdvancing }
+        }
+        #expect(coordinator.activeItem?.id == tapped, "the chapter went over the title that was tapped")
+        #expect(coordinator.orders.ids == [entry], "Up Next holds \(coordinator.orders.ids)")
     }
 
     @Test("a jump out of the chapter takes the entry out of Up Next and puts no follower in")

@@ -57,6 +57,17 @@ extension SourceFences {
             Wire(ask: "onOpenQueue: onOpenQueue) .takesInput(controlsLive)", places: ["MiniPlayerBar.swift": 1]),
             Wire(ask: ".onChange(of: coordinator.screenContent == .nothing, initial: true)", places: ["FullPlayerOverlay.swift": 1]),
             Wire(ask: "if isEmpty { slideOutAndDismiss() }", places: ["FullPlayerOverlay.swift": 1]),
+            // The words of the song before go before the next one's are asked.
+            Wire(ask: "await songWords.show(viewModel.currentMusicSong.map { song in", places: ["PlayerView.swift": 1]),
+            // What moves the line of what plays next hangs on the controls,
+            // which always stand; a tap on repeat changes the answer too.
+            Wire(ask: "{ controlsColumn } .task(id: \"\\(viewModel.item?.id ?? \"-\")-\\(repeatMode)\") { upNext.follow {", places: ["PlayerView.swift": 1]),
+            Wire(ask: "scrubberSpan.landing(position: scrubValue, held: scrubGrip, now: scrubberGrip)", places: ["PlayerView.swift": 1]),
+            // VoiceOver hears the lines of the bars, also of the folded one.
+            Wire(ask: "coverWithProgressRing .accessibilityHidden(true)", places: ["MiniPlayerBar.swift": 1]),
+            Wire(ask: ".accessibilityLabel(Text(verbatim: Self.spoken(title: title, fill: fill).label))", places: ["IdleMiniBar.swift": 1]),
+            Wire(ask: ".accessibilityValue(Self.spoken(title: title, fill: fill).value", places: ["IdleMiniBar.swift": 1]),
+            Wire(ask: "BookmarkSheetState.empty(answered: answered, kept: kept)", places: ["BookmarksSheet.swift": 1]),
             Wire(ask: "watchForSoundWithoutBar(newViewModel)", places: ["PlayerCoordinator.swift": 1]),
             // The one channel of notices, drawn over the library and the player.
             Wire(ask: "ResumeMessageBanner(notices: playerCoordinator.notices, onDecision: openFullPlayer)", places: ["LibraryView.swift": 1]),
@@ -126,6 +137,8 @@ extension SourceFences {
             Wire(ask: "} else if iconOnly || dynamicTypeSize.isAccessibilitySize { Image(systemName: symbol) .accessibilityLabel(Text(label))",
                  places: ["PlaybackMenus.swift": 1]),
             Wire(ask: ".accessibilityLabel(Text(\"Speed \\(text)\"))", places: ["PlaybackMenus.swift": 2]),
+            // The end of the chapter is offered while one runs, by the player's own answer.
+            Wire(ask: "if viewModel.canSleepUntilChapterEnd { Button(\"Until End of Chapter\")", places: ["PlaybackMenus.swift": 1]),
             Wire(ask: ".font(toolsAsSymbols ? .title3 : .footnote) .dynamicTypeSize(...DynamicTypeSize.accessibility1)", places: ["PlayerView.swift": 1]),
             // The rest each in one place.
             Wire(ask: "if !Self.keepsStationArtwork(of: stationArtworkItemId, for: item?.id) { stationArtwork = nil }", places: ["PlayerViewModel.swift": 1]),
@@ -133,7 +146,7 @@ extension SourceFences {
             Wire(ask: "AppSession.shared.musicProvider(for: itemId).lyrics(songId: songId)", places: ["Lyrics.swift": 1]),
             Wire(ask: "playerCoordinator.activeItem.map({ CatalogSongID.album(of: $0.id) }) == itemId", places: ["CatalogSourcePage.swift": 1]),
             Wire(ask: "ActiveAlbumPlayButton(viewModel: vm)", places: ["CatalogSourcePage.swift": 1, "MusicAlbumView.swift": 1]),
-            Wire(ask: "guard let self, Self.coverStillWanted(loaded: self.item?.id, requested: itemId) else { return }", places: ["PlayerViewModel+Widget.swift": 1]),
+            Wire(ask: "let shown = self.isStopped ? WidgetSnapshot.load()?.itemId : self.item?.id guard Self.coverStillWanted(loaded: shown, requested: itemId) else { return }", places: ["PlayerViewModel+Widget.swift": 1]),
             Wire(ask: "publishProgress(itemId: itemId, fraction: completedFraction, trackEnd: true)", places: ["DownloadManager.swift": 1]),
             // The place another device takes over at. The app's one claim is
             // silent under a test, so no running case can read it.

@@ -85,7 +85,6 @@ struct GPodderAddressTests {
         let client = GPodderClient(config: GPodderConfig(baseURL: server.url(), username: "a/b ä 50%",
                                                          password: Secret("p"), deviceId: "mein/iPhone 1%"))
         try await client.registerDevice(caption: "c")
-        _ = try await client.devices()
         try await client.login()
         _ = try await client.subscriptions()
         try await client.uploadSubscriptions(add: ["https://feeds.example/a.xml"], remove: [])
@@ -94,7 +93,6 @@ struct GPodderAddressTests {
         let person = "a%2Fb%20%C3%A4%2050%25", device = "mein%2FiPhone%201%25"
         #expect(server.requests.map { "\($0.method) \($0.target)" } == [
             "POST /api/2/devices/\(person)/\(device).json",
-            "GET /api/2/devices/\(person).json",
             "POST /api/2/auth/\(person)/login.json",
             "GET /api/2/subscriptions/\(person)/\(device).json",
             "POST /api/2/subscriptions/\(person)/\(device).json",

@@ -837,18 +837,18 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         }
     }
 
-    func genreAlbums(genre: String, offset: Int, size: Int) async throws -> [LibraryItem] {
+    func genreAlbums(genre: String, offset: Int, size: Int) async throws -> MusicPage<LibraryItem> {
         guard let client else { return [] }
         let albums = try await client.albumsByGenre(genre: genre, startIndex: offset, limit: size)
-        return remember(albums.map(Self.libraryItem(fromAlbum:)))
+        return MusicPage(remember(albums.map(Self.libraryItem(fromAlbum:))))
     }
 
-    func genreSongs(genre: String, offset: Int, size: Int) async throws -> [MusicTopSong] {
+    func genreSongs(genre: String, offset: Int, size: Int) async throws -> MusicPage<MusicTopSong> {
         guard let client else { return [] }
         let songs = try await client.songsByGenre(genre: genre, startIndex: offset, limit: size)
         let result = songs.map { MusicTopSong(item: Self.songItem(from: $0), albumName: $0.album) }
         for entry in result { itemsById[entry.item.id] = entry.item }
-        return result
+        return MusicPage(result)
     }
 
     // MARK: - Playlists

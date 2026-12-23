@@ -587,8 +587,74 @@ struct AutoDownloadByHandTests {
         s.own([s.e[3], s.e[4]])
         await s.run(disk, wifi: false)
         #expect(disk.asked.isEmpty)
-        #expect(!disk.deleted.isEmpty, "nothing went over the count")
+        #expect(disk.deleted == [s.e[4]], "the count is one, so of two the older goes and the other stays: \(disk.deleted)")
         #expect(s.owned.isSubset(of: [s.e[3], s.e[4]]))
+    }
+
+    // MARK: - An old one goes once its replacement is there
+
+    @Test("without Wi-Fi the own downloads stay when new episodes would take their place")
+    func withoutWiFiNothingMakesRoom() async {
+        let s = Show(keep: 2)
+        defer { s.end() }
+        let disk = Disk()
+        disk.downloaded = [s.e[2], s.e[3]]
+        s.own([s.e[2], s.e[3]])
+        await s.run(disk, wifi: false)
+        #expect(disk.asked.isEmpty)
+        #expect(disk.deleted.isEmpty, "episodes went for ones that were never fetched: \(disk.deleted)")
+        #expect(s.owned == [s.e[2], s.e[3]])
+    }
+
+    @Test("a fetch that tears or cannot begin deletes nothing, and the next run that lands does")
+    func aFailedFetchDeletesNothing() async {
+        let s = Show(keep: 2)
+        defer { s.end() }
+        let disk = Disk()
+        disk.downloaded = [s.e[2], s.e[3]]
+        s.own([s.e[2], s.e[3]])
+        disk.lands = { _ in false }
+        disk.begins = { $0 != s.e[1] }
+        await s.run(disk)
+        #expect(disk.asked == [s.e[0], s.e[1]], "the precondition: the run tried both new episodes: \(disk.asked)")
+        #expect(disk.deleted.isEmpty, "an episode went although its replacement never landed: \(disk.deleted)")
+        #expect(disk.downloaded == [s.e[2], s.e[3]])
+
+        disk.lands = { _ in true }
+        disk.begins = { _ in true }
+        await s.run(disk)
+        #expect(disk.downloaded == [s.e[0], s.e[1]], "the new ones are there and the old ones went")
+    }
+
+    @Test("each replacement that lands lets one old episode go, the oldest first, and only after it landed")
+    func oneForOne() async {
+        let s = Show(keep: 2)
+        defer { s.end() }
+        let disk = Disk()
+        disk.downloaded = [s.e[2], s.e[3]]
+        s.own([s.e[2], s.e[3]])
+        var goneWhenAsked: [Int] = []
+        disk.onAsk = { _ in goneWhenAsked.append(disk.deleted.count) }
+        disk.lands = { $0 == s.e[0] }
+        await s.run(disk)
+        #expect(goneWhenAsked == [0, 1], "deleted before the first and the second fetch: \(goneWhenAsked)")
+        #expect(disk.deleted == [s.e[3]], "one landed, so one went: \(disk.deleted)")
+        #expect(disk.downloaded == [s.e[0], s.e[2]])
+    }
+
+    @Test("the rule: as many go as stand over the count now, and one begun meanwhile stays")
+    func theRuleOfTheDrop() {
+        typealias Rules = PodcastAutoDownloadRules
+        let own = [Rules.Owned(id: "old", pubDate: 1, isProtected: false),
+                   Rules.Owned(id: "mid", pubDate: 2, isProtected: false),
+                   Rules.Owned(id: "new", pubDate: 3, isProtected: false)]
+        #expect(Rules.dropNow(["old", "mid"], own: own, limit: 3).isEmpty)
+        #expect(Rules.dropNow(["old", "mid"], own: own, limit: 2) == ["old"])
+        #expect(Rules.dropNow(["old", "mid"], own: own, limit: 1) == ["old", "mid"])
+        #expect(Rules.dropNow(["gone", "old"], own: own, limit: 2) == ["old"], "one already gone takes no place")
+        #expect(Rules.dropNow(["old"], own: own, limit: Rules.keepAll).isEmpty)
+        let begun = [Rules.Owned(id: "old", pubDate: 1, isProtected: true)] + own.dropFirst()
+        #expect(Rules.dropNow(["old", "mid"], own: begun, limit: 2) == ["mid"], "the begun one stays")
     }
 
     // MARK: - A download by hand that failed

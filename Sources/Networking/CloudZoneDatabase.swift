@@ -37,11 +37,53 @@ nonisolated struct CloudZoneChanges<Value: Equatable & Sendable>: Equatable, Sen
     var moreComing = false
 }
 
+/// What the iCloud account says when a round asks for it.
+nonisolated enum CloudAccount: Equatable, Sendable {
+    /// Signed in. `owner` names the account and nothing about it; another
+    /// account has another name.
+    case available(owner: String)
+    /// Nobody is signed in, or the account may not use iCloud.
+    case none
+    /// No answer now (the network, an account being checked): the next
+    /// round asks again.
+    case unsure
+
+    /// Whether somebody is signed in, nil while the answer is open.
+    static func signedIn(_ status: CKAccountStatus) -> Bool? {
+        status == .available
+    }
+
+    /// The account question that ended in an error: an iCloud that takes
+    /// nobody's name says there is no account, every other error leaves the
+    /// answer open.
+    static func unanswered(_ error: Error) -> CloudAccount {
+        .unsure
+    }
+}
+
+/// Counts the changes of the iCloud account in this run. A zone made and a
+/// name read under one count say nothing under the next.
+@MainActor
+final class CloudAccountWatch {
+    static let shared = CloudAccountWatch()
+    private(set) var changes = 0
+
+    init() {
+        NotificationCenter.default.addObserver(self, selector: #selector(accountChanged), name: .CKAccountChanged, object: nil)
+    }
+
+    func noteChange() { changes += 1 }
+
+    @objc private nonisolated func accountChanged() {
+        Task { @MainActor in self.noteChange() }
+    }
+}
+
 /// The questions a carrier asks its zone. Small on purpose: a witness
 /// answers them from a dictionary.
 protocol CloudZoneDatabase<Value>: AnyObject, Sendable {
     associatedtype Value: Equatable & Sendable
-    func accountAvailable() async -> Bool
+    func account() async -> CloudAccount
     func ensureZone() async throws
     /// Asks the cloud to push silently when the zone changes. Once per
     /// device; a push only WAKES the fetch, it never carries a value.
@@ -70,9 +112,9 @@ final class CKZoneDatabase<Codec: CloudRecordCodec>: CloudZoneDatabase {
         self.container = container
     }
 
-    func accountAvailable() async -> Bool {
+    func account() async -> CloudAccount {
         // bearable, because an error of the account question counts as "no account": the fallback runs
-        ((try? await container.accountStatus()) ?? .couldNotDetermine) == .available
+        ((try? await container.accountStatus()) ?? .couldNotDetermine) == .available ? .available(owner: "") : .none
     }
 
     func ensureZone() async throws {

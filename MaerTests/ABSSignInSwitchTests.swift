@@ -129,6 +129,39 @@ struct ABSSignInSwitchTests {
         #expect(!seen.contains { $0.authorization?.contains("token-of-a") == true }, "a request to B carried the token of A")
     }
 
+    /// The server names no user, so its name alone does not tell whose a
+    /// waiting bookmark is.
+    @Test("a bookmark waiting at a server that names no user does not go out under the next account there", .ownWidgetFiles)
+    func aWaitingBookmarkStaysWithItsAccount() async throws {
+        let stand = Stand()
+        defer { stand.restore() }
+        let server = try await ABSLoopback.start(login: .accept("token-new"), libraries: .accept)
+        defer { server.stop() }
+        AppStorageKeys.set(ABSServerScope.identity(of: server.address), for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInUser)
+        let queue = BookmarkQueue(store: AppStorageKeys.store)
+        queue.enqueue(.create(itemId: "li_waiting", time: 30, title: "of the account before"))
+        // The user was learned later, and another account signs in.
+        AppStorageKeys.set("user-a", for: AppStorageKeys.absSignedInUser)
+        let auth = signedInToA(server.address)
+        auth.serverURLString = server.address
+        auth.loginMode = .password
+        auth.username = "hoerer"
+        auth.password = "passwort"
+        await auth.connect()
+        try #require(auth.errorMessage == nil, "\(String(describing: auth.errorMessage)) \(server.diagnosis)")
+        try #require(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == nil, "the precondition: the server names no user")
+
+        let provider = BookmarkQueueTests.HookProvider()
+        await queue.flush(provider: provider)
+        #expect(provider.created.isEmpty, "the bookmark of the account before went out under the next one")
+        #expect(queue.effectiveBookmarks(forItemId: "li_waiting").isEmpty, "it is shown to the next account")
+        #expect(queue.pendingOps().count == 1, "it is gone")
+        queue.enqueue(.create(itemId: "li_waiting", time: 60, title: "of the next account"))
+        await queue.flush(provider: provider)
+        #expect(provider.created == [60], "the account signed in now does not send its own")
+    }
+
     @Test("a failed sign-in leaves the shared client on A with the token of A, with password and with token")
     func aFailedSignInLeavesTheSharedClient() async throws {
         let stand = Stand()
@@ -600,6 +633,7 @@ struct ABSSignInSwitchTests {
             auth.loginMode = .password
             auth.username = "hoerer"
             auth.password = "passwort"
+            let account = MusicAccountSwitch.stored(for: "li_former")
             // A sign-in of a suite running beside this one, outside this
             // case's task: it forgets into the process's index meanwhile.
             if #available(iOS 27, *) { await Task.detached { @MainActor in SpotlightIndex.forgetInLine() }.value }
@@ -610,6 +644,8 @@ struct ABSSignInSwitchTests {
             }
             #expect(auth.errorMessage == nil, "\(stored): \(String(describing: auth.errorMessage)) \(server.diagnosis)")
             #expect((WidgetSnapshot.load() == nil) == forgets, "\(stored): the title of the former server")
+            #expect(MusicAccountSwitch.isLeft(account, now: MusicAccountSwitch.stored(for: "li_former")) == forgets,
+                    "\(stored): what waits of a title does not learn whose account holds")
             #expect(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == "user-b", "the signed-in user is not noted")
             let rows = ContinueRows.load()?.rows.map(\.itemId)
             #expect(rows == (forgets ? [] : ["li_former"]), "\(stored): the widget's rows \(String(describing: rows))")
@@ -630,16 +666,17 @@ struct ABSSignInSwitchTests {
                                  "the one place is gone")
         for step in ["await ServerLeaving.forget(ItemNamespace.isAudiobookshelf, covers: .audiobookshelf, allRows: true, replaced: replaced, player: player)",
                      "if #available(iOS 27, *) { SpotlightIndex.forgetInLine() }",
-                     "ABSPodcastProvider.shared.forgetServerSets()",
-                     "AppSession.shared.libraryViewModel.forgetHeldUnfinished()"] {
+                     "ABSPodcastProvider.shared.forgetServerSets(keepsMarks: keepsMarks)",
+                     "let library = AppSession.shared.libraryViewModel", "await library.forgetServer()"] {
             #expect(place.contains(step), "the one place does not let the server leave the device: \(step)")
         }
         for forget in ["ServerLeaving.forget(", "SpotlightIndex.forgetInLine("] {
             #expect(auth.components(separatedBy: forget).count == 2, "\(forget) is called past the one place")
         }
-        #expect(auth.contains("sourcesChanged() Task { await Self.forgetFormerServer() } }"),
+        #expect(auth.contains("sourcesChanged() Task { await Self.forgetFormerServer(keepsMarks: keepsMarks) } }"),
                 "the sign out does not forget the former server")
-        #expect(auth.contains("if switched { await Self.forgetFormerServer(replaced: true) } if switched, !serverSwitched { await queue.forgetPending(onServer: formerAddress) queue.release(server: formerAddress) } sourcesChanged() } catch {"),
+        #expect(auth.contains("func leaveFormerAccount(keepsMarks: Bool = false) async { await Self.forgetFormerServer(keepsMarks: keepsMarks, replaced: true) }"))
+        #expect(auth.contains("if another { await leaveFormerAccount(keepsMarks: !switched) } if switched, !serverSwitched { await queue.forgetPending(onServer: formerAddress) queue.release(server: formerAddress) } if !serverSwitched { await queue.normalizeServers() } sourcesChanged() } catch {"),
                 "the switch does not forget the former server before the sources change")
     }
 

@@ -126,6 +126,24 @@ struct MaerSyncAnswerTests {
         #expect(failure { try MaerSyncAnswer.session(MaerSyncReply(status: 400)) } == .status(400))
     }
 
+    @Test("the hybrid path: 404, 401 and 426 say the service does not carry it, every other refusal is a failure; the same answers elsewhere keep their meaning")
+    func theHybridPathTranslations() throws {
+        for status in [404, 401, 426] {
+            #expect(try MaerSyncAnswer.hybridSession(MaerSyncReply(status: status)) == .absent, "\(status)")
+        }
+        for status in [400, 403, 409, 429, 500, 502, 503] {
+            #expect(failure { try MaerSyncAnswer.hybridSession(MaerSyncReply(status: status)) } == .status(status), "\(status)")
+        }
+        #expect(try MaerSyncAnswer.hybridSession(MaerSyncReply(status: 200, session: "s-1", body: Data([1])))
+                == .opened(reply: Data([1]), session: "s-1"))
+        // The classic handshake has no path to fall back to, and a request
+        // with an access hears about the access.
+        #expect(failure { try MaerSyncAnswer.session(MaerSyncReply(status: 401)) } == .status(401))
+        #expect(failure { try MaerSyncAnswer.session(MaerSyncReply(status: 426)) } == .status(426))
+        #expect(failure { try MaerSyncAnswer.document(MaerSyncReply(status: 401)) } == .unauthorized)
+        #expect(failure { try MaerSyncAnswer.document(MaerSyncReply(status: 426)) } == .serviceIsOlder)
+    }
+
     @Test("on the outside only the session speaks: 200 is the sealed bytes, 410 is ended, 400 does not open")
     func theOuterAnswerSpeaksOnlyAboutTheSession() throws {
         #expect(try MaerSyncAnswer.tunnel(MaerSyncReply(status: 200, body: Data([1, 2]))) == Data([1, 2]))

@@ -80,17 +80,22 @@ struct ReviewPromptTests {
     func thePlayerHandsTheForm(form: ProgressMark.StartedForm, marks: Bool) async {
         let id = "gut:77"
         ListeningStore.noteStartedForm(id, form: form, atMs: Date().timeIntervalSince1970 * 1000)
-        let player = PlayerViewModel(provider: MockProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
-        player.item = LibraryItemDetail(
+        let detail = LibraryItemDetail(
             id: id,
             media: LibraryItemMedia(
                 metadata: LibraryItemMetadata(title: "Work", authorName: nil, narratorName: nil,
                                               seriesName: nil, genres: nil, publishedYear: nil, description: nil),
                 duration: 120, chapters: nil, tracks: nil),
             userMediaProgress: nil)
-        player.stop()
+        func player() -> PlayerViewModel {
+            let player = PlayerViewModel(provider: MockProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+            player.item = detail
+            return player
+        }
+        player().stop()
         #expect(!ReviewPromptBook.isDue, "a stop marked the prompt as due")
-        await player.finishBook()
+        // A player of its own: a stopped one knows no natural end any more.
+        await player().finishBook()
         #expect(ReviewPromptBook.isDue == marks)
     }
 

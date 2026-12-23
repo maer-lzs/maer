@@ -51,13 +51,6 @@ struct GPodderPayloadTests {
         #expect(throws: GPodderError.self) { try GPodderClient.parseSubscriptions(foreign) }
     }
 
-    @Test("devices: non-array body throws")
-    func devicesBadBodyThrows() {
-        #expect(throws: GPodderError.self) {
-            _ = try GPodderClient.parseDevices(Data("<html>proxy</html>".utf8))
-        }
-    }
-
     // MARK: - Valid forms keep working (incl. the REAL empty list)
 
     @Test("plain string array parses")
@@ -77,12 +70,6 @@ struct GPodderPayloadTests {
         #expect(try GPodderClient.parseSubscriptions(Data("[]".utf8)).isEmpty)
         let changes = Data(#"{"add":[],"remove":[],"timestamp":7}"#.utf8)
         #expect(try GPodderClient.parseSubscriptions(changes).isEmpty)
-    }
-
-    @Test("devices: valid array parses")
-    func devicesValidParses() throws {
-        let data = Data(#"[{"id":"maer-1","caption":"Maer"}]"#.utf8)
-        #expect(try GPodderClient.parseDevices(data).count == 1)
     }
 }
 #endif

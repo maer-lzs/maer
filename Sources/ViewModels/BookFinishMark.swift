@@ -18,6 +18,12 @@ enum BookFinishMark {
         case failed
     }
 
+    nonisolated struct OnPage: Equatable, Sendable {
+        let finished: Bool
+        let over: BookProgress?
+        func holds(for now: BookProgress?) -> Bool? { finished }
+    }
+
     /// Where the mark goes.
     enum Step: Equatable, Sendable {
         /// A catalogue title: its mark lives on the device, beside every

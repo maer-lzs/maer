@@ -162,7 +162,7 @@ extension SourceFences {
             ("= popularity", "computes the bars of the whole album"),
             ("= splitShows()", "asks the lock of every show"),
             ("Self.titlesByFeed(", "normalizes the address of every show"),
-            ("let feed = PodcastIdentity.normalizeFeedURL(show.feedURL)", "the one place that table is built"),
+            ("let feed = GPodderVisibleSubscriptions.form(show.feedURL)", "the one place that table is built"),
         ]
 
         @Test("the costly readings of a page stand once in the views, not once per row")

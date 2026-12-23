@@ -43,6 +43,7 @@ extension SourceFences {
             "gobackward.": "an SF Symbol name for the skip button, never stored",
             "goforward.": "an SF Symbol name for the skip button, never stored",
             "tab.": "the key of a tab's push actions, which compares them, never stored",
+            "take.": "the name of a wait for rows read late, held in memory, never stored",
         ]
 
         static func captures(_ pattern: String, in text: String) throws -> [String] {

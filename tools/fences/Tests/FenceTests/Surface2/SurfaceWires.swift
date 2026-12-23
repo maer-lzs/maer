@@ -207,7 +207,7 @@ extension SourceFences.SurfacePlaceFenceTests {
                 otherwise: "the colour of the cover is not kept"),
         Passage(text: "saved.coverTint = lastWidgetCoverTint saved.save()", places: ["Sources/ViewModels/PlayerViewModel+Widget.swift": 1],
                 otherwise: "the saved snapshot does not learn the colour"),
-        Passage(text: "self.refreshSharedCover(from: image)", places: ["Sources/ViewModels/PlayerViewModel+NowPlaying.swift": 2],
+        Passage(text: "self.refreshSharedCover(from: image)", places: ["Sources/ViewModels/PlayerViewModel+NowPlaying.swift": 3],
                 otherwise: "the widget's cover does not follow the player's"),
         Passage(text: "if self.item?.id == stationID { self.refreshSharedCover(from: image) }", places: ["Sources/ViewModels/PlayerViewModel+NowPlaying.swift": 1],
                 otherwise: "the widget gets the picture of a station that is gone"),
@@ -229,7 +229,7 @@ extension SourceFences.SurfacePlaceFenceTests {
     /// Lines of the fallbacks whose text names nothing of one case: the test
     /// that runs the fallback may read the line of a neighbour.
     private static let logLines: [Passage] = [
-        Passage(text: "Logger.rss.error(\"PODCAST feed episodes: the server answered another shape, no episodes\") return []",
+        Passage(text: "Logger.rss.error(\"PODCAST feed episodes: the server answered another shape\") throw APIError.invalidResponse",
                 places: ["Sources/Networking/APIClient.swift": 1], otherwise: "feed episodes of another shape pass without a line"),
         Passage(text: "Logger.library.notice(\"LIBRARY start rows of another shape, rows from the pages: \\(FailureReason.of(error), privacy: .public)\") return LibrarySeed()",
                 places: ["Sources/Networking/APIClient.swift": 1], otherwise: "start rows of another shape pass without a line"),

@@ -210,6 +210,7 @@ extension SourceFences {
             "pause": "the pause records and marks its stand itself",
             "stop": "the stop records its stand itself",
             "finishBook": "the end writes the finished mark",
+            "playAgainAfterTheEnd": "nothing could be built after the end, so nothing was heard and the written stand holds",
         ]
 
         static func unowedHalts(_ file: TreeFile) -> [String] {
@@ -249,6 +250,7 @@ extension SourceFences {
             "Sources/ViewModels/LibraryViewModel.swift": "the row Continue asks whether the flushed entry says started",
             "Sources/ViewModels/PlayerViewModel.swift": "the start of the player weighs the flushed entry against the server",
             "Sources/ViewModels/PlayerViewModel+Sync.swift": "the guard against its own echo knows the flushed time",
+            "Sources/Networking/SyncQueue.swift": "a flush tells the stand it sent itself from another device's",
             "Sources/Views/BookProgressReport.swift": "the report names the backup and the flushed entry apart",
         ]
 
@@ -367,10 +369,11 @@ extension SourceFences {
             "subsonicServerURLValue": ("Sources/Views/SubsonicSourceView.swift", "SubsonicProvider"),
             "jellyfinServerURLValue": ("Sources/Views/JellyfinSourceView.swift", "JellyfinProvider"),
         ]
-        /// Writers without a former server in the rows.
+        /// Writers without a former server in the rows. `GPodderSync` stores
+        /// the same server again, only without the login in its address.
         static let others = [
-            "subsonicServerURLValue": "Sources/UITestSeed.swift",
-            "gpodderServerURLValue": "Sources/Views/GPodderSettingsView.swift",
+            "subsonicServerURLValue": ["Sources/UITestSeed.swift"],
+            "gpodderServerURLValue": ["Sources/Views/GPodderSettingsView.swift", "Sources/Networking/GPodderSync.swift"],
         ]
 
         static func findings(_ files: [TreeFile]) -> [String] {
@@ -381,7 +384,8 @@ extension SourceFences {
                 stored.formUnion(one.stored)
                 out += one.wrong.map { "\(file.path) \($0)" }
             }
-            let table = Set(writers.map { "\($1.path) \($0)" } + others.map { "\($1) \($0)" })
+            let table = Set(writers.map { "\($1.path) \($0)" }
+                            + others.flatMap { key, paths in paths.map { "\($0) \(key)" } })
             return out + table.subtracting(stored).sorted().map { "\($0) is stored there no longer" }
         }
 
@@ -392,7 +396,7 @@ extension SourceFences {
                 let key = String(before.reversed().prefix { $0.isLetter }.reversed()) + "ServerURLValue"
                 guard before.dropLast(key.count - "ServerURLValue".count).hasSuffix("AppStorageKeys.") else { return nil }
                 stored.append("\(file.path) \(key)")
-                if others[key] == file.path { return nil }
+                if others[key]?.contains(file.path) == true { return nil }
                 guard let writer = writers[key], writer.path == file.path else { return "stores \(key), which another file owns" }
                 let asked = "\(writer.provider).forgetAccessOnSwitch(to: address, user: newUser)"
                 return before.suffix(200).contains(asked) ? nil : "stores \(key) without \(asked) right before"

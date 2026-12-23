@@ -32,6 +32,17 @@ nonisolated enum GPodderVisibleSubscriptions {
         /// token feed sitting on the server (pushed before this rule) is a
         /// leftover to converge away, never a subscription to add locally.
         let hiddenNorms: Set<String>
+        var homeNorms: Set<String> = []
+    }
+
+    /// Under what gpodder's four sides hold a feed.
+    static func form(_ feedURL: String) -> String { PodcastIdentity.normalizeFeedURL(feedURL) }
+
+    /// Why a feed stays home, the app's rule with the own servers read once
+    /// for the whole pass.
+    static func homeQuestion() -> (String) -> PodcastSubscriptions.HomeReason? {
+        let ownHosts = KnownServers.ownHosts()
+        return { PodcastSubscriptions.homeReason($0, ownHosts: ownHosts) }
     }
 
     /// Split the local subscription list into what gpodder may compare and
@@ -45,7 +56,8 @@ nonisolated enum GPodderVisibleSubscriptions {
     /// The episode actions follow the same switch as the list: a token
     /// feed's address leaves only when the person let premium feeds sync.
     /// Only the token part; a mirrored show's actions stay as they were.
-    static func mayCarryActions(feedURL: String, premiumOptIn: Bool) -> Bool {
+    static func mayCarryActions(feedURL: String, premiumOptIn: Bool,
+                                reason: (String) -> PodcastSubscriptions.HomeReason? = homeQuestion()) -> Bool {
         premiumOptIn || !PodcastFeedAddress.isTokenFeedURL(feedURL)
     }
 
@@ -54,7 +66,8 @@ nonisolated enum GPodderVisibleSubscriptions {
     static func saysNeverSynced(premiumOptIn: Bool) -> Bool { !premiumOptIn }
 
     static func split(_ shows: [(feedURL: String, origin: String?)],
-                      premiumOptIn: Bool = false) -> Result {
+                      premiumOptIn: Bool = false,
+                      reason: (String) -> PodcastSubscriptions.HomeReason? = homeQuestion()) -> Result {
         var byNorm: [String: String] = [:]
         var hidden = Set<String>()
         for show in shows {
@@ -80,7 +93,9 @@ nonisolated enum GPodderVisibleSubscriptions {
     /// the fence that keeps it in one place stays honest.
     static func visibleServerURLs(_ byNorm: [String: String],
                                   premiumOptIn: Bool,
-                                  leftOnServer: Set<String>) -> [String: String] {
+                                  leftOnServer: Set<String>,
+                                  local: Result = Result(byNorm: [:], hiddenNorms: []),
+                                  reason: (String) -> PodcastSubscriptions.HomeReason? = homeQuestion()) -> [String: String] {
         let found = withoutLeftOnServer(byNorm, leftOnServer)
         guard !premiumOptIn else { return found }
         return found.filter { !PodcastFeedAddress.isTokenFeedURL($0.value) }

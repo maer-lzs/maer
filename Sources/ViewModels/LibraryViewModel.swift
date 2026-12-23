@@ -1358,6 +1358,10 @@ final class LibraryViewModel: ObservableObject {
         answeredProgress = [:]
     }
 
+    /// Seams: what a leaving server took, and nothing that asks the next one.
+    func forgetServer() async { forgetHeldUnfinished() }
+    func loadIfServerCame() async {}
+
     /// Everything the off-main rebuild computation needs, as a value snapshot.
     /// Started titles outside the server library. Resolved
     /// HERE because the item lookup is main-actor bound, then handed to the

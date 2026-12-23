@@ -96,6 +96,8 @@ final class MaerSyncSession {
     /// identity: the bodies and the bodies not yet taken.
     nonisolated static let identityDocuments = [playlistsMirrorKey, playlistsPendingKey, choicesMirrorKey, choicesPendingKey]
 
+    nonisolated static func asideKey(_ kind: String) -> String { CorruptStore.asideKey("maerSyncDocument.\(kind)") }
+
     /// Read once and on `reloadAccess()`: the token lives in the keychain,
     /// and a round trip there per refresh is measurable load.
     private(set) var access: MaerSyncAccess?
@@ -465,7 +467,7 @@ final class MaerSyncSession {
     /// empty: the version goes, so the next fetch reads the whole document,
     /// and the rows join the stands once they are read.
     private func forgetStandsIfUnread() {
-        rows.forgetUntilRead({
+        rows.forgetUntilRead(owner: Self.mirrorKey, {
             standsVersion = nil
             defaults.removeObject(forKey: key(Self.versionKey))
         }, then: { [weak self] in self?.takeTheReadStands() })
@@ -481,7 +483,7 @@ final class MaerSyncSession {
     /// The same for the documents: their versions go, and the bodies read
     /// later stand where this run holds none.
     private func forgetDocumentsIfUnread() {
-        documentRows.forgetUntilRead({
+        documentRows.forgetUntilRead(owner: Self.playlistsMirrorKey, {
             playlistsVersion = nil
             choicesVersion = nil
             defaults.removeObject(forKey: key(Self.playlistsVersionKey))

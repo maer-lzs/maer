@@ -25,10 +25,15 @@ actor RadioLogoService {
     typealias Wire = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse?)
     private let wire: Wire
     private let defaults: UserDefaults
+    private let switchOn: @Sendable () -> Bool
+
+    @MainActor static func mayLoad(_ url: URL, switchOn: Bool = AppStorageKeys.radioLogoChainEnabledValue) -> Bool { true }
 
     init(wire: @escaping Wire = { try await HTTP.data(for: $0, lane: .stream) },
-         suite: String? = nil) {
+         suite: String? = nil,
+         switchOn: @escaping @Sendable () -> Bool = { AppStorageKeys.radioLogoChainEnabledValue }) {
         self.wire = wire
+        self.switchOn = switchOn
         self.defaults = suite.flatMap { UserDefaults(suiteName: $0) } ?? AppStorageKeys.store
     }
 
@@ -394,7 +399,7 @@ actor RadioLogoService {
         }
         if let cached = cache[stationID] { return cached }
         if let running = inFlight[stationID] { return await running.value }
-        guard AppStorageKeys.radioLogoChainEnabledValue else { return nil }
+        guard switchOn() else { return nil }
         // Stations that failed twice this session are skipped. They would
         // only take turns away from the ones that can still resolve.
         guard !givenUpThisSession.contains(stationID) else { return nil }

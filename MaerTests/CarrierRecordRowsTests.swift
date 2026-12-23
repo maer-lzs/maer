@@ -145,7 +145,7 @@ struct CarrierRecordRowsTests {
     @Test("three rounds over unread rows leave one waiting take, and it runs once")
     func oneWaitingTakePerKey() async throws {
         let ran = try await readLate { rows, ran in
-            for _ in 0..<3 { rows.forgetUntilRead({}, then: { ran.count += 1 }) }
+            for _ in 0..<3 { rows.forgetUntilRead(owner: "a", {}, then: { ran.count += 1 }) }
         }
         #expect(ran == 1, "the take ran \(ran) times")
     }
@@ -157,6 +157,51 @@ struct CarrierRecordRowsTests {
             rows.whenRead(key: "b") { ran.count += 1 }
         }
         #expect(ran == 2)
+    }
+
+    @Test("two carriers on the same unread rows both take theirs, and after a change of account both drop what the one before left",
+          arguments: [false, true])
+    func carriersThatShareRowsWaitEachForTheirOwn(anotherAccount: Bool) async throws {
+        let (defaults, suite, path) = try place()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: CarrierRecordRows.movedKey)
+        if anotherAccount {
+            for token in [CloudKitChoiceCarrier.tokenKey, CloudKitPlaylistCarrier.tokenKey] {
+                defaults.set("the account before", forKey: token + "Owner")
+            }
+        }
+        let database = try await unreadable(path)
+        let rows = CarrierRecordRows(database: database, defaults: defaults)
+        let choices = CloudKitChoiceCarrier(database: CloudKitChoiceCarrierTests.FakeZone(),
+                                            fallback: KeyValueChoiceCarrier(store: InMemoryCloudStore()), defaults: defaults, rows: rows)
+        let lists = CloudKitPlaylistCarrier(database: CloudKitPlaylistCarrierTests.FakeZone(),
+                                            fallback: KeyValuePlaylistCarrier(store: InMemoryCloudStore()), defaults: defaults, rows: rows)
+        if anotherAccount {
+            await choices.refresh(by: "other account")
+            await lists.refresh(by: "other account")
+        }
+        #expect(rows.unread, "the precondition: the rows are still unread")
+
+        let connection = try database.connection()
+        try await connection.execute("DROP TABLE carrier_record")
+        let store = try await KeyedRowStore<[String]>(connection: connection, table: .carrierRecord)
+        let choiceKey = CarrierRecordRows.key(CloudKitChoiceCarrier.mirrorKey, "choice.old")
+        let listKey = CarrierRecordRows.key(CloudKitPlaylistCarrier.mirrorKey, "old")
+        let list = MaerPlaylistEntryWire.encode(.init(name: "old", updatedAt: 100, itemIds: ["jam:1"]))
+        _ = try await store.apply(previous: [:], current: [
+            choiceKey: try #require(choiceRow("choice.old", "x", t: 100)["choice.old"]),
+            listKey: CarrierRowCodec.row(t: 100, tombstone: false, payload: list)])
+        rows.setEntry("another owner", "k", ["1", "0", "eA=="])
+        await rows.awaitPendingWrites()
+        #expect(!rows.unread)
+
+        #expect((choices.loadBlob()["choice.old"] == nil) == anotherAccount, "the choices waited for nothing")
+        #expect((lists.held().lists["old"] == nil) == anotherAccount, "the playlists waited for nothing")
+        let stored = try storedRows(path)
+        #expect((stored[choiceKey] == nil) == anotherAccount)
+        #expect((stored[listKey] == nil) == anotherAccount)
+        choices.stop()
+        lists.stop()
     }
 
     @Test("rows read late that turn out empty still run the waiting take, once")

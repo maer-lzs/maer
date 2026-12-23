@@ -8,6 +8,7 @@ import Testing
 import Foundation
 import CoreGraphics
 import ImageIO
+import os
 @testable import Maer
 
 /// The negative cache poisoned itself. A transport failure was
@@ -361,6 +362,84 @@ struct RadioLogoRefusalTests {
         let service = RadioLogoService(wire: { await host.answer($0) }, suite: "radio-logo-none-\(UUID().uuidString)")
         let said = await service.auditChain(name: "Zzzunknownwave", homepage: nil, stream: nil)
         #expect(said == "OHNE ADRESSE (Homepage und Stream fehlen)", "\(said)")
+    }
+
+    /// The switch promises that new stations get initials: an address of
+    /// its hosts is not handed out, from the table or from the store, unless
+    /// the picture already stands on this device.
+    @Test("with the Wikimedia switch off no address of its hosts is handed out to load; a logo on the device stays, and one of the station's own site too")
+    @MainActor func theSwitchHoldsTheTableToo() async throws {
+        let suite = "radio-logo-off-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        // A file of its own, so no picture another case left answers here.
+        let stored = "Witness \(UUID().uuidString).svg"
+        let storedURL = try #require(ArtistPortraitLookup.commonsThumbURL(fileName: stored, width: RadioLogoService.commonsWidth))
+        let curatedFile = try #require(RadioLogoService.curatedFile(forName: "Deutschlandfunk"))
+        let curated = try #require(ArtistPortraitLookup.commonsThumbURL(fileName: curatedFile, width: RadioLogoService.commonsWidth))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            ImageCache.shared.invalidate(url: storedURL)
+        }
+        try #require(!Artwork.holds(curated), "the precondition: no picture of the table's address on this device")
+        let now = Date().timeIntervalSince1970
+        for (id, value) in [("commons", "commons:" + stored), ("site", "https://www.radio.test/icon.png")] {
+            Artwork.Memo.remember("radio|" + id, value: value, until: nil,
+                                  under: RadioLogoService.gateSignature, now: now, defaults: defaults)
+        }
+        let host = Host(status: 404)
+        // The switch of this case alone: the app's own is shared with the
+        // cases that run beside this one.
+        let on = OSAllocatedUnfairLock(initialState: true)
+        let service = RadioLogoService(wire: { await host.answer($0) }, suite: suite, switchOn: { on.withLock { $0 } })
+        func asks(_ id: String, _ name: String) async -> URL? {
+            await service.logoURL(stationID: id, name: name, homepage: nil, stream: nil)
+        }
+
+        #expect(await asks("dlf", "Deutschlandfunk") == curated, "with the switch on the table answers")
+        #expect(await asks("commons", "Zzzunknownwave") == storedURL)
+
+        on.withLock { $0 = false }
+        #expect(await asks("dlf", "Deutschlandfunk") == nil, "the table's address was handed out with the switch off")
+        #expect(await asks("commons", "Zzzunknownwave") == nil, "a stored address was handed out with the switch off")
+        #expect(await asks("site", "Zzzunknownwave")?.host == "www.radio.test", "the station's own icon is not Wikimedia's")
+        try #require(ImageCache.shared.testPlaceInCache(Data([1]), for: storedURL))
+        #expect(await asks("commons", "Zzzunknownwave") == storedURL, "a logo already on the device went")
+        #expect(await host.asked == 0, "the chain ran")
+    }
+
+    @Test("a catalog icon on a Wikimedia host passes the same switch")
+    @MainActor func aCatalogIconOnWikimediaPassesTheSwitch() throws {
+        let theirs = try #require(URL(string: "https://upload.wikimedia.org/wikipedia/commons/\(UUID().uuidString).png"))
+        let own = try #require(URL(string: "https://www.radio.test/icon.png"))
+        #expect(!RadioLogoService.mayLoad(theirs, switchOn: false) && RadioLogoService.mayLoad(own, switchOn: false))
+        #expect(RadioLogoService.mayLoad(theirs, switchOn: true))
+    }
+
+    /// The player's colour, the lock screen and the car ask the source.
+    @Test("with the switch off the radio source names no cover on a Wikimedia host, and keeps the station's own", .ownStores)
+    @MainActor func theSourceNamesNoWikimediaCover() throws {
+        let theirs = "https://upload.wikimedia.org/wikipedia/commons/\(UUID().uuidString).png", own = "https://www.radio.test/icon.png"
+        let provider = RadioProvider(defaults: AppStorageKeys.store)
+        provider.remember([
+            RadioStation(id: "radio:rb:theirs", name: "Theirs", streamURL: "https://stream.example/a", faviconURL: theirs),
+            RadioStation(id: "radio:rb:own", name: "Own", streamURL: "https://stream.example/b", faviconURL: own),
+        ])
+        AppStorageKeys.set(true, for: AppStorageKeys.radioLogoChainEnabled)
+        #expect(provider.coverURL(forItemId: "radio:rb:theirs")?.absoluteString == theirs, "the precondition: with the switch on the icon is named")
+        AppStorageKeys.set(false, for: AppStorageKeys.radioLogoChainEnabled)
+        #expect(provider.coverURL(forItemId: "radio:rb:theirs") == nil, "the player asks a Wikimedia host with the switch off")
+        #expect(provider.largeCoverURL(forItemId: "radio:rb:theirs") == nil, "the large cover goes past the switch")
+        #expect(provider.coverURL(forItemId: "radio:rb:own")?.absoluteString == own, "the station's own icon is not Wikimedia's")
+    }
+
+    @Test("every load of a catalog icon asks the switch", .needsTheSources)
+    func theCatalogIconsAskTheSwitch() throws {
+        let artwork = try FetchAnswerTests.squeezedSource("Sources/Views/Radio/RadioArtwork.swift")
+        #expect(artwork.contains("let url = url.flatMap { RadioLogoService.mayLoad($0) ? $0 : nil } if let url, let loaded = await Artwork.loaded(for: url)"),
+                "a tile loads the catalog's icon past the switch")
+        let card = try FetchAnswerTests.squeezedSource("Sources/Views/Radio/RadioComponents.swift")
+        #expect(card.contains(".flatMap { RadioLogoService.mayLoad($0) ? $0 : nil } await colorLoader.load(from: url)"),
+                "the card's colour loads the catalog's icon past the switch")
     }
 
     @Test("two tiles of one station that stand at once run one chain", .ownStores)

@@ -268,5 +268,68 @@ struct CatalogIndexTests {
         let outside = await service.plainPaths.filter { $0.contains("katalog") }
         #expect(outside.isEmpty, "the question travels outside the tunnel")
     }
+
+    @Test("a run that breaks on the way is no answer of its source, and it is asked again after an hour")
+    @MainActor func aBrokenRunIsNoAnswer() async throws {
+        let store = try await Self.store()
+        let index = CatalogIndexShelfReader(read: { source in
+            guard let state = try await store.indexState(source) else { return nil }
+            return (state.version, Array(try await store.indexRows(source).values))
+        })
+        let heard = Service { _ in throw URLError(.timedOut) }
+        let outcome = await CatalogIndexRun.run(.netlabel, store: store, ask: heard.ask, nowMs: 1_000_000)
+        guard case .nothingTaken = outcome else { Issue.record("a broken run was taken"); return }
+        #expect(await index.answer(query: ArchiveMusicCatalog.netlabels.query, rows: 12, page: 1) == nil)
+        let answered = Heard()
+        await index.setOnAnswered { await answered.note($0) }
+        #expect(await answered.sources.isEmpty, "a run that took nothing lifted the caution of its source")
+        let state = try await store.indexState("netlabel")
+        #expect(!CatalogIndexRun.isDue(state, nowMs: 1_000_000 + 59 * 60_000))
+        #expect(CatalogIndexRun.isDue(state, nowMs: 1_000_000 + 61 * 60_000), "a broken run holds the source for a day")
+    }
+
+    actor Heard {
+        var sources: [String] = []
+        func note(_ source: String) { sources.append(source) }
+    }
+
+    @Test("the index of another service is read whole: no delta from the version of the service before, and none of its rows stays")
+    func anotherServiceIsReadWhole() async throws {
+        let store = try await Self.store()
+        let first = Service { _ in Self.page(version: 5, [Self.row("lva:only-there"), Self.row("lva:both")], next: nil) }
+        #expect(await CatalogIndexRun.run(.archiveBuch, store: store, ask: first.ask, service: "https://a.test", nowMs: 1) == .taken(version: 5))
+        let kept = try await store.indexState("archive-buch")
+        #expect(!CatalogIndexRun.isDue(kept, service: "https://a.test", nowMs: 2))
+        #expect(CatalogIndexRun.isDue(kept, service: "https://b.test", nowMs: 2), "the new service is asked a day late")
+
+        let second = Service { query in
+            query.since == nil ? Self.page(version: 9, [Self.row("lva:both")], next: nil) : Self.page(version: 9, [], next: nil)
+        }
+        #expect(await CatalogIndexRun.run(.archiveBuch, store: store, ask: second.ask, service: "https://b.test", nowMs: 2) == .taken(version: 9))
+        #expect(second.asked.map(\.since) == [nil], "the version of one service went to the other")
+        #expect(second.asked.allSatisfy { $0.ifNoneMatch == nil }, "the tag of one service went to the other")
+        #expect(try await store.indexRows("archive-buch").keys.sorted() == ["lva:both"], "a row only the service before knew stayed")
+
+        let again = Service { _ in Self.page(version: 9, [], next: nil) }
+        #expect(await CatalogIndexRun.run(.archiveBuch, store: store, ask: again.ask, service: "https://b.test", nowMs: 3) == .unchanged)
+        #expect(again.asked.map(\.since) == [9], "the same service is asked for its delta")
+    }
+
+    @Test("an index kept before states named their service is this service's: it is due on its day and asks for its delta, not for everything")
+    func anIndexWithoutAServiceIsTheOneInUse() async throws {
+        let store = try await Self.store()
+        let earlier = Service { _ in Self.page(version: 5, [Self.row("lva:kept")], next: nil) }
+        #expect(await CatalogIndexRun.run(.archiveBuch, store: store, ask: earlier.ask, nowMs: 1) == .taken(version: 5))
+        let kept = try await store.indexState("archive-buch")
+        #expect(!CatalogIndexRun.isDue(kept, service: "https://a.test", nowMs: 2), "an update asks for the index before its day")
+
+        let now = Service { _ in Self.page(version: 6, [Self.row("lva:new")], next: nil) }
+        #expect(await CatalogIndexRun.run(.archiveBuch, store: store, ask: now.ask, service: "https://a.test", nowMs: 3) == .taken(version: 6))
+        #expect(now.asked.map(\.since) == [5], "an update reads the whole index again")
+        #expect(try await store.indexRows("archive-buch").keys.sorted() == ["lva:kept", "lva:new"])
+        // From here on the state names its service.
+        let named = try await store.indexState("archive-buch")
+        #expect(CatalogIndexRun.isDue(named, service: "https://b.test", nowMs: 4))
+    }
 }
 #endif

@@ -364,10 +364,13 @@ struct LocalSubscribeDoorTests {
         let page = try #require(ABSPodcastRefreshTests.body(
             of: "private func performSubscribe(feedURL: String) async -> Bool {", in: try code("Sources/Views/PodcastSourceView.swift")))
         for (name, body) in [("badge", badge), ("source page", page)] {
-            let read = try #require(body.range(of: "readAbsShows()"), "the \(name) does not read the server")
-            let choice = try #require(body.range(of: "hasPodcasts"))
-            #expect(read.upperBound <= choice.lowerBound, "the \(name) chooses before it reads")
+            #expect(body.contains("await SubscribeTap.subscribe(feedURL)"), "the \(name) has a way of its own")
         }
+        let way = try code("Sources/Providers/SubscribeTap.swift")
+        #expect(way.contains("read: () async -> Void = { await PodcastShowSources.readAbsShows() }"), "the way reads another server")
+        let read = try #require(way.range(of: "await read()"), "the way does not read the server")
+        let choice = try #require(way.range(of: "server.hasPodcasts"))
+        #expect(read.upperBound <= choice.lowerBound, "the way chooses before it reads")
         // The badge hands every answer to `settle`, which says a set out.
         let settle = try #require(ABSPodcastRefreshTests.body(
             of: "static func settle(", in: try code("Sources/Views/Podcasts/PodcastComponents.swift")))

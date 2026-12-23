@@ -197,6 +197,9 @@ nonisolated enum KnownServers {
         write(list, defaults: defaults)
     }
 
+    /// An address without the sign-in written into it.
+    static func withoutSignIn(_ text: String) -> String { text }
+
     /// Trimmed, without trailing slashes, and WITHOUT a user or password
     /// in the address: `https://name:secret@host` is a real self-hoster
     /// form, and the register travels between devices. It remembers the

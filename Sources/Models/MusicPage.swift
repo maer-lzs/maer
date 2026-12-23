@@ -38,5 +38,18 @@ extension MusicPage: ExpressibleByArrayLiteral {
     }
 }
 
+nonisolated struct PagedList<Item: Identifiable> {
+    private(set) var items: [Item] = []
+    private(set) var received = 0
+    private(set) var ended = false
+
+    mutating func take(_ page: MusicPage<Item>, asked size: Int) {
+        var held = Set(items.map(\.id))
+        items += page.items.filter { held.insert($0.id).inserted }
+        received = items.count
+        ended = page.items.count < size
+    }
+}
+
 extension MusicPage: Equatable where Item: Equatable {}
 extension MusicPage: Sendable where Item: Sendable {}

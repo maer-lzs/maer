@@ -46,5 +46,22 @@ extension SourceFences {
                 door.appending("\nlet other = { try await CSSearchableIndex.default().deleteAppEntities(ofType: Other.self) }"),
             ], rule: Self.unmarked)
         }
+
+        /// The start of the app asks for the removal the last process did
+        /// not see through; no other place does, and nothing else in the app
+        /// would without a server and without a show.
+        @Test("the start of the app removes the books still owed, and only the start does")
+        func theStartRemovesWhatIsOwed() throws {
+            let ask = "if #available(iOS 27, *) { SpotlightIndex.removeOwedAtStart() } return true }"
+            let app = try Tree.shared.file("Sources/MaerApp.swift")
+            Fence.wholeSet(try Tree.shared.sources(), offenders: [
+                app.replacing("SpotlightIndex.removeOwedAtStart()", with: "SpotlightIndex.showsChanged()"),
+                TreeFile(path: "Sources/X.swift", text: "func f() { SpotlightIndex.removeOwedAtStart() }"),
+            ]) { files in
+                let asking = files.filter { $0.squeezed.contains("SpotlightIndex.removeOwedAtStart()") }.map(\.path)
+                let starts = files.contains { $0.path == app.path && $0.squeezed.contains(ask) }
+                return (asking == [app.path] ? [] : ["asked in \(asking)"]) + (starts ? [] : ["the launch does not ask"])
+            }
+        }
     }
 }

@@ -15,6 +15,8 @@ import Foundation
 nonisolated enum SyncOrigin: String, CaseIterable, Sendable {
     /// The periodic timer tick while the player is loaded.
     case tick
+    /// While paused, playback went back to a file it had left out.
+    case wentBack
     /// The audio session was interrupted (a call, another app).
     case interruption
     /// The state restored after a crash is flushed on load.

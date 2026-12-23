@@ -172,7 +172,7 @@ struct ResumeStandTests {
         second.stop()
     }
 
-    @Test("the plan: pause, stop, background and interruption write only an owed state, own actions always")
+    @Test("the plan: pause, stop, background, interruption and a way back to a file left out write only an owed state, own actions always")
     func onlyAnOwedStandIsWritten() {
         let owing = SyncPlanTests.state()
         var idle = owing
@@ -183,7 +183,7 @@ struct ResumeStandTests {
             #expect(held == origin.needsOwnStand, "\(origin) on a device that owes no stand")
             #expect(SyncRules.plan(origin: origin, state: owing).gate != .noOwnStand, "\(origin) on a device that owes its stand")
         }
-        #expect(Set(SyncOrigin.allCases.filter(\.needsOwnStand)) == [.pause, .stop, .background, .interruption])
+        #expect(Set(SyncOrigin.allCases.filter(\.needsOwnStand)) == [.pause, .stop, .background, .interruption, .wentBack])
     }
 
     /// A progress server two players share, as two devices share one.

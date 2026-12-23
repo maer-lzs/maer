@@ -6,6 +6,15 @@
 import Testing
 @testable import Maer
 
+nonisolated extension GPodderVisibleSubscriptions {
+    /// The app's rule on a device without a stored sign-in and with these
+    /// own servers: neither the keychain nor the servers of the simulator
+    /// answer.
+    static func home(ownHosts: Set<String> = []) -> (String) -> PodcastSubscriptions.HomeReason? {
+        { PodcastSubscriptions.homeReason($0, ownHosts: ownHosts, access: { _ in .absent }) }
+    }
+}
+
 // MARK: - 🔴 One visibility rule, mirrors never leak
 
 struct GPodderVisibilityTests {
@@ -18,7 +27,7 @@ struct GPodderVisibilityTests {
             show("https://example.org/plain.xml"),
             show("https://pinchflat.mesh/feed/abc.xml", origin: "pinchflat:home"),
             show("https://premium.example/feed?auth=SECRETTOKEN1234567890"),
-        ])
+        ], reason: GPodderVisibleSubscriptions.home())
         #expect(Set(split.byNorm.values) == ["https://example.org/plain.xml"])
         #expect(split.hiddenNorms.count == 2)
         // Both exclusions land in `hidden`, so neither can be re-adopted.
@@ -30,7 +39,8 @@ struct GPodderVisibilityTests {
         // Same URL both mirrored and subscribed directly: the user's own
         // subscription decides. Visible, not hidden.
         let url = "https://example.org/show.xml"
-        let split = GPodderVisibleSubscriptions.split([show(url, origin: "pinchflat:home"), show(url)])
+        let split = GPodderVisibleSubscriptions.split([show(url, origin: "pinchflat:home"), show(url)],
+                                                      reason: GPodderVisibleSubscriptions.home())
         #expect(split.byNorm.count == 1)
         #expect(split.hiddenNorms.isEmpty)
     }
@@ -88,7 +98,7 @@ struct GPodderPremiumAsymmetryTests {
         let normalNorm = PodcastIdentity.normalizeFeedURL(normal)
 
         // The device with the switch OFF does NOT see the token feed locally …
-        let split = GPodderVisibleSubscriptions.split([show(normal)], premiumOptIn: false)
+        let split = GPodderVisibleSubscriptions.split([show(normal)], premiumOptIn: false, reason: GPodderVisibleSubscriptions.home())
         #expect(split.byNorm.keys.contains(normalNorm))
 
         // … and the SERVER side is filtered for this device as well:
@@ -100,7 +110,8 @@ struct GPodderPremiumAsymmetryTests {
         #expect(merge.addLocally.isEmpty)
         #expect(merge.removeFromServer.isEmpty)
         // Counter-check: WITH the switch on the feed is visible and travels normally.
-        let on = GPodderVisibleSubscriptions.split([show(normal), show(token)], premiumOptIn: true)
+        let on = GPodderVisibleSubscriptions.split([show(normal), show(token)], premiumOptIn: true,
+                                                   reason: GPodderVisibleSubscriptions.home())
         #expect(on.byNorm.keys.contains(tokenNorm))
     }
 }

@@ -82,3 +82,28 @@ struct LocalFeedMark: Equatable {
         return mark
     }
 }
+
+extension SubscribeTap {
+    /// THE subscribe of a tap of the person, for every button and the add by
+    /// address: on Audiobookshelf when the rule sends the feed there
+    /// (`FeedSubscribeWay.goesToServer`), else here through the door of the
+    /// local subscriptions. `onServer` says which way it went. The server,
+    /// its read, the rule and the local door are a witness's to replace.
+    @MainActor
+    static func subscribe(_ feedURL: String,
+                          server: any SubscriptionMirrorServer = ABSPodcastProvider.shared,
+                          read: () async -> Void = { await PodcastShowSources.readAbsShows() },
+                          goesToServer: (String) -> Bool = { FeedSubscribeWay.goesToServer($0) },
+                          here: (String) async -> PodcastSubscriptions.LocalSubscription = {
+                              await PodcastSubscriptions.shared.subscribeUnlessOnServer(urlString: $0)
+                          }) async -> (tap: SubscribeTap, onServer: Bool) {
+        // Server or here is chosen on `hasPodcasts`, which only a read of
+        // the server sets: read first, or a cold start subscribes here what
+        // the person wants on the server.
+        await read()
+        if server.hasPodcasts, goesToServer(feedURL) {
+            return (.server(failure: await server.subscribeOnServer(feedURL: feedURL, coverURL: nil, autoDownload: true)), true)
+        }
+        return (.local(await here(feedURL)), false)
+    }
+}

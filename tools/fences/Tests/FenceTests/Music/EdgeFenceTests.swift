@@ -54,13 +54,14 @@ extension SourceFences {
             // two sibling buttons, which keep their look.
             "Button(\"Retry\"": ["Sources/Views/Podcasts/NotFollowedRow.swift": 1],
             // Read without a parenthesis: some calls take a closure alone.
-            "RetryPill": ["Sources/Views/LoadFailedView.swift": 2, "Sources/Views/SearchScreen.swift": 1, "Sources/Views/CatalogDetailExtras.swift": 2,
+            "RetryPill": ["Sources/Views/LoadFailedView.swift": 2, "Sources/Views/GPodderConflictResolutionView.swift": 1, "Sources/Views/SearchScreen.swift": 1, "Sources/Views/CatalogDetailExtras.swift": 2,
                           "Sources/Views/Music/MusicPageBody.swift": 1, "Sources/Views/Music/MusicView.swift": 1, "Sources/Views/Music/MusicAlbumView.swift": 2],
             // The three forms of a failure draw the one pill.
             "retryPill": ["Sources/Views/LoadFailedView.swift": 4],
             // In a section of a list a failure is a row.
             "LoadFailedView(form: .row": ["Sources/Views/PodcastSourceView.swift": 1, "Sources/Views/LibraryView.swift": 1, "Sources/Views/ABSSourceView.swift": 1,
-                                          "Sources/Views/FreeAudiobooksPage.swift": 1, "Sources/Views/Music/AddToPlaylistSheet.swift": 1],
+                                          "Sources/Views/FreeAudiobooksPage.swift": 1, "Sources/Views/Music/AddToPlaylistSheet.swift": 1,
+                                          "Sources/Views/BookmarksSheet.swift": 1],
             "if Self.rowStacks(accessibilitySize: typeSize.isAccessibilitySize)": ["Sources/Views/LoadFailedView.swift": 1],
             // A sentence handed over is said by the one alert.
             ".sentenceAlert($": ["Sources/Views/ListenHistoryScreen.swift": 1, "Sources/Views/BookGridComponents.swift": 1,

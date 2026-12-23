@@ -112,7 +112,7 @@ nonisolated enum CatalogIndexRun {
         "\(query.source)|\(query.since.map(String.init) ?? "-")|\(query.after ?? "-")|\(query.count)"
     }
 
-    static func run(_ source: CatalogIndexSource, store: CatalogRowStore, ask: Ask,
+    static func run(_ source: CatalogIndexSource, store: CatalogRowStore, ask: Ask, service: String = "",
                     pageSize: Int = pageSize, nowMs: Double) async -> Outcome {
         let name = source.rawValue
         let outcome: Outcome
@@ -238,7 +238,7 @@ nonisolated enum CatalogIndexRun {
     }
 
     /// Once a day per source, and never before the time a busy service named.
-    static func isDue(_ state: CatalogRowStore.IndexState?, nowMs: Double) -> Bool {
+    static func isDue(_ state: CatalogRowStore.IndexState?, service: String = "", nowMs: Double) -> Bool {
         guard let state else { return true }
         if let notBefore = state.notBeforeMs, nowMs < notBefore { return false }
         return nowMs - state.readAtMs >= dayMs

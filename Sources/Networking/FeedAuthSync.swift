@@ -71,6 +71,12 @@ final class FeedAuthSync: ObservableObject {
         var headers: (_ owner: String) -> [String: ServerHeaderTravel.Entry]? = { _ in [:] }
         /// Lays down the newer headers of other devices (`ServerHeaders.arrive`).
         var arriveHeaders: (_ entries: [String: ServerHeaderTravel.Entry]) -> Void = { _ in }
+        /// Seam: asked by nothing yet.
+        var removals: () -> [String: Double] = { [:] }
+        var setRemovals: (_ removals: [String: Double]) -> Void = { _ in }
+        /// What says at the runner's `center` that a sign-in changed on
+        /// this device; nil says nothing.
+        var changed: Notification.Name?
 
         static let device = Keys(
             code: { DeviceLinkCodeStore.current() },

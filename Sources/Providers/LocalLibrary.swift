@@ -62,7 +62,19 @@ final class LocalLibrary: ObservableObject {
         var chapters: [ABSChapter]
         /// true if a cover was extracted on import (cover.jpg).
         var hasCover: Bool
+        var trackDurations: [Double]?
+        var standMove: StandMove?
     }
+
+    nonisolated struct StandMove: Codable, Equatable, Sendable {
+        let before: [Double]
+        let after: [Double]
+    }
+
+    nonisolated static func movedStand(_ position: Double, from old: [String], to new: [String],
+                                       durations: [Double]) -> Double { position }
+
+    func settle(id: String, defaults: UserDefaults = AppStorageKeys.store) async {}
 
     /// Newest first, the order the shelf shows and the import inserts.
     @Published private(set) var entries: [Entry] = []

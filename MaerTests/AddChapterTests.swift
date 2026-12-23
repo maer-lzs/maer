@@ -109,6 +109,15 @@ struct AddChapterTests {
         #expect(!AddChapterRule.heard(entryId: "b", chapters: book, bookPosition: 1_500))
     }
 
+    @Test("a chapter shorter than the 30 s is not heard before it begins: its second half counts",
+          arguments: [(19.0, false), (20.0, false), (29.0, false), (31.0, true), (40.0, true)])
+    func aShortChapterPlays(position: Double, heard: Bool) {
+        let book = Self.chapters(["A", "B", "C"], length: 20)
+        #expect(AddChapterRule.heard(entryId: Self.entry("b", book[1]), chapters: book, bookPosition: position) == heard)
+        let offered = AddChapterRule.next(bookId: "b", chapters: book, position: position, queue: [])?.title
+        #expect(offered == (heard ? "C" : "B"), "at \(position) s the menu offers \(offered ?? "nothing")")
+    }
+
     @Test("chapters that follow the files keep the server's names; a file name or none reads Part N of M")
     func serverNames() {
         let tracks = (0..<3).map { ABSAudioTrack(index: $0, startOffset: Double($0) * 600, duration: 600,

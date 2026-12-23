@@ -167,6 +167,37 @@ struct CarrierStandRowsTests {
         carrier.stop()
     }
 
+    @Test("rows read late under another account than theirs are not taken: what waited for the one before goes nowhere")
+    func rowsOfTheAccountBeforeAreNotTaken() async throws {
+        let (defaults, suite, path) = try place()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: CarrierStandRows.movedKey)
+        defaults.set("the account before", forKey: CloudKitStandCarrier.tokenKey + "Owner")
+        let database = try await unreadable(path)
+        let rows = CarrierStandRows(database: database, defaults: defaults)
+        let zone = CloudKitStandCarrierTests.FakeDatabase()
+        let carrier = CloudKitStandCarrier(database: zone,
+                                           fallback: KeyValueStandCarrier(cloud: InMemoryCloudStore(), spacingSeconds: 0),
+                                           defaults: defaults, rows: rows)
+        #expect(rows.unread, "the precondition: the start read failed")
+        await carrier.refresh(by: "other account")
+        #expect(rows.unread, "the precondition: the rows are still unread at the change")
+
+        let before = [CarrierStandRows.key(CloudKitStandCarrier.mirrorKey, "rss:old"): [1.0, 100],
+                      CarrierStandRows.key(CloudKitStandCarrier.queueKey, "rss:old"): [1.0, 100]]
+        try await healed(database, rows: before)
+        carrier.write(upserts: ["rss:new": [2, 200]], removing: [], by: "play")
+        await rows.awaitPendingWrites()
+        #expect(!rows.unread)
+        await carrier.refresh(by: "tick")
+        await rows.awaitPendingWrites()
+        #expect(zone.records["rss:new"] != nil, "the precondition: a stand of this account goes out")
+        #expect(zone.records["rss:old"] == nil, "what waited for the account before went to this one")
+        #expect(carrier.stands()["rss:old"] == nil)
+        #expect(try storedRows(path).keys.allSatisfy { !$0.contains("rss:old") }, "the rows still hold the account before")
+        carrier.stop()
+    }
+
     @Test("if the start cannot read the rows, the version of Mär Sync drops, and once read no row is lost")
     func anUnreadStartDropsTheVersionAndLosesNoRow() async throws {
         let (defaults, suite, path) = try place()
@@ -296,6 +327,21 @@ struct CarrierStandRowsTests {
         #expect(!MaerSyncSession.identityKeys.contains { key in
             CarrierStandRows.isLegacyOwner(key) || CarrierDocumentRows.isLegacyOwner(key) || versions.contains(key)
         }, "an old name is kept per identity in the defaults")
+    }
+
+    @Test("a blob that does not read moves as empty and is set aside, one that reads leaves nothing aside")
+    func anUnreadableBlobIsSetAside() throws {
+        let suite = "carrier-aside-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let broken = Data("{\"rss:a\": [10".utf8)
+        defaults.set(broken, forKey: "cloudStandMirror")
+        defaults.set(try JSONEncoder().encode(["rss:q": [20.0, 2_000]]), forKey: "cloudStandQueue")
+        let rows = CarrierStandRows.matching(defaults)
+        #expect(rows.rows("cloudStandMirror").isEmpty)
+        #expect(rows.rows("cloudStandQueue") == ["rss:q": [20, 2_000]])
+        #expect(defaults.data(forKey: CorruptStore.asideKey("cloudStandMirror")) == broken, "the unreadable blob went for good")
+        #expect(defaults.object(forKey: CorruptStore.asideKey("cloudStandQueue")) == nil)
     }
 }
 #endif

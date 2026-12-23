@@ -135,7 +135,8 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
     private var stopped: Bool { round.stopped }
 
     init(database: any CloudChoiceDatabase, fallback: KeyValueChoiceCarrier,
-         defaults: UserDefaults = AppStorageKeys.store, rows: CarrierRecordRows? = nil) {
+         defaults: UserDefaults = AppStorageKeys.store, rows: CarrierRecordRows? = nil,
+         accounts: CloudAccountWatch? = nil) {
         let round = CloudZoneRound(database: database, defaults: defaults, tokenKey: Self.tokenKey,
                                    subscribedKey: Self.subscribedKey, family: "CHOICE", fallbackName: "store")
         self.round = round
@@ -148,7 +149,7 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
         removals = Set(AppStorageKeys.stringArray(Self.removalsKey, defaults: defaults) ?? [])
         folded = (defaults.dictionary(forKey: Self.foldedKey) as? [String: Double]) ?? [:]
         migrated = defaults.bool(forKey: Self.migratedKey)
-        rows.forgetUntilRead({ round.forgetToken() }, then: { [weak self] in self?.takeTheReadRows() })
+        rows.forgetUntilRead(owner: Self.mirrorKey, { round.forgetToken() }, then: { [weak self] in self?.takeTheReadRows() })
     }
 
     /// The rows read after a start that could not read them, under what

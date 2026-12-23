@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 
 /// Whose the device's own stock is: the identity (`MaerSyncIdentity.scope`)
 /// the local listening stands, playlists, choices and feed access belong
@@ -70,4 +71,14 @@ nonisolated enum StockOwner {
         StoredIdentity.store(scope, defaultsKey: key, shelfKey: StoredIdentity.ShelfKey.stockOwner,
                              defaults: defaults, shelf: shelf)
     }
+}
+
+/// The name an account's stock goes by on this device.
+nonisolated enum StockService {
+    static let key = "maerSyncStockServices"
+
+    static func name(of identity: MaerSyncIdentity, in defaults: UserDefaults, shelf: IdentityShelf) -> String? { identity.scope }
+
+    static func note(_ next: String, succeeds held: String, onlyIfStanding: Bool = false, isAnother: () -> Bool = { false }, owner: String,
+                     in defaults: UserDefaults, shelf: IdentityShelf, stands: (String) throws -> Bool) -> Bool { true }
 }

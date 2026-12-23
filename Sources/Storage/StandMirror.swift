@@ -99,6 +99,14 @@ nonisolated final class StandMirror: Sendable {
         state.withLock { $0.store = store }
     }
 
+    /// A mirror whose table opens through `open`, for a witness of a file
+    /// that does not open at first.
+    init(open: @escaping @Sendable () async throws -> StandStore) {
+        self.open = open
+        loadNow = nil
+        gate = nil
+    }
+
     /// Installs the mirror on the stock, once at app start.
     ///
     /// Before the move (no marker) the old keys are the stock; the rows are

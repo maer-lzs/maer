@@ -17,14 +17,26 @@ struct CoverTraceTests {
 
     @Test func lineNamesPotOutcomeAndAttempt() {
         let line = CoverTrace.line(pot: .thumbnail, outcome: .hit, attempt: 3, url: cover)
-        #expect(line == "COVER pot=thumbnail outcome=hit attempt=3 archive.org/services/img/anItem")
+        #expect(line == "COVER pot=thumbnail outcome=hit attempt=3 \(LogAddress.of(cover.absoluteString))")
+        #expect(line.contains(" https://archive.org/… addr=") && !line.contains("anItem"))
+    }
+
+    /// The salt of the sign-in is new with every request; the cover stays
+    /// the same one in the log, and another cover is another.
+    @Test func oneCoverKeepsOneHash() throws {
+        func line(_ id: String, salt: String) throws -> String {
+            let url = try #require(URL(string: "https://music.example/rest/getCoverArt.view?id=\(id)&u=admin&t=\(salt)x&s=\(salt)&v=1.16.1&c=Maer"))
+            return CoverTrace.address(ImageCache.addressWithoutSignIn(url))
+        }
+        #expect(try line("al-1", salt: "one") == line("al-1", salt: "two"))
+        #expect(try line("al-1", salt: "one") != line("al-2", salt: "one"))
     }
 
     /// The query carries the server's token; the line never does.
     @Test func lineDropsTheQuery() {
         let signed = URL(string: "https://music.example/rest/getCoverArt.view?u=admin&t=abc&s=salt&v=1.16.1&c=Maer")!
         let line = CoverTrace.line(pot: .network, outcome: .hit, attempt: 1, url: signed)
-        #expect(line == "COVER pot=network outcome=hit attempt=1 music.example/rest/getCoverArt.view")
+        #expect(line.hasPrefix("COVER pot=network outcome=hit attempt=1 https://music.example/… addr="))
         #expect(!line.contains("abc") && !line.contains("salt") && !line.contains("admin"))
     }
 

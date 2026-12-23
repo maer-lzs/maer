@@ -790,7 +790,7 @@ struct NavidromeRekeyTests {
         let setting = "  https://music.example.test/navidrome "
         let client = try #require(SubsonicClient(serverURL: setting, username: "u", password: "p"))
         let address = try #require(SubsonicProvider.serverAddress(setting))
-        #expect(SubsonicProvider.songCatalogName(forAddress: address) == SubsonicProvider.songCatalogName(for: client),
+        #expect(SubsonicProvider.songCatalogName(forAddress: address, user: "u") == SubsonicProvider.songCatalogName(for: client),
                 "without a client the pass looks for another file than the client wrote")
         #expect(SubsonicProvider.serverAddress("music")?.absoluteString == "https://music",
                 "an address without a scheme names the list of its https server")

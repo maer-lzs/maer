@@ -139,6 +139,17 @@ struct SoundCoreTests {
         #expect(state.retiredCount <= 1, "chains of finished titles pile up: \(state.retiredCount)")
     }
 
+    /// Each caller reads its clock before it waits for the lock.
+    @Test("a tap that comes to the lock with an earlier moment than the one before it frees nothing and does not end the app")
+    func anEarlierMomentFreesNothing() {
+        let state = SoundTapState()
+        let slot = SoundSlot(sampleRate: 44100, channels: 2)
+        state.register(slot, now: 0)
+        state.set(SoundSetting(presetID: "speech", gain: 1), now: 5_000)
+        state.register(SoundSlot(sampleRate: 44100, channels: 2), now: 4_000)
+        #expect(state.retiredCount == 1, "a chain handed over a moment ago is gone")
+    }
+
     @MainActor
     @Test("an item with a track takes the filter once; a second attach finds the mix and leaves it", .needsAudio)
     func attachOnce() async throws {

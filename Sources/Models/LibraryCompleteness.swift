@@ -49,6 +49,8 @@ nonisolated enum LibraryCompleteness {
         step == .reachedTotal || step == .endedShort
     }
 
+    static func shown<Book: Identifiable>(_ step: Step, loaded: [Book], held: [Book]) -> [Book] { loaded }
+
     /// A whole list that names no book holds, as a list that is not whole
     /// does: no offline copy, no cleanup. Only when the device held books
     /// of it before, or could not read what it held (`heldBefore` nil):

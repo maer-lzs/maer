@@ -1802,7 +1802,7 @@ struct LibraryView: View {
         // silent no-op. That is the exact failure this router was built to end.
         switch target {
         case .show(let feedURL): PlayerSourceRouter.shared.open(.podcastShow(feedURL: feedURL))
-        case .latestEpisodes:    PlayerSourceRouter.shared.open(.podcastLatest)
+        case .showOfKey, .latestEpisodes: PlayerSourceRouter.shared.open(.podcastLatest)
         }
     }
 

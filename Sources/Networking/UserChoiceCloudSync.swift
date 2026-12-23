@@ -101,6 +101,9 @@ final class UserChoiceCloudSync {
     /// false while it cannot. Set by the store; the choices follow only
     /// after the subscriptions did.
     var subscriptionsFollow: (_ scope: String, _ previous: String?) -> Bool = { _, _ in true }
+    /// Tells the subscriptions that nobody is signed in any more
+    /// (`PodcastSubscriptions.signedOut`). Set by the store.
+    var subscriptionsSignedOut: () -> Void = {}
     /// The one door of the sources, taken when an adoption changed a tab or
     /// source switch (`UserChoiceCatalog.touchesSources`), as a change here
     /// takes it: the clients are built and the sources signal goes out.

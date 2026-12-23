@@ -124,7 +124,11 @@ nonisolated enum CoListenedHiddenStore {
         Set(AppStorageKeys.stringArray(key) ?? [])
     }
 
-    static func hide(feedKey: String) {
+    /// `note` hands the list to the choices that travel; a witness hands in
+    /// its own.
+    @MainActor
+    static func hide(feedKey: String,
+                     note: @MainActor (Any?, String) -> Void = { AppStorageKeys.noteChoice($0, key: $1) }) {
         var keys = feedKeys()
         keys.insert(feedKey)
         AppStorageKeys.set(Array(keys).sorted(), for: key)

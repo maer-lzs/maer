@@ -186,8 +186,8 @@ extension SourceFences {
             OneDecision("LibraryChoice.shown(", in: "Sources/Models/ViewWriteRules.swift", askedIn: [
                 "Sources/Views/ABSSourceView.swift": [#"LibraryChoice.shown(selected: selectedLibraryId, answer: availableLibraries.map(\.id))"#],
             ]),
-            OneDecision("FeedSubscribeWay.mayGoToServer(", in: "Sources/Models/ViewWriteRules.swift", askedIn: [
-                "Sources/Views/PodcastSourceView.swift": ["FeedSubscribeWay.mayGoToServer(withLogin: withLogin)"],
+            OneDecision("FeedSubscribeWay.goesToServer(", in: "Sources/Providers/FeedSubscribeWay.swift", askedIn: [
+                "Sources/Providers/SubscribeTap.swift": ["FeedSubscribeWay.goesToServer($0)"],
             ]),
             OneDecision("PinchflatClient.signIn(", in: "Sources/Networking/PinchflatClient.swift", askedIn: [
                 "Sources/Views/PodcastSourceView.swift": [

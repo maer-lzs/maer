@@ -109,9 +109,9 @@ protocol MusicProvider: AudioProvider {
     /// ships nil and the page sorts alphabetically).
     func genres() async throws -> [MusicGenre]
     /// Albums of ONE genre (paged).
-    func genreAlbums(genre: String, offset: Int, size: Int) async throws -> [LibraryItem]
+    func genreAlbums(genre: String, offset: Int, size: Int) async throws -> MusicPage<LibraryItem>
     /// Songs of ONE genre (paged).
-    func genreSongs(genre: String, offset: Int, size: Int) async throws -> [MusicTopSong]
+    func genreSongs(genre: String, offset: Int, size: Int) async throws -> MusicPage<MusicTopSong>
 
     /// Per-track play counts of the LAST detail fetch for this item.
     /// Basis for the client-side album/playlist "Top Songs" section (empty

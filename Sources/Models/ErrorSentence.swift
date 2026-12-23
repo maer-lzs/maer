@@ -45,6 +45,11 @@ nonisolated extension ErrorSentence {
         with(String(localized: "The sign-in could not be stored in the keychain."), code: status.map(Int.init))
     }
 
+    /// The sentence of a sign-out whose access the keychain kept.
+    static func notRemoved(status: Int32?) -> String {
+        with(String(localized: "The sign-in could not be removed from the keychain."), code: status.map(Int.init))
+    }
+
     /// The sentence of a service's key the keychain did not take, where no
     /// password was in play: the acceptance of a new key and the rounds.
     static func keyNotStored(status: Int?) -> String {

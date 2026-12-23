@@ -66,7 +66,13 @@ nonisolated struct GPodderSubscriptionMerge: Equatable {
         return (apply, candidates.subtracting(apply))
     }
 
-    /// 🔴 `hiddenLocally`: normalized URLs that exist locally but are
+    /// The unsubscribes a round leaves behind it although it sent none of them.
+    static func spentUnsubscribes(_ userRemoved: Set<String>, local: Set<String>, server: Set<String>, prev: Set<String>,
+                                  unseenPrev: Set<String>, serverIsTrusted: Bool) -> Set<String> {
+        serverIsTrusted ? userRemoved.filter { local.contains($0) || !server.contains($0) } : []
+    }
+
+    /// `hiddenLocally`: normalized URLs that exist locally but are
     /// invisible to gpodder (token feeds, Pinchflat mirrors. See
     /// GPodderVisibleSubscriptions). They are absent from `local` by
     /// construction, so a copy still sitting on the server would otherwise

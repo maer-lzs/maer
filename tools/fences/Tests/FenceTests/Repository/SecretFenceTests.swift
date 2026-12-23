@@ -73,7 +73,8 @@ extension SourceFences {
         static let revealStock: [String: (count: Int, reason: String)] = [
                 "APIClient.swift": (2, "the Audiobookshelf token in the Bearer header and in the media addresses"),
                 "AppStorageKeys+Identity.swift": (1, "a device id or the stock owner read back from the keychain, which hands every item out as a secret"),
-                "AuthViewModel.swift": (4, "the stored server address read three times, and the token into the keychain after a sign-in"),
+                "AudiobookshelfModels.swift": (1, "the user an access of a sign-in names, read from its payload to compare two sign-ins"),
+                "AuthViewModel.swift": (5, "the stored server address read four times, and the token into the keychain after a sign-in"),
                 "DeviceLinkCodeStore.swift": (1, "the code of the device link, checked and handed on"),
                 "FeedAuthBlock.swift": (2, "the password of a private feed into the sealed block and into its keychain line"),
                 "FeedKeyStore.swift": (1, "the key of the feed block, decoded from base64"),
@@ -184,7 +185,7 @@ extension SourceFences {
                     guard let open = rest[..<mark.lowerBound].range(of: "\\(", options: .backwards) else { break }
                     let expression = rest[open.upperBound..<mark.lowerBound].trimmingCharacters(in: .whitespaces)
                     let lowered = expression.lowercased()
-                    let safe = ["shownfeedaddress(", ".host", "covertrace.line(", "== nil"].contains(where: lowered.contains)
+                    let safe = ["logaddress.of(", ".host", "covertrace.line(", "== nil"].contains(where: lowered.contains)
                     if !safe, lowered.contains("url") || lowered.contains("absolutestring") { out.append(expression) }
                     rest = rest[mark.upperBound...]
                 }
@@ -202,9 +203,10 @@ extension SourceFences {
                 "Logger.x.notice(\"COVER \\(url.absoluteString, privacy: .public)\")",
                 "Logger.x.notice(\"feed=\\(feedURL, privacy: .public)\")",
                 "Logger.x.notice(\"feed=\\(maskedFeedURL(feedURL), privacy: .public)\")",
+                "Logger.x.notice(\"feed=\\(shownFeedAddress(feedURL), privacy: .public)\")",
             ]) { Self.publicAddresses($0).count }
             for passes in [
-                "Logger.x.notice(\"feed=\\(shownFeedAddress(feedURL), privacy: .public)\")",
+                "Logger.x.notice(\"feed=\\(LogAddress.of(feedURL), privacy: .public)\")",
                 "Logger.x.notice(\"host=\\(url.host ?? \"-\", privacy: .public)\")",
                 "Logger.x.notice(\"\\(CoverTrace.line(pot: p, outcome: o, attempt: 1, url: url), privacy: .public)\")",
                 "Logger.x.notice(\"feed=\\(feedURL, privacy: .private)\")",

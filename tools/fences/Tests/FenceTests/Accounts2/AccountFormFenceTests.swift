@@ -181,11 +181,13 @@ extension SourceFences {
 
         /// The pages that write a server's address into the settings, each
         /// at one place, its one way to store an account. The seeded test
-        /// data write theirs on a fresh device.
+        /// data write theirs on a fresh device, and the start of gpodder's
+        /// round writes the same address back without the login in it.
         /// STOCK WITHOUT SINGLE REASONS: one line writes the address in each
         /// file, inside its one way to store an account.
         static let writers: [String: Int] = ["Sources/Views/SubsonicSourceView.swift": 1, "Sources/Views/JellyfinSourceView.swift": 1,
-                                             "Sources/Views/GPodderSettingsView.swift": 1, "Sources/UITestSeed.swift": 1]
+                                             "Sources/Views/GPodderSettingsView.swift": 1, "Sources/UITestSeed.swift": 1,
+                                             "Sources/Networking/GPodderSync.swift": 1]
         /// What a page that writes an address must ask and say.
         static let beforeAnAddress = ["ServerAddressSwitch.dropsEncryption(", "setStatus(ErrorSentence.encryptionDropped, isError: true)"]
 

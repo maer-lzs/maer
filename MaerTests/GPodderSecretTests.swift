@@ -46,13 +46,12 @@ struct GPodderSecretTests {
     /// Each request the client knows, asked of a server that wants to see
     /// who asks.
     enum Ask: String, CaseIterable, Sendable {
-        case registerDevice, devices, login, subscriptions, uploadSubscriptions, episodeActions, uploadEpisodeActions
+        case registerDevice, login, subscriptions, uploadSubscriptions, episodeActions, uploadEpisodeActions
     }
 
     private func ask(_ ask: Ask, of client: GPodderClient) async throws {
         switch ask {
         case .registerDevice: try await client.registerDevice(caption: "Phone")
-        case .devices: _ = try await client.devices()
         case .login: try await client.login()
         case .subscriptions: _ = try await client.subscriptions()
         case .uploadSubscriptions: try await client.uploadSubscriptions(add: ["https://a.example/feed"], remove: [])

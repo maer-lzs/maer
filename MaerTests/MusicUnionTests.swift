@@ -78,10 +78,13 @@ struct MusicUnionTests {
         }
         var genreList = [MusicGenre(name: "Jazz")]
         func genres() async throws -> [MusicGenre] { try list("genres"); return genreList }
-        func genreAlbums(genre: String, offset: Int, size: Int) async throws -> [LibraryItem] {
-            asked.append("genreAlbums \(genre)"); return []
+        /// The albums a genre page hands out; none, and the ask counts alone.
+        var genreAlbumList: [LibraryItem] = []
+        func genreAlbums(genre: String, offset: Int, size: Int) async throws -> MusicPage<LibraryItem> {
+            asked.append("genreAlbums \(genre)")
+            return MusicPage(Array(genreAlbumList.dropFirst(offset).prefix(size)))
         }
-        func genreSongs(genre: String, offset: Int, size: Int) async throws -> [MusicTopSong] { [] }
+        func genreSongs(genre: String, offset: Int, size: Int) async throws -> MusicPage<MusicTopSong> { [] }
         func trackPlayCounts(forItemId itemId: String) -> [Int?] { [] }
         func allPlaylists() async throws -> [MusicPlaylist] { try list("playlists"); return [] }
         func createPlaylist(name: String) async throws -> String? { asked.append("create"); return nil }

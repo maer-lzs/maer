@@ -65,12 +65,12 @@ struct PodcastPremiumMatchTests {
 
     @Test("ambiguous premium enclosures poison the key: only a unique title still pairs, in either order")
     func ambiguousEnclosure() {
-        let two = [episode("p1", title: "A", audio: "https://h/e.mp3"),
-                   episode("p2", title: "B", audio: "https://h/e.mp3")]
+        let two = [episode("p1", title: "A", audio: "https://h/e.mp3", pubDate: 100),
+                   episode("p2", title: "B", audio: "https://h/e.mp3", pubDate: 100)]
         for premium in [two, two.reversed()] {
-            #expect(PodcastPremiumMatch.episodeMatches(free: [episode("f1", title: "A", audio: "https://h/e.mp3")], premium: premium)
+            #expect(PodcastPremiumMatch.episodeMatches(free: [episode("f1", title: "A", audio: "https://h/e.mp3", pubDate: 100)], premium: premium)
                     == ["f1": "p1"])
-            #expect(PodcastPremiumMatch.episodeMatches(free: [episode("f1", title: "C", audio: "https://h/e.mp3")], premium: premium).isEmpty,
+            #expect(PodcastPremiumMatch.episodeMatches(free: [episode("f1", title: "C", audio: "https://h/e.mp3", pubDate: 100)], premium: premium).isEmpty,
                     "the shared enclosure forced a match")
         }
     }

@@ -440,6 +440,467 @@ struct SyncQueueSignInTests {
         #expect(queue.heldServers.isEmpty && queue.owedForgets.isEmpty)
     }
 
+    // MARK: Who signed in is not known, or never will be
+
+    /// A server that takes every sign-in and names `user` for it: nil
+    /// answers without one, an empty one refuses the question.
+    nonisolated private static func answers(_ user: String?) -> @Sendable (LoopbackServer.Request) -> LoopbackServer.Reply {
+        { request in
+            switch request.path {
+            case "/login": .answer(.json(#"{"user":{"id":"u","token":"token-new"}}"#))
+            case "/api/me": user == "" ? .answer(.status(404))
+                : .answer(.json(user.map { #"{"id":"\#($0)","mediaProgress":[]}"# } ?? #"{"mediaProgress":[]}"#))
+            case "/api/libraries/l/items": .answer(.json(#"{"results":[{"id":"show"}]}"#))
+            case "/api/items/show": .answer(.json(show))
+            default: .answer(.json(#"{"libraries":[{"id":"l","name":"L","mediaType":"podcast"}]}"#))
+            }
+        }
+    }
+
+    /// The one show of that server, with the episodes the cases mark.
+    nonisolated private static let show = #"{"id":"show","media":{"metadata":{"title":"Show","feedUrl":"https://feeds.example/show.xml"},"episodes":["#
+        + ["before", "since", "then", "one", "two"].map { #"{"id":"\#($0)","title":"\#($0)","duration":600,"guid":"\#($0)"}"# }.joined(separator: ",")
+        + "]}}"
+
+    /// The same, but the access from before has ended.
+    nonisolated private static func answersTheNewAccess(_ user: String) -> @Sendable (LoopbackServer.Request) -> LoopbackServer.Reply {
+        let taken = answers(user)
+        return { request in
+            request.header("Authorization") == "Bearer token-of-before" || request.header("Authorization")?.contains(".") == true
+                ? .answer(.status(401)) : taken(request)
+        }
+    }
+
+    /// An access as the server signs one for a user.
+    nonisolated private static func access(of id: String, name: String) -> String {
+        "head.\(PKCE.base64URL(Data(#"{"userId":"\#(id)","username":"\#(name)","type":"access"}"#.utf8))).sign"
+    }
+    nonisolated private static let anna = "11111111-1111-4111-8111-111111111111"
+    nonisolated private static let ben = "22222222-2222-4222-8222-222222222222"
+
+    /// The marks that went to `server`, in the order of their ids.
+    private func marksSent(to server: LoopbackServer) -> [String] {
+        server.requests.filter { $0.method == "PATCH" }.map(\.path).sorted()
+    }
+
+    /// The refresh of the shows, which sends the marks that wait.
+    private func pass(of server: LoopbackServer) async {
+        AppStorageKeys.absPodcastsEnabledValue = true
+        await ABSPodcastProvider.witness(client: APIClient(baseURL: server.url(), token: "token-new")).refresh()
+    }
+
+    private func queueMarks(_ ids: String...) {
+        AppStorageKeys.set(Dictionary(uniqueKeysWithValues: ids.map { ("abspod:show:\($0)", true) }), for: AppStorageKeys.absPendingPlayedWrites)
+    }
+
+    /// A device where somebody is signed in at `server`, with one stand
+    /// waiting there.
+    private struct Device {
+        let storage = SyncQueueSwitchTests.Storage()
+        let queue: SyncQueue
+        let auth: AuthViewModel
+        let api = SyncQueueSwitchTests.API()
+
+        init(at server: LoopbackServer, user: String?, name: String? = nil, access: String = "token-of-before") {
+            let address = server.url().absoluteString
+            KeychainStore.save(address, forKey: KeychainKey.serverURL)
+            KeychainStore.save(access, forKey: KeychainKey.apiToken)
+            AppStorageKeys.set(ABSServerScope.identity(of: address), for: AppStorageKeys.absSignedInServer)
+            AppStorageKeys.set(user, for: AppStorageKeys.absSignedInUser)
+            AppStorageKeys.set(name, for: AppStorageKeys.absSignedInName)
+            storage.dict = ["a": SyncQueueSwitchTests.entry(address)]
+            queue = SyncQueue(storage: storage, defaults: AppStorageKeys.store)
+            auth = AuthViewModel(syncQueue: queue)
+        }
+
+        /// With a password for `name`, or with a token.
+        func signIn(at server: LoopbackServer, name: String? = nil) async throws {
+            auth.serverURLString = server.url().absoluteString
+            auth.loginMode = name == nil ? .token : .password
+            auth.username = name ?? ""
+            auth.password = "word"
+            auth.apiToken = "token-new"
+            await auth.connect()
+            try #require(auth.apiClient.token == "token-new", "the precondition: \(auth.errorMessage ?? "-")")
+        }
+
+        /// What goes out in a pass now.
+        func sent() async -> [String] {
+            api.written = []
+            let client = api
+            await queue.flush { _ in ProgressTarget(key: "main", client: client) }
+            return api.written
+        }
+    }
+
+    @Test("while nobody knows who signed in nothing that waits goes out; the same user sends it, for another one it goes as at a switch",
+          .ownWidgetFiles, arguments: [("anna", true), ("ben", false)])
+    func anOpenQuestionHoldsWhatWaits(answered: String, same: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(""))
+        defer { server.stop() }
+        let device = Device(at: server, user: "anna")
+        let marks = BookmarkQueue(store: AppStorageKeys.store)
+        marks.enqueue(.create(itemId: "li_waiting", time: 30, title: "of anna"))
+        WidgetSnapshot(itemId: "li_former", title: "Title", author: nil, fraction: 0.5, remainingText: nil, isPlaying: false).save()
+        let playing = MusicAccountSwitch.stored(for: "li_playing")
+
+        try await device.signIn(at: server, name: "anna")
+        let openedSince = MusicAccountSwitch.stored(for: "li_since")
+        #expect(MusicAccountSwitch.isLeft(playing, now: openedSince), "what plays writes with an access nobody knows")
+        #expect(await device.sent().isEmpty, "a stand went out before anybody knew whose access it is")
+        #expect(device.storage.dict["a"] != nil && device.queue.sendableCount { _ in true } == 1, "a stand waits unseen")
+        #expect(WidgetSnapshot.load() != nil, "a question without an answer counted as a switch")
+        let source = BookmarkQueueTests.HookProvider()
+        await marks.flush(provider: source)
+        #expect(source.created.isEmpty, "a bookmark went out before anybody knew whose access it is")
+        // Queued since the sign-in: of whoever signed in.
+        await device.queue.enqueue(itemId: "li_new", currentTime: 5, duration: 100, isFinished: false)
+        #expect(await device.sent() == ["li_new"], "a stand of the one signed in now waits, or one from before went")
+
+        server.reply(Self.answers(answered))
+        let other = OwnDefaults(), otherMarks = OwnBookmarkQueue()
+        defer { other.remove(); otherMarks.remove() }
+        await AppHousekeeping.flushQueues(provider: source, sync: SyncQueue(storage: SyncQueueSwitchTests.Storage(), defaults: other.defaults),
+                                          bookmarks: otherMarks.queue, auth: device.auth)
+        #expect(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == answered, "the pass does not ask who signed in")
+        #expect(await device.sent() == (same ? ["a"] : []))
+        #expect(device.storage.dict["a"] == nil, "a stand of another user is kept at a switch")
+        #expect((WidgetSnapshot.load() != nil) == same, "the late answer is no switch as the one at the sign-in")
+        let now = MusicAccountSwitch.stored(for: "li_playing")
+        #expect(MusicAccountSwitch.isLeft(playing, now: now) == !same, "the title that was playing does not report again, or reports to another user")
+        #expect(!MusicAccountSwitch.isLeft(openedSince, now: now), "a title opened since the sign-in reports no more")
+        await marks.flush(provider: source)
+        #expect(source.created == (same ? [30] : []))
+    }
+
+    @Test("a server that names no user: the typed name tells the two sign-ins apart; without one the stand stays here and goes to nobody",
+          arguments: [("anna", ["a"], false), ("ben", [], false), (nil, [], true)] as [(String?, [String], Bool)])
+    func aServerThatNamesNobody(name: String?, sent: [String], stays: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(nil))
+        defer { server.stop() }
+        let device = Device(at: server, user: nil, name: "anna")
+        try await device.signIn(at: server, name: name)
+        #expect(await device.sent() == sent)
+        #expect((device.storage.dict["a"] != nil) == stays)
+        #expect(device.queue.sendableCount { _ in true } == (stays ? 1 : 0), "what nobody can place waits unseen")
+        let before = server.requests.count
+        await device.auth.learnUser()
+        #expect(server.requests.count == before, "a server that names nobody is asked again")
+        await device.queue.enqueue(itemId: "li_new", currentTime: 5, duration: 100, isFinished: false)
+        #expect(await device.sent() == ["li_new"], "the one signed in now sends nothing any more")
+    }
+
+    @Test("back at a server after another one: its waiting stands go to the user who queued them only", arguments: [("anna", true), ("carl", false)])
+    func theWayBackIsNoWayAround(back: String, same: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let first = try await LoopbackServer.start(Self.answers(back))
+        let second = try await LoopbackServer.start(Self.answers("ben"))
+        defer { first.stop(); second.stop() }
+        let device = Device(at: first, user: "anna")
+        try await device.signIn(at: second)
+        #expect(await device.sent().isEmpty && device.storage.dict["a"] != nil, "the precondition: it waits for its server")
+        try await device.signIn(at: first)
+        #expect(await device.sent() == (same ? ["a"] : []), "a stand of anna went to another user")
+        #expect(device.storage.dict["a"] == nil)
+    }
+
+    @Test("a start with a held access asks nobody and sends as before, and a sign-in the keychain refuses leaves nothing behind")
+    func aHeldAccessNeedsNoAnswer() async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(""))
+        defer { server.stop() }
+        let device = Device(at: server, user: "anna")
+        queueMarks("before")
+        let refused = AuthViewModel(storeToken: { _ in .old }, syncQueue: device.queue)
+        refused.loginMode = .token
+        refused.apiToken = "token-new"
+        await refused.connect()
+        try #require(refused.errorMessage != nil, "the precondition: the keychain kept the access before")
+        #expect(device.queue.leftAccounts.isEmpty && AppStorageKeys.dictionary(AppStorageKeys.absPendingPlayedWrites)?.count == 1,
+                "a refused sign-in leaves its note behind, or takes the marks with it")
+        let before = server.requests.count
+        await device.auth.learnUser()
+        #expect(server.requests.count == before, "a start asks who is signed in")
+        #expect(await device.sent() == ["a"], "a stand waits although nobody else signed in")
+    }
+
+    @Test("played marks from before a sign-in wait until it is known who signed in, those made since go out at once",
+          .ownWidgetFiles, arguments: [("anna", true), ("ben", false)])
+    func onlyTheMarksFromBeforeWait(answered: String, same: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(""))
+        defer { server.stop() }
+        let device = Device(at: server, user: "anna")
+        queueMarks("before")
+        try await device.signIn(at: server)
+        let path = "/api/me/progress/show/"
+        await pass(of: server)
+        #expect(marksSent(to: server).isEmpty, "a mark went out before anybody knew whose access it is")
+        #expect(device.queue.leftAccounts.waitingMarks() == 1, "the mark waits unseen, or it is gone")
+        // The server is back, but nobody has asked it again yet.
+        server.reply(Self.answers(nil))
+        queueMarks("since")
+        await pass(of: server)
+        #expect(marksSent(to: server) == [path + "since"], "a mark made after the sign-in waits")
+
+        queueMarks("then")
+        server.reply(Self.answers(answered))
+        await device.auth.learnUser()
+        await pass(of: server)
+        #expect(marksSent(to: server) == (same ? ["before", "since", "then"] : ["since", "then"]).map { path + $0 },
+                "a mark is lost or went to another user")
+        #expect(device.queue.leftAccounts.waitingMarks() == 0)
+    }
+
+    @Test("nobody noted and the access from before ended: it still names its user, and only the same one takes over what waits",
+          arguments: [(Self.anna, "", nil, true, 0), (Self.ben, "", nil, false, 0), ("usr_1", "anna", "anna", true, 0), ("usr_1", "ben", "anna", false, 1)]
+              as [(String, String, String?, Bool, Int)])
+    func anEndedAccessNamesItsUser(id: String, name: String, typed: String?, sent: Bool, waiting: Int) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answersTheNewAccess(Self.anna))
+        defer { server.stop() }
+        let device = Device(at: server, user: nil, access: Self.access(of: id, name: name))
+        try await device.signIn(at: server, name: typed)
+        #expect(await device.sent() == (sent ? ["a"] : []), "the user's own stand waits, or another one's went")
+        #expect(device.queue.sendableCount { _ in true } == waiting)
+    }
+
+    @Test("a sign-in that noted nobody is noted while its access is held, asked once per run; an access that has ended is read for it",
+          arguments: [false, true])
+    func theUserIsNotedWhileTheAccessHolds(ended: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(ended ? Self.answers("") : Self.answers(Self.anna))
+        defer { server.stop() }
+        let device = Device(at: server, user: nil, access: ended ? Self.access(of: Self.anna, name: "anna") : "token-of-before")
+        await device.auth.learnUser()
+        #expect(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == Self.anna)
+        #expect(await device.sent() == ["a"], "the note alone holds what waits")
+        AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInUser)
+        let before = server.requests.count
+        await device.auth.learnUser()
+        #expect(server.requests.count == before, "a run asks more than once")
+    }
+
+    @Test("nobody can tell who was signed in before: nothing is forgotten, what waits stays and is counted, and the new marks go out", .ownWidgetFiles)
+    func whatNobodyCanPlaceStaysAndIsCounted() async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answersTheNewAccess(Self.anna))
+        defer { server.stop() }
+        let device = Device(at: server, user: nil)
+        let bookmarks = BookmarkQueue(store: AppStorageKeys.store)
+        bookmarks.enqueue(.create(itemId: "li_waiting", time: 30, title: "of nobody known"))
+        queueMarks("before")
+        WidgetSnapshot(itemId: "li_former", title: "Title", author: nil, fraction: 0.5, remainingText: nil, isPlaying: false).save()
+
+        try await device.signIn(at: server)
+        #expect(await device.sent().isEmpty && device.storage.dict["a"] != nil)
+        #expect(WidgetSnapshot.load() != nil, "a sign-in nobody can place counted as another user's")
+        queueMarks("since")
+        await pass(of: server)
+        #expect(marksSent(to: server) == ["/api/me/progress/show/since"])
+        let source = BookmarkQueueTests.HookProvider()
+        await bookmarks.flush(provider: source)
+        #expect(source.created.isEmpty)
+        let left = device.queue.leftAccounts
+        #expect(device.queue.sendableCount { _ in true } == 1 && left.waitingMarks() == 1, "something waits unseen")
+        #expect(bookmarks.unplacedCount(changes: left.changes(.unknown), open: false) == 1, "a bookmark waits unseen")
+    }
+
+    @Test("a bookmark made while nobody was noted goes out once the late answer names the same person")
+    func aBookmarkOfTheSamePersonGoesOut() async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(""))
+        defer { server.stop() }
+        let device = Device(at: server, user: nil, name: "anna")
+        device.storage.dict = [:]
+        let bookmarks = BookmarkQueue(store: AppStorageKeys.store)
+        bookmarks.enqueue(.create(itemId: "li_waiting", time: 30, title: "of anna"))
+        try await device.signIn(at: server, name: "anna")
+        let source = BookmarkQueueTests.HookProvider()
+        await AppHousekeeping.flushQueues(provider: source, sync: device.queue, bookmarks: bookmarks, auth: device.auth)
+        #expect(source.created.isEmpty, "a bookmark went out before anybody knew whose access it is")
+        #expect(bookmarks.unplacedCount(changes: [], open: true) == 1, "the bookmark waits unseen")
+        server.reply(Self.answers(Self.anna))
+        await AppHousekeeping.flushQueues(provider: source, sync: device.queue, bookmarks: bookmarks, auth: device.auth)
+        #expect(source.created == [30])
+    }
+
+    @Test("over another server and back: what a person nobody can name left goes to nobody else and is counted, the same person sends it",
+          arguments: [("", "", Self.ben, nil, false), ("", "", nil, nil, false), ("anna", "", nil, "anna", true), ("", Self.anna, Self.anna, nil, true)]
+              as [(String, String, String?, String?, Bool)])
+    func aDetourHandsNothingOn(noted: String, given: String, back: String?, typed: String?, same: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let first = try await LoopbackServer.start(Self.answers(back))
+        let second = try await LoopbackServer.start(Self.answers(Self.ben))
+        defer { first.stop(); second.stop() }
+        let device = Device(at: first, user: nil, name: noted.isEmpty ? nil : noted,
+                            access: given.isEmpty ? "token-of-before" : Self.access(of: given, name: ""))
+        let bookmarks = BookmarkQueue(store: AppStorageKeys.store)
+        bookmarks.enqueue(.create(itemId: "li_waiting", time: 30, title: "of the first person"))
+        try await device.signIn(at: second)
+        try await device.signIn(at: first, name: typed)
+
+        #expect(await device.sent() == (same ? ["a"] : []), "a stand went to another person, or the own one waits for good")
+        let source = BookmarkQueueTests.HookProvider()
+        await AppHousekeeping.flushQueues(provider: source, sync: device.queue, bookmarks: bookmarks, auth: device.auth)
+        #expect(source.created == (same ? [30] : []), "a bookmark went to another person, or the own one waits for good")
+        #expect(device.queue.sendableCount { _ in true } == (same ? 0 : 1), "a stand waits unseen")
+        #expect(bookmarks.unplacedCount(changes: device.queue.leftAccounts.changes(.unknown), open: false) == (same ? 0 : 1), "a bookmark waits unseen")
+    }
+
+    @Test("the accounts of a server are counted once for http and https; another server counts for itself")
+    func oneCountForBothSchemes() {
+        let (plain, secure, other) = ("http://abs.example", "https://abs.example", "https://other.example")
+        AppStorageKeys.noteABSAccountChange(at: plain)
+        AppStorageKeys.noteABSAccountChange(at: plain)
+        #expect(AppStorageKeys.absAccountChanges(at: secure) == 2, "after the move an older account reads as the present one")
+        AppStorageKeys.noteABSAccountChange(at: secure)
+        #expect(AppStorageKeys.absAccountChanges(at: plain) == 3 && AppStorageKeys.absAccountChanges(at: secure) == 3)
+        #expect(AppStorageKeys.absAccountChanges(at: other) == 0)
+    }
+
+    @Test("a pass of the player before the bookmarks are sent leaves the same person's bookmark its way out")
+    func aPassOfThePlayerKeepsTheBookmark() async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(""))
+        defer { server.stop() }
+        let device = Device(at: server, user: nil, name: "anna")
+        device.storage.dict = [:]
+        let bookmarks = BookmarkQueue(store: AppStorageKeys.store)
+        bookmarks.enqueue(.create(itemId: "li_waiting", time: 30, title: "of anna"))
+        try await device.signIn(at: server, name: "anna")
+        server.reply(Self.answers(Self.anna))
+        await device.auth.learnUser()
+        #expect(await device.sent().isEmpty)
+        let source = BookmarkQueueTests.HookProvider()
+        await AppHousekeeping.flushQueues(provider: source, sync: device.queue, bookmarks: bookmarks, auth: device.auth)
+        #expect(source.created == [30], "the bookmark waits for good")
+        #expect(device.queue.leftAccounts.isEmpty, "a note nothing needs stays")
+    }
+
+    @Test("a sign-out keeps the played marks that wait for the one who leaves: the same user sends them, another one never",
+          .ownWidgetFiles, arguments: [(Self.anna, true), (Self.ben, false)])
+    func aSignOutKeepsTheMarks(back: String, same: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(back))
+        defer { server.stop() }
+        let device = Device(at: server, user: Self.anna)
+        queueMarks("before")
+        device.auth.logout()
+        #expect(device.queue.leftAccounts.waitingMarks() == 1, "the sign-out loses the mark")
+        await ABSPodcastProvider.witness(client: APIClient(baseURL: server.url(), token: nil)).flushPendingPlayedWrites()
+        #expect(marksSent(to: server).isEmpty && AppStorageKeys.dictionary(AppStorageKeys.absPendingPlayedWrites)?.isEmpty != false,
+                "signed out the mark is up for the next one")
+        try await device.signIn(at: server)
+        await pass(of: server)
+        #expect(marksSent(to: server) == (same ? ["/api/me/progress/show/before"] : []))
+        #expect(device.queue.leftAccounts.waitingMarks() == 0)
+    }
+
+    @Test("marked, signed out, signed in, unmarked, then it is the same user: the episode stays unmarked at the server, also when the server did not take it at once",
+          .ownWidgetFiles, arguments: [false, true])
+    func aNotedMarkNeverOverwritesANewerOne(refusedAtFirst: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(""))
+        defer { server.stop() }
+        let device = Device(at: server, user: "anna")
+        queueMarks("before", "then")
+        device.auth.logout()
+        try await device.signIn(at: server)
+        let answer = Self.answers(nil)
+        server.reply { request in refusedAtFirst && request.method == "PATCH" ? .answer(.status(403)) : answer(request) }
+        let provider = ABSPodcastProvider.witness(client: APIClient(baseURL: server.url(), token: "token-new"))
+        await provider.setPlayed(LibraryItem(id: "abspod:show:before", media: nil, addedAt: nil), false)
+
+        server.reply(Self.answers("anna"))
+        await device.auth.learnUser()
+        await pass(of: server)
+        func sent(_ episode: String) -> [Bool] {
+            server.requests.filter { $0.method == "PATCH" && $0.path == "/api/me/progress/show/\(episode)" }.compactMap {
+                ((try? JSONSerialization.jsonObject(with: $0.body)) as? [String: Any])?["isFinished"] as? Bool
+            }
+        }
+        #expect(!sent("before").contains(true), "the older mark went out after the newer one")
+        #expect(sent("before").count >= (refusedAtFirst ? 2 : 1), "the newer mark never went out")
+        #expect(sent("then") == [true], "a mark nobody touched since is lost")
+        #expect(device.queue.leftAccounts.waitingMarks() == 0)
+    }
+
+    @Test("a sign-in nobody can place while a mark is under way: the marks behind it are not sent with its access")
+    func theMarksBehindOneUnderWayStop() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        let answer = Self.answers(nil)
+        let server = try await LoopbackServer.start { request in
+            if request.method == "PATCH" {
+                gate.wait()
+                gate.signal()
+            }
+            return answer(request)
+        }
+        defer { server.stop() }
+        queueMarks("one", "two")
+        let round = Task { await pass(of: server) }
+        await eventually("the first mark is under way") { !marksSent(to: server).isEmpty }
+        MusicAccountSwitch.noteAudiobookshelfSwitch()
+        gate.signal()
+        await round.value
+        #expect(marksSent(to: server).count == 1, "a mark of the account before went out with the next access")
+    }
+
+    @Test("single sign-on brings no typed name: the one in its access confirms the same user where the older id does not, and denies nobody",
+          arguments: [("anna", true), ("ben", false)])
+    func theNameInTheNewAccessConfirms(before: String, same: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let (ended, fresh) = (Self.access(of: "usr_1", name: before), Self.access(of: Self.anna, name: "anna"))
+        let taken = Self.answers(Self.anna)
+        let server = try await LoopbackServer.start { request in
+            request.header("Authorization") == "Bearer \(ended)" ? .answer(.status(401)) : taken(request)
+        }
+        defer { server.stop() }
+        let device = Device(at: server, user: nil, access: ended)
+        device.auth.serverURLString = server.url().absoluteString
+        device.auth.loginMode = .token
+        device.auth.apiToken = fresh
+        await device.auth.connect()
+        try #require(device.auth.apiClient.token == Secret(fresh), "the precondition: \(device.auth.errorMessage ?? "-")")
+        #expect(await device.sent() == (same ? ["a"] : []))
+        #expect(device.queue.sendableCount { _ in true } == (same ? 0 : 1), "a name nobody can check forgot a stand")
+    }
+
+    @Test("the same server under its other scheme takes the stands queued before, of the same user only; another server's wait",
+          arguments: [("http", "https", "anna"), ("https", "http", "anna"), ("http", "https", "ben")])
+    func theOtherSchemeIsTheSameServer(before: String, now: String, user: String) async {
+        let store = AppStorageKeys.store
+        let (old, new) = (ABSServerScope.identity(of: "\(before)://abs.example"), ABSServerScope.identity(of: "\(now)://abs.example"))
+        let storage = SyncQueueSwitchTests.Storage()
+        storage.dict = ["a": SyncQueueSwitchTests.entry(old), "b": SyncQueueSwitchTests.entry("https://other.example")]
+        let queue = SyncQueue(storage: storage, defaults: store)
+        store.set(old, forKey: AppStorageKeys.absSignedInServer)
+        queue.leftAccounts.note(.init(id: "anna"), server: old, change: nil, takesMarks: false)
+        store.set(new, forKey: AppStorageKeys.absSignedInServer)
+        store.set(user, forKey: AppStorageKeys.absSignedInUser)
+        let api = SyncQueueSwitchTests.API()
+        await queue.flush { _ in ProgressTarget(key: "main", client: api) }
+        #expect(api.written == (user == "anna" ? ["a"] : []), "a stand waits for a server that never comes back, or went to another user")
+        #expect(storage.dict.keys.sorted() == ["b"])
+    }
+
     /// The music servers go through the app's one queue, which keeps its
     /// holds in the app's settings; the address is this case's alone.
     @Test("another user at the same music server holds it at once and lets it go after the forget; the same user holds nothing",

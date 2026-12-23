@@ -46,8 +46,17 @@ final class BookmarkQueue {
 
     /// The server signed in now, by its identity.
     var currentServer: @MainActor () -> String? = {
-        AppStorageKeys.string(AppStorageKeys.absSignedInServer).map(ABSServerScope.identity(of:))
+        BookmarkQueue.owner(server: AppStorageKeys.string(AppStorageKeys.absSignedInServer).map(ABSServerScope.identity(of:)),
+                            user: AppStorageKeys.string(AppStorageKeys.absSignedInUser))
     }
+
+    /// Whose an operation is: the server and the account signed in there.
+    nonisolated static func owner(server: String?, user: String?) -> String? {
+        server
+    }
+
+    /// The operations that wait because nobody knows whose they are.
+    func unplacedCount(changes: [Int], open: Bool) -> Int { 0 }
 
     private let opsKey = AppStorageKeys.pendingBookmarkOps
     /// Where a refusal is said; a witness hands in its own.

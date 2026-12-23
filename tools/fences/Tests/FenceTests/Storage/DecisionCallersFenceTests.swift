@@ -71,6 +71,10 @@ extension SourceFences {
                 "Sources/Models/ForeignMarks.swift": [
                     #"CorruptStore.setAsideUnlessTexts(defaultsKey: key, defaults: defaults, label: "FOREIGN marks")"#,
                 ],
+                "Sources/Networking/UserChoiceCloudSync.swift": [
+                    #"CorruptStore.setAsideUnlessTexts(defaultsKey: listKey, defaults: defaults, label: "CHOICE list \(listKey)")"#,
+                    #"CorruptStore.setAsideUnlessTexts(defaultsKey: RecentSearches.storageKey, defaults: defaults, label: "SEARCH recent terms")"#,
+                ],
             ]),
 
             // Downloads and imports. A button starts by hand; beside the
@@ -92,7 +96,7 @@ extension SourceFences {
             // One model per title, the start tab of a harness.
             OneDecision(".load(item:", in: "Sources/ViewModels/PlayerViewModel.swift", askedIn: [
                 "Sources/ViewModels/PlayerCoordinator.swift": [
-                    ".load(item: detail, isOfflineFallback: offlineFallback, restart: effectiveRestart)",
+                    ".load(item: detail, isOfflineFallback: offlineFallback, detailIsKept: detailIsKept, restart: effectiveRestart)",
                 ],
             ]),
             OneDecision("UITestSeed.restoresLastTab(", in: "Sources/UITestSeed.swift", askedIn: [
@@ -161,7 +165,7 @@ extension SourceFences {
             Row("func followIfHeld(", ["Storage/ShelfLogOwner.swift", "ViewModels/PlaybackNotices.swift"],
                 "history and log share the one of ShelfLogOwner"),
             Row("func waitsForHandOver(", [], "history and log keep no wait of their own"),
-            Row("func replace(with incoming: Resting?)", ["Providers/MaerPlaylists.swift", "Providers/PodcastSubscriptions.swift",
+            Row("func replace(with incoming: Resting?", ["Providers/MaerPlaylists.swift", "Providers/PodcastSubscriptions.swift",
                                                           "Storage/ShelfLogOwner.swift"], "history and log share the one of ShelfLogOwner"),
             Row("func handOver(to scope", ["Storage/ShelfLogOwner.swift"], "history and log share the one of ShelfLogOwner"),
 
@@ -181,9 +185,13 @@ extension SourceFences {
             Row("Self.notTakenOverLine(notTakenOver)", ["Views/LocalFilesView.swift"], "the import says how many files failed"),
 
             // What a write takes with it, and what a line may say.
-            Row("queue.remove(itemId:", ["ViewModels/PlayerViewModel+Sync.swift"], times: 2, "a round and a mark take a waiting stand"),
+            Row("queue.remove(itemId:", ["ViewModels/PlayerViewModel+Sync.swift"], times: 3,
+                "a round, a mark and a later stand of the server take a waiting stand"),
             Row("queue.remove(itemId: item.id, ifStill: queuedBefore)", ["ViewModels/PlayerViewModel+Sync.swift"], times: 2,
-                "and only the one they saw"),
+                "a round and a mark take only the one they saw"),
+            Row("queue.remove(itemId:", ["Providers/ABSPodcastProvider.swift"], "a mark on an episode takes its waiting place"),
+            Row("queue.remove(itemId: item.id, ifStill: queuedBefore)", ["Providers/ABSPodcastProvider.swift"],
+                "and only the one it saw"),
             Row("id=\\(key, privacy: .public)", [], "no line names the whole key of a choice, which can be a search term"),
             Row("\"KNOWN servers not written", ["Models/KnownServers.swift"], "a list of servers that does not encode says so"),
 

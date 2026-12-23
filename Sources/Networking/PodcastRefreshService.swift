@@ -125,12 +125,12 @@ enum PodcastRefreshService {
         return Seen(newest: newest, guids: Set(fields["guids"] as? [String] ?? []))
     }
 
-    /// Detects new episodes against the last-seen state per feed and, when
-    /// notifications are on and allowed, notifies. First contact only sets
-    /// the baseline (no notice about episodes already there).
-    private static func notifyNewEpisodes(_ shows: [PodcastShow]) async {
-        var lastSeen = (AppStorageKeys.dictionary(lastSeenKey) as? [String: Any]) ?? [:]
-        let globalOn = AppStorageKeys.podcastNewEpisodeNotificationsEnabled
+    /// One look at the shows against what was stored: the news of those that
+    /// `announces` names, and what is stored for the next run. First contact
+    /// only sets the baseline (no notice about episodes already there).
+    static func look(at shows: [PodcastShow], stored: [String: Any],
+                     announces: (PodcastShow) -> Bool) -> (news: [NewEpisodeDigest.Show], stored: [String: Any]) {
+        var lastSeen = stored
         // Bundled per RUN: the run is the event, so the run gets the message
         // (see NewEpisodeDigest). Per show it was five shows, five messages,
         // five sounds.
@@ -140,8 +140,7 @@ enum PodcastRefreshService {
             let key = PodcastIdentity.normalizeFeedURL(show.feedURL)
             let newest = show.episodes.map(\.pubDate).max() ?? 0
             let seen = Self.seen(from: lastSeen[key])
-            // Only notify when enabled globally AND for this show.
-            if globalOn, AppStorageKeys.podcastNotifyEnabled(show.id), seen != nil {
+            if seen != nil, announces(show) {
                 let news = Self.newEpisodes(in: show.episodes, seen: seen).sorted { $0.pubDate > $1.pubDate }
                 if !news.isEmpty {
                     perShow.append(NewEpisodeDigest.Show(
@@ -153,6 +152,16 @@ enum PodcastRefreshService {
             lastSeen[key] = ["newest": max(seen?.newest ?? 0, newest),
                              "guids": show.episodes.map(\.guid)] as [String: Any]
         }
+        return (perShow, lastSeen)
+    }
+
+    /// Detects new episodes against the last-seen state per show and, when
+    /// notifications are on and allowed, notifies.
+    private static func notifyNewEpisodes(_ shows: [PodcastShow]) async {
+        let globalOn = AppStorageKeys.podcastNewEpisodeNotificationsEnabled
+        // Only notify when enabled globally AND for this show.
+        let (perShow, lastSeen) = look(at: shows, stored: (AppStorageKeys.dictionary(lastSeenKey) as? [String: Any]) ?? [:],
+                                       announces: { globalOn && AppStorageKeys.podcastNotifyEnabled($0.id) })
         CorruptStore.setAsideUnlessTable(of: Any.self, defaultsKey: lastSeenKey,
                                          defaults: AppStorageKeys.store, label: "PODCAST last seen")
         AppStorageKeys.set(lastSeen, for: lastSeenKey)
@@ -166,23 +175,25 @@ enum PodcastRefreshService {
     private static func post(_ message: NewEpisodeDigest.Message) async {
         let center = UNUserNotificationCenter.current()
         guard await center.notificationSettings().authorizationStatus == .authorized else { return }
+        do {
+            try await center.add(UNNotificationRequest(
+                identifier: UUID().uuidString, content: content(of: message), trigger: nil))
+            Logger.rss.notice("PODCAST notify: one message per run, target=\(message.target.logged, privacy: .public)")
+        } catch {
+            Logger.rss.error("PODCAST notify: the message was not added: \(FailureReason.of(error), privacy: .public)")
+        }
+    }
+
+    /// What the system is handed. The target rides ALONG with the message:
+    /// the tap must not have to guess what the message was about.
+    static func content(of message: NewEpisodeDigest.Message) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = message.title
         content.body = message.body
         content.sound = .default
         content.threadIdentifier = NewEpisodeDigest.threadIdentifier
-        // The target rides ALONG with the message. The tap must not have to
-        // guess what the message was about.
-        if case .show(let feedURL) = message.target {
-            content.userInfo = [PodcastOpenRequest.feedKey: feedURL]
-        }
-        do {
-            try await center.add(UNNotificationRequest(
-                identifier: UUID().uuidString, content: content, trigger: nil))
-            Logger.rss.notice("PODCAST notify: one message per run, target=\(String(describing: message.target), privacy: .public)")
-        } catch {
-            Logger.rss.error("PODCAST notify: the message was not added: \(FailureReason.of(error), privacy: .public)")
-        }
+        content.userInfo = NewEpisodeDigest.payload(of: message.target)
+        return content
     }
 
     /// Request notification permission (when enabling the toggle).

@@ -173,8 +173,8 @@ struct MaerSyncIdentityTests {
         let rig = rig()
         defer { UserDefaults().removePersistentDomain(forName: rig.suite) }
         var pots: [String: [String: FakeTransport.Stored]] = [:]
-        let lists = Data("lists of anna".utf8)
-        let choices = Data("choices of anna".utf8)
+        let lists = FakeTransport.document("lists of anna")
+        let choices = FakeTransport.document("choices of anna")
         rig.transport.offline = true
         rig.session.writePlaylists(lists, by: "witness")
         rig.session.writeChoices(choices, by: "witness")
@@ -214,7 +214,7 @@ struct MaerSyncIdentityTests {
         }
         let first = session()
         transport.offline = true
-        first.writePlaylists(Data("lists".utf8), by: "witness")
+        first.writePlaylists(FakeTransport.document("lists"), by: "witness")
         // The first session's own attempt ends offline before the restart,
         // so only the kept body can bring the lists to the service.
         await first.refresh(by: "witness")
@@ -226,7 +226,7 @@ struct MaerSyncIdentityTests {
         let second = session()
         await second.refresh(by: "witness")
         await settle { second.refreshSettled }
-        #expect(transport.documents[FakeTransport.key(MaerSyncSession.playlistsKind, "")]?.body == Data("lists".utf8),
+        #expect(transport.documents[FakeTransport.key(MaerSyncSession.playlistsKind, "")]?.body == FakeTransport.document("lists"),
                 "a body written before the restart never went out")
     }
 

@@ -186,6 +186,8 @@ nonisolated enum AppStorageKeys {
     /// Feeds found only on the gpodder server when this device went on with
     /// another account (normalised keys): they stay there, unseen.
     static let gpodderLeftOnServer = "gpodderLeftOnServer"
+    /// The unsubscribes an earlier build left in its list were spent once.
+    static let gpodderUnsubscribesSpent = "gpodderUnsubscribesSpent"
 
     static var gpodderServerURLValue: String {
         get { store.string(forKey: gpodderServerURL) ?? "" }
@@ -997,6 +999,15 @@ nonisolated enum AppStorageKeys {
     /// The id of the Audiobookshelf user signed in now (`api/me`): another
     /// user at the same address is another account.
     static let absSignedInUser = "absSignedInUser"
+    /// The name typed at that sign-in, for a server that names no user; none
+    /// after a token or a single sign-on.
+    static let absSignedInName = "absSignedInName"
+    /// Set while the question who signed in has no answer yet
+    /// (`AuthViewModel.learnUser`).
+    static let absUserUnanswered = "absUserUnanswered"
+    /// How often another account signed in at the same Audiobookshelf
+    /// server, by its name (`ABSServerScope.identity`).
+    static let absAccountChanges = "absAccountChanges"
     static let absLastFullLoadServer = "absLastFullLoadServer"
     static let absServerSwitchedAt = "absServerSwitchedAt"
     /// Set once a sign-in moved from one known server to another; then a
@@ -1005,6 +1016,12 @@ nonisolated enum AppStorageKeys {
     /// Set once the start looked at a mark a build before the one name may
     /// have set (`normalizeABSServers`); it never looks again.
     static let absSpellingMarkReviewed = "absSpellingMarkReviewed"
+    /// The books of a server left are not known to be out of the device's
+    /// search yet (`SpotlightIndex.Debt`).
+    static let searchBooksOwed = "searchBooksOwed"
+    /// The one removal for a sign out under a build that kept no such mark
+    /// was asked (`SpotlightIndex.removeOwedAtStart`).
+    static let searchBooksOldSignOut = "searchBooksOldSignOut"
     /// The Audiobookshelf servers (by `ABSServerScope.identity`) the
     /// subscription mirror also transfers private feeds to. Off for every
     /// server until the person turns it on there.
@@ -1100,6 +1117,8 @@ nonisolated enum AppStorageKeys {
     /// servers whose stands it owes to forget once it reads.
     static let syncQueueHeldServers = "syncQueueHeldServers"
     static let syncQueueOwedForgets = "syncQueueOwedForgets"
+    /// Who signed in at a server before, and until when (`SyncQueue`).
+    static let syncQueueLeftAccounts = "syncQueueLeftAccounts"
     /// The hint to suggest folders was put away on this device.
     static let smartFoldersHintDismissed = "smartFoldersHintDismissed"
     static let podcastSortOption = "podcastSortOption"
@@ -1160,6 +1179,11 @@ nonisolated enum AppStorageKeys {
     /// Per-show playback speed (start rate for this show's episodes until an
     /// episode has its own saved rate).
     static func podcastShowRate(_ showId: String) -> String { "podcastShowRate.\(showId)" }
+
+    static func podcastShowRateValue(forItemId id: String, in defaults: UserDefaults = store) -> Float? {
+        PodcastIdentity.showId(ofEpisode: id)
+            .flatMap { defaults.object(forKey: podcastShowRate($0)) as? NSNumber }?.floatValue
+    }
 
     /// The ONE writer of a show's playback rate: a person's choice that
     /// travels, so it goes through the noted path like the other per-show

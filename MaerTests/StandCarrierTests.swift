@@ -218,5 +218,45 @@ struct StandCarrierTests {
         await eventually("the wait of the same length is over") { running.stands()["b"] != nil }
         #expect(carrier.stands().keys.sorted() == ["a"], "a stopped carrier wrote")
     }
+
+    @Test("a direct write after the spacing takes the place of the trailing one that has not run yet") @MainActor
+    func aDirectWriteReplacesTheTrailingOne() async throws {
+        let store = InMemoryCloudStore()
+        let spacing = 0.05
+        let carrier = KeyValueStandCarrier(cloud: store, spacingSeconds: spacing)
+        carrier.write(upserts: ["a": [1, 2]], removing: [], by: "first")
+        carrier.write(upserts: ["b": [3, 4]], removing: [], by: "second")
+        try #require(carrier.stands().keys.sorted() == ["a"], "the precondition: the second write waits")
+        // The main thread is busy past the spacing, so the trailing write
+        // is due and cannot run.
+        let due = Date().addingTimeInterval(spacing * 1.5)
+        while Date() < due {}
+        carrier.write(upserts: ["c": [5, 6]], removing: [], by: "third")
+        #expect(carrier.stands().keys.sorted() == ["a", "b", "c"], "the direct write carries what waited")
+        // The wait of a second carrier begins later, so the first one is over with it.
+        let running = KeyValueStandCarrier(cloud: InMemoryCloudStore(), spacingSeconds: spacing)
+        running.write(upserts: ["a": [1, 2]], removing: [], by: "first")
+        running.write(upserts: ["b": [3, 4]], removing: [], by: "second")
+        await eventually("a wait begun later is over") { running.stands()["b"] != nil }
+        #expect(carrier.stands().keys.sorted() == ["a", "b", "c"], "the trailing write set the older pot over the newer one")
+    }
+
+    @Test("a newer stand that leaves the pot is taken in, and the older one here does not take its place")
+    func aLeavingStandIsComparedFirst() {
+        let finished = [ProgressMark.playedSentinel, 9_000.0]
+        let cloud = ["rss:gone:ep": finished, "rss:gone:unheard": finished, "rss:kept:ep": [5, 500]]
+        let local = ["rss:gone:ep": [120.0, 1_000.0]]
+        let round = PodcastCloudSync.exchange(local: local, cloud: cloud, isSubscribedShow: { $0 == "kept" })
+        #expect(round.toCloud.isEmpty, "the older stand went up in place of the finished one")
+        #expect(round.toLocal["rss:gone:ep"] == finished, "the finished stand never arrived here")
+        #expect(round.toLocal["rss:gone:unheard"] == nil, "a title nobody heard here came in on its way out")
+        #expect(round.toLocal["rss:kept:ep"] == [5, 500])
+        #expect(round.removed == ["rss:gone:ep", "rss:gone:unheard"])
+        // Newer here and still travelling: it goes up and is not removed.
+        let newer = PodcastCloudSync.exchange(local: ["rss:gone:ep": [120, 10_000, 3_600]], cloud: cloud, isSubscribedShow: { $0 == "kept" })
+        #expect(newer.toCloud["rss:gone:ep"] == [120, 10_000, 3_600])
+        #expect(!newer.removed.contains("rss:gone:ep"), "one write puts it up and takes it out")
+        #expect(PodcastCloudSync.exchange(local: local, cloud: cloud, isSubscribedShow: nil).removed.isEmpty, "a roomy pot loses nothing")
+    }
 }
 #endif

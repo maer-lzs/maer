@@ -75,15 +75,16 @@ struct StopLoopRoundTests {
         let id = "stop-loop-sleep-\(UUID().uuidString)"
         defer { Task { await Self.clean(id) } }
         let server = HaltStandTests.Server(file: file.path, position: 5)
-        let model = try await Self.device(server, id)
+        let first = try await Self.device(server, id)
         // The loop sleeps its ten seconds: no round of its own comes.
-        model.startSyncTimer()
-        let quiet = try #require(model.syncTask, "the precondition: the loop runs")
-        model.stop(caller: "a stop while the loop sleeps")
+        first.startSyncTimer()
+        let quiet = try #require(first.syncTask, "the precondition: the loop runs")
+        first.stop(caller: "a stop while the loop sleeps")
         #expect(await TaskWait.ends(quiet, within: 1), "a sleeping loop outlived the stop")
 
-        // Again, with a round of the pause in flight in a task of its own;
-        // the round reads no mark of the stop, so the stopped model serves.
+        // Again on a new model, with a round of the pause in flight in a
+        // task of its own: a stopped model takes no second stop.
+        let model = try await Self.device(server, id)
         model.isPlaying = true
         model.currentTime = 20
         model.startSyncTimer()

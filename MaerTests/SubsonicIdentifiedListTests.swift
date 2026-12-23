@@ -176,7 +176,7 @@ struct SubsonicIdentifiedListTests {
         let first = try provider()
         let shortened = try await songs(first)
         #expect(shortened.count == 500 && shortened.contains("sub:song:s500"), "the whole load ends at a page that lost an entry: \(shortened.count)")
-        _ = await first.forgetSongCatalog(at: server.url())
+        _ = await first.forgetSongCatalog(at: server.url(), user: "hoerer")
 
         phase.withLock { $0 = 1 }
         #expect(try await songs(provider()).count == 501, "the precondition: a whole list is held")
@@ -185,7 +185,7 @@ struct SubsonicIdentifiedListTests {
         let added = try await songs(last)
         #expect(added.contains("sub:song:new-a50"), "the new albums end at a page that lost an entry: \(added.count)")
         #expect(added.count == 551, "the album without an id came along, or a song of the held list went")
-        _ = await last.forgetSongCatalog(at: server.url())
+        _ = await last.forgetSongCatalog(at: server.url(), user: "hoerer")
     }
 }
 #endif

@@ -15,9 +15,6 @@ extension SourceFences {
         static let door = "Sources/Networking/KeychainStore.swift"
         /// The four calls of the system, each handed on once inside the door.
         static let handedOn = ["SecItemAdd($0, nil)", "SecItemUpdate($0, $1)", "SecItemCopyMatching(", "SecItemDelete($0)"]
-        /// The one removal without a status to read: the twin in the other
-        /// world is mostly not there, and the write before it holds.
-        static let dropped = "_ = KeychainCalls.current.delete(place as CFDictionary)"
 
         static func findings(in file: TreeFile) -> [String] {
             guard file.path == door || file.code.contains("SecItem") else { return [] }
@@ -31,11 +28,10 @@ extension SourceFences {
             if system.count != handedOn.count { findings.append("\(system.count) calls of the system") }
             // A status is read when the line keeps it under a name.
             for line in lines where line.contains(#/KeychainCalls\.current\.(update|copy|delete)\(/#) {
-                if !line.contains(#/^(let |var )?(status|\(status, \w+\)) = KeychainCalls/#), line != dropped {
+                if !line.contains(#/^(let |var )?(status|cleared|\(status, \w+\)) = KeychainCalls/#) {
                     findings.append("a status is dropped: \(line)")
                 }
             }
-            if lines.filter({ $0 == dropped }).count != 1 { findings.append("the one dropped status is not there once") }
             for query in file.code.matches(of: #/\[String: Any\] = \[([^\]]*)\]/#).map({ String($0.output.1) })
             where query.contains("kSecAttrService") && !query.contains("kSecAttrSynchronizable") {
                 findings.append("a query names no world: \(query.prefix(60))")
@@ -63,6 +59,7 @@ extension SourceFences {
             let store = try files.at(Self.door)
             Fence.eachFile(files, offenders: [
                 store.replacing("let status = KeychainCalls.current.delete(query as CFDictionary)", with: "_ = KeychainCalls.current.delete(query as CFDictionary)"),
+                store.replacing("let cleared = KeychainCalls.current.delete(place as CFDictionary)", with: "_ = KeychainCalls.current.delete(place as CFDictionary)"),
                 store.appending("\nlet status = SecItemDelete(query as CFDictionary)"),
                 store.replacing("            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,\n", with: ""),
                 TreeFile(path: "Sources/X.swift", text: "let status = SecItemDelete(query as CFDictionary)"),

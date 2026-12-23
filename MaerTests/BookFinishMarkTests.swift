@@ -18,7 +18,7 @@ struct BookFinishMarkTests {
         #expect(BookFinishMark.step(keptHere: true, target: true, fetch: .failed, knownDuration: 600, knownFraction: 0.2)
                 == .local(position: 600, duration: 600), "a catalogue title is marked on the device, whatever the server said")
         #expect(BookFinishMark.step(keptHere: true, target: true, fetch: .failed, knownDuration: 0, knownFraction: 0)
-                == .local(position: 1, duration: 0), "a finished mark without a known length still stands past the start")
+                == .local(position: ProgressMark.playedSentinel, duration: 0), "a finished mark without a known length needs none to count")
         #expect(BookFinishMark.step(keptHere: true, target: false, fetch: .failed, knownDuration: 600, knownFraction: 1)
                 == .local(position: 0, duration: 600))
         #expect(BookFinishMark.step(keptHere: false, target: true, fetch: .fresh(duration: 900, currentTime: 300),
@@ -45,9 +45,9 @@ struct BookFinishMarkTests {
             history = ListenHistory(database: database, identity: { nil })
         }
 
-        func mark(_ entry: LibraryEntry, progress: BookProgress? = nil, by provider: any AudioProvider,
+        func mark(_ entry: LibraryEntry, target: Bool = true, progress: BookProgress? = nil, by provider: any AudioProvider,
                   library: LibraryViewModel? = nil) async -> BookFinishMark.Outcome {
-            await BookFinishMark.apply(entry, target: true, progress: progress, provider: provider,
+            await BookFinishMark.apply(entry, target: target, progress: progress, provider: provider,
                                        coordinator: CoordinatorRig.make(provider: provider), libraryViewModel: library,
                                        history: history, sync: sync, upNext: upNext)
         }
@@ -59,9 +59,22 @@ struct BookFinishMarkTests {
         let entry = LibraryEntry(item: LibraryItem(id: id, media: nil, addedAt: nil), progress: nil)
         let progress = BookProgress(fraction: 0.5, isFinished: false, lastUpdate: 0, currentTime: 600)
         let outcome = await Door().mark(entry, progress: progress, by: FreeCatalogProvider.shared)
-        #expect(outcome.step == .local(position: 600, duration: 600))
+        // The place it was heard to is no length.
+        #expect(outcome.step == .local(position: ProgressMark.playedSentinel, duration: 0))
         #expect(outcome.reason == nil)
-        #expect(ListeningStore.mark(id)?.position == 600, "the mark went where the catalogue writes nothing")
+        let stored = ListeningStore.backup(id) ?? []
+        #expect(ProgressMark.isPlayed(stored: stored, currentDuration: 0, tail: 0), "the mark does not count as played: \(stored)")
+        #expect(ProgressMark.isPlayed(stored: stored, currentDuration: 5_400, tail: 0), "the mark is gone once the length is known")
+    }
+
+    @Test("a mark that reached the server takes the older one from the queue, which would undo it at the next flush")
+    func aSentMarkRetiresTheQueuedOne() async {
+        let entry = book("retired")
+        let door = Door()
+        await door.sync.enqueue(itemId: entry.id, currentTime: 900, duration: 900, isFinished: true)
+        #expect(door.sync.hasPendingUpdate(itemId: entry.id), "the precondition: a finished mark waits")
+        _ = await door.mark(entry, target: false, by: AnsweringProvider())
+        #expect(!door.sync.hasPendingUpdate(itemId: entry.id), "the older mark is still sent after the newer one")
     }
 
     @Test("after a queued mark the list shows it at once, without network and without further occasion")
@@ -94,6 +107,8 @@ struct BookFinishMarkTests {
         var writeError: Error?
         var writes = 0
         var lastFinished: Bool?
+        /// What happens while the title is asked for; its error is the answer.
+        var duringFetch: (() throws -> Void)?
         init(keepsMarksOnDevice: Bool = false, writeError: Error? = nil) {
             self.keepsMarksOnDevice = keepsMarksOnDevice
             self.writeError = writeError
@@ -104,9 +119,10 @@ struct BookFinishMarkTests {
         func fetchLibraries() async throws -> [ABSLibrary] { [] }
         func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
         func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
-            LibraryItemDetail(id: itemId, media: BookFinishMarkTests.media(itemId),
-                              userMediaProgress: MediaProgress(currentTime: 300, duration: 900, progress: nil,
-                                                               isFinished: false, lastUpdate: nil))
+            try duringFetch?()
+            return LibraryItemDetail(id: itemId, media: BookFinishMarkTests.media(itemId),
+                                     userMediaProgress: MediaProgress(currentTime: 300, duration: 900, progress: nil,
+                                                                      isFinished: false, lastUpdate: nil))
         }
         func coverURL(forItemId itemId: String) -> URL? { nil }
         func streamURL(forContentPath contentPath: String) -> URL? { nil }
@@ -185,6 +201,47 @@ struct BookFinishMarkTests {
         #expect(outcome.reason != nil, "the person hears nothing")
         #expect(!door.sync.hasPendingUpdate(itemId: entry.id), "a refused mark waits in the queue to be sent again")
         #expect(door.upNext.contains(entry.id), "a refused mark took the title out of Up Next")
+    }
+
+    /// Another user takes the place at the server of a family.
+    private static func signIn(_ prefix: String, as user: String) {
+        switch prefix {
+        case "sub:album":
+            AppStorageKeys.subsonicServerURLValue = "https://music.example"
+            AppStorageKeys.subsonicUsernameValue = user
+        case "jf:book":
+            AppStorageKeys.jellyfinServerURLValue = "https://jelly.example"
+            AppStorageKeys.jellyfinUsernameValue = user
+        default:
+            MusicAccountSwitch.noteAudiobookshelfSwitch()
+        }
+    }
+
+    @Test("another user signs in while the mark asks for the title: it is neither written nor queued, whatever the answer; a sign-in at another server leaves it alone",
+          arguments: ["sub:album", "jf:book", "abs"], [false, true])
+    func aMarkOfTheAccountBefore(prefix: String, offline: Bool) async throws {
+        let families = ["sub:album", "jf:book", "abs"]
+        for switched in families {
+            families.forEach { Self.signIn($0, as: "anna") }
+            let entry = book(prefix)
+            let door = Door()
+            door.upNext.playLast(entry.id)
+            let provider = AnsweringProvider()
+            provider.duringFetch = {
+                Self.signIn(switched, as: "ben")
+                if offline { throw URLError(.notConnectedToInternet) }
+            }
+            let outcome = await door.mark(entry, by: provider)
+            if switched == prefix {
+                #expect(outcome.step == .refuse && outcome.reason != nil, "the person hears nothing: \(outcome.step)")
+                #expect(provider.writes == 0, "the mark went into the next account")
+                #expect(!door.sync.hasPendingUpdate(itemId: entry.id), "the mark waits for the next account")
+                #expect(door.upNext.contains(entry.id), "a mark nobody wrote took the title out of Up Next")
+            } else {
+                #expect(provider.writes == (offline ? 0 : 1), "\(switched) silenced \(prefix)")
+                #expect(door.sync.hasPendingUpdate(itemId: entry.id) == offline, "\(switched) silenced \(prefix)")
+            }
+        }
     }
 
     @Test("a temporary error on the write queues the mark and takes the title out of Up Next")

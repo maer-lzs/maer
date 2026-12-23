@@ -105,6 +105,8 @@ nonisolated enum RadioCoreResolve {
         return forms.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
+    static func regions(in name: String, countryCode: String?) -> Set<String> { [] }
+
     /// Lookup queries for a core name the pool did not carry. Ordered, the
     /// caller searches them until one resolves: exact base name first, then
     /// the region-stripped form, the prefix before a "Radio …" tail ("R.SH"

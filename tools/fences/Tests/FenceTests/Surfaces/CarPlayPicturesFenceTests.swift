@@ -42,7 +42,6 @@ extension SourceFences {
         static let uncapped: [String: String] = [
             "shown.map(\\.id)": "the pictures of the tiles of one row, which CarPlay shows a handful of",
             "Array(addresses.prefix(4))": "the four pictures of a mosaic",
-            "shows.map(\\.artworkURL)": "the list of the shows, up to the car's limit of rows: the one long list without a cap",
         ]
 
         /// Every load that names no cap, by its keys.
@@ -55,7 +54,7 @@ extension SourceFences {
             }
         }
 
-        @Test("a page of CarPlay loads at most eight pictures at once; the three loads without a cap are named")
+        @Test("a page of CarPlay loads at most eight pictures at once; the two loads without a cap are named")
         func everyLoadHasACap() throws {
             let files = try Tree.shared.files(in: ["Sources/CarPlay"])
             Fence.wholeSet(files, offenders: [

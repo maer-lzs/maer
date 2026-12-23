@@ -42,4 +42,64 @@ struct SleepTimerDefaultTests {
         #expect(model.sleepUntilTrackEnd, "the precondition: the timer runs to the track's end")
         #expect(AppStorageKeys.sleepTimerRemembered == 20, "the rest of a track was remembered")
     }
+
+    /// The only chapter starts at ten seconds: the loaded title stands
+    /// before it, in no chapter.
+    private static let lateChapter = [ABSChapter(id: 0, start: 10, end: 60, title: "One")]
+
+    /// Starts thirty minutes on a playing model, taps `choice`, ends the
+    /// second that ran meanwhile and expects it counted.
+    @MainActor
+    private func expectsTheTimerToCount(_ model: PlayerViewModel, after choice: () -> Void) async {
+        let timer = HandTimer()
+        defer {
+            model.stop()
+            timer.end()
+        }
+        model.sleepTickPause = { await timer.pause($0) }
+        model.isPlaying = true
+        model.startSleepTimer(minutes: 30, remember: false)
+        await eventually("the timer waits for its next second") { timer.seconds == [1] }
+        choice()
+        #expect(!model.sleepUntilChapterEnd && !model.sleepUntilTrackEnd, "the timer runs to an end nobody knows")
+        timer.end()
+        await eventually("the running timer counts on") { model.sleepTimerRemaining == 30 * 60 - 1 }
+    }
+
+    @Test("a sleep until the end of the chapter, chosen where no chapter runs, leaves the running timer counting", .ownStores, .ownWidgetFiles)
+    @MainActor
+    func noChapterKeepsTheTimer() async throws {
+        let host = try TitleHost(chapters: Self.lateChapter)
+        defer { host.remove() }
+        let model = try await host.player("sleep-gap-\(UUID().uuidString)")
+        #expect(!model.chapters.isEmpty && model.currentChapter == nil, "the precondition: the title has a chapter, and none runs here")
+        await expectsTheTimerToCount(model) { model.startSleepTimerUntilChapterEnd() }
+    }
+
+    @Test("a sleep until the end of the track, chosen where that end is unknown, leaves the running timer counting", .ownStores, .ownWidgetFiles)
+    @MainActor
+    func noTrackEndKeepsTheTimer() async {
+        let model = PlayerViewModel(provider: MockProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        #expect(model.currentTrackEndTime() == nil, "the precondition: the model knows no track")
+        await expectsTheTimerToCount(model) { model.startSleepTimerUntilTrackEnd() }
+    }
+
+    @Test("the menu offers the end of the chapter only while a chapter runs, and never for a song", .ownStores, .ownWidgetFiles)
+    @MainActor
+    func theMenuOffersARunningChapter() async throws {
+        let host = try TitleHost(chapters: Self.lateChapter)
+        defer { host.remove() }
+        let before = try await host.player("sleep-gap-\(UUID().uuidString)")
+        defer { before.stop() }
+        #expect(before.currentChapter == nil, "the precondition: no chapter runs here")
+        #expect(!before.canSleepUntilChapterEnd, "the menu offers the end of a chapter that does not run")
+        host.chapters = [ABSChapter(id: 0, start: 0, end: 60, title: "One")]
+        let inside = try await host.player("sleep-in-\(UUID().uuidString)")
+        defer { inside.stop() }
+        #expect(inside.canSleepUntilChapterEnd, "the menu hides the end of the running chapter")
+        let song = try await host.player("sub:song:sleep")
+        defer { song.stop() }
+        #expect(song.currentChapter != nil, "the precondition: the song has a running chapter")
+        #expect(!song.canSleepUntilChapterEnd, "a song offers the end of a chapter")
+    }
 }

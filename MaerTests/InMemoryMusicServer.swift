@@ -105,8 +105,8 @@ final class InMemoryMusicServer: MusicProvider {
     func topSongs(artistId: String, count: Int) async -> [MusicTopSong] { [] }
     func songPage(offset: Int, size: Int, sort: MusicSortOption) async throws -> MusicPage<MusicTopSong> { MusicPage([]) }
     func genres() async throws -> [MusicGenre] { [] }
-    func genreAlbums(genre: String, offset: Int, size: Int) async throws -> [LibraryItem] { [] }
-    func genreSongs(genre: String, offset: Int, size: Int) async throws -> [MusicTopSong] { [] }
+    func genreAlbums(genre: String, offset: Int, size: Int) async throws -> MusicPage<LibraryItem> { [] }
+    func genreSongs(genre: String, offset: Int, size: Int) async throws -> MusicPage<MusicTopSong> { [] }
     func trackPlayCounts(forItemId itemId: String) -> [Int?] { [] }
     func coverURL(coverArtId: String, size: Int) -> URL? { nil }
     func lyrics(songId: String) async -> SongLyrics? { nil }

@@ -547,6 +547,9 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
+    /// Asks once more who signed in.
+    func learnUser() async {}
+
     #if DEBUG
     /// Harness door: the two error states a sight check asks for by launch
     /// argument (`UITestSeed`), without a server. Rejected: the server

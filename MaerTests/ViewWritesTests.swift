@@ -123,10 +123,13 @@ struct ViewWritesTests {
         #expect(KnownServers.all(defaults: own.defaults).map(\.url) == [tested])
     }
 
-    @Test("point 9: a feed with a typed login is not handed to the server's subscription")
+    @Test("point 9: a feed with a typed login is not handed to the server's subscription, whatever the switches")
     func aLoginStaysOnTheDevice() {
-        #expect(!FeedSubscribeWay.mayGoToServer(withLogin: true), "the server subscribes a feed without the login typed for it")
-        #expect(FeedSubscribeWay.mayGoToServer(withLogin: false))
+        for on in [false, true] {
+            #expect(!FeedSubscribeWay.goesToServer(reason: .login, subscribesOnServer: true, privateFeedsOn: on),
+                    "the server subscribes a feed without the login typed for it")
+        }
+        #expect(FeedSubscribeWay.goesToServer(reason: nil, subscribesOnServer: true, privateFeedsOn: false))
     }
 
     /// Before the first unlock the token cannot be read: the choices and the

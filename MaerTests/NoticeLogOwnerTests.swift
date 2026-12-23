@@ -165,6 +165,29 @@ struct NoticeLogOwnerTests {
         #expect(restOfA == ["ofA"], "A's line was lost or B's rests under A: \(restOfA)")
     }
 
+    /// The save that replaced A's log failed, so the hand-over stays open
+    /// at the next start. The document is A's still, or the one a line of B
+    /// saved after it.
+    @Test("a restart with an open hand-over: a line B said since stays with B, A's lines do not come to B",
+          arguments: ["ofA", "ofB"])
+    func anOpenHandOverKeepsWhatBSaid(inTheDocument title: String) async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let now = Date().timeIntervalSince1970
+        let said = now - (title == "ofA" ? 3600 : 60)
+        let writer = PlaybackNotices(ablage: rig.ablage, identity: { nil }, now: { Date(timeIntervalSince1970: said) })
+        say(writer, title)
+        await writer.awaitPendingSave()
+        try rig.shelf.lay(title == "ofA" ? writer.log : [], of: PlaybackNotices.shelfFamily, owner: "account-a")
+        try rig.shelf.setHolding(.init(owner: "account-b", replacing: true, from: "account-a", replacement: "open",
+                                       begunAtMs: (now - 1800) * 1000), of: PlaybackNotices.shelfFamily)
+        let started = PlaybackNotices(ablage: rig.ablage, shelf: rig.shelf, identity: { "account-b" })
+        #expect(self.said(started) == [title], "the precondition: the start read the document")
+        #expect(started.follow(owner: "account-b", previous: "account-b"))
+        await started.awaitPendingSave()
+        #expect(self.said(started) == (title == "ofB" ? ["ofB"] : []))
+    }
+
     @Test("if a line waits under B and the switch to C then succeeds, it does not appear with C")
     func aLineWaitingForBNeverLandsAtC() async throws {
         let rig = try rig()

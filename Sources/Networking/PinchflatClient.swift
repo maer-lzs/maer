@@ -63,6 +63,17 @@ enum PinchflatClient {
         return kept
     }
 
+    /// An address without the login written into it
+    /// (`https://name:secret@host`), and that login: the settings hold the
+    /// address, the keychain the login.
+    static func takeLoginFromAddress() {}
+
+    static func split(_ url: URL) -> (address: URL, login: (user: String, password: String)?) {
+        guard let user = url.user(percentEncoded: false), !user.isEmpty else { return (url, nil) }
+        let bare = URL(string: KnownServers.withoutSignIn(url.absoluteString)) ?? url
+        return (bare, (user: user, password: url.password(percentEncoded: false) ?? ""))
+    }
+
     /// Asks with what was typed first, a field left empty with what this
     /// host already keeps: nothing is stored before the server answered with
     /// a channel list. Returns what `setServer` returns; a server that did

@@ -25,6 +25,8 @@ nonisolated enum ScrobbleTurn {
         guard let playing, playing.id != last else { return nil }
         return playing.id
     }
+
+    static func runsAgain(offset: Double, reached: Double, length: Double, startedAnew: Bool) -> Bool { false }
 }
 
 /// The song each item counted last, and the one way a music provider counts
@@ -37,7 +39,7 @@ final class ScrobbleBook {
 
     /// Counts the song playing in `itemId` when it is due. A refused count
     /// comes back with its song for the provider's own line; nil otherwise.
-    func count(_ playing: ScrobbleTurn.Song?, in itemId: String,
+    func count(_ playing: ScrobbleTurn.Song?, offset: Double = 0, length: Double = 0, in itemId: String,
                send: (String) async throws -> Void) async -> (song: String, error: Error)? {
         guard let due = ScrobbleTurn.due(playing, last: last[itemId]) else { return nil }
         last[itemId] = due
@@ -49,6 +51,11 @@ final class ScrobbleBook {
             return (due, error)
         }
     }
+
+    func starts(_ itemId: String, songs: [ScrobbleTurn.Song]?) {}
+    func songs(of itemId: String, learned: [ScrobbleTurn.Song]?) -> [ScrobbleTurn.Song]? { learned }
+    func take(account now: String) {}
+    static func account(server: String, user: String) -> String { "\(server)|\(user)" }
 
     /// The item was loaded anew: its next song counts again.
     func forget(_ itemId: String) { last[itemId] = nil }

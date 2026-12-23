@@ -139,6 +139,48 @@ struct LibraryCompletenessTests {
         #expect(try await client.fetchLibraryItemsPage(libraryId: "bare", limit: 50, page: 0).total == LibraryCompleteness.unknownTotal)
     }
 
+    @Test("a page that fails takes no shown book away and lets the new ones of the first page in; another library's books are no stock",
+          .timeLimit(.minutes(1)))
+    @MainActor
+    func aFailedPageShrinksNothing() async throws {
+        let ids = (0..<120).map { "paging-\($0)" }
+        let others = (0..<70).map { "paging-other-\($0)" }
+        // It names a second book library, so a whole list sets off no cleanup of keys.
+        let provider = MockProvider()
+        provider.itemsByLibrary = ["paging-a": ids.map { Self.book($0) }, "paging-b": others.map { Self.book($0) }]
+        let model = LibraryViewModel(provider: provider, database: OwnDatabase.make())
+        func shown() -> Set<String> { Set(model.entries.map(\.id)).filter { $0.hasPrefix("paging-") } }
+
+        AppStorageKeys.set("paging-a", for: AppStorageKeys.selectedLibraryId)
+        await model.loadLibrary()
+        #expect(shown() == Set(ids), "the precondition: the whole library is shown")
+
+        provider.failsFromPage = 1
+        provider.itemsByLibrary["paging-a"] = (["paging-new"] + ids).map { Self.book($0) }
+        AppStorageKeys.set("paging-a", for: AppStorageKeys.selectedLibraryId)
+        await model.loadLibrary()
+        #expect(shown() == Set(ids + ["paging-new"]), "a failed page left \(shown().count) of 121 books")
+        #expect(model.keySweep == nil, "a partial list set off the cleanup")
+
+        AppStorageKeys.set("paging-b", for: AppStorageKeys.selectedLibraryId)
+        await model.loadLibrary()
+        #expect(shown() == Set(others.prefix(50)), "the library left stands among the books of the new one")
+    }
+
+    @Test("what is shown: a whole list as it came, a partial one over the stock, its books renewed in their places")
+    func whatIsShown() {
+        struct Book: Identifiable, Equatable { let id: Int; var title = "old" }
+        let held = [Book(id: 1), Book(id: 2), Book(id: 3)]
+        let loaded = [Book(id: 2, title: "new"), Book(id: 4, title: "new")]
+        #expect(LibraryCompleteness.shown(.reachedTotal, loaded: loaded, held: held) == loaded)
+        #expect(LibraryCompleteness.shown(.endedShort, loaded: loaded, held: held) == loaded)
+        for step in [LibraryCompleteness.Step.askMore, .stalled] {
+            #expect(LibraryCompleteness.shown(step, loaded: loaded, held: held)
+                    == [Book(id: 1), Book(id: 2, title: "new"), Book(id: 3), Book(id: 4, title: "new")])
+            #expect(LibraryCompleteness.shown(step, loaded: loaded, held: []) == loaded)
+        }
+    }
+
     @Test("a whole but empty list after books holds: no copy, no cleanup; a real list or an empty device do not")
     func anEmptyWholeListHoldsAfterBooks() {
         #expect(LibraryCompleteness.emptyAnswerHolds(listed: 0, heldBefore: 5),

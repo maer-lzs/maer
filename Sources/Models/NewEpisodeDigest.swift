@@ -33,13 +33,36 @@ nonisolated enum NewEpisodeDigest {
     /// Where a tap leads. Both cases are existing routes; nothing new to reach.
     enum Target: Equatable, Sendable {
         case show(feedURL: String)
+        /// A show as a tapped message names it, by its feed key.
+        case showOfKey(String)
         case latestEpisodes
+
+        /// The target for a log line.
+        var logged: String { String(describing: self) }
     }
 
     struct Message: Equatable, Sendable {
         let title: String
         let body: String
         let target: Target
+    }
+
+    private static let addressKey = "maerPodcastFeedURL"
+
+    static func payload(of target: Target) -> [String: String] {
+        if case .show(let feedURL) = target { return [addressKey: feedURL] }
+        return [:]
+    }
+
+    static func target(payload: [AnyHashable: Any]) -> Target {
+        (payload[addressKey] as? String).map { .show(feedURL: $0) } ?? .latestEpisodes
+    }
+
+    @MainActor
+    static func feedURL(of target: Target, feeds: @MainActor () -> [String],
+                        readsServer: @MainActor () async -> Void) async -> String? {
+        if case .show(let feedURL) = target { return feedURL }
+        return nil
     }
 
     /// Groups messages of this kind in the notification centre.

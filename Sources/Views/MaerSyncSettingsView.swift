@@ -82,6 +82,12 @@ struct MaerSyncSettingsView: View {
             guard AskedStill.current(asked: asked, now: now) else { return nil }
             return KeyChange(held: held, offered: offered, address: asked)
         }
+
+        static func event(ofRound change: MaerSyncKeyChange, stored: String, typed: String) -> KeyChange? {
+            KeyChange(held: change.held, offered: change.offered, address: typed)
+        }
+
+        func needsSignIn(signedIn: Bool, tokenRefused: Bool, stored: String) -> Bool { !signedIn }
     }
 
     var body: some View {
@@ -139,6 +145,11 @@ struct MaerSyncSettingsView: View {
                         Text("The service shows a new key, so nothing travels until you decide below.")
                     }
                     .accessibilityIdentifier("maer-sync-key-change-open")
+                case .accessUnread:
+                    HintLine(systemImage: "lock") {
+                        Text("The access to the service cannot be read on this device right now, so nothing travels.")
+                    }
+                    .accessibilityIdentifier("maer-sync-access-unread")
                 case .serviceOlder:
                     HintLine(systemImage: "clock.arrow.circlepath") {
                         Text("The sync service is older than this app, so nothing travels. It works again once the service is updated.")
@@ -379,7 +390,7 @@ struct MaerSyncSettingsView: View {
             LabeledContent("Offered") {
                 Text(change.offered).font(.system(.footnote, design: .monospaced))
             }
-            if signedIn {
+            if !change.needsSignIn(signedIn: signedIn, tokenRefused: tokenRefused, stored: AppStorageKeys.maerSyncURLValue) {
                 // Already signed in: accepting holds the key and lets the
                 // rounds run again at the next occasion; no secret needed.
                 Button {

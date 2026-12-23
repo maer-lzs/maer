@@ -50,7 +50,8 @@ final class CloudKitStandCarrier: StandCarrier {
     private var stopped: Bool { round.stopped }
 
     init(database: any CloudStandDatabase, fallback: KeyValueStandCarrier,
-         defaults: UserDefaults = AppStorageKeys.store, rows: CarrierStandRows? = nil) {
+         defaults: UserDefaults = AppStorageKeys.store, rows: CarrierStandRows? = nil,
+         accounts: CloudAccountWatch? = nil) {
         let round = CloudZoneRound(database: database, defaults: defaults, tokenKey: Self.tokenKey,
                                    subscribedKey: Self.subscribedKey, family: "STAND", fallbackName: "pot")
         self.round = round
@@ -62,7 +63,7 @@ final class CloudKitStandCarrier: StandCarrier {
         queue = rows.rows(Self.queueKey)
         queuedRemovals = Set(StandMirrorStore.loadList(Self.queueRemovalsKey, defaults: defaults))
         migrated = defaults.bool(forKey: Self.migratedKey)
-        rows.forgetUntilRead({ round.forgetToken() }, then: { [weak self] in self?.takeTheReadRows() })
+        rows.forgetUntilRead(owner: Self.mirrorKey, { round.forgetToken() }, then: { [weak self] in self?.takeTheReadRows() })
     }
 
     /// The rows read after a start that could not read them, under what

@@ -169,6 +169,28 @@ struct JellyfinQuickConnectTests {
         let defaults = AppStorageKeys.store.dictionaryRepresentation().values.compactMap { $0 as? String }
         #expect(!defaults.contains(JellyfinLoopback.token), "the token lies in the settings")
     }
+
+    @Test("an approved sign-in whose account the page could not store keeps no token", .ownStores)
+    func aTokenWithoutItsAccountIsNotKept() async throws {
+        let server = try await JellyfinLoopback.start()
+        defer { server.stop() }
+        AppStorageKeys.jellyfinEnabledValue = false
+        AppStorageKeys.jellyfinServerURLValue = "https://jf.other.example"
+        AppStorageKeys.jellyfinUsernameValue = "someone-else"
+        try #require(AppStorageKeys.setJellyfinToken("token-before"))
+        let keychain = try #require(OwnStores.current).keychain
+        let client = try #require(JellyfinProvider.quickConnectClient(address: server.address))
+        let start = try await client.quickConnectStart()
+        _ = await client.quickConnectAnswer(secret: start.secret)
+        let failure = await JellyfinProvider.finishQuickConnect(client: client, secret: start.secret) { user in
+            keychain.lock()
+            JellyfinSourceView.keep(serverURL: server.address, username: user, password: "")
+            keychain.lock(false)
+        }
+        #expect(failure != nil, "the page says nothing")
+        #expect(AppStorageKeys.jellyfinServerURLValue == "https://jf.other.example")
+        #expect(KeychainStore.load(forKey: KeychainKey.jellyfinToken) == "token-before", "a token stands under another account")
+    }
 }
 
 /// A Jellyfin server on the loopback in the form the Quick Connect answers

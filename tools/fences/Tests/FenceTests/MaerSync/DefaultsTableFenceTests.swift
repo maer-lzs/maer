@@ -19,6 +19,10 @@ extension SourceFences {
             "ChoiceCarrier.swift": "the iCloud store, no UserDefaults; the rule takes the defaults",
         ]
 
+        /// Tables that are still lost when they cannot be read, by file; one
+        /// that asks the rule leaves this list.
+        static let unasked: [String: Set<String>] = ["PodcastFeedAuth.swift": ["removedKey"]]
+
         static func unguarded(in code: String) throws -> [String] {
             let read = try NSRegularExpression(pattern:
                 #"(?:\.dictionary\(forKey:\s*|AppStorageKeys\.dictionary\()\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\)[^\n]*?\?\?\s*\[:\]"#)
@@ -42,7 +46,12 @@ extension SourceFences {
             let files = try Tree.shared.sources().filter { Self.otherForm[$0.name] == nil }
             try Fence.eachFile(files, offenders: [
                 TreeFile(path: "Sources/X.swift", text: "var m = defaults.dictionary(forKey: k) as? [String: Int] ?? [:]\ndefaults.set(m, forKey: k)"),
-            ]) { try Self.unguarded(in: $0.code).map { "\($0) loses a value it cannot read to the next write" } }
+                TreeFile(path: "Sources/PodcastFeedAuth.swift", text: "import Foundation"),
+            ]) { file in
+                let lost = Set(try Self.unguarded(in: file.code)), known = Self.unasked[file.name] ?? []
+                return lost.subtracting(known).sorted().map { "\($0) loses a value it cannot read to the next write" }
+                    + known.subtracting(lost).sorted().map { "\($0) asks the rule now and leaves the list" }
+            }
         }
 
         @Test("the fence sees a written table without the rule, and not one with it")

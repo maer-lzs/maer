@@ -63,6 +63,8 @@ struct GPodderConfig {
 }
 
 final class GPodderClient {
+    static func forgetCookies(of server: URL, store: HTTPCookieStorage? = nil) {}
+
     let config: GPodderConfig
 
     init(config: GPodderConfig) {

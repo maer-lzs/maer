@@ -1760,6 +1760,9 @@ final class PodcastSubscriptions: ObservableObject {
         return step != .unread
     }
 
+    /// Nobody is signed in any more.
+    func signedOut() {}
+
     /// The feeds waiting for a sign-in, as stored.
     private func waitingFeeds() throws -> Data? {
         try defaults.object(forKey: AppStorageKeys.podcastFeedsNeedingSignIn).map {
@@ -2026,6 +2029,9 @@ final class PodcastSubscriptions: ObservableObject {
         var stoppedAt: Int?
         /// Feeds never asked because the run stopped first.
         var notAsked = 0
+        /// Another account signed in while the import ran: it ended there,
+        /// and nothing after that moment was taken over.
+        var accountChanged = false
         /// How many shows the source names, followed or not (`ForeignLibrary.showsInSource`).
         var showsInSource: Int?
 

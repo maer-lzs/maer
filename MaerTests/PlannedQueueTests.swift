@@ -182,6 +182,59 @@ struct PlannedQueueTests {
         model.stop()
     }
 
+    @Test("a jump made while a failed track is asked again holds: the rebuilt queue starts there")
+    func aJumpDuringTheRebuildHolds() async throws {
+        let slow = try await host(delay: 3)
+        defer { slow.stop() }
+        let model = model()
+        defer { model.stop() }
+        await model.load(item: title(["http://127.0.0.1:\(slow.port)/track-0.caf"]))
+        let failed = try #require(model.player, "the precondition: the load built a player")
+        model._testFailPlaying()
+        await model.seek(to: 0.8, userInitiated: false)
+        try #require(model.player === failed, "the precondition: the jump came before the rebuild")
+        await waitFor { model.player !== failed }
+        try #require(model.player !== failed, "the precondition: the queue was built anew")
+        await waitFor { (model.player?.currentTime().seconds ?? 0) > 0.7 }
+        let place = model.player?.currentTime().seconds ?? 0
+        #expect(place > 0.7, "the queue starts at \(place) s, before the jump")
+    }
+
+    /// The word of a file the queue left out comes while the running file is
+    /// asked again: playback goes back to the file left out, and the answer
+    /// of the later file must not put its own queue over that.
+    @Test("a rebuild that waits gives way when playback goes back to a file it had left out", .needsAudio)
+    func aRebuildGivesWayToTheFileLeftOut() async throws {
+        let slow = try await host(delay: 3)
+        defer { slow.stop() }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("left-out-\(UUID().uuidString).caf")
+        try HeaderRedirectMeasureTests.tone().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let model = model()
+        let words = FailedLoadTests.HeldWords()
+        words.hold(on: model)
+        await model.load(item: title([file.absoluteString, "file:///nowhere/\(UUID().uuidString).caf",
+                                      "http://127.0.0.1:\(slow.port)/track-2.caf"]))
+        defer { model.stop() }
+        await waitFor { !words.isEmpty && model._testQueuedTracks().last == 2 }
+        while let first = model._testQueuedTracks().first, first != 2 { model.player?.advanceToNextItem() }
+        await eventually("the clock finds the queue in file 2", within: .seconds(15)) {
+            await model.clockCalled(at: .zero).value
+            return model.placeTrackIndex == 2
+        }
+        try #require(!words.isEmpty && model.placeTrackIndex == 2, "the precondition: file 1 failed, and the queue stands in file 2")
+        let asked = Self.asks(slow, "/track-2.")
+        model._testFailPlaying()
+        await waitFor { Self.asks(slow, "/track-2.") > asked }
+        try #require(Self.asks(slow, "/track-2.") > asked, "the precondition: file 2 is asked again")
+        words.release()
+        try #require(model.placeTrackIndex == 1, "the precondition: playback went back to file 1")
+        await model._testPlansSettled()
+        for _ in 0..<20 { await Task { @MainActor in }.value }
+        #expect(model._testQueuedTracks().isEmpty, "the late answer built the queue at \(model._testQueuedTracks())")
+        #expect(model.placeTrackIndex == 1 && model.sourceHint?.kind == .loadFailed, "the file left out is left out again")
+    }
+
     /// The model of six tracks standing at half a second of track 0 and
     /// playing. Their source has no sign-in: a failure with one asks for a
     /// renewed access first, and that way decides in the book's order.

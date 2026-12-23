@@ -32,6 +32,13 @@ nonisolated enum BookmarkSheetState {
     static func offlineAfterDelete(succeeded: Bool, wasOffline: Bool) -> Bool {
         succeeded ? false : wasOffline
     }
+
+    /// What a list without a bookmark says: none stand there, or nobody
+    /// knows.
+    enum Empty { case none, unknown }
+    static func empty(answered: Bool, kept: Bool) -> Empty {
+        .none
+    }
 }
 
 /// The speed step a stored speed stands for. Pure.

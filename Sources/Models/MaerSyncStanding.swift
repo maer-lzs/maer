@@ -27,6 +27,10 @@ nonisolated enum MaerSyncStanding: Equatable {
     /// Not signed in. This service is simply not the way here; Apple
     /// carries, as it did before.
     case notInUse
+    /// **The access is stored and cannot be read now** (the device not
+    /// unlocked since it started, or a held key that does not read). No
+    /// round runs, and no other way carries in its place.
+    case accessUnread
     /// **The service refused this device's token.** Every round of the
     /// session stops on that until somebody signs in again, and the token
     /// is still in the keychain, so "signed in" read off the keychain was
@@ -55,6 +59,7 @@ nonisolated enum MaerSyncStanding: Equatable {
 
     static func standing(syncAcrossDevices: Bool,
                          signedIn: Bool,
+                         accessUnread: Bool = false,
                          tokenRefused: Bool = false,
                          serviceOlder: Bool = false,
                          keyChangeOpen: Bool = false,

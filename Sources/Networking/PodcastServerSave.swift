@@ -32,6 +32,10 @@ final class PodcastServerSave {
     private struct Pending { let showId: String; let feed: FeedEpisode }
     private var pending: [String: Pending] = [:]   // rss-Item-ID → Info
     private var triggered: Set<String> = []
+    var push: (@MainActor (_ itemId: String, _ position: Double, _ duration: Double, _ finished: Bool) async throws -> Void)?
+    func standWritten(itemId: String, duration: Double) {}
+    /// The last stand on its way to a server episode, after all before it.
+    private(set) var following: Task<Void, Never>?
 
     /// Register on tapping a feed-only episode (rss item, ABS show).
     func register(rssItemId: String, showId: String, feed: FeedEpisode) {
@@ -78,7 +82,7 @@ final class PodcastServerSave {
 
     /// Move the local/iCloud progress of the rss episode onto the server episode
     /// and write it once to the ABS server.
-    private func migrateProgress(from old: String, to new: String, duration: Double) async {
+    func migrateProgress(from old: String, to new: String, duration: Double) async {
         guard let arr = ListeningStore.backup(old), arr.count >= 2 else { return }
         let toPush = Self.moveStand(from: old, to: new)
         PodcastCloudSync.shared.reconcile()
@@ -87,10 +91,10 @@ final class PodcastServerSave {
             let position = toPush[0]
             let dur = duration > 0 ? duration : 0
             do {
-                try await abs.updateProgress(
+                if let push { try await push(new, position, dur, ProgressMark.reachedEnd(position: position, duration: dur)) } else { try await abs.updateProgress(
                     itemId: new, currentTime: position, duration: dur,
                     isFinished: ProgressMark.reachedEnd(position: position, duration: dur)
-                )
+                ) }
             } catch {
                 // The one push site that failed in SILENCE. The state itself is
                 // safe: local and iCloud already hold it (the move above), and

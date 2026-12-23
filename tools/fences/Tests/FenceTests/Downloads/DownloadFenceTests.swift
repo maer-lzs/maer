@@ -321,9 +321,13 @@ extension SourceFences {
             let own = TreeFile(path: "Sources/Storage/XLog.swift", text: "private var pendingOwner: (scope: String, previous: String?)?")
             let lost = try files.at("Sources/Storage/ListenHistory.swift").replacing("ShelfLogOwner<", with: "Shelf<")
             Fence.wholeSet(files, offenders: [own, lost]) { files in
-                let copies = files.filter {
-                    $0.name != "HandOverHold.swift" && $0.code.firstMatch(of: #/:\s*\(\s*scope:\s*String\s*,\s*previous:\s*String\?\s*\)/#) != nil
-                }.map { "\($0.path): a hold of its own" }
+                // The subscriptions note nothing while a hand-over waits: they keep only whom it is for.
+                let holds = Set(files.filter {
+                    $0.code.firstMatch(of: #/:\s*\(\s*scope:\s*String\s*,\s*previous:\s*String\?\s*\)/#) != nil
+                }.map(\.name))
+                let named: Set<String> = ["HandOverHold.swift", "PodcastSubscriptions.swift"]
+                let copies = holds.subtracting(named).sorted().map { "\($0): a hold of its own" }
+                    + named.subtracting(holds).sorted().map { "\($0): holds nothing any more" }
                 let taking = Set(files.filter { $0.code.contains("HandOverHold<") || $0.code.contains("ShelfLogOwner<") }.map(\.name))
                 let missing = ["PodcastListenLog.swift", "PlaybackNotices.swift", "ListenHistory.swift", "ShelfLogOwner.swift"].filter { !taking.contains($0) }
                 return copies + missing.map { "\($0): does not take the one hold" }

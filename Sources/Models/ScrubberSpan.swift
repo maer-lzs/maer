@@ -15,6 +15,18 @@ import Foundation
 /// chapter of it. The rule turns the player's absolute time into the
 /// song's own, and back for a seek.
 nonisolated enum ScrubberSpan: Equatable {
+    /// What a drag of the bar took hold of: the title and the start of the
+    /// stretch in it (the song, for music).
+    struct Grip: Equatable {
+        var item: String?
+        var start: Double
+    }
+
+    /// Where a drag that ends lands, in the item's absolute seconds.
+    func landing(position: Double, held: Grip?, now: Grip) -> Double? {
+        absolute(position: position)
+    }
+
     /// Start and end of the span in the item's absolute seconds.
     case span(start: Double, end: Double)
 

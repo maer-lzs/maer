@@ -76,7 +76,7 @@ struct MaerSyncPasswordChangeTests {
         let keys = try SignInDerivation.derive(password: "ein langes passwort", salt: serviceSalt, rounds: 600_000)
         #expect(FeedKeyStore.held(for: base) == keys.feed)
         transport.refuseToken = true
-        FeedKeyStore.forget(for: base)
+        KeychainStore.delete(forKey: try #require(FeedKeyStore.account(for: base)))
         _ = await MaerSyncSignIn.perform(address: address, owner: "owner-a", password: "ein langes passwort",
                                          device: "dev-a", transport: transport)
         #expect(FeedKeyStore.held(for: base) == nil, "a refused sign-in keeps nothing")
@@ -93,7 +93,7 @@ struct MaerSyncPasswordChangeTests {
         #expect(keychain.worlds(of: account) == [false], "the feed key lies in the iCloud keychain")
         FeedKeyStore.keep(Data(repeating: 5, count: 31), for: base)
         #expect(FeedKeyStore.held(for: base) == feed, "31 bytes are no feed key and overwrite nothing")
-        FeedKeyStore.forget(for: base)
+        KeychainStore.delete(forKey: account)
         #expect(FeedKeyStore.held(for: base) == nil)
         #expect(keychain.accounts.isEmpty, "\(keychain.accounts)")
     }

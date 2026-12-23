@@ -15,8 +15,8 @@ import Synchronization
 /// 401 from 127.0.0.1 while its own server saw no request). A witness that
 /// asks `localhost` as a second host reaches it over IPv4 as well.
 nonisolated enum LoopbackListener {
-    static func make() throws -> NWListener {
-        let parameters = NWParameters.tcp
+    /// `parameters`: plain TCP, or TLS with an identity for a witness about https.
+    static func make(_ parameters: NWParameters = .tcp) throws -> NWListener {
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         return try NWListener(using: parameters)
     }

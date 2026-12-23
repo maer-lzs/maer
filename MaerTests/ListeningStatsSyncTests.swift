@@ -195,7 +195,7 @@ struct ListeningStatsSyncTests {
         let items = try await KeyedRowStore<Int>(connection: try database.connection(), table: .statsItem)
         _ = try await items.apply(previous: [:], current: [item: 2400])
         let carrier = KeyValueStatsCarrier(store: InMemoryCloudStore())
-        carrier.publish(ListeningStatsData(secondsPerDay: [:], secondsPerItem: [item: 1200]),
+        carrier.publish(ListeningStatsData(secondsPerDay: ["2026-10-04": 1200], secondsPerItem: [item: 1200]),
                         deviceId: SyncHistoryStore.deviceId, by: "witness")
         let stats = ListeningStatsStore.testFailingStart(carrier: carrier, database: database, history: RecordingHistory())
         stats.start()
@@ -436,6 +436,16 @@ struct RadioLogoReportTests {
         #expect(!PlayerCoordinator.standbyCountsAsFinished(nil))
         let durationless = ListeningStore.mark(from: [1200, 1_000], source: .flushed)
         #expect(!PlayerCoordinator.standbyCountsAsFinished(durationless))
+    }
+
+    @Test("a mark from before this device opened the title does not unload it, a later one does, and without an own opening every mark does",
+          arguments: [(mark: 1_000.0, opened: 2_000.0 as Double?, unloads: false), (2_000, 2_000, false), (3_000, 2_000, true),
+                      (0, 2_000, false), (0, nil, true), (1_000, nil, true)])
+    func theOpeningIsAskedToo(mark: Double, opened: Double?, unloads: Bool) {
+        let done = ListeningStore.mark(from: [3600, mark, 3600], source: .backup)
+        #expect(PlayerCoordinator.standbyCountsAsFinished(done, openedAtMs: opened) == unloads)
+        let begun = ListeningStore.mark(from: [1200, mark, 3600], source: .backup)
+        #expect(!PlayerCoordinator.standbyCountsAsFinished(begun, openedAtMs: opened))
     }
 }
 

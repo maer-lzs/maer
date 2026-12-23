@@ -27,6 +27,8 @@ struct StartStandTests {
         let server: Double?
         var saved: Stand?
         var sent: Stand?
+        /// The server's entry is the one kept with a download.
+        var kept = false
         let begins: Double
         /// What the diagnosis says of the same stands.
         let verdict: String
@@ -42,15 +44,31 @@ struct StartStandTests {
         Start(testDescription: "a newer saved stand ahead", server: 5, saved: Stand(position: 40, after: 60), begins: 40, verdict: fromSaved),
         Start(testDescription: "a newer saved stand behind, a rewind", server: 30, saved: Stand(position: 10, after: 60), begins: 10, verdict: fromSaved),
         Start(testDescription: "an older saved stand", server: 5, saved: Stand(position: 40, after: -60), begins: 5, verdict: fromServer),
-        Start(testDescription: "a newer saved stand five seconds away", server: 5, saved: Stand(position: 10, after: 60), begins: 5, verdict: fromServer),
+        Start(testDescription: "a newer saved stand five seconds away", server: 5, saved: Stand(position: 10, after: 60), begins: 10, verdict: fromSaved),
         Start(testDescription: "a newer saved stand just past five seconds", server: 5, saved: Stand(position: 10.5, after: 60), begins: 10.5, verdict: fromSaved),
         Start(testDescription: "a newer sent stand ahead", server: 5, sent: Stand(position: 40, after: 60), begins: 40, verdict: fromSent),
         Start(testDescription: "a newer sent stand behind", server: 30, sent: Stand(position: 10, after: 60), begins: 30, verdict: fromWhatIsThere),
+        Start(testDescription: "a newer sent stand behind an old kept entry", server: 30, sent: Stand(position: 10, after: 60), kept: true,
+              begins: 10, verdict: fromSent),
+        Start(testDescription: "an older sent stand behind a kept entry", server: 30, sent: Stand(position: 10, after: -60), kept: true,
+              begins: 30, verdict: fromWhatIsThere),
+        Start(testDescription: "a jump to the very beginning the server took, over an old kept entry", server: 30,
+              sent: Stand(position: 0, after: 60), kept: true, begins: 0, verdict: fromSent),
+        Start(testDescription: "a stand heard after the sent one, before the server dated that one", server: 40,
+              saved: Stand(position: 8, after: -30), sent: Stand(position: 40, after: -60), begins: 8, verdict: fromSaved),
+        Start(testDescription: "a stand heard after the sent one, and another device wrote since", server: 50,
+              saved: Stand(position: 8, after: -30), sent: Stand(position: 40, after: -60), begins: 50, verdict: fromServer),
         Start(testDescription: "an older sent stand", server: 5, sent: Stand(position: 40, after: -60), begins: 5, verdict: fromWhatIsThere),
-        Start(testDescription: "a newer sent stand five seconds ahead", server: 5, sent: Stand(position: 10, after: 60), begins: 5, verdict: fromWhatIsThere),
+        Start(testDescription: "a newer sent stand five seconds ahead", server: 5, sent: Stand(position: 10, after: 60), begins: 10, verdict: fromSent),
         Start(testDescription: "a sent stand and no entry of the server", server: nil, sent: Stand(position: 40, after: 60), begins: 40, verdict: fromSent),
         Start(testDescription: "a newer saved and a newer sent stand", server: 5, saved: Stand(position: 30, after: 60),
               sent: Stand(position: 40, after: 30), begins: 30, verdict: fromSaved),
+        Start(testDescription: "a newer saved stand beside the entry and an older sent one ahead", server: 5, saved: Stand(position: 8, after: 60),
+              sent: Stand(position: 40, after: 30), begins: 8, verdict: fromSaved),
+        Start(testDescription: "a saved stand and no entry of the server", server: nil, saved: Stand(position: 40, after: 60),
+              begins: 40, verdict: fromSaved),
+        Start(testDescription: "a saved stand and a later sent one", server: 5, saved: Stand(position: 30, after: 30),
+              sent: Stand(position: 40, after: 60), begins: 40, verdict: fromSent),
     ]
 
     private static func model(_ server: CutOffServer, downloads: DownloadManager = .shared) -> PlayerViewModel {
@@ -58,7 +76,7 @@ struct StartStandTests {
                         downloads: downloads, stats: OwnStats.make())
     }
 
-    @Test("a start takes the stand the two rules name", .heldTrack, .ownStores, arguments: starts)
+    @Test("a start takes the newest stand the device knows", .heldTrack, .ownStores, arguments: starts)
     func aStartTakesTheRightStand(_ start: Start) async throws {
         let id = "start-\(UUID().uuidString)"
         let server = CutOffServer(file: try HeldTrack.address(), position: start.server ?? 0)
@@ -73,23 +91,49 @@ struct StartStandTests {
         let item = try await server.fetchItemDetail(itemId: id)
         let model = Self.model(server)
         defer { model.stop() }
-        await model.load(item: item)
+        await model.load(item: item, isOfflineFallback: start.kept)
         #expect(model.currentTime == start.begins)
+    }
+
+    /// A downloaded title whose kept detail names no stand opens over the
+    /// server's answer of now, on the way of the download all the same.
+    @Test("a detail fetched now is no kept one, whatever way opens it: a sent stand behind it does not begin", .heldTrack, .ownStores)
+    func aFetchedDetailIsNotKept() async throws {
+        let id = "fetched-\(UUID().uuidString)"
+        let server = CutOffServer(file: try HeldTrack.address(), position: 30)
+        ListeningStore.noteFlushed(id, position: 10, atMs: server.lastUpdate + 60_000)
+        let model = Self.model(server)
+        defer { model.stop() }
+        await model.load(item: try await server.fetchItemDetail(itemId: id), isOfflineFallback: true, detailIsKept: false)
+        #expect(model.currentTime == 30)
+    }
+
+    @Test("a saved stand beside the server's entry begins the title and says nothing", .heldTrack, .ownStores)
+    func aStandBesideTheEntrySaysNothing() async throws {
+        let id = "beside-\(UUID().uuidString)"
+        let server = CutOffServer(file: try HeldTrack.address(), position: 5)
+        ListeningStore.record(id, position: 8, duration: 60, atMs: server.lastUpdate + 60_000)
+        let model = Self.model(server)
+        defer { model.stop() }
+        await model.load(item: try await server.fetchItemDetail(itemId: id))
+        #expect(model.currentTime == 8, "the precondition: the saved stand begins")
+        #expect(model.sourceHint == nil, "it says \(String(describing: model.sourceHint))")
     }
 
     @Test("the diagnosis names the stand a start would take", arguments: starts)
     func theDiagnosisJudgesLikeTheStart(_ start: Start) {
         let entry: Double = 1_700_000_000_000
         let sources = ProgressDiagnosis.BookSources(
-            serverPosition: start.server, serverUpdatedAtMs: start.server == nil ? nil : entry,
+            serverPosition: start.kept ? 50 : start.server, serverUpdatedAtMs: start.server == nil ? nil : entry + (start.kept ? 3_600_000 : 0),
             localPosition: start.saved?.position, localSavedAtMs: start.saved.map { entry + $0.after * 1000 },
-            cachedPosition: nil, cachedUpdatedAtMs: nil,
+            cachedPosition: start.kept ? start.server : nil, cachedUpdatedAtMs: start.kept ? entry : nil,
             flushedPosition: start.sent?.position, flushedAtMs: start.sent.map { entry + $0.after * 1000 },
-            duration: 60, isDownloaded: true, pendingSyncOperations: 0)
+            duration: 60, isDownloaded: start.kept, pendingSyncOperations: 0)
         let report = ProgressDiagnosis.bookReport(title: "Book", sources: sources, now: entry / 1000,
                                                   format: { "\($0)" }, formatTime: { "\($0)" })
         let said = [Self.fromSaved, Self.fromServer, Self.fromSent, Self.fromWhatIsThere].filter { report.contains($0) }
         #expect(said == [start.verdict])
+        #expect((report + "\n").contains("Startstelle: \(start.begins)\n"), "the report names another place: \(report)")
     }
 
     /// The server's answer to the pause makes the saved stand needless. A

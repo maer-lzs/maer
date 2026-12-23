@@ -300,5 +300,111 @@ struct BookmarkQueueTests {
         await rig.queue.flush(provider: provider)
         #expect(provider.created == [40])
     }
+
+    @Test("a bookmark of one account at a server does not go to another account there, and is not shown to it")
+    func anOperationGoesOnlyToItsAccount() async {
+        let rig = OwnBookmarkQueue()
+        defer { rig.remove() }
+        let provider = HookProvider()
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "anna") }
+        rig.queue.enqueue(.create(itemId: itemId, time: 30, title: "a"))
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "ben") }
+        #expect(rig.queue.effectiveBookmarks(forItemId: itemId).isEmpty, "another account's bookmark is shown")
+        await rig.queue.flush(provider: provider)
+        #expect(provider.created.isEmpty, "a bookmark went to another account")
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "anna") }
+        await rig.queue.flush(provider: provider)
+        #expect(provider.created == [30], "back at its account the bookmark did not go")
+    }
+
+    /// The provider of a session is one client: after the change it carries
+    /// the access of the new account.
+    @Test("an account changed while the queue is sent ends the sending: nothing of the old one goes out with the access of the new")
+    func aChangeOfAccountEndsTheFlush() async {
+        let rig = OwnBookmarkQueue()
+        defer { rig.remove() }
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "anna") }
+        rig.queue.enqueue(.create(itemId: itemId, time: 30, title: "a"))
+        rig.queue.enqueue(.create(itemId: "another", time: 60, title: "b"))
+        let provider = HookProvider()
+        var asked: [Double] = []
+        provider.createFails = SignInLeft()
+        provider.onCreate = { [queue = rig.queue] time in
+            asked.append(time)
+            queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "ben") }
+            provider.onCreate = { asked.append($0) }
+        }
+        await rig.queue.flush(provider: provider)
+        #expect(asked == [30], "a bookmark went out with the access of another account: \(asked)")
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "anna") }
+        #expect(rig.queue.pendingOps().count == 2, "a bookmark of the account before left the queue")
+    }
+
+    @Test("a deletion of one account neither takes another's waiting bookmark away nor is lost with it")
+    func aDeletionStaysWithItsAccount() {
+        let rig = OwnBookmarkQueue()
+        defer { rig.remove() }
+        func signIn(_ user: String) { rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: user) } }
+        signIn("anna")
+        rig.queue.enqueue(.create(itemId: itemId, time: 30, title: "a"))
+        signIn("ben")
+        rig.queue.enqueue(.delete(itemId: itemId, time: 30))
+        #expect(rig.queue.pendingOps().count == 2, "waiting: \(rig.queue.pendingOps())")
+        signIn("anna")
+        #expect(rig.queue.effectiveBookmarks(forItemId: itemId).map(\.time) == [30], "ben's deletion took anna's bookmark")
+    }
+
+    @Test("a refused bookmark of one account is not deleted by another")
+    func aRefusedBookmarkStaysWithItsAccount() async {
+        let rig = OwnBookmarkQueue()
+        defer { rig.remove() }
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "anna") }
+        rig.queue.enqueue(.create(itemId: itemId, time: 30, title: "a"))
+        let provider = HookProvider()
+        provider.createFails = APIError.http(400, "")
+        await rig.queue.flush(provider: provider)
+        #expect(rig.queue.refusedOps().count == 1, "the precondition: the bookmark is refused and kept")
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "ben") }
+        #expect(!rig.queue.forgetRefused(itemId: itemId, time: 30))
+        #expect(rig.queue.refusedOps().count == 1, "another account's refused bookmark is gone")
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "anna") }
+        #expect(rig.queue.forgetRefused(itemId: itemId, time: 30))
+    }
+
+    @Test("a bookmark made while the server named no user goes out once it names the one signed in, and so does one an older build stored", .ownStores,
+          arguments: [true, false], [nil, "anna"])
+    func aBookmarkWithoutAUserGoes(ofAnOlderBuild: Bool, user: String?) async {
+        let server = "https://abs.example"
+        AppStorageKeys.set(server, for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInUser)
+        let queue = BookmarkQueue(store: AppStorageKeys.store)
+        queue.enqueue(.create(itemId: itemId, time: 40, title: "a", server: ofAnOlderBuild ? server : nil))
+        AppStorageKeys.set(user, for: AppStorageKeys.absSignedInUser)
+        #expect(queue.effectiveBookmarks(forItemId: itemId).map(\.time) == [40], "the person's own bookmark is not shown")
+        let provider = HookProvider()
+        await queue.flush(provider: provider)
+        #expect(provider.created == [40], "the bookmark waits although nobody else signed in")
+        #expect(queue.pendingOps().isEmpty)
+    }
+
+    @Test("a bookmark stored before bookmarks named their account goes to the account it is first read under, at its server only")
+    func anOperationWithoutAnAccountIsClaimed() async {
+        let rig = OwnBookmarkQueue()
+        defer { rig.remove() }
+        let provider = HookProvider()
+        rig.queue.currentServer = { "server-a" }
+        rig.queue.enqueue(.create(itemId: itemId, time: 40, title: "old"))
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-b", user: "anna") }
+        await rig.queue.flush(provider: provider)
+        #expect(provider.created.isEmpty)
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "anna") }
+        _ = rig.queue.pendingOps()
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "ben") }
+        await rig.queue.flush(provider: provider)
+        #expect(provider.created.isEmpty, "the claimed bookmark went to another account")
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "anna") }
+        await rig.queue.flush(provider: provider)
+        #expect(provider.created == [40])
+    }
 }
 #endif

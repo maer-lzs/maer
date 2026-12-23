@@ -150,3 +150,62 @@ struct CustomHeadersSection: View {
         keptFor = base
     }
 }
+
+/// Seam: the section's logic as it stands, as a value.
+struct CustomHeadersDraft {
+    typealias Row = CustomHeadersSection.Row
+    var rows: [Row] = []
+    private(set) var unreadable = false
+    private(set) var notKept = false
+    private var keptFor: URL?
+
+    mutating func open(typed address: String, saved: String) { read(address) }
+
+    mutating func addressTyped(_ address: String) {
+        if rows.allSatisfy({ $0.name.isEmpty && $0.value.isEmpty }) { read(address) }
+    }
+
+    private mutating func read(_ address: String) {
+        guard let base = ServerHeaderRule.base(typed: address) else { return }
+        keptFor = base
+        // Unreadable is not empty: rows shown empty would be kept as none
+        // and remove the server's headers.
+        guard let stored = ServerHeaders.stored(for: base) else {
+            unreadable = true
+            return
+        }
+        unreadable = false
+        rows = stored.map { Row(name: $0.name, value: $0.value) }
+    }
+
+    /// Keeps the complete rows the rule takes under the sheet's address,
+    /// after moving what was kept under an address typed before. An address
+    /// that names a server with headers of its own takes nothing: the rows
+    /// become that server's, and its headers stay as they are. A keeping
+    /// the keychain does not take says so under the rows and leaves the
+    /// address they were kept for, so the next keeping moves them again.
+    mutating func keep(typed address: String, saved: String) {
+        guard !unreadable, let base = ServerHeaderRule.base(typed: address) else { return }
+        if let before = keptFor {
+            switch ServerHeaders.move(from: before, to: base) {
+            case .targetHasOwn:
+                read(address)
+                return
+            case .notTaken:
+                notKept = true
+                return
+            case .moved, .nothingToMove:
+                break
+            }
+        }
+        let headers = rows.map { ServerHeaderRule.cleaned(name: $0.name, value: $0.value) }
+            .filter { !$0.name.isEmpty && !$0.value.isEmpty && ServerHeaderRule.refusal(of: $0) == nil }
+        guard ServerHeaders.set(headers, for: base) else {
+            notKept = true
+            keptFor = keptFor ?? base
+            return
+        }
+        notKept = false
+        keptFor = base
+    }
+}

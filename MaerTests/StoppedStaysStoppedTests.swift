@@ -101,6 +101,22 @@ struct StoppedStaysStoppedTests {
         #expect(!WaitWindow.stillStands(before, WaitWindow(itemId: "a", player: ObjectIdentifier(model), holds: 3)))
     }
 
+    @Test("a player is held since the mark when it has more holds; fewer belong to another player at the same address")
+    func holdsOnlyGrow() {
+        let model = PlayerViewModel(provider: MockProvider(), stats: OwnStats.make())
+        let other = PlayerViewModel(provider: MockProvider(), stats: OwnStats.make())
+        func window(_ player: PlayerViewModel, _ holds: Int) -> WaitWindow {
+            WaitWindow(itemId: "a", player: ObjectIdentifier(player), holds: holds)
+        }
+        let mark = window(model, 2)
+        #expect(!WaitWindow.held(since: mark, now: window(model, 2)))
+        #expect(WaitWindow.held(since: mark, now: window(model, 3)))
+        #expect(!WaitWindow.held(since: mark, now: window(model, 0)), "a new player counts as paused")
+        #expect(!WaitWindow.held(since: mark, now: window(other, 0)))
+        #expect(WaitWindow.held(since: mark, now: window(other, 1)))
+        #expect(!WaitWindow.held(since: nil, now: window(model, 0)))
+    }
+
     @Test("the limit before the start is hard: a reconcile that answers late holds the start no longer than the limit")
     func theLimitBeforeTheStartIsHard() async {
         let slow = Task { _ = try? await Task.sleep(for: .seconds(5)) }

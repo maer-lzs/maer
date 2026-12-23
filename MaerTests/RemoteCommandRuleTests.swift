@@ -141,6 +141,28 @@ struct RemoteCommandRuleTests {
         }
     }
 
+    /// Its id alone says a reading; the player marks the form at the start.
+    @Test("an album of archive.org that played as music is a song before and comes again with Next", .ownStores)
+    @MainActor
+    func aMarkedAlbumTakesTheWayBack() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let album = "lva:netlabel-\(UUID().uuidString)"
+        let next = Self.songs(1)[0]
+        ListeningStore.store(album, entry: ProgressMark.entry(position: 5, duration: 60, nowMs: Date().timeIntervalSince1970 * 1000,
+                                                              form: .album), epoch: nil)
+        #expect(ListeningStore.startedForm(album) == .album, "the precondition: the album is marked as music")
+        #expect(!MediaFamily.isMusicByForm(album), "the precondition: its id alone does not say music")
+        let q = orders()
+        q.returnForNext(leaving: album)
+        #expect(q.ids == [album], "Next does not bring the album back")
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        coordinator.beginOwnSession(TitleHost.item(album), origin: .mirror)
+        coordinator.beginOwnSession(TitleHost.item(next), origin: .mirror)
+        #expect(coordinator.songsBefore.map(\.id) == [album], "Back does not know the album")
+    }
+
     private func orders() -> PlayQueue {
         PlayQueue(persists: false, equivalents: { [$0] })
     }

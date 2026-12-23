@@ -153,6 +153,7 @@ struct FetchHoldbackTests {
                                         userMediaProgress: nil)
         let player = PlayerViewModel(provider: UnreachableProvider(), localTracks: { _ in [:] }, isOnline: { true },
                                      stats: OwnStats.make())
+        player.takesTheSession = {}
         await player.load(item: release)
         player.play()
         await eventually("the player says the failure") { player.sourceHint?.kind == .loadFailed }

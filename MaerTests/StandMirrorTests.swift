@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import Synchronization
 @testable import Maer
 
 /// The mirror follows every write path of the stock in order, pours the
@@ -101,6 +102,106 @@ struct StandMirrorTests {
         await mirror.awaitPendingWrites()
         #expect(try await store.stand(for: "rss:second") != nil, "the precondition: the second write landed")
         #expect(try await store.stand(for: "rss:first")?.position == 12, "the write that threw was dropped")
+    }
+
+    /// A table that reads and opens as the witness says.
+    private nonisolated final class Door: Sendable {
+        private let shut = Mutex(true)
+        func open() { shut.withLock { $0 = false } }
+        func pass() throws { if shut.withLock({ $0 }) { throw CocoaError(.fileReadUnknown) } }
+    }
+
+    private func movedPlace() async throws -> (UserDefaults, String, StandStore) {
+        let defaults = suite()
+        defaults.set(true, forKey: ListeningStore.movedKey)
+        defaults.set(true, forKey: ListeningStore.moveStartedKey)
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("stand-place-\(UUID().uuidString).sqlite").path
+        return (defaults, path, try await StandStore(connection: try SQLiteConnection(path: path)))
+    }
+
+    private nonisolated static func stock(at path: String) throws -> ListeningStore.Stock? {
+        try MaerDatabase(path: path).readerNow().map { try StandStore.loadNow(reader: $0) }
+    }
+
+    @Test("once the table read at last, a removal reaches it: the row does not come back at the next start")
+    func aLaterReadLetsRemovalsThrough() async throws {
+        let (defaults, path, store) = try await movedPlace()
+        defer {
+            ListeningStore.listen(to: defaults, nil)
+            try? FileManager.default.removeItem(atPath: path)
+        }
+        let t = 1_700_000_000_000.0
+        for id in ["rss:kept", "rss:early", "rss:late"] { try await store.upsert(try #require(Stand(itemId: id, entry: [12, t]))) }
+        let door = Door()
+        let mirror = StandMirror(store: store, loadNow: {
+            try door.pass()
+            return try Self.stock(at: path)
+        })
+        mirror.start(defaults: defaults)
+        #expect(ListeningStore.readFailed(in: defaults), "the precondition: the start read nothing")
+        ListeningStore.clearBackup("rss:early", epoch: nil, in: defaults)
+        await mirror.awaitPendingWrites()
+        #expect(try await store.stand(for: "rss:early") != nil, "over an unread table nothing goes")
+
+        door.open()
+        #expect(ListeningStore.readAgainAfterFailure(in: defaults))
+        ListeningStore.clearBackup("rss:late", epoch: nil, in: defaults)
+        await mirror.awaitPendingWrites()
+        #expect(try await store.stand(for: "rss:early") == nil, "a removal kept over the failure never reached the table")
+        #expect(try await store.stand(for: "rss:late") == nil, "every removal of the run is refused")
+        #expect(try await store.stand(for: "rss:kept") != nil)
+    }
+
+    @Test("a write over a table that does not open goes with the next one, the later one of a title wins")
+    func aWriteOverAShutTableGoesAgain() async throws {
+        let defaults = suite()
+        let store = try await StandStore(connection: try SQLiteConnection(path: ":memory:"))
+        let door = Door()
+        let mirror = StandMirror(open: {
+            try door.pass()
+            return store
+        })
+        defer { ListeningStore.listen(to: defaults, nil) }
+        mirror.start(defaults: defaults)
+        let t = 1_700_000_000_000.0
+        ListeningStore.store("rss:first", entry: [12, t], epoch: nil, in: defaults)
+        ListeningStore.store("rss:first", entry: [30, t + 1], epoch: nil, in: defaults)
+        ListeningStore.store("rss:gone", entry: [9, t], epoch: nil, in: defaults)
+        ListeningStore.clearBackup("rss:gone", epoch: nil, in: defaults)
+        await mirror.awaitPendingWrites()
+        door.open()
+        ListeningStore.store("rss:second", entry: [5, t + 2], epoch: nil, in: defaults)
+        await mirror.awaitPendingWrites()
+        #expect(try await store.stand(for: "rss:second") != nil, "the precondition: the table opens")
+        #expect(try await store.stand(for: "rss:first")?.position == 30, "a write over a table that did not open is lost")
+        #expect(try await store.stand(for: "rss:gone") == nil)
+    }
+
+    @Test("an old key taken in late goes only when its row landed; a row that does not land leaves the key")
+    func aLateKeyWaitsForItsRow() async throws {
+        let (defaults, path, store) = try await movedPlace()
+        defer {
+            ListeningStore.listen(to: defaults, nil)
+            try? FileManager.default.removeItem(atPath: path)
+        }
+        let t = 1_700_000_000_000.0
+        try await store.upsert(try #require(Stand(itemId: "rss:lands", entry: [12, t])))
+        try await store.upsert(try #require(Stand(itemId: "rss:stuck", entry: [12, t])))
+        defaults.set([250.0, t + 1], forKey: AppStorageKeys.localPosition("rss:lands"))
+        defaults.set([250.0, t + 1], forKey: AppStorageKeys.localPosition("rss:stuck"))
+        let other = try SQLiteConnection(path: path)
+        try await other.execute("""
+            CREATE TRIGGER stuck BEFORE INSERT ON stand WHEN NEW.item_id = 'rss:stuck' BEGIN SELECT RAISE(ABORT, 'full'); END
+            """)
+        let mirror = StandMirror(store: store, loadNow: { try Self.stock(at: path) })
+        mirror.start(defaults: defaults)
+        await mirror.awaitPendingWrites()
+        await mirror.awaitPendingWrites()
+        #expect(try await store.stand(for: "rss:lands")?.position == 250, "the precondition: a late key is taken in")
+        #expect(defaults.object(forKey: AppStorageKeys.localPosition("rss:lands")) == nil, "a covered key stays")
+        #expect(try await store.stand(for: "rss:stuck")?.position == 12, "the precondition: the row did not land")
+        #expect(defaults.object(forKey: AppStorageKeys.localPosition("rss:stuck")) as? [Double] == [250, t + 1],
+                "the key went though no row holds its listening")
     }
 }
 #endif

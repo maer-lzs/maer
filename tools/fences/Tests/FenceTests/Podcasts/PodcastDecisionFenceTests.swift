@@ -31,7 +31,13 @@ extension SourceFences {
                 "GPodderVisibleSubscriptions.mayCarryActions(", in: "Sources/Networking/GPodderVisibleSubscriptions.swift",
                 askedIn: ["Sources/Networking/GPodderSync.swift": [
                     "GPodderVisibleSubscriptions.mayCarryActions(feedURL: found.show.feedURL, premiumOptIn: AppStorageKeys.gpodderSyncsPremiumFeedsEnabled)",
-                    "GPodderVisibleSubscriptions.mayCarryActions(feedURL: show.feedURL, premiumOptIn: premiumOptIn)",
+                    "GPodderVisibleSubscriptions.mayCarryActions(feedURL: show.feedURL, premiumOptIn: premiumOptIn, reason: whyHome)",
+                ]]),
+            "whether an audio address may go to gpodder": OneDecision(
+                "GPodderVisibleSubscriptions.holdsBack(", in: "Sources/Networking/GPodderVisibleSubscriptions.swift",
+                askedIn: ["Sources/Networking/GPodderSync.swift": [
+                    "GPodderVisibleSubscriptions.holdsBack(found.episode.audioURL, premiumOptIn: AppStorageKeys.gpodderSyncsPremiumFeedsEnabled)",
+                    "GPodderVisibleSubscriptions.holdsBack(c.audioURL, premiumOptIn: premiumOptIn)",
                 ]]),
             "whether the page says private feeds never leave": OneDecision(
                 "GPodderVisibleSubscriptions.saysNeverSynced(", in: "Sources/Networking/GPodderVisibleSubscriptions.swift",
@@ -53,7 +59,7 @@ extension SourceFences {
             "the running time taken from outside": OneDecision(
                 "UsableDuration.of(", in: "Sources/Models/UsableDuration.swift",
                 askedIn: ["Sources/Models/AntennaPodDatabase.swift": ["UsableDuration.of(duration)"],
-                          "Sources/Providers/LocalLibrary.swift": ["UsableDuration.of(duration)"],
+                          "Sources/Providers/LocalLibrary.swift": ["UsableDuration.of(duration)", "UsableDuration.of(duration.seconds)"],
                           "Sources/Providers/PodcastImport.swift": ["UsableDuration.of(duration)"],
                           "Sources/Providers/PodcastSubscriptions.swift": ["UsableDuration.of(match.state.duration)"]]),
             "the shows of the statistics": OneDecision(
@@ -124,7 +130,6 @@ extension SourceFences {
                     "Sources/Providers/SubscribeTap.swift": [
                         "PodcastSubscriptions.keptApartSentence(title)", "PodcastSubscriptions.keptApartSentence(title)",
                     ],
-                    "Sources/Views/PodcastSourceView.swift": ["PodcastSubscriptions.keptApartSentence(title)"],
                     "Sources/Views/Podcasts/PodcastShowView.swift": ["PodcastSubscriptions.keptApartSentence(title)"],
                 ]),
             "what the page of a catalog title says of its feed": OneDecision(
@@ -133,6 +138,9 @@ extension SourceFences {
             "whether a private feed goes to the server": OneDecision(
                 "AppStorageKeys.absPrivateFeeds(", in: "Sources/Models/AppStorageKeys.swift",
                 askedIn: [
+                    "Sources/Providers/FeedSubscribeWay.swift": [
+                        #"AppStorageKeys.absPrivateFeeds(server: AppStorageKeys.string(AppStorageKeys.absSignedInServer) ?? "")"#,
+                    ],
                     "Sources/Providers/PodcastSubscriptionSync.swift": [
                         #"AppStorageKeys.absPrivateFeeds(server: AppStorageKeys.string(AppStorageKeys.absSignedInServer) ?? "")"#,
                     ],
@@ -140,7 +148,13 @@ extension SourceFences {
                 ]),
             "why a feed stays on this device": OneDecision(
                 "PodcastSubscriptions.homeReason(", in: "Sources/Providers/PodcastSubscriptions.swift",
-                askedIn: ["Sources/Providers/PodcastSubscriptionSync.swift": ["PodcastSubscriptions.homeReason($0)"]]),
+                askedIn: [
+                    "Sources/Providers/FeedSubscribeWay.swift": ["PodcastSubscriptions.homeReason(feedURL)"],
+                    "Sources/Networking/GPodderVisibleSubscriptions.swift": [
+                        "PodcastSubscriptions.homeReason($0, ownHosts: ownHosts)", "PodcastSubscriptions.homeReason($0)",
+                    ],
+                    "Sources/Providers/PodcastSubscriptionSync.swift": ["PodcastSubscriptions.homeReason($0)"],
+                ]),
             "the moment a login had": OneDecision(
                 "PodcastFeedAuth.moment(", in: "Sources/Networking/PodcastFeedAuth.swift",
                 askedIn: [

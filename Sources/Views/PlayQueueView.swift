@@ -27,6 +27,19 @@ struct PlayQueueSheet: View {
     }
 }
 
+/// The rows of a list of ids that may name one twice (a playlist with the
+/// same song twice). Pure.
+nonisolated enum QueueRows {
+    struct Row: Identifiable, Equatable {
+        let id: String
+        let itemId: String
+    }
+
+    static func of(_ ids: [String]) -> [Row] {
+        ids.map { Row(id: $0, itemId: $0) }
+    }
+}
+
 /// Reorderable global "Up Next" page across ALL media types: reorder
 /// (`.onMove`/EditButton), swipe to remove, tap a row to play it (and remove it
 /// from the queue). Rows render uniformly via `PlayQueueRow`.

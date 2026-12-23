@@ -104,7 +104,7 @@ struct SongCoverArtMemoTests {
         stand.answer("search3", #""searchResult3": {"song": \#(songs("page"))}"#)
         _ = try await provider.songPage(offset: 0, size: 50, sort: .nameAZ)
         #expect(cover("page") == "cover-page", "the song list's page learned no cover")
-        _ = await provider.forgetSongCatalog(at: stand.server.url())
+        _ = await provider.forgetSongCatalog(at: stand.server.url(), user: "hoerer")
     }
 
     @Test("a pass asks each song once, at most sixty; the server's no is not asked again on this server, a refusal at the door is", .ownStores)

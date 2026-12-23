@@ -21,6 +21,16 @@ extension SourceFences {
             }
         }
 
+        @Test("a surface that names this device takes the one name, not the system's, which calls a Mac an iPad")
+        func theSystemsNameIsReadInOnePlace() throws {
+            let files = try Tree.shared.sources().filter { $0.name != "DeviceIdentity.swift" }
+            Fence.eachFile(files, offenders: [
+                TreeFile(path: "Sources/X.swift", text: "let caption = UIDevice.current.name"),
+            ]) { file in
+                file.code.contains("UIDevice.current.name") ? ["names the device by the system's name"] : []
+            }
+        }
+
         @Test("the name of this device asks the one question for the Mac")
         func theNameAsksTheOneQuestion() throws {
             let identity = try Tree.shared.file("Sources/DeviceIdentity.swift")

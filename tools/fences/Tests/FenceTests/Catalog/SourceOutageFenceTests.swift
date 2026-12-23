@@ -25,6 +25,9 @@ extension SourceFences {
 
         /// The forms of `budget:` the seam itself writes.
         static let seamForms = ["budget: Double = seconds,", "budget: Double = SourceBudget.seconds,", "budget: budget,"]
+        /// An open waits 1.5 s for the detail of a title it keeps, as
+        /// `playWithServerCheck` does: a tap waits shorter than a page.
+        static let ownBudgets = ["Sources/ViewModels/PlayerCoordinator.swift": ["label: \"the detail of a downloaded title\", budget: limit)"]]
 
         @Test("the app waits the same budget for every source, only a witness shortens it")
         func theAppKeepsOneBudget() throws {
@@ -35,7 +38,7 @@ extension SourceFences {
                 .map { TreeFile(path: "Sources/Views/X.swift", text: $0) }
             Fence.eachFile(files, offenders: offenders) { file in
                 guard file.code.contains("SourceBudget") || file.code.contains("ListenAgainFetch") else { return [] }
-                let rest = Self.seamForms.reduce(file.code) { $0.replacing($1, with: "") }
+                let rest = (Self.seamForms + Self.ownBudgets[file.path, default: []]).reduce(file.code) { $0.replacing($1, with: "") }
                 return rest.contains("budget:") ? ["sets a budget of its own"] : []
             }
         }

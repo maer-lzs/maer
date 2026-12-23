@@ -139,6 +139,9 @@ enum Artwork {
         await tiers.image(for: url)
     }
 
+    /// Whether the picture stands on this device, so showing it asks no host.
+    static func holds(_ url: URL) -> Bool { tiers.isCached(url) }
+
     /// The picture WITH the size it arrived in, cache first, network second:
     /// the radio quality gate judges the source, not the thumbnail.
     static func loaded(for url: URL, maxPixel: CGFloat? = nil)

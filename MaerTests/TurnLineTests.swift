@@ -49,6 +49,20 @@ struct TurnLineTests {
         #expect(line.running == 3)
     }
 
+    @Test("places taken past the width go first: nobody is served until the line is back at it")
+    func pastTheWidth() {
+        var line = TurnLine<Int, String>(width: 1)
+        _ = line.take()
+        line.wait(1, "one")
+        _ = line.take(force: true)
+        let early = line.leave()
+        #expect(early == nil, "the place past the width was handed on")
+        #expect(line.running == 1)
+        let served = line.leave()
+        #expect(served == "one", "the one waiting was forgotten")
+        #expect(line.running == 1 && line.waitingCount == 0)
+    }
+
     @Test("every waiter comes back exactly once: by a freed place, a jump, a give-up and the drain at a stop")
     func everyWaiterOnce() {
         var line = TurnLine<Int, Int>(width: 1)

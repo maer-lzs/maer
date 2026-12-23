@@ -443,5 +443,313 @@ struct SubscriptionOwnerTests {
         await subs.awaitPendingWrites()
         #expect(try undecodedShows() == ["feed:later"], "the unread show carried by the write that did not land is lost")
     }
+
+    // MARK: - A switch while something for the account before is on its way
+
+    private nonisolated static func feed(_ name: String) -> String { "https://feeds.example/\(name).xml" }
+
+    /// What the feeds were asked, and the answers held until the case lets
+    /// them go: the first ask of a feed in `held` waits at the gate.
+    @MainActor private final class Feeds {
+        var asked: [String] = []
+        let gate = BulkImportTests.Gate()
+        var held: Set<String>
+        var answer: (String) -> FeedFetchOutcome
+        init(held: Set<String> = [], answer: @escaping (String) -> FeedFetchOutcome) {
+            self.held = held
+            self.answer = answer
+        }
+        func fetch(_ url: URL) async -> FeedFetchOutcome {
+            let name = url.deletingPathExtension().lastPathComponent
+            asked.append(name)
+            if held.remove(name) != nil { await gate.pass() }
+            return answer(name)
+        }
+    }
+
+    /// A's store with nothing on Audiobookshelf, and its feeds.
+    private func account(_ rig: Rig, held: Set<String> = [],
+                         answer: @escaping (String) -> FeedFetchOutcome = { .show(SubscriptionOwnerTests.show($0, episodes: 1)) })
+        async -> (subs: PodcastSubscriptions, feeds: Feeds) {
+        let subs = await rig.store()
+        let feeds = Feeds(held: held, answer: answer)
+        subs.serverShows = { [] }
+        subs.serverShowsRead = { true }
+        subs.notesSubscription = { _, _ in }
+        subs._testFeedFetcher = { await feeds.fetch($0) }
+        return (subs, feeds)
+    }
+
+    private static func statements(_ names: String...) -> [(feedURL: String, t: Double)] {
+        names.enumerated().map { (feed($0.element), Double($0.offset + 1) * 1000) }
+    }
+
+    @Test("a switch while the subscriptions load: A's adoption removes no show of B and adds none")
+    func aSwitchWhileLoadingEndsTheAdoption() async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let (subs, feeds) = await account(rig)
+        #expect(subs.follow(owner: "account-a"))
+        let shelf = try #require(rig.database.restingShelf)
+        try shelf.lay(PodcastSubscriptions.Resting(shows: [Self.show("moor", episodes: 1)], waiting: nil),
+                      of: PodcastSubscriptions.shelfFamily, owner: "account-b")
+        subs._testSetLoaded(false)
+        let adopting = subs.adoptCloudSubscriptions(added: Self.statements("hafen"),
+                                                    removed: [PodcastIdentity.feedKey(Self.feed("moor"))])
+        subs._testSetLoaded(true)
+        #expect(subs.follow(owner: "account-b") && subs.shows.map(\.title) == ["moor"], "the precondition: B's own show stands")
+        await adopting.value
+        #expect(subs.shows.map(\.title) == ["moor"], "A's statements changed B's shows: \(subs.shows.map(\.title))")
+        #expect(feeds.asked.isEmpty, "a feed of A was asked under B: \(feeds.asked)")
+        #expect(PodcastSubscriptions.userRemovedFeeds(defaults: rig.defaults).isEmpty, "gpodder would hear of a removal of B's")
+        await subs.awaitPendingWrites()
+    }
+
+    @Test("a switch while a feed is fetched: neither the show nor its failure lands with B, and A's other feeds are not asked",
+          arguments: [true, false])
+    func aSwitchWhileFetchingEndsTheAdoption(feedAnswers: Bool) async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let (subs, feeds) = await account(rig, held: ["moor"]) {
+            feedAnswers ? .show(Self.show($0, episodes: 1)) : .status(404)
+        }
+        #expect(subs.follow(owner: "account-a"))
+        let adopting = subs.adoptCloudSubscriptions(added: Self.statements("moor", "hafen"), removed: [])
+        await eventually("A's first feed is asked") { feeds.asked == ["moor"] }
+        #expect(subs.follow(owner: "account-b"))
+        feeds.gate.open()
+        await adopting.value
+        #expect(subs.shows.isEmpty, "B follows A's feed: \(subs.shows.map(\.title))")
+        #expect(subs.feedsNotFollowed.isEmpty, "B's waiting list holds a feed of A")
+        #expect(feeds.asked == ["moor"], "the pass went on under B: \(feeds.asked)")
+        await subs.awaitPendingWrites()
+    }
+
+    @Test("a switch in the pause between two feeds ends the pass; at A's next sign-in the rest is offered and followed")
+    func aSwitchInThePauseEndsTheAdoption() async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let (subs, feeds) = await account(rig)
+        #expect(subs.follow(owner: "account-a"))
+        let adopting = subs.adoptCloudSubscriptions(added: Self.statements("moor", "hafen"), removed: [])
+        await eventually("A follows the first feed") { subs.shows.map(\.title) == ["moor"] }
+        #expect(subs.follow(owner: "account-b"))
+        await adopting.value
+        #expect(subs.shows.isEmpty && feeds.asked == ["moor"], "the pass went on under B: \(feeds.asked)")
+
+        #expect(subs.follow(owner: "account-a"))
+        await subs.adoptCloudSubscriptions(added: Self.statements("moor", "hafen"), removed: []).value
+        #expect(Set(subs.shows.map(\.title)) == ["moor", "hafen"], "A's rest did not come: \(subs.shows.map(\.title))")
+        await subs.awaitPendingWrites()
+    }
+
+    @Test("B follows the same feed itself while A's fetch of it still runs")
+    func theNextAccountFetchesTheSameFeed() async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let (subs, feeds) = await account(rig, held: ["moor"])
+        #expect(subs.follow(owner: "account-a"))
+        let ofA = subs.adoptCloudSubscriptions(added: Self.statements("moor"), removed: [])
+        await eventually("A's feed is asked") { feeds.asked == ["moor"] }
+        #expect(subs.follow(owner: "account-b"))
+        await subs.adoptCloudSubscriptions(added: Self.statements("moor"), removed: []).value
+        #expect(subs.shows.map(\.title) == ["moor"], "A's fetch kept B from asking: \(feeds.asked)")
+        feeds.gate.open()
+        await ofA.value
+        #expect(subs.shows.map(\.title) == ["moor"] && feeds.asked == ["moor", "moor"])
+        await subs.awaitPendingWrites()
+    }
+
+    @Test("the same account asked again while a feed is fetched is no switch: the pass goes on and nothing is lost")
+    func theSameAccountGoesOn() async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let (subs, feeds) = await account(rig, held: ["moor"]) {
+            $0 == "watt" ? .status(404) : .show(Self.show($0, episodes: 1))
+        }
+        #expect(subs.follow(owner: "account-a"))
+        let adopting = subs.adoptCloudSubscriptions(added: Self.statements("moor", "hafen", "watt"), removed: [])
+        await eventually("the first feed is asked") { feeds.asked == ["moor"] }
+        // Held while the store is unread, then handed over again.
+        subs._testSetLoaded(false)
+        #expect(!subs.follow(owner: "account-a"))
+        subs._testSetLoaded(true)
+        #expect(subs.follow(owner: "account-a"))
+        feeds.gate.open()
+        await adopting.value
+        #expect(Set(subs.shows.map(\.title)) == ["moor", "hafen"], "\(subs.shows.map(\.title))")
+        #expect(subs.feedsNotFollowed.values.map(\.feedURL) == [Self.feed("watt")])
+        await subs.awaitPendingWrites()
+    }
+
+    @Test("a tap of A whose feed answers under B subscribes nothing and says so, also while the hand-over is held",
+          arguments: [false, true])
+    func aTapLandsWithItsAccountOrIsSaid(handOverHeld: Bool) async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let (subs, feeds) = await account(rig, held: ["moor"])
+        var stated: [String] = []
+        subs.notesSubscription = { feed, _ in stated.append(feed) }
+        #expect(subs.follow(owner: "account-a"))
+        let tapping = Task { await subs.subscribeUnlessOnServer(urlString: Self.feed("moor")) }
+        await eventually("the tapped feed is asked") { feeds.asked == ["moor"] }
+        subs._testSetLoaded(!handOverHeld)
+        #expect(subs.follow(owner: "account-b") == !handOverHeld)
+        subs._testSetLoaded(true)
+        feeds.gate.open()
+        let answer = await tapping.value
+        let sentence = ErrorSentence.of(SignInLeft())
+        #expect(SubscribeTap.local(answer) == .failed(sentence: sentence), "\(answer.logName)")
+        #expect(LocalFeedMark().after(answer) == LocalFeedMark(subscribed: false, refusal: sentence), "\(answer.logName)")
+        #expect(subs.shows.isEmpty && stated.isEmpty, "A's tap landed under B: \(subs.shows.map(\.title)), stated \(stated)")
+        await subs.awaitPendingWrites()
+    }
+
+    @Test("a switch while a tap reads Audiobookshelf: the tap asks no feed and says so", .ownStores)
+    func aSwitchWhileTheTapReadsTheServer() async throws {
+        try await OwnPodcastStore.run { subs in
+            #expect(subs.follow(owner: "account-a"))
+            var asked: [String] = []
+            let (tap, _) = await SubscribeTap.subscribe(Self.feed("moor"), read: { _ = subs.follow(owner: "account-b") },
+                                                        goesToServer: { _ in false },
+                                                        here: { asked.append($0); return .subscribed })
+            #expect(asked.isEmpty, "A's tap went on under B")
+            #expect(tap == .failed(sentence: ErrorSentence.of(SignInLeft())))
+        }
+    }
+
+    @Test("a retry and a new link of A that end under B leave B's marks and shows alone; the new link says so",
+          arguments: [true, false])
+    func aRetryAndANewLinkEndWithTheSwitch(newLink: Bool) async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let key = PodcastIdentity.feedKey(Self.feed("moor"))
+        FeedAdoptionPending.mark(feedKey: key, feedURL: Self.feed("moor"), reason: .signIn, defaults: rig.defaults)
+        let (subs, feeds) = await account(rig, held: ["moor", "hafen"])
+        var stated: [String] = []
+        subs.notesSubscription = { feed, _ in stated.append(feed) }
+        #expect(subs.follow(owner: "account-a"))
+        // B waits for the same feed.
+        let shelf = try #require(rig.database.restingShelf)
+        let waiting = try PropertyListSerialization.data(
+            fromPropertyList: try #require(rig.defaults.object(forKey: AppStorageKeys.podcastFeedsNeedingSignIn)),
+            format: .binary, options: 0)
+        try shelf.lay(PodcastSubscriptions.Resting(shows: [], waiting: waiting),
+                      of: PodcastSubscriptions.shelfFamily, owner: "account-b")
+        var retrying: Task<Void, Never>?
+        if newLink {
+            subs.replaceAdoption(feedKey: key, newURL: Self.feed("hafen"))
+        } else {
+            retrying = subs.retryAdoption(feedKey: key)
+        }
+        await eventually("the feed is asked") { feeds.asked.count == 1 }
+        #expect(subs.follow(owner: "account-b"))
+        feeds.gate.open()
+        if newLink {
+            await eventually("the person hears of it") { subs.tapFailureNotice != nil }
+            #expect(subs.tapFailureNotice == ErrorSentence.of(SignInLeft()))
+        }
+        // may be nil: the new link hands back no task, its end is waited for above
+        await retrying?.value
+        #expect(subs.shows.isEmpty && stated.isEmpty, "\(subs.shows.map(\.title)), stated \(stated)")
+        #expect(subs.feedsNotFollowed[key]?.reason == .signIn, "B's own mark went or changed")
+        await subs.awaitPendingWrites()
+    }
+
+    @Test("an import that meets a switch ends there: no show, no mark and no further feed under B, and the result says so")
+    func anImportEndsWithTheSwitch() async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let names = (0..<(FeedFetchPatience.bulkWidth + 2)).map { "import\($0)" }
+        let (subs, feeds) = await account(rig, held: Set(names)) {
+            $0 == "import0" ? .failed(.timeout) : .show(Self.show($0, episodes: 1))
+        }
+        #expect(subs.follow(owner: "account-a"))
+        let importing = Task { await subs.importForeignLibrary(ForeignLibrary(feedURLs: names.map { Self.feed($0) }, states: [])) }
+        await eventually("the first feeds are asked") { feeds.asked.count == FeedFetchPatience.bulkWidth }
+        #expect(subs.follow(owner: "account-b"))
+        feeds.gate.open()
+        let result = await importing.value
+        #expect(result.accountChanged, "the import does not say that it ended")
+        #expect(result.stoppedAt == nil && result.subscribed == 0)
+        #expect(subs.shows.isEmpty, "B follows A's import: \(subs.shows.map(\.title))")
+        #expect(subs.feedsNotFollowed.isEmpty, "B's waiting list holds a feed of A's import")
+        #expect(feeds.asked.count == FeedFetchPatience.bulkWidth, "the import went on under B")
+        await subs.awaitPendingWrites()
+    }
+
+    @Test("a holding that does not read, or none, refuses nothing to the account that always was here", arguments: [true, false])
+    func anUnreadableHoldingRefusesNoFeed(damaged: Bool) async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let (subs, _) = await account(rig)
+        let shelf = try #require(rig.database.restingShelf)
+        if damaged {
+            let folder = shelf.directory.appendingPathComponent(PodcastSubscriptions.shelfFamily, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("not json".utf8).write(to: folder.appendingPathComponent("holding.json"))
+        } else {
+            // A file where the folder belongs: no holding can be written.
+            try Data().write(to: shelf.directory)
+        }
+        #expect(!subs.follow(owner: "account-a", previous: "account-a"), "the precondition: the hand-over holds")
+        #expect(await subs.subscribeUnlessOnServer(urlString: Self.feed("moor")) == .subscribed)
+        #expect(subs.shows.map(\.title) == ["moor"])
+        await subs.awaitPendingWrites()
+    }
+
+    @Test("a tap of B while its hand-over is held lands with B: the tap tries the hand-over itself, and one that happened meanwhile is no second switch",
+          arguments: [true, false])
+    func aTapOfTheNewAccountLands(handedOverMeanwhile: Bool) async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let (subs, feeds) = await account(rig, held: ["moor"])
+        #expect(subs.follow(owner: "account-a"))
+        subs._testSetLoaded(false)
+        #expect(!subs.follow(owner: "account-b", previous: "account-a"), "the precondition: the hand-over is held")
+        let tapping = Task { await subs.subscribeUnlessOnServer(urlString: Self.feed("moor")) }
+        await eventually("the tapped feed is asked") { feeds.asked == ["moor"] }
+        subs._testSetLoaded(true)
+        if handedOverMeanwhile { #expect(subs.follow(owner: "account-b", previous: "account-a")) }
+        feeds.gate.open()
+        let answer = await tapping.value
+        #expect(answer == .subscribed, "\(answer.logName)")
+        #expect(subs.shows.map(\.title) == ["moor"])
+        let holder = try rig.database.restingShelf?.holding(of: PodcastSubscriptions.shelfFamily)?.owner
+        #expect(holder == "account-b", "B's tap landed with A")
+        await subs.awaitPendingWrites()
+    }
+
+    @Test("signed out while a hand-over is held: a tap goes into the stock of this device")
+    func aSignOutEndsTheHold() async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let (subs, _) = await account(rig)
+        let sync = UserChoiceCloudSync(defaults: rig.defaults, cloud: UserChoiceFakeCloud(), syncEnabled: { false },
+                                       identity: { nil }, idFormSettled: { true })
+        sync.subscriptionsSignedOut = { subs.signedOut() }
+        #expect(subs.follow(owner: "account-a"))
+        subs._testSetLoaded(false)
+        #expect(!subs.follow(owner: "account-b", previous: "account-a"), "the precondition: the hand-over is held")
+        sync.followAccess(signedIn: false, identityChanged: false, by: "witness")
+        #expect(await subs.subscribeUnlessOnServer(urlString: Self.feed("moor")) == .subscribed)
+        subs._testSetLoaded(true)
+        await subs.awaitPendingWrites()
+    }
+
+    @Test("a removal made on another device is done before anything waits: a switch right after it does not bring the show back at A")
+    func anAdoptedRemovalIsNotUndoneByASwitch() async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let (subs, _) = await account(rig)
+        #expect(subs.follow(owner: "account-a"))
+        #expect(await subs.subscribeUnlessOnServer(urlString: Self.feed("moor")) == .subscribed)
+        let adopting = subs.adoptCloudSubscriptions(added: [], removed: [PodcastIdentity.feedKey(Self.feed("moor"))])
+        #expect(subs.follow(owner: "account-b"))
+        await adopting.value
+        #expect(subs.follow(owner: "account-a"))
+        #expect(subs.shows.isEmpty, "the show another device left is back at A")
+        await subs.awaitPendingWrites()
+    }
 }
 #endif

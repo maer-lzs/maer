@@ -240,10 +240,10 @@ extension SourceFences {
             }
         }
 
-        /// How often each loop clears the body it sent: after the write, on
-        /// a stale answer and on a refusal.
+        /// How often each loop clears the body it sent: both after the write,
+        /// the one per device on a refusal as well. A stale answer clears nothing.
         /// STOCK WITHOUT SINGLE REASONS: the sentence above covers both loops.
-        static let loops: [String: Int] = ["private func sendWhole(": 3, "private func send(_ family:": 2]
+        static let loops: [String: Int] = ["private func sendWhole(": 1, "private func send(_ family:": 2]
 
         @Test("the write loops clear only the body they sent, so a newer one queued meanwhile stays")
         func onlyTheSentBodyIsCleared() throws {

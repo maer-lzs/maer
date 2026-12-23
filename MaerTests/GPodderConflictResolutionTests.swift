@@ -81,7 +81,8 @@ struct GPodderConflictResolutionTests {
             #expect(actions.subscribeLocally == [norm], "the precondition: the feed is taken from the server")
             let sync = GPodderSync()
             let error = await sync.applyConflictResolution(actions, snapshot: snapshot, rest: .runs) { _, _ in }
-            #expect(error == nil)
+            #expect(error == (why == .failed ? GPodderSync.notAllSubscribedSentence : nil),
+                    "a feed that could not be subscribed is not said")
             #expect(AppStorageKeys.stringArray(AppStorageKeys.gpodderLastSyncedFeeds) == [],
                     "a feed that did not land here counts as synced")
             // Set out: Audiobookshelf could not be read, and the person hears it.

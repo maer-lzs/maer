@@ -385,6 +385,13 @@ struct MusicGenreDetailPage: View {
     private let songPageSize = 50
     private let albumColumns = CoverGridLayout.columns
 
+    static func moreAlbums(of genre: String, behind held: PagedList<LibraryItem>,
+                           from provider: MusicProvider) async throws -> PagedList<LibraryItem> {
+        var list = PagedList<LibraryItem>()
+        list.take(try await provider.genreAlbums(genre: genre, offset: 0, size: 100), asked: 100)
+        return list
+    }
+
     var body: some View {
         MusicPageBody(state: .of(serverMissing: serverMissing, asked: runs.hasStarted, isEmpty: albums.isEmpty && songs.isEmpty,
                                  isLoading: isLoading, failure: failure),
@@ -449,7 +456,7 @@ struct MusicGenreDetailPage: View {
         let name = genre.name
         let outcome = await MusicPageLoad.run("genre albums", reachable: provider.isAvailable,
                                               isCurrent: { runs.isCurrent(run) }) {
-            try await provider.genreAlbums(genre: name, offset: 0, size: 100)
+            try await provider.genreAlbums(genre: name, offset: 0, size: 100).items
         }
         guard !outcome.isCancelled else { return }
         serverMissing = outcome.isMissing
@@ -470,7 +477,7 @@ struct MusicGenreDetailPage: View {
         let offset = songs.count
         let outcome = await MusicPageLoad.run("genre songs offset=\(offset)", reachable: provider.isAvailable,
                                               isCurrent: { songRuns.isCurrent(run) }) {
-            try await provider.genreSongs(genre: name, offset: offset, size: songPageSize)
+            try await provider.genreSongs(genre: name, offset: offset, size: songPageSize).items
         }
         guard !outcome.isCancelled else { return }
         if outcome.isMissing { serverMissing = true; return }

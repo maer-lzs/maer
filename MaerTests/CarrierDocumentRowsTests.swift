@@ -29,8 +29,9 @@ struct CarrierDocumentRowsTests {
         return try KeyedRowStore<String>.loadNow(table: .carrierDocument, reader: reader).rows
     }
 
-    private func session(_ defaults: UserDefaults, documents: CarrierDocumentRows) -> MaerSyncSession {
-        MaerSyncSession(transport: FakeTransport(), announcer: FakeAnnouncer(),
+    private func session(_ defaults: UserDefaults, documents: CarrierDocumentRows,
+                         transport: FakeTransport = FakeTransport()) -> MaerSyncSession {
+        MaerSyncSession(transport: transport, announcer: FakeAnnouncer(),
                         access: { MaerSyncIdentityTests.accessA }, identity: { MaerSyncIdentityTests.identityA },
                         deviceId: { "dev-a" }, defaults: defaults, documents: documents)
     }
@@ -113,6 +114,60 @@ struct CarrierDocumentRowsTests {
         await documents.awaitPendingWrites()
         #expect(!documents.unread)
         #expect(session.choicesBody == Data(choices.utf8), "the read body did not join")
+    }
+
+    @Test("a body that waited in rows read late goes out beside what the run wrote before and what the service holds",
+          arguments: [MaerSyncSession.playlistsKind, MaerSyncSession.choicesKind], [true, false])
+    func aWaitingBodyReadLateIsStillOwed(kind: String, runWrote: Bool) async throws {
+        let (defaults, suite, path) = try place()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: CarrierDocumentRows.movedKey)
+        let database = MaerDatabase(path: path)
+        let connection = try database.connection()
+        try await connection.execute("CREATE TABLE carrier_document (other TEXT)")
+        try await connection.execute("INSERT INTO carrier_document (other) VALUES ('x')")
+        _ = try await connection.checkpoint()
+        let documents = CarrierDocumentRows(database: database, defaults: defaults)
+        let transport = FakeTransport(), key = FakeTransport.key(kind, "")
+        transport.documents[key] = .init(body: FakeTransport.document("cloud"), format: 1, version: 3)
+        let session = session(defaults, documents: documents, transport: transport)
+        #expect(documents.unread, "the precondition: the start read failed")
+        // The round reads the document of the service; the rows stay unread.
+        await session.refresh(by: "witness")
+        let isPlaylists = kind == MaerSyncSession.playlistsKind
+        if runWrote {
+            transport.offline = true
+            if isPlaylists {
+                session.writePlaylists(FakeTransport.document("new"), by: "witness")
+            } else {
+                session.writeChoices(FakeTransport.document("new"), by: "witness")
+            }
+        }
+        // No write on its way reads the table while it is put right below.
+        await documents.awaitPendingWrites()
+        #expect(documents.unread, "the precondition: the rows are still unread")
+
+        try await connection.execute("DROP TABLE carrier_document")
+        let store = try await KeyedRowStore<String>(connection: connection, table: .carrierDocument)
+        let owner = MaerSyncIdentityTests.identityA.keyed(isPlaylists ? MaerSyncSession.playlistsPendingKey : MaerSyncSession.choicesPendingKey)
+        _ = try await store.apply(previous: [:], current: [
+            CarrierDocumentRows.key(owner, CarrierRowsSpec.bodyEntry): String(decoding: FakeTransport.document("waited"), as: UTF8.self)])
+        documents.setBody("another owner", Data("{}".utf8))
+        await documents.awaitPendingWrites()
+        #expect(!documents.unread)
+        #expect(documents.bodyFoundLate(owner) == nil, "what the late read found is held after the waits ran")
+
+        transport.offline = false
+        await session.refresh(by: "witness")
+        let stored = try #require(transport.documents[key]).body
+        let text = String(decoding: stored, as: UTF8.self)
+        for name in ["cloud", "waited"] + (runWrote ? ["new"] : []) {
+            #expect(text.contains("\"\(name)\""), "\(name) is gone: \(text)")
+        }
+        #expect((isPlaylists ? session.playlistsBody : session.choicesBody) == stored)
+        let writes = transport.writes.count
+        await session.refresh(by: "witness")
+        #expect(transport.writes.count == writes, "it is sent again without a reason")
     }
 }
 #endif

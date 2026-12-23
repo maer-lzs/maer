@@ -71,6 +71,8 @@ nonisolated enum SourceMapSyncLine {
         switch standing {
         case .carrying: return (String(localized: "Connected to \(name)"), true)
         case .notInUse: return (String(localized: "Not set up · tap to set up"), false)
+        case .accessUnread:
+            return (String(localized: "The access to the service cannot be read on this device right now, so nothing travels."), false)
         case .tokenRefused: return (String(localized: "Sign-in refused · tap to fix"), false)
         case .serviceOlder: return (String(localized: "The service is older than this app"), false)
         case .keyChangeOpen: return (String(localized: "New service key · tap to decide"), false)

@@ -944,8 +944,13 @@ enum SpotlightIndex {
         /// The pass of the shows asked and not begun yet; the writes of one
         /// turn ask one pass.
         var showsAsked: Task<Void, Never>?
+        /// The books of a server left that may still be in the search.
+        let debt: Debt
+        /// How long the next call is waited for; a witness hands in its own.
+        var limit: @MainActor () -> Duration = { SpotlightIndex.answerLimit }
 
-        init(books: Index<AudiobookEntity>, shows: Index<PodcastShowEntity>) {
+        init(books: Index<AudiobookEntity>, shows: Index<PodcastShowEntity>, debt: Debt = .ofTheStand()) {
+            self.debt = debt
             bookKind = Kind(index: books, prints: nil, name: "books")
             showKind = Kind(index: shows, prints: nil, name: "shows")
         }
@@ -953,6 +958,70 @@ enum SpotlightIndex {
 
     /// The stand of one task and every task it starts; nil in the app.
     @TaskLocal static var ownStand: Stand?
+
+    /// Whether the books of a server left may still be in the search. Set
+    /// when their removal is asked, ended when the index is known to hold
+    /// none of them, so it outlives an end of the app in between.
+    struct Debt {
+        var read: @MainActor () -> Bool
+        var write: @MainActor (Bool) -> Void
+        /// Whether the start still has to take a sign out under a build
+        /// without this mark as owed, and the note that it did.
+        var oldSignOutIsOpen: @MainActor () -> Bool = { false }
+        var closeOldSignOut: @MainActor () -> Void = {}
+
+        /// The app's, in the settings of this device.
+        static var kept: Debt {
+            Debt(read: { AppStorageKeys.bool(AppStorageKeys.searchBooksOwed) },
+                 write: { AppStorageKeys.set($0 ? true : nil, for: AppStorageKeys.searchBooksOwed) },
+                 oldSignOutIsOpen: { !AppStorageKeys.bool(AppStorageKeys.searchBooksOldSignOut) },
+                 closeOldSignOut: { AppStorageKeys.set(true, for: AppStorageKeys.searchBooksOldSignOut) })
+        }
+
+        private final class Owed { var value = false }
+
+        /// One that ends with its stand.
+        static func ofTheStand() -> Debt {
+            let owed = Owed()
+            return Debt(read: { owed.value }, write: { owed.value = $0 })
+        }
+    }
+
+    /// How long a pass waits for one answer of the index. The service has
+    /// taken 37 s under load, so a slow answer is not given up; without a
+    /// limit one call it never answers would hold every later pass and the
+    /// removal after a sign out.
+    nonisolated static let answerLimit: Duration = .seconds(120)
+
+    /// What the late answer of a call given up does.
+    nonisolated enum Late: String {
+        /// No call came after it: the index holds what it left.
+        case counts
+        /// It changes nothing the last work wants.
+        case nothing
+        /// It may have taken out what a later call added: the next pass
+        /// sets the kind anew.
+        case unknown
+        /// It put entities in that the last work does not want: that work
+        /// runs once more.
+        case again
+    }
+
+    /// Whether someone is signed in to Audiobookshelf; an access that cannot
+    /// be read yet counts as signed in.
+    static func isSomeoneSignedIn() -> Bool { AppSession.shared.authViewModel.isLoggedIn }
+
+    /// The same question at the launch, from the keychain alone: a session
+    /// made there, before the first unlock, would hold an access it could
+    /// not read.
+    static func holdsSignIn() -> Bool {
+        SignInState.of(url: KeychainStore.read(forKey: KeychainKey.serverURL),
+                       token: KeychainStore.read(forKey: KeychainKey.apiToken)).signedIn
+    }
+
+    nonisolated static func late(leaving outcome: Set<String>, failed: Bool, isLast: Bool, wanted: Set<String>) -> Late { .nothing }
+
+    static func removeOwedAtStart(signedIn: @MainActor () -> Bool = { SpotlightIndex.holdsSignIn() }) {}
 
     private static let appStand: Stand = {
         let books = Index<AudiobookEntity>(
@@ -1102,7 +1171,7 @@ enum SpotlightIndex {
         let now = await BookQuery.current()
         return SpotlightIndex.knownOffer(BookQuery.books(from: now.items, tagOf: now.tagOf),
                                          rowsRead: now.rowsRead, tagsKnown: now.tagsKnown)
-    }, signedIn: @escaping @MainActor () -> Bool = { AppSession.shared.authViewModel.isLoggedIn }) async {
+    }, signedIn: @escaping @MainActor () -> Bool = { SpotlightIndex.isSomeoneSignedIn() }) async {
         await inLine {
             guard signedIn() else {
                 Logger.library.notice("SPOTLIGHT pass skipped: no one signed in")
@@ -1119,7 +1188,8 @@ enum SpotlightIndex {
     /// Sets the index to the shows on offer, in line. The shows do not ask
     /// who is signed in to Audiobookshelf: they come from their feeds.
     static func reconcileShows(shows: @escaping @MainActor () -> [PodcastShowEntity] = { PodcastShowQuery.shows() },
-                               showsRead: @escaping @MainActor () -> Bool = { PodcastShowSources.absShowsRead() }) async {
+                               showsRead: @escaping @MainActor () -> Bool = { PodcastShowSources.absShowsRead() },
+                               signedIn: @escaping @MainActor () -> Bool = { SpotlightIndex.isSomeoneSignedIn() }) async {
         await inLine {
             guard let known = showsOffer(shows(), serverShowsRead: showsRead()) else {
                 Logger.library.notice("SPOTLIGHT shows kept: the server's shows are not read yet")

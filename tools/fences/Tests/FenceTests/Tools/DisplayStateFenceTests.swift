@@ -56,10 +56,11 @@ extension SourceFences {
                 + [TreeFile.planted("hit.lock = FeedLock.of(isPremium: true, isRefused: false)", at: "Sources/Providers/Planted.swift")]) { file in
                 Self.written.matches(in: file.squeezed).map { "makes a lock: \($0[0])" }
             }
-            // A banner and a rule of the settings ask premium alone, and gpodder's page
-            // says that the keychain refused its password; no tile does.
+            // A banner and a rule of the settings ask premium alone, and the pages of
+            // gpodder and Subsonic say that the keychain refused a password; no tile does.
             try Fence.stock(Tree.shared.files(in: ["Sources/Views"]),
-                            ["ShowAccessRefusedBanner.swift": 1, "PodcastSections.swift": 1, "GPodderSettingsView.swift": 1],
+                            ["ShowAccessRefusedBanner.swift": 1, "PodcastSections.swift": 1, "GPodderSettingsView.swift": 1,
+                             "SubsonicSourceView.swift": 1],
                             offenders: [.planted("struct Tile { let isRefused: Bool }"), .planted("func tile(isPremium: Bool)")]) {
                 Self.flag.count(in: $0.squeezed)
             }

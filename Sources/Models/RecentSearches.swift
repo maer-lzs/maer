@@ -20,28 +20,28 @@ nonisolated enum RecentSearches {
     /// Cap eviction deliberately does NOT note a removal (only explicit
     /// remove/clear are tombstones; eviction is re-derived on read).
     @MainActor
-    static func record(_ term: String, defaults: UserDefaults = AppStorageKeys.store) {
+    static func record(_ term: String, defaults: UserDefaults = AppStorageKeys.store, sync: UserChoiceCloudSync = .shared) {
         let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 2 else { return }
         var terms = list(defaults: defaults)
         terms.removeAll { $0.compare(trimmed, options: .caseInsensitive) == .orderedSame }
         terms.insert(trimmed, at: 0)
         defaults.set(Array(terms.prefix(cap)), forKey: storageKey)
-        UserChoiceCloudSync.shared.noteSearch(trimmed, removed: false)
+        sync.noteSearch(trimmed, removed: false)
     }
 
     @MainActor
-    static func remove(_ term: String, defaults: UserDefaults = AppStorageKeys.store) {
+    static func remove(_ term: String, defaults: UserDefaults = AppStorageKeys.store, sync: UserChoiceCloudSync = .shared) {
         var terms = list(defaults: defaults)
         terms.removeAll { $0 == term }
         defaults.set(terms, forKey: storageKey)
-        UserChoiceCloudSync.shared.noteSearch(term, removed: true)
+        sync.noteSearch(term, removed: true)
     }
 
     @MainActor
-    static func clear(defaults: UserDefaults = AppStorageKeys.store) {
+    static func clear(defaults: UserDefaults = AppStorageKeys.store, sync: UserChoiceCloudSync = .shared) {
         let terms = list(defaults: defaults)
         defaults.removeObject(forKey: storageKey)
-        UserChoiceCloudSync.shared.noteSearchesCleared(terms)
+        sync.noteSearchesCleared(terms)
     }
 }

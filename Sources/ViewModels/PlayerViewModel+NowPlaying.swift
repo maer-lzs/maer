@@ -410,8 +410,9 @@ extension PlayerViewModel {
         }
         guard let coverURL else { return }
         let key = loadedArtworkKey
+        let loads = loadsCover
         Task { [weak self] in
-            guard let image = await Self.loadImage(for: coverURL) else { return }
+            guard let image = await loads(coverURL) else { return }
             await MainActor.run {
                 // A cover that arrives after the next song asked for its own
                 // stays off the lock screen.
@@ -471,7 +472,7 @@ extension PlayerViewModel {
 
     /// Loads the cover for the lock screen / Dynamic Island. Uses the same
     /// shared cache as the library and retries once automatically on failure.
-    private static func loadImage(for url: URL) async -> UIImage? {
+    static func loadImage(for url: URL) async -> UIImage? {
         // The one door: the same cache and cover lane the player's cover
         // views use, with the door's own second attempt after a pause.
         await Artwork.image(for: url)?.image

@@ -15,6 +15,8 @@ import Foundation
 nonisolated enum OutwardEpisodeId {
     static let hashed = "h:"
 
+    static func withoutAddress(_ guid: String) -> String { guid }
+
     static func of(_ guid: String) -> String {
         guard ItemNamespace.isRSS(guid), let space = ItemNamespace.of(guid) else { return guid }
         let rest = guid.dropFirst(space.count)

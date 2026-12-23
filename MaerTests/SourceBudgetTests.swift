@@ -81,7 +81,9 @@ struct SourceBudgetTests {
         let files = ProjectFileIntegrityTests.sourceTexts()
         #expect(files.contains { $0.text.contains("SourceBudget.value(") }, "der Zaun hat keinen Rufer des Budgets gelesen")
         let found = files.filter { Self.ownBudgets(in: $0.text) > 0 }.map(\.name)
-        #expect(found.isEmpty, "eine eigene Frist in der App: \(found)")
+        // An open waits shorter for the detail of a title it keeps, as every
+        // tap does.
+        #expect(found == ["PlayerCoordinator.swift"], "eine eigene Frist in der App: \(found)")
         #expect(Self.ownBudgets(in: "func f() async { _ = await SourceBudget.value(default: 0,\n  budget: 1) { 2 } }") == 1,
                 "der Zaehler sieht eine eigene Frist auch ueber einen Umbruch")
         #expect(Self.ownBudgets(in: "func f() async { await ListenAgainFetch.shared.fetch(ids, budget: 9, onLate: g) { _ in true } }") == 1)

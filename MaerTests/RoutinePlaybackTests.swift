@@ -383,5 +383,162 @@ struct RoutinePlaybackTests {
         store.delete(playlistId: other.id)
         #expect(told == 3)
     }
+
+    @Test("a feed that does not answer in time leaves the answers of the others")
+    func aSlowFeedKeepsTheOthers() async throws {
+        let fast = try #require(URL(string: "https://feeds.example/fast.xml"))
+        let slow = try #require(URL(string: "https://feeds.example/slow.xml"))
+        let gate = AsyncStream<Void>.makeStream()
+        let show = Self.show(1)
+        let answers = await RoutinePlayback.answers(of: ["fast": fast, "slow": slow], fetch: { url in
+            guard url == slow else { return show }
+            for await _ in gate.stream {}
+            return show
+        }, bounded: { await SourceBudget.value(default: [:], budget: 0.2, $0) })
+        gate.continuation.finish()
+        #expect(answers.keys.sorted() == ["fast"], "one slow feed threw away what the others answered: \(answers.keys.sorted())")
+    }
+
+    /// A list of one catalogue title, which plays from itself.
+    private static func oneTitle(_ store: MaerPlaylists) throws -> (list: MaerPlaylists.Playlist, id: String) {
+        let id = "jam:\(Int.random(in: 1_000_000...9_999_999))"
+        let list = store.create(name: "Abends")
+        _ = store.add(itemId: id, to: list.id)
+        return (try #require(store.playlist(id: list.id)), id)
+    }
+
+    @Test("a title opened while a list's start waits keeps the player")
+    func anOpenDuringTheWaitWins() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let coordinator = host.coordinator(), store = MaerPlaylists(database: OwnDatabase.make())
+        defer { coordinator.viewModel?.stop() }
+        let (list, id) = try Self.oneTitle(store), other = "other-\(UUID().uuidString)"
+        await Reachability.$assumed.withValue(true) {
+            let handed = await RoutinePlayback.start(list, in: store, on: coordinator, ready: { _ in
+                await coordinator.open(item: TitleHost.item(other), autoplay: false)
+                return (true, [:])
+            })
+            #expect(handed, "an overtaken start reads as a list without a title")
+        }
+        #expect(coordinator.activeItem?.id == other, "the list took the player from the title chosen after it")
+        #expect(!host.asked.contains(id))
+    }
+
+    @Test("two taps on a list start it once, by the later tap")
+    func twoTapsStartOnce() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let coordinator = host.coordinator(), store = MaerPlaylists(database: OwnDatabase.make())
+        defer { coordinator.viewModel?.stop() }
+        let (list, id) = try Self.oneTitle(store)
+        // A start asks for its title more than once by itself.
+        let single = try TitleHost()
+        defer { single.remove() }
+        let alone = single.coordinator()
+        defer { alone.viewModel?.stop() }
+        await Reachability.$assumed.withValue(true) {
+            _ = await RoutinePlayback.start(list, in: store, on: alone, ready: { _ in (true, [:]) })
+        }
+        let once = single.asked.filter { $0 == id }.count
+        try #require(once > 0, "the precondition: one start asks for the title")
+        await Reachability.$assumed.withValue(true) {
+            _ = await RoutinePlayback.start(list, in: store, on: coordinator, ready: { _ in
+                _ = await RoutinePlayback.start(list, in: store, on: coordinator, ready: { _ in (true, [:]) })
+                return (true, [:])
+            })
+        }
+        #expect(coordinator.activeItem?.id == id, "the precondition: the list plays")
+        #expect(host.asked.filter { $0 == id }.count == once, "the title was opened more than once: \(host.asked.count), one start: \(once)")
+    }
+
+    @Test("a shuffle whose songs come late does not take the player from what was asked after it, by an open or another shuffle",
+          arguments: [true, false])
+    func aLateShuffleGivesWay(byAnOpen: Bool) async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        let late = "late-\(UUID().uuidString)", other = "other-\(UUID().uuidString)"
+        await Reachability.$assumed.withValue(true) {
+            await ShufflePlayButton.start(pool: {
+                if byAnOpen {
+                    await coordinator.open(item: TitleHost.item(other), autoplay: false)
+                } else {
+                    await ShufflePlayButton.start(pool: { .songs([TitleHost.item(other)]) }, isOnline: true, coordinator: coordinator)
+                }
+                return .songs([TitleHost.item(late)])
+            }, isOnline: true, coordinator: coordinator)
+        }
+        #expect(coordinator.activeItem?.id == other, "the late shuffle took the player")
+        #expect(!host.asked.contains(late))
+    }
+
+    @Test("a pause while a shuffle's songs are asked wins over the shuffle")
+    func aPauseDuringTheWaitWins() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        let first = "first-\(UUID().uuidString)", late = "late-\(UUID().uuidString)"
+        await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: TitleHost.item(first), autoplay: false)
+            await ShufflePlayButton.start(pool: {
+                coordinator.viewModel?.pause()
+                return .songs([TitleHost.item(late)])
+            }, isOnline: true, coordinator: coordinator)
+        }
+        #expect(coordinator.activeItem?.id == first, "the music starts again seconds after the pause")
+        #expect(!host.asked.contains(late))
+    }
+
+    /// The tap counts when it comes, not when the book of the chapter or the
+    /// address of the title is known.
+    @Test("a shuffle after a tap on a chapter whose book is still asked for is the later wish and plays")
+    func aShuffleAfterAChapterTapWins() async throws {
+        let host = try TitleHost(chapters: [ABSChapter(id: 0, start: 0, end: 30, title: "A"), ABSChapter(id: 1, start: 30, end: 60, title: "B")])
+        defer { host.remove() }
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        let book = "book-\(UUID().uuidString)", drawn = "drawn-\(UUID().uuidString)"
+        let entry = ItemNamespace.chapterEntryId(bookId: book, startMs: 30_000)
+        let bookGate = AsyncStream<Void>.makeStream()
+        var bookAsked = false
+        coordinator.resolveBook = { id in
+            bookAsked = true
+            for await _ in bookGate.stream {}
+            return TitleHost.item(id)
+        }
+        await Reachability.$assumed.withValue(true) {
+            let tap = Task { await coordinator.open(item: TitleHost.item(entry), autoplay: false) }
+            await eventually("the book of the chapter is asked for") { bookAsked }
+            await ShufflePlayButton.start(pool: {
+                bookGate.continuation.finish()
+                await tap.value
+                return .songs([TitleHost.item(drawn)])
+            }, isOnline: true, coordinator: coordinator)
+        }
+        #expect(coordinator.activeItem?.id == drawn, "the shuffle, the later wish, was dropped without a word")
+        #expect(!host.asked.contains(book), "the book of the earlier tap was opened over it")
+    }
+
+    @Test("a title that follows by itself while a shuffle's songs are asked does not cancel the shuffle")
+    func theAdvanceDoesNotCancelAShuffle() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        let ids = ["first", "follows", "drawn"].map { "\($0)-\(UUID().uuidString)" }
+        await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: TitleHost.item(ids[0]), autoplay: false)
+            coordinator.orders.playLast(ids[1])
+            await ShufflePlayButton.start(pool: {
+                coordinator.viewModel?.onBookFinished?(ids[0])
+                await eventually("the next title follows") { coordinator.activeItem?.id == ids[1] && !coordinator.isChangingTitle }
+                return .songs([TitleHost.item(ids[2])])
+            }, isOnline: true, coordinator: coordinator)
+        }
+        #expect(coordinator.activeItem?.id == ids[2], "the shuffle a person asked for is dropped")
+    }
 }
 #endif

@@ -44,14 +44,14 @@ struct SilentErrorPathTests {
         #expect(!said.isEmpty)
     }
 
-    @Test("feed episodes of another shape give none, and those of the right one are read")
+    @Test("feed episodes of another shape are a failure, never none, and those of the right one are read")
     func feedEpisodesOfAnotherShape() async throws {
         let server = try await LoopbackServer.start { _ in .answer(.json(#"{"podcast": {"episodes": [{"title": "Apple"}]}}"#)) }
         defer { server.stop() }
         let client = APIClient(baseURL: server.url(), token: "token")
         #expect(try await client.fetchFeedEpisodes(rssFeed: "https://feeds.example/a").count == 1)
         server.reply { _ in .answer(.json(#"{"episodes": []}"#)) }
-        #expect(try await client.fetchFeedEpisodes(rssFeed: "https://feeds.example/a").isEmpty)
+        await #expect(throws: APIError.self) { _ = try await client.fetchFeedEpisodes(rssFeed: "https://feeds.example/a") }
     }
 
     @Test("a round without a feed key and without a code writes nothing, and a line says so")

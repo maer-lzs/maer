@@ -29,6 +29,7 @@ nonisolated enum StoredIdentity {
         static let gpodderDeviceId = "gpodderDeviceId"
         static let jellyfinDeviceId = "jellyfinDeviceId"
         static let stockOwner = "maerSyncStockOwner"
+        static let stockServices = "maerSyncStockServices"
     }
 
     /// `defaultsValue`: the text in the defaults; `defaultsHoldsOther`: the

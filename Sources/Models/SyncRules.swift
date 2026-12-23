@@ -112,6 +112,15 @@ nonisolated enum SyncRules {
         return max(nowMs, seenMs + 1)
     }
 
+    static func startAnswered(progressSync: Bool, restart: Bool, detailHasProgress: Bool, detailIsKept: Bool,
+                              fromBackup: Bool, fromFlushed: Bool) -> Bool {
+        fromBackup || fromFlushed || detailHasProgress
+    }
+
+    enum OpenStart: Equatable { case own, server, usual }
+
+    static func openStart(standMs: Double?, serverUpdateMs: Double, playedOn: Bool) -> OpenStart { .usual }
+
     /// Device reconcile: adopt the server state?
     /// With timestamp: newer entry + noticeable difference (also backwards).
     /// Without timestamp (old servers): forward only.
@@ -183,6 +192,8 @@ nonisolated enum SyncRules {
         duration: Double,
         server: BookProgress?,
         serverKnown: Bool = true,
+        queuedAtMs: Double? = nil,
+        sent: DeviceStand? = nil,
         tolerance: Double = 5
     ) -> QueuedFate {
         if queuedIsFinished { return .send }
@@ -244,6 +255,82 @@ nonisolated enum SyncRules {
         // and only a noticeably higher one, beats the server's answer.
         return flushedAtMs > serverUpdateMs && flushedTime > serverTime + tolerance
     }
+
+    /// A stand this device holds of a title, and its moment.
+    struct DeviceStand: Equatable, Sendable {
+        let position: Double
+        let atMs: Double
+
+        init(position: Double, atMs: Double) {
+            self.position = position
+            self.atMs = atMs
+        }
+
+        /// From an entry of the store; nil without one that carries its moment.
+        init?(_ entry: [Double]?) {
+            guard let entry, entry.count >= 2 else { return nil }
+            self.init(position: entry[0], atMs: entry[1])
+        }
+    }
+
+    /// Where a title begins, and whose stand that is.
+    struct StartStand: Equatable, Sendable {
+        enum Source: Equatable, Sendable {
+            /// The server's entry, or no stand at all.
+            case server
+            /// The stand kept on the device while it played or paused, which
+            /// no server took yet.
+            case saved
+            /// The last stand the server took from this device.
+            case sent
+            /// The person starts over.
+            case beginning
+        }
+
+        let source: Source
+        let position: Double
+        /// The moment of a stand of this device, nil for the other two.
+        let atMs: Double?
+        /// Whether the place lies noticeably away from the server's entry.
+        /// It decides only whether a saved stand is sent at once and said,
+        /// never where the title begins.
+        let leavesServer: Bool
+    }
+
+    /// Where a title begins.
+    static func startStand(serverTime: Double, serverUpdateMs: Double, detailIsKept: Bool,
+                           saved: DeviceStand?, sent: DeviceStand?, markedElsewhere: Bool = false,
+                           restart: Bool = false, tolerance: Double = 5) -> StartStand {
+        func start(_ source: StartStand.Source, at position: Double, _ atMs: Double?) -> StartStand {
+            StartStand(source: source, position: position, atMs: atMs,
+                       leavesServer: abs(position - serverTime) > tolerance)
+        }
+        if restart { return start(.beginning, at: 0, nil) }
+        if let saved, shouldRestoreLocalPosition(savedTime: saved.position, savedAtMs: saved.atMs, serverTime: serverTime,
+                                                 serverUpdateMs: serverUpdateMs, tolerance: tolerance) {
+            return start(.saved, at: saved.position, saved.atMs)
+        }
+        if let sent, shouldPreferFlushedWitness(flushedTime: sent.position, flushedAtMs: sent.atMs, serverTime: serverTime,
+                                                serverUpdateMs: serverUpdateMs, tolerance: tolerance) {
+            return start(.sent, at: sent.position, sent.atMs)
+        }
+        return start(.server, at: serverTime, nil)
+    }
+
+    static func entryIsOurs(serverTime: Double, sent: DeviceStand?, standMs: Double, markedElsewhere: Bool) -> Bool { false }
+
+    static func markedElsewhere(finished: Bool, sent: DeviceStand?, duration: Double) -> Bool { false }
+
+    enum ApartWinner: Equatable, Sendable { case own, server }
+
+    enum ApartWay: CaseIterable, Equatable, Sendable { case heardOn, restored }
+
+    static func listenedApart(ownTime: Double, ownMs: Double, serverTime: Double, serverUpdateMs: Double,
+                              way: ApartWay, tolerance: Double = 5) -> ApartWinner {
+        serverTime > ownTime + tolerance && !(way == .restored && ownMs >= serverUpdateMs) ? .server : .own
+    }
+
+    static func standsAtItsEnd(position: Double, duration: Double, markedDuration: Double?) -> Bool { false }
 
     /// The stomp window. In a FRESH session `lastSyncedTime` is 0,
     /// so the suspicious-drop guard has no reference: if the start found no

@@ -60,14 +60,14 @@ struct ListenHistoryTargetTests {
     func theOpenerOpensACatalogBook() async {
         for id in ["lv:1", "lva:2"] {
             let catalog = await open(entry(id, .book))
-            #expect(catalog.outcome == .opened && catalog.routed == ["catalogBook \(id)"], "\(catalog)")
+            #expect(catalog.outcome == .opened && catalog.routed == [PlayerSourceTarget.catalogBook(itemId: id).logged], "\(catalog)")
         }
         let onShelf = await open(entry("li_1", .book), onShelf: true)
-        #expect(onShelf.outcome == .opened && onShelf.routed == ["book li_1"], "\(onShelf)")
+        #expect(onShelf.outcome == .opened && onShelf.routed == [PlayerSourceTarget.book(itemId: "li_1").logged], "\(onShelf)")
         let gone = await open(entry("li_1", .book))
         #expect(gone.outcome == .unavailable(.notInLibrary) && gone.routed.isEmpty, "\(gone)")
         let song = await open(entry(CatalogSongID.make(album: "lva:release", index: 3), .music))
-        #expect(song.outcome == .opened && song.routed == ["catalogAlbum lva:release"], "\(song)")
+        #expect(song.outcome == .opened && song.routed == [PlayerSourceTarget.catalogAlbum(itemId: "lva:release").logged], "\(song)")
         // As the page calls it: the app's own shelf holds no such book.
         let asThePage = await ListenHistoryOpen.open(entry("li_gone_\(UUID().uuidString)", .book), router: PlayerSourceRouter())
         #expect(asThePage == .unavailable(.notInLibrary), "the opener does not ask the app's shelf: \(asThePage)")
@@ -78,7 +78,8 @@ struct ListenHistoryTargetTests {
     func aServerSongOpensItsAlbum() async {
         let row = entry("sub:song:s1", .music)
         let found = await open(row, isConfigured: true) { LibraryItem(id: "sub:album:of-\($0)", media: nil, addedAt: nil) }
-        #expect(found.outcome == .opened && found.routed == ["musicAlbum sub:album:of-sub:song:s1"], "\(found)")
+        #expect(found.outcome == .opened && found.routed == [PlayerSourceTarget.musicAlbum(LibraryItem(id: "sub:album:of-sub:song:s1", media: nil, addedAt: nil)).logged],
+                "\(found)")
         let none = await open(row, isConfigured: true)
         #expect(none.outcome == .unavailable(.notInLibrary) && none.routed.isEmpty, "a song without an album is silent")
         let failed = await open(row, isConfigured: true) { _ in throw URLError(.timedOut) }

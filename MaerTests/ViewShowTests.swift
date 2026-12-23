@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
 @testable import Maer
 
 /// Views that show the wrong thing or hand it out. The decisions stand in
@@ -141,6 +142,99 @@ struct ViewShowTests {
             let read = await body.taken
             #expect(read == taken, "stated \(stated ?? -1): \(read) of 40 chunks were taken")
         }
+    }
+
+    @Test("bookmarks that could not be read and are not kept here are unknown, not none")
+    func unreadBookmarksAreNotNone() {
+        #expect(BookmarkSheetState.empty(answered: false, kept: false) == .unknown, "a failed read says the book has no bookmarks")
+        #expect(BookmarkSheetState.empty(answered: true, kept: true) == .none)
+        #expect(BookmarkSheetState.empty(answered: false, kept: true) == .none, "the list kept from the last answer was empty")
+    }
+
+    @Test("the menu of speeds marks the step of a speed kept as a Float")
+    func theMenuMarksItsStep() {
+        for rate in SpeedMenu.rates {
+            #expect(SpeedMenu.selected(Float(rate)) == rate, "no mark at \(rate)")
+        }
+        #expect(!SpeedMenu.rates.contains(SpeedMenu.selected(1.6)), "a speed between the steps marks a step that does not run")
+    }
+
+    @Test("the line of what plays next names a title queued while the player stands")
+    func theLineFollowsTheQueue() async {
+        let orders = PlayQueue(persists: false)
+        let line = UpNextLine(orders: orders)
+        line.follow { orders.ids.first.map(TitleHost.item) }
+        #expect(line.item == nil, "the precondition: nothing waits")
+        orders.playLast("next")
+        await eventually("the line names the queued title") { line.item?.id == "next" }
+    }
+
+    @Test("the words of a song go before the next one's are asked, and an answer after a cancel changes nothing")
+    func theWordsBelongToTheirSong() async {
+        func words(_ text: String) -> SongLyrics { SongLyrics(synced: false, lines: [LyricsLine(start: nil, text: text)]) }
+        let shown = SongWords()
+        await shown.show { words("first") }
+        #expect(shown.words == words("first"))
+        let gate = AsyncStream<Void>.makeStream(), begun = AsyncStream<Void>.makeStream()
+        let late = Task {
+            await shown.show {
+                begun.continuation.finish()
+                for await _ in gate.stream {}
+                return words("late")
+            }
+        }
+        for await _ in begun.stream {}
+        #expect(shown.words == nil, "the words of the song before stand under the next one")
+        late.cancel()
+        gate.continuation.finish()
+        await late.value
+        #expect(shown.words == nil, "an answer for a song that is gone is shown")
+        await shown.show(nil)
+        #expect(shown.words == nil)
+    }
+
+    @Test("VoiceOver hears what the bar without a session names, also when the device does not know the title")
+    func theIdleBarIsSpoken() {
+        let rows: [(MiniBarFill, title: String?, label: String, value: LocalizedStringKey?)] = [
+            (.waiting("a"), "A", "A", "Waiting in Up Next"),
+            (.waiting("a"), nil, String(localized: "A title"), "Waiting in Up Next"),
+            (.lastPlayed("a"), "A", "A", "Heard last"),
+            (.lastPlayed("a"), nil, String(localized: "A title"), "Heard last"),
+            (.empty, nil, String(localized: "Nothing in Up Next"), nil),
+        ]
+        for row in rows {
+            let spoken = IdleMiniBar.spoken(title: row.title, fill: row.0)
+            #expect(spoken.label == row.label && spoken.value == row.value, "\(row.0): \(spoken)")
+        }
+    }
+
+    @Test("a drag that outlives its song lands nowhere, one inside its song where it was let go")
+    func aDragBelongsToItsSong() {
+        let second = ScrubberSpan.span(start: 200, end: 500)
+        let held = ScrubberSpan.Grip(item: "album", start: 200)
+        #expect(second.landing(position: 60, held: held, now: held) == 260)
+        #expect(second.landing(position: 60, held: .init(item: "album", start: 0), now: held) == nil,
+                "the place in the song before is taken in the next one")
+        #expect(second.landing(position: 60, held: .init(item: "other", start: 200), now: held) == nil)
+        #expect(second.landing(position: 60, held: nil, now: held) == nil)
+    }
+
+    @Test("a list that names a song twice has a row for each, and a row keeps its key when another song before it leaves")
+    func twiceTheSameSongIsTwoRows() {
+        let rows = QueueRows.of(["a", "b", "a"])
+        #expect(rows.map(\.itemId) == ["a", "b", "a"])
+        #expect(Set(rows.map(\.id)).count == 3, "two rows share a key: \(rows.map(\.id))")
+        #expect(QueueRows.of(["b", "a"]).map(\.id) == [rows[1].id, rows[0].id], "a song's key hangs on the songs before it")
+    }
+
+    @Test("the source navigation logs no id in the clear: an episode's can hold a private address")
+    func theTargetLogNamesNoId() {
+        let id = "rss:abcd:https://feeds.example/e1?token=abc123"
+        let targets: [PlayerSourceTarget] = [.podcastEpisode(itemId: id), .book(itemId: id), .catalogBook(itemId: id),
+                                             .catalogAlbum(itemId: id), .musicAlbum(LibraryItem(id: id, media: nil, addedAt: nil))]
+        for target in targets { #expect(!target.logged.contains("abc123"), "\(target.logged)") }
+        #expect(PlayerSourceTarget.podcastEpisode(itemId: "a").logged != PlayerSourceTarget.podcastEpisode(itemId: "b").logged,
+                "two titles read the same in the log")
     }
 }
 #endif

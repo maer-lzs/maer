@@ -23,8 +23,8 @@ struct CoListenedTests {
 
     @Test("A fully listened episode in the window makes the show co-listened")
     func oneObservedPlayThroughInsideTheWindow() {
-        let shows = CoListened.shows(listened: [Self.row("a", playedAt: Self.now - 2 * Self.day)],
-                                     subscribedFeedKeys: [], hiddenFeedKeys: [], now: Self.now)
+        let shows = CoListened.evaluate(listened: [Self.row("a", playedAt: Self.now - 2 * Self.day)],
+                                     subscribedFeedKeys: [], hiddenFeedKeys: [], now: Self.now).shows
         #expect(shows.map(\.feedKey) == ["a"])
         #expect(shows.first?.feedURL == "https://a/feed")
     }
@@ -33,8 +33,8 @@ struct CoListenedTests {
     func leavesAfterTheWindow() {
         let inside = Self.row("a", playedAt: Self.now - 59 * Self.day)
         let outside = Self.row("b", playedAt: Self.now - 61 * Self.day)
-        let shows = CoListened.shows(listened: [inside, outside],
-                                     subscribedFeedKeys: [], hiddenFeedKeys: [], now: Self.now)
+        let shows = CoListened.evaluate(listened: [inside, outside],
+                                     subscribedFeedKeys: [], hiddenFeedKeys: [], now: Self.now).shows
         #expect(shows.map(\.feedKey) == ["a"])
         #expect(CoListened.windowDays == 60)
     }
@@ -58,8 +58,8 @@ struct CoListenedTests {
     func bookkeepingAndTombstonesDoNotCount() {
         let synthesized = Self.row("a", playedAt: Self.now - Self.day, observed: false)
         let unplayed = Self.row("b", playedAt: Self.now - Self.day, played: false)
-        let shows = CoListened.shows(listened: [synthesized, unplayed],
-                                     subscribedFeedKeys: [], hiddenFeedKeys: [], now: Self.now)
+        let shows = CoListened.evaluate(listened: [synthesized, unplayed],
+                                     subscribedFeedKeys: [], hiddenFeedKeys: [], now: Self.now).shows
         #expect(shows.isEmpty)
     }
 
@@ -68,8 +68,8 @@ struct CoListenedTests {
         let rows = [Self.row("subscribed", playedAt: Self.now - Self.day),
                     Self.row("hidden", playedAt: Self.now - Self.day),
                     Self.row("free", playedAt: Self.now - Self.day)]
-        let shows = CoListened.shows(listened: rows, subscribedFeedKeys: ["subscribed"],
-                                     hiddenFeedKeys: ["hidden"], now: Self.now)
+        let shows = CoListened.evaluate(listened: rows, subscribedFeedKeys: ["subscribed"],
+                                     hiddenFeedKeys: ["hidden"], now: Self.now).shows
         #expect(shows.map(\.feedKey) == ["free"])
     }
 
@@ -80,8 +80,8 @@ struct CoListenedTests {
             rows.append(Self.row("s\(i)", playedAt: Self.now - Double(i) * Self.day))
             rows.append(Self.row("s\(i)", playedAt: Self.now - Double(i + 20) * Self.day))
         }
-        let shows = CoListened.shows(listened: rows.shuffled(),
-                                     subscribedFeedKeys: [], hiddenFeedKeys: [], now: Self.now)
+        let shows = CoListened.evaluate(listened: rows.shuffled(),
+                                     subscribedFeedKeys: [], hiddenFeedKeys: [], now: Self.now).shows
         #expect(shows.count == 12, "the old cap of ten fell; the window is the only limit")
         #expect(shows.map(\.feedKey) == (0..<12).map { "s\($0)" })
         #expect(shows.first?.lastPlayedAt == Self.now)
@@ -93,8 +93,8 @@ struct CoListenedTests {
                     Self.row("a", playedAt: Self.now),
                     Self.row("a", playedAt: Self.now - 2 * Self.day),
                     Self.row("b", playedAt: Self.now)]
-        let shows = CoListened.shows(listened: rows, subscribedFeedKeys: [],
-                                     hiddenFeedKeys: [], now: Self.now)
+        let shows = CoListened.evaluate(listened: rows, subscribedFeedKeys: [],
+                                     hiddenFeedKeys: [], now: Self.now).shows
         let a = shows.first { $0.feedKey == "a" }
         #expect(a?.playedEpisodes == 3)
         // The latest entry stays the one that sets the other fields.
@@ -104,22 +104,22 @@ struct CoListenedTests {
 
     @Test("One episode is a glance, two are taste")
     func oneEpisodeDoesNotCountForTaste() {
-        let one = CoListened.shows(listened: [Self.row("a", playedAt: Self.now)],
-                                   subscribedFeedKeys: [], hiddenFeedKeys: [], now: Self.now)
+        let one = CoListened.evaluate(listened: [Self.row("a", playedAt: Self.now)],
+                                   subscribedFeedKeys: [], hiddenFeedKeys: [], now: Self.now).shows
         #expect(one.first.map(CoListened.countsForTaste) == false)
         // The ROW carries it anyway: there the question is a different one.
         #expect(one.count == 1)
-        let two = CoListened.shows(listened: [Self.row("a", playedAt: Self.now),
+        let two = CoListened.evaluate(listened: [Self.row("a", playedAt: Self.now),
                                               Self.row("a", playedAt: Self.now - Self.day)],
-                                   subscribedFeedKeys: [], hiddenFeedKeys: [], now: Self.now)
+                                   subscribedFeedKeys: [], hiddenFeedKeys: [], now: Self.now).shows
         #expect(two.first.map(CoListened.countsForTaste) == true)
     }
 
     @Test("A hidden co-listened show does not count in taste either")
     func hiddenShowNeverCountsForTaste() {
-        let shows = CoListened.shows(listened: [Self.row("a", playedAt: Self.now),
+        let shows = CoListened.evaluate(listened: [Self.row("a", playedAt: Self.now),
                                                 Self.row("a", playedAt: Self.now - Self.day)],
-                                     subscribedFeedKeys: [], hiddenFeedKeys: ["a"], now: Self.now)
+                                     subscribedFeedKeys: [], hiddenFeedKeys: ["a"], now: Self.now).shows
         #expect(shows.isEmpty, "ausgeblendet faellt vor der Zaehlung")
     }
 
@@ -162,18 +162,30 @@ struct CoListenedTests {
 
     @Test("An entry without a feed address carries no show")
     func emptyFeedKeyIsIgnored() {
-        let shows = CoListened.shows(listened: [Self.row("", playedAt: Self.now)],
-                                     subscribedFeedKeys: [], hiddenFeedKeys: [], now: Self.now)
+        let shows = CoListened.evaluate(listened: [Self.row("", playedAt: Self.now)],
+                                     subscribedFeedKeys: [], hiddenFeedKeys: [], now: Self.now).shows
         #expect(shows.isEmpty)
     }
 
     @Test("The exclusion list belongs to the user and stays", .ownStores)
     func hiddenStoreKeeps() {
         #expect(CoListenedHiddenStore.feedKeys().isEmpty)
-        CoListenedHiddenStore.hide(feedKey: "a")
-        CoListenedHiddenStore.hide(feedKey: "b")
-        CoListenedHiddenStore.hide(feedKey: "a")
+        for key in ["a", "b", "a"] { CoListenedHiddenStore.hide(feedKey: key, note: { _, _ in }) }
         #expect(CoListenedHiddenStore.feedKeys() == ["a", "b"])
+    }
+
+    /// Without its moment the list loses to the older one of another device.
+    @Test("a show hidden notes the list among the choices that travel, one hidden already notes nothing", .ownStores)
+    @MainActor
+    func hidingIsNoted() {
+        var noted: [[String]] = []
+        for key in ["b", "a", "a"] {
+            CoListenedHiddenStore.hide(feedKey: key) { value, choice in
+                #expect(choice == AppStorageKeys.coListenedHidden)
+                noted.append(value as? [String] ?? [])
+            }
+        }
+        #expect(noted == [["b"], ["a", "b"]])
     }
 
     /// No subscription through the back door: the session half knows a show,

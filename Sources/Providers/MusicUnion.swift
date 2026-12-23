@@ -279,29 +279,29 @@ final class MusicUnion: MusicProvider {
 
     /// A genre page asks every server in its own spelling, and a server
     /// whose list lacked the genre not at all.
-    func genreAlbums(genre: String, offset: Int, size: Int) async throws -> [LibraryItem] {
+    func genreAlbums(genre: String, offset: Int, size: Int) async throws -> MusicPage<LibraryItem> {
         let sources = self.sources
         let spellings = genreSpellings
         let key = "genreAlbums|\(MusicMerge.genreKey(genre))"
-        return try paged(await list(key, Self.byTitle).items(offset: offset, size: size) { source, from, count in
+        return MusicPage(try paged(await list(key, Self.byTitle).items(offset: offset, size: size) { source, from, count in
             guard let name = spellings.name(for: genre, source: source) else {
                 Logger.music.notice("MUSICUNION genre not asked of source \(source): its genre list lacks it")
                 return []
             }
-            return MusicPage(try await sources[source].genreAlbums(genre: name, offset: from, size: count))
-        })
+            return try await sources[source].genreAlbums(genre: name, offset: from, size: count)
+        }))
     }
 
-    func genreSongs(genre: String, offset: Int, size: Int) async throws -> [MusicTopSong] {
+    func genreSongs(genre: String, offset: Int, size: Int) async throws -> MusicPage<MusicTopSong> {
         let sources = self.sources
         let spellings = genreSpellings
-        return try paged(await songList("genreSongs|\(MusicMerge.genreKey(genre))").items(offset: offset, size: size) { source, from, count in
+        return MusicPage(try paged(await songList("genreSongs|\(MusicMerge.genreKey(genre))").items(offset: offset, size: size) { source, from, count in
             guard let name = spellings.name(for: genre, source: source) else {
                 Logger.music.notice("MUSICUNION genre not asked of source \(source): its genre list lacks it")
                 return []
             }
-            return MusicPage(try await sources[source].genreSongs(genre: name, offset: from, size: count))
-        })
+            return try await sources[source].genreSongs(genre: name, offset: from, size: count)
+        }))
     }
 
     func allArtists() async throws -> [MusicArtist] {

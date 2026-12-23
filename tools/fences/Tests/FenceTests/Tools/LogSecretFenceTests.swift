@@ -45,12 +45,12 @@ extension SourceFences {
             return words.contains { lower.contains($0) }
         }
 
-        /// Harmless by its form, whatever its words: a feed address in its shown
-        /// form, a line of the history through its rule, a count, a question
-        /// whether something is there. The mask of the query alone is none: it
-        /// leaves access in the path readable.
+        /// Harmless by its form, whatever its words: a feed address in the form
+        /// of the log, a count, a question whether something is there. The form
+        /// for the page is none, it keeps a query it does not know, and the mask
+        /// of the query alone leaves access in the path readable.
         static func isHarmless(_ expression: String) -> Bool {
-            expression.contains("shownFeedAddress(") || expression.contains("SyncHistory.redactedFeedLine(")
+            expression.contains("LogAddress.of(")
                 || count.isFound(in: expression) || expression.hasSuffix("!= nil") || expression.hasSuffix("== nil")
         }
 
@@ -205,7 +205,8 @@ extension SourceFences {
             "JamendoLoader.swift: key": (1, "the name of a shelf"),
             "JamendoLoader.swift: shelfKey": (1, "the name of a shelf"),
             "JellyfinProvider.swift: AppStorageKeys.jellyfinActive": (1, "the name of a setting"),
-            "KeychainStore.swift: key": (3, "the name of a keychain entry, not its content"),
+            "KeychainStore.swift: cleared <- KeychainCalls.current.delete(place as CFDictionary)": (1, "the number the keychain answered"),
+            "KeychainStore.swift: LogId.of(key)": (4, "the name of a keychain entry, not its content; the one of a server's headers holds its address, which `LogId` hides"),
             "KeychainStore.swift: status <- KeychainCalls.current.copy(query as CFDictionary)": (5, "the number the keychain answered"),
             "LibraryView.swift: AppStorageKeys.absPodcastsActive": (1, "the name of a setting"),
             "LibraryView.swift: AppStorageKeys.audiobooksTabEnabledValue": (1, "the name of a setting"),
@@ -213,16 +214,16 @@ extension SourceFences {
             "LibraryView.swift: AppStorageKeys.podcastsTabEnabledValue": (1, "the name of a setting"),
             "LibraryView.swift: AppStorageKeys.radioTabEnabledValue": (1, "the name of a setting"),
             "LibraryView.swift: AppStorageKeys.rssActive": (1, "the name of a setting"),
-            "MaerPlaylistMerge.swift: item <- newer.removed.merging(older.removed, uniquingKeysWith: max)": (1, "the id of a playlist rule"),
+            "AuthViewModel.swift: another <- switched || (open && queue.leftAccounts.persons(at: formerAddress).contains {": (1, "whether another person signed in, a yes or no"),
             "MaerSyncCarriers.swift: access.baseURL.host ?? \"-\"": (1, "the host of the own service, public by an earlier decision"),
+            "MaerSyncCarriers.swift: family <- [(playlistsFamily, Self.playlistsMirrorKey, Self.playlistsPendingKey),": (1, "the kind of a document, a fixed word"),
             "MaerSyncCarriers.swift: foreignKinds <- read.foreign.keys.sorted().joined(separator: \",\")": (1, "the names of kinds a newer build wrote"),
             "MaerSyncCarriers.swift: stored <- try await transport.fetch(kind: family.kind, scope: scope, access: access)?.etag": (2, "the version tag of a document"),
             "MaerSyncSignIn.swift: back.access.rawValue": (1, "a read-back word of the one item of the access: gone, stands or unknown"),
             "MaerSyncSignIn.swift: back.feedKey.rawValue": (1, "a read-back word: gone, stands or unknown"),
             "MaerSyncSignIn.swift: back.token.rawValue": (1, "a read-back word: gone, stands or unknown"),
             "MaerSyncSignIn.swift: salt.form.rawValue": (1, "the form the service reported, a word, not the salt"),
-            "PlayerCoordinator.swift: lastId <- AppStorageKeys.lastPlayedItemIdValue else { return }": (2, "the id of the last played item"),
-            "PlayerViewModel.swift: index <- localTrackFiles.sorted(by: { $0.key < $1.key }) where tracks.indices.contains(index) {": (13, "the index of a track"),
+            "PlayerViewModel.swift: index <- localTrackFiles.sorted(by: { $0.key < $1.key }) where tracks.indices.contains(index) {": (15, "the index of a track"),
             "PlaylistCarrier.swift: self.blobKey": (1, "the name of a storage key, not a value"),
             "PocketCastsClient.swift: status <- try await wire(request(url, json: json, token: token))": (1, "an HTTP status"),
             "PodcastRefreshService.swift: granted <- await requestAuthorization()": (1, "whether notifications are allowed"),
@@ -246,9 +247,9 @@ extension SourceFences {
             "StandMirror.swift: removed <- unnamed > 0 ? 0 : try await store.remove(itemIds: held.subtracting(entries.keys))": (1, "a count"),
             "StatsCarrier.swift: key": (1, "the name of a storage key, not a value"),
             "SubsonicProvider.swift: AppStorageKeys.subsonicActive": (1, "the name of a setting"),
-            "UserChoiceCloudSync.swift: key": (9, "the name of a storage key, not a value; the lines of an unreadable statement name a favourite, an own station or a last-heard station by its station id, a chosen stream by its variant key, a subscription by its feed key (a hash) and a hidden marker by its item id"),
+            "UserChoiceCloudSync.swift: LogId.of(key)": (9, "the name of a storage key, not a value; the ones that name a title or a station carry its id, which `LogId` writes without an address"),
             "UserChoiceCloudSync.swift: family <- UserChoiceCatalog.family(ofCloudKey: key) ?? \"none\"": (1, "the prefix of a family of choices, never what follows it (the line of a dropped seed named the whole key, a search term with it, until 07.12.2026)"),
-            "UserChoiceCloudSync.swift: keys.joined(separator: \" \")": (1, "the names of storage keys, not values"),
+            "UserChoiceCloudSync.swift: keys.map(LogId.of).joined(separator: \" \")": (1, "the names of storage keys, not values; the id in one is written without an address"),
         ]
 
         /// Lines that show a secret: a value itself, through a local constant or
@@ -265,6 +266,7 @@ extension SourceFences {
             "Logger.library.notice(\n    \"t=\\(access.token, privacy: .public)\")",
             "Logger.library.notice(\"\"\"\n    a \"b\" t=\\(access.token, privacy: .public)\n    \"\"\")",
             "Logger.rss.notice(\"f=\\(PodcastIdentity.maskedFeedURL(feedURL), privacy: .public)\")",
+            "Logger.rss.notice(\"f=\\(PodcastIdentity.shownFeedAddress(feedURL), privacy: .public)\")",
             "place.note(\"RUN show=\\(show.id) f=\\(show.feedURL)\")",
             "say(\"import: t=\\(access.token)\")",
             "self.say(\n    \"import: t=\\(access.token)\")",
@@ -282,8 +284,8 @@ extension SourceFences {
         func whatIsNoHit() {
             for inserted in ["access.token, privacy: .private", "access.token, privacy: .private(mask: .hash)",
                              "access.token, privacy: .sensitive", "attempt, privacy: .public",
-                             "PodcastIdentity.shownFeedAddress(feedURL), privacy: .public",
-                             "SyncHistory.redactedFeedLine(line), privacy: .public", "feeds.count", "self.access != nil, privacy: .public"] {
+                             "LogAddress.of(feedURL), privacy: .public",
+                             "feeds.count", "self.access != nil, privacy: .public"] {
                 #expect(Self.hits(in: .planted("Logger.library.notice(\"t=\\(\(inserted))\")")).isEmpty, "\(inserted)")
             }
             // A longer name is another call.

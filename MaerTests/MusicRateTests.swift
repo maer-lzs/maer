@@ -68,7 +68,7 @@ struct MusicRateTests {
         #expect(try await loaded("jam:rate", remembered: nil, starts: false).model == 1.0, "the default reached a song")
         #expect(try await loaded("book-rate", remembered: 1.25, starts: false).model == 1.25)
         #expect(try await loaded("book-rate-new", remembered: nil, starts: false).model == 1.5)
-        AppStorageKeys.store.set(Float(1.75), forKey: AppStorageKeys.podcastShowRate("rss:show"))
+        AppStorageKeys.store.set(Float(1.75), forKey: AppStorageKeys.podcastShowRate("feed:show"))
         #expect(try await loaded("rss:show:ep", remembered: nil, starts: false).model == 1.75, "the show's speed does not reach its episode")
     }
 

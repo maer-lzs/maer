@@ -36,7 +36,8 @@ struct SubscriptionFamilyServerTests {
     }
 
     private static let mergeKeys = [AppStorageKeys.gpodderLastSyncedFeeds, AppStorageKeys.gpodderPendingRemoveLocal,
-                                    AppStorageKeys.gpodderPendingRemoveServer, AppStorageKeys.gpodderUserRemovedFeeds]
+                                    AppStorageKeys.gpodderPendingRemoveServer, AppStorageKeys.gpodderUserRemovedFeeds,
+                                    AppStorageKeys.gpodderUnsubscribesSpent]
 
     private func show(_ feedURL: String, guid: String) -> PodcastShow {
         PodcastShow(id: "rss:\(PodcastIdentity.feedKey(feedURL))", title: "Show \(guid)", author: "Host",
@@ -168,6 +169,40 @@ struct SubscriptionFamilyServerTests {
             #expect(subs.shows.contains { $0.feedURL == other }, "the device with the server followed the family's new feed")
             _ = try await sync.syncSubscriptions(gpodder)
             #expect(gpodder.server.contains(other), "the new subscription reached gpodder")
+        }
+    }
+
+    /// A feed with access in its address, subscribed here: the rounds neither
+    /// send it nor, where the server holds it from before, take it away
+    /// there or here; a plain feed goes as before.
+    @Test("a feed that stays home is not sent to gpodder, and one the server already holds is removed on neither side")
+    func aFeedThatStaysHomeIsLeftAlone() async throws {
+        let subs = PodcastSubscriptions.shared
+        await subs.ensureLoaded()
+        subs._testSetLoaded(true)
+        let run = UUID().uuidString.prefix(8)
+        let base = "https://example.org/home-\(run)"
+        let (new, held, plain) = ("\(base)/new.xml?access_token=a", "\(base)/held.xml?access_token=b", "\(base)/plain.xml")
+        try await Leftover.defaults([AppStorageKeys.gpodderSyncsPremiumFeeds: false], keeping: Self.mergeKeys) {
+            for key in Self.mergeKeys { UserDefaults.standard.removeObject(forKey: key) }
+            // Synced before the rule: the server and the last state hold it.
+            UserDefaults.standard.set([PodcastIdentity.normalizeFeedURL(held)], forKey: AppStorageKeys.gpodderLastSyncedFeeds)
+            subs._testFeedFetcher = { url in .show(self.show(url.absoluteString, guid: "rss:home:\(run):\(url.lastPathComponent)")) }
+            defer {
+                subs._testFeedFetcher = nil
+                for show in subs.shows where show.feedURL.hasPrefix(base) { subs.unsubscribe(id: show.id, notesCloud: false) }
+            }
+            for feed in [new, held, plain] { _ = await subs.subscribe(urlString: feed, notesCloud: false) }
+            #expect([new, held, plain].allSatisfy { feed in subs.shows.contains { $0.feedURL == feed } }, "the precondition: all three followed")
+
+            let gpodder = FakeGPodder([held])
+            for round in 1...3 {
+                _ = try await GPodderSync.shared.syncSubscriptions(gpodder)
+                #expect(!gpodder.uploads.contains { $0.add.contains(new) }, "round \(round) sent an address that stays home")
+                #expect(gpodder.server.contains(held), "round \(round) took the held feed off the server unasked")
+                #expect(subs.shows.contains { $0.feedURL == held }, "round \(round) unsubscribed the held feed here")
+            }
+            #expect(gpodder.server.contains(plain), "a plain feed no longer goes")
         }
     }
 

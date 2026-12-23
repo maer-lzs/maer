@@ -16,5 +16,11 @@ struct DeviceIdentityTests {
         #expect(DeviceIdentity.name(system: "iPad", onMac: false) == "iPad")
         #expect(DeviceIdentity.name(system: "iPhone", onMac: false) == "iPhone")
     }
+
+    @Test("a gpodder server hears the name the other devices see")
+    @MainActor
+    func gpodderHearsTheSameName() {
+        #expect(GPodderSync.deviceCaption() == DeviceIdentity.name)
+    }
 }
 #endif

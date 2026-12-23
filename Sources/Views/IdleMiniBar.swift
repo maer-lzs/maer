@@ -50,6 +50,11 @@ struct IdleMiniBar: View {
         .accessibilityIdentifier("mini-player-idle")
     }
 
+    /// What VoiceOver hears of the bar, in both forms: its two lines.
+    static func spoken(title: String?, fill: MiniBarFill) -> (label: String, value: LocalizedStringKey?) {
+        (title ?? fallbackTitle(fill), secondLine(fill))
+    }
+
     /// The line under the title: what the bar names. An empty bar says
     /// it once, in its title.
     static func secondLine(_ fill: MiniBarFill) -> LocalizedStringKey? {

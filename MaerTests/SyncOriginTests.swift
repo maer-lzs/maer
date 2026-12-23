@@ -14,7 +14,7 @@ struct SyncOriginTests {
     @Test("only the tick is not deliberate, exactly as only the tick used to be not forced")
     func onlyTheTickIsNotDeliberate() {
         #expect(SyncOrigin.allCases.filter { !$0.isDeliberate } == [.tick])
-        #expect(SyncOrigin.allCases.count == 12, "twelve occasions, one per caller")
+        #expect(SyncOrigin.allCases.count == 13, "thirteen occasions, one per caller")
     }
 
 }

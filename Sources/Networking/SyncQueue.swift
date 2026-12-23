@@ -306,6 +306,9 @@ final class SyncQueue {
         return holds[name] != nil || owedForgets.contains(name)
     }
 
+    /// Whose what waits is, where a sign-in took the place of an account.
+    var leftAccounts: LeftAccounts { LeftAccounts(defaults: defaults) }
+
     /// A hold the start found (its sign-in ended with the app) is resolved
     /// before anything is sent: a marked switch, or a music server whose
     /// stored user is the new one, forgets (or owes) and releases; any
@@ -351,7 +354,7 @@ final class SyncQueue {
     }
 
     /// Returns when the entry has landed on disk.
-    func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async {
+    func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool, atMs: Double? = nil) async {
         var pending = loadAll()
         pending[itemId] = PendingUpdate(
             currentTime: currentTime,
@@ -368,7 +371,8 @@ final class SyncQueue {
     /// waits. One of a sign-in that was replaced does not: queued now, it
     /// would carry the name of the next one and go out with its access. The
     /// device keeps the stand as before.
-    func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool, after error: Error) async -> Bool {
+    func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool, after error: Error,
+                 atMs: Double? = nil) async -> Bool {
         guard !(error is SignInLeft) else {
             Logger.library.notice("SYNCQUEUE not queued: the stand belongs to a sign-in that was replaced item=\(itemId, privacy: .private(mask: .hash))")
             return false

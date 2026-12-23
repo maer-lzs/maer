@@ -28,6 +28,7 @@ final class CloudZoneRound<Record: Equatable & Sendable> {
     private let fallbackName: String
 
     private(set) var token: Data?
+    func noteToken() {}
     private(set) var zoneReady = false
     private var subscribed: Bool
     private var running = false
@@ -38,7 +39,9 @@ final class CloudZoneRound<Record: Equatable & Sendable> {
     var onNoAccount: (@MainActor () -> Void)?
 
     init(database: any CloudZoneDatabase<Record>, defaults: UserDefaults,
-         tokenKey: String, subscribedKey: String, family: String, fallbackName: String) {
+         tokenKey: String, subscribedKey: String, family: String, fallbackName: String,
+         accounts: CloudAccountWatch? = nil,
+         onRefusal: @escaping @MainActor (CloudStandFailure) -> Void = { _ in }) {
         self.database = database
         self.defaults = defaults
         markName = tokenKey
@@ -69,7 +72,7 @@ final class CloudZoneRound<Record: Equatable & Sendable> {
         guard !stopped, !fellBack, !running else { return }
         running = true
         defer { running = false }
-        guard await database.accountAvailable() else {
+        guard case .available = await database.account() else {
             fallBack(by: caller)
             return
         }
@@ -152,6 +155,10 @@ final class CloudZoneRound<Record: Equatable & Sendable> {
             return
         }
         Logger.library.error("\(self.family, privacy: .public) cloud failed reason=\(String(describing: error), privacy: .public) by=\(caller, privacy: .public); \(waiting, privacy: .public)")
+    }
+
+    func noteUnsent(_ error: Error, by caller: String, waiting: String) {
+        note(error, by: caller, waiting: waiting)
     }
 
     private func fallBack(by caller: String) {

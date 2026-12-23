@@ -210,6 +210,7 @@ extension SourceFences {
                 "SyncRules.swift": "a progress write refused for its content (an absence, or 403 apart from the access) is neither queued nor kept in the queue",
                 "PodcastSubscriptions.swift": "a feed pull that survived the ladder is marked with the meaning, the number beside it",
                 "GPodderClient.swift": "a refusal that survived the login retry gets its own sentence, every other answer keeps its number",
+                "GPodderSync.swift": "a refusal of a device path may mean an unknown device and registers it again; a pause never does",
                 "TokenRenewal.swift": "a renewal refused by sign-in marks the renewal token as refused; every other answer renews nothing and refuses nothing",
                 "RadioLogoService.swift": "only an absence is a clean no for the logo chain; a refusal books nothing for 14 days",
                 "RadioLogoLookup.swift": "the root of the host is asked after a refusal or an absence of the page, never after a pause or a failing host",
@@ -226,6 +227,7 @@ extension SourceFences {
                 "ABSPodcastProvider.swift": "a refused subscribe or episode download is worded by the meaning (sign in apart), the number goes to the log line",
                 "DeadCatalogItems.swift": "an absence is a dead item; the body of a 200 is read on its own (a withdrawn item answers 200 with an error), any other answer is unknown",
                 "SharedLinkOpener.swift": "a shared link's feed that means sign in says its sentence; every other answer opens the show",
+                "SubsonicProvider.swift": "an absence, or a 501 the meaning has no word for, says the server keeps no bookmarks; every other answer says nothing about them",
         ]
 
         /// The files that read the number themselves, each with why the
@@ -244,6 +246,7 @@ extension SourceFences {
                 "MusopenClient.swift": "a non-2xx answer of Commons travels with its number and Retry-After to the log line; the row and the page say only that the catalog could not be loaded",
                 "PodcastRecommendationsStore.swift": "a HEAD probe reduced to a Bool that orders tiles; a transport failure keeps the tile usable",
                 "FileDownloader.swift": "non-2xx bytes are not a track; there is no reader for a meaning on that path",
+                "HTTP.swift": "the page of a non-2xx answer is no file; its number travels to the caller as the error",
                 "GutenbergRoute.swift": "only a 5xx of Gutenberg's www sends a request to its mirror; the meaning `server` would send a 400 too, and an absence stays a finding",
                 "GutenbergMirror.swift": "hands the status of www to the mirror rule and keeps the mirror's answer only when it is a 2xx",
                 "RadioLogoReport.swift": "the diagnosis label names the status on purpose, for the clipboard",
@@ -445,8 +448,8 @@ extension SourceFences {
         /// file of the door: when the first number fell and the second did
         /// not, it was a move and nothing was decoupled. Both are written
         /// back as counted.
-        static let sharedInViews = 387
-        static let sharedInSources = 792
+        static let sharedInViews = 385
+        static let sharedInSources = 803
 
         @Test("the lines that reach a singleton stand at their stock, in the views and in all sources")
         func singletonsStandAtTheirStock() throws {

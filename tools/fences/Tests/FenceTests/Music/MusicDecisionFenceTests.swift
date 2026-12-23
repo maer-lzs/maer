@@ -251,7 +251,7 @@ extension SourceFences {
             Passage("let technical = FreeCatalog.logReason(error) ?? FailureReason.of(error)", ["Sources/ViewModels/CatalogStockService.swift": 1]),
             // What this device knows about its sources.
             Passage("session.musicAccessUnknown", ["Sources/Views/SourceMapCard.swift": 1]),
-            Passage("session.rereadUnknownMusicAccess()", [housekeeping: 1]),
+            Passage("session.rereadUnknownMusicAccess()", [housekeeping: 2]),
             Passage("heardLast: AppStorageKeys.heardLastItemIdValue", [library: 1]),
             Passage(".quickConnectOffered()", [jellyfinPage: 1]),
             Passage("if quickConnectOffered {", [jellyfinPage: 1]),
@@ -372,25 +372,14 @@ extension SourceFences {
             #"\b(?:offset|received)\s*\+=\s*\w+\.(?:items\.)?count\b|\boffset\s*=\s*\w+\.count\b"#
                 + #"|\blastCount\s*=\s*\w+\.(?:items\.)?count\b|\bnext\.(?:items\.)?count\s*<\s*(?:\w*[pP]ageSize|size)\b"#)
 
-        /// The one list that still does it is a fault of the app, not a
-        /// permission: the songs of a genre. There a full page that lost an
-        /// entry without an id looks short and ends the list, and the next
-        /// page starts too early after a song that came twice. The entries go
-        /// with the repair.
-        // STOCK WITHOUT SINGLE REASONS: both entries are that one fault.
-        private static let theGenresFault: [String: Int] = [
-            "\(pages): offset = songs.count": 1,
-            "\(pages): next.count < songPageSize": 1,
-        ]
-
-        @Test("no list of music pages ends or moves on by what stayed of a page; the songs of a genre still do, a known fault")
+        @Test("no list of music pages ends or moves on by what stayed of a page")
         func pagesEndAtWhatCame() throws {
-            let forms = ["offset += next.items.count", "let offset = items.count", "lastCount = next.count",
-                         "if next.count < pageSize { reachedEnd = true }", "if next.items.count < albumPageSize { end = true }"]
+            let forms = ["offset += next.items.count", "let offset = items.count", "lastCount = next.count", "offset = songs.count",
+                         "if next.count < pageSize { reachedEnd = true }", "if next.items.count < albumPageSize { end = true }",
+                         "songsReachedEnd = next.count < songPageSize"]
             let files = try Tree.shared.files(in: ["Sources/Views/Music", "Sources/Models"])
-            Fence.stock(files, keyed: Self.theGenresFault,
-                        offenders: forms.map { TreeFile.planted($0, at: "Sources/Views/Music/X.swift") }) { file in
-                Dictionary(Self.countsWhatStayed.matches(in: file.code).map { ("\(file.path): \($0[0])", 1) }, uniquingKeysWith: +)
+            Fence.eachFile(files, offenders: forms.map { TreeFile.planted($0, at: "Sources/Views/Music/X.swift") }) { file in
+                Self.countsWhatStayed.matches(in: file.code).map { "\($0[0])" }
             }
         }
 

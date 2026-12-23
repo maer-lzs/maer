@@ -597,64 +597,122 @@ struct StandOwnerTests {
         }
     }
 
-    @Test("a restart in the held window: afterwards no travelling stand of the account before it stands under the current one; measured what becomes of the write of the new account from the window")
+    /// A switch from A to B whose replacement never reaches the rows, then
+    /// the end of the process: its mark is refused, so the whole write
+    /// throws, while every other write lands. The next start finds the
+    /// stands of both accounts in the rows and the replacement open, under
+    /// `nextScope`. `leftInRows`: rows of A whose removal did not land.
+    /// Answers the rows once the hand-over of that start landed.
+    private func startAfterTheHeldWindow(_ rig: Rig, ofA: [String: [Double]], restOfB: ListeningStore.Resting = .init(),
+                                         leftInRows: [String: [Double]] = [:], nextScope: String = "account-b",
+                                         underB write: (_ nowMs: Double) -> Void) async throws -> StandStore {
+        let defaults = rig.defaults
+        let shelf = rig.shelf
+        let (rows, connection, mirror) = try await mirrored(defaults)
+        AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
+        try shelf.lay(restOfB, of: "stands", owner: "account-b")
+        var scope = "account-a"
+        let runner = PodcastCloudSync(carrier: AccountCarrier(scope: { scope }), defaults: defaults,
+                                      identity: { scope }, shelf: shelf, standsMarked: { _ in false })
+        runner.reconcile(pushing: false)
+        for (id, entry) in ofA { ListeningStore.store(id, entry: entry, epoch: nil, in: defaults) }
+        await mirror.awaitPendingWrites()
+        _ = try await connection.execute(
+            "CREATE TABLE owner_mark (family TEXT PRIMARY KEY, replacement TEXT NOT NULL CHECK (replacement = ''))")
+        scope = "account-b"
+        runner.reconcile(pushing: false)
+        write(Date().timeIntervalSince1970 * 1000)
+        await mirror.awaitPendingWrites()
+        for (id, entry) in leftInRows { try await rows.upsert(try #require(Stand(itemId: id, entry: entry))) }
+        let open = try shelf.holding(of: "stands")
+        #expect(open?.owner == "account-b" && open?.replacing == true, "the precondition: the replacement is open")
+        for id in ofA.keys { #expect(try await rows.stand(for: id) != nil, "the precondition: \(id) is still in the rows") }
+
+        // The process ends here. The rows are the stock of the next start;
+        // the open replacement of the mirror is gone.
+        _ = try await connection.execute("DROP TABLE owner_mark")
+        let table = ListeningStore.Stock(backups: try await rows.all().mapValues(\.entry),
+                                         flushed: try await rows.allFlushed())
+        ListeningStore.markMoved(for: ObjectIdentifier(defaults))
+        ListeningStore.installTable(for: defaults) { table }
+        let started = StandMirror(store: rows)
+        started.start(defaults: defaults)
+        let restarted = PodcastCloudSync(carrier: AccountCarrier(scope: { nextScope }), defaults: defaults,
+                                         identity: { nextScope }, shelf: shelf, standsMarked: { _ in false })
+        restarted.reconcile(pushing: false)
+        await started.awaitPendingWrites()
+        await eventually("the hand-over of the start lands") {
+            // bearable, because an unreadable holding is not the settled one
+            (try? shelf.holding(of: "stands")) == .init(owner: nextScope)
+        }
+        withExtendedLifetime(runner) {}
+        withExtendedLifetime(restarted) {}
+        return rows
+    }
+
+    private static let hourMs = 3_600_000.0
+
+    @Test("a restart in the held window: what the new account heard in it stays, in the stock and in the rows, and no stand of the account before it")
     func aRestartInTheHeldWindow() async throws {
         let rig = rig()
         defer { rig.cleanup() }
         let defaults = rig.defaults
-        let (rows, connection, mirror) = try await mirrored(defaults)
         defer { unhook(defaults) }
-        try await withSyncOn {
-            var scope = "account-a"
-            let runner = PodcastCloudSync(carrier: AccountCarrier(scope: { scope }), defaults: defaults,
-                                          identity: { scope }, shelf: rig.shelf, standsMarked: { _ in false })
-            runner.reconcile(pushing: false)
-            let t = 1_700_000_100_000.0
-            ListeningStore.record("rss:a-1", position: 600, duration: 3600, atMs: t, in: defaults)
-            await mirror.awaitPendingWrites()
-            // The whole write throws, so the window stays open; in it B
-            // writes a travelling stand, which goes into the rows beside A's.
-            let schema = try await connection.query("SELECT sql FROM sqlite_master WHERE name = 'stand_flushed'")
-            let createFlushed = try #require(schema.first?["sql"]?.string)
-            _ = try await connection.execute("DROP TABLE stand_flushed")
-            scope = "account-b"
-            runner.reconcile(pushing: false)
-            ListeningStore.record("rss:b-1", position: 30, duration: 600, atMs: t + 60_000, in: defaults)
-            await mirror.awaitPendingWrites()
-            let aInTheWindow = try await rows.stand(for: "rss:a-1")
-            let bInTheWindow = try await rows.stand(for: "rss:b-1")
-            #expect(aInTheWindow != nil && bInTheWindow != nil, "the precondition: both stand in the rows, unmarked")
-
-            // The process ends here. The next start finds the rows whole,
-            // and they are the stock; the open replacement of the mirror is gone.
-            _ = try await connection.execute(createFlushed)
-            let table = ListeningStore.Stock(backups: try await rows.all().mapValues(\.entry),
-                                             flushed: try await rows.allFlushed())
-            ListeningStore.markMoved(for: ObjectIdentifier(defaults))
-            ListeningStore.installTable(for: defaults) { table }
-            #expect(ListeningStore.backup("rss:a-1", in: defaults) != nil, "the precondition: A's stand is in the stock after the start")
-            let started = StandMirror(store: rows)
-            started.start(defaults: defaults)
-            let restarted = PodcastCloudSync(carrier: AccountCarrier(scope: { scope }), defaults: defaults,
-                                             identity: { scope }, shelf: rig.shelf, standsMarked: { _ in false })
-            restarted.reconcile(pushing: false)
-            await started.awaitPendingWrites()
-
-            #expect(ListeningStore.backup("rss:a-1", in: defaults) == nil, "A's stand stands under B after the restart")
-            let aAfter = try await rows.stand(for: "rss:a-1")
-            #expect(aAfter == nil, "A's stand stays in B's rows after the restart")
-            let settled = try rig.shelf.holding(of: "stands")
-            #expect(settled == .init(owner: "account-b"), "the replacement after the restart did not land")
-            // An open state, held until it is decided, not a property: B's
-            // write from the window is not in B's rest, so the replacement
-            // after the restart takes it with A's.
-            #expect(ListeningStore.backup("rss:b-1", in: defaults) == nil,
-                    "the open state moved: B's write from the window survives now, the decision is due")
-            let bAfter = try await rows.stand(for: "rss:b-1")
-            #expect(bAfter == nil, "the open state moved: B's row from the window survives now, the decision is due")
-            withExtendedLifetime(runner) {}
-            withExtendedLifetime(restarted) {}
+        let before = Date().timeIntervalSince1970 * 1000 - Self.hourMs
+        let rows = try await startAfterTheHeldWindow(rig, ofA: ["rss:a-1": [600, before, 3600]]) { now in
+            ListeningStore.record("rss:b-1", position: 30, duration: 600, atMs: now, in: defaults)
+            ListeningStore.noteFlushed("rss:b-1", position: 30, atMs: now, epoch: nil, in: defaults)
         }
+        #expect(ListeningStore.backup("rss:b-1", in: defaults)?.first == 30, "what B heard in the window is gone")
+        #expect(ListeningStore.flushed("rss:b-1", in: defaults)?.first == 30, "what B sent in the window is gone")
+        #expect(ListeningStore.backup("rss:a-1", in: defaults) == nil, "A's stand stands under B after the restart")
+        let ofB = try await rows.stand(for: "rss:b-1")
+        let ofA = try await rows.stand(for: "rss:a-1")
+        #expect(ofB?.position == 30, "what B heard in the window is not in the rows")
+        #expect(ofA == nil, "A's stand stays in B's rows after the restart")
+        let restOfA = try rig.shelf.rest(ListeningStore.Resting.self, of: "stands", owner: "account-a")
+        #expect(restOfA?.backups == ["rss:a-1": [600, before, 3600]], "A's rest changed")
+    }
+
+    @Test("a restart in the held window: a title both heard has B's stand, B's rest is back, and A's stands stay out, one dated ahead and one whose removal did not land too")
+    func theWindowTakesOnlyWhatTheNewAccountWrote() async throws {
+        let rig = rig()
+        defer { rig.cleanup() }
+        let defaults = rig.defaults
+        defer { unhook(defaults) }
+        let now = Date().timeIntervalSince1970 * 1000
+        let rest = ListeningStore.Resting(backups: ["rss:both": [100, now - 3 * Self.hourMs, 3600],
+                                                    "rss:own": [50, now - 3 * Self.hourMs, 600]])
+        // Another device of A has a clock that runs ahead.
+        let rows = try await startAfterTheHeldWindow(
+            rig, ofA: ["rss:both": [600, now - Self.hourMs, 3600], "rss:a-ahead": [900, now + Self.hourMs, 3600]],
+            restOfB: rest, leftInRows: ["rss:a-removed": [10, now - 2 * Self.hourMs, 60]]) { now in
+            ListeningStore.record("rss:both", position: 140, duration: 3600, atMs: now, in: defaults)
+        }
+        #expect(ListeningStore.backup("rss:both", in: defaults)?.first == 140, "B's newer stand of the title is gone")
+        #expect(ListeningStore.backup("rss:own", in: defaults) == rest.backups["rss:own"], "B's rest did not come back")
+        #expect(ListeningStore.backup("rss:a-ahead", in: defaults) == nil, "a stand of A dated ahead went to B")
+        #expect(ListeningStore.backup("rss:a-removed", in: defaults) == nil, "a stand A had removed went to B")
+        let inTheRows = Set(try await rows.all().keys)
+        #expect(inTheRows == ["rss:both", "rss:own"], "\(inTheRows)")
+    }
+
+    @Test("a restart in the held window under a third account: what B heard in the window rests with B, the third sees nothing of A or B")
+    func theWindowRestsWithItsAccount() async throws {
+        let rig = rig()
+        defer { rig.cleanup() }
+        let defaults = rig.defaults
+        defer { unhook(defaults) }
+        let before = Date().timeIntervalSince1970 * 1000 - Self.hourMs
+        let rows = try await startAfterTheHeldWindow(rig, ofA: ["rss:a-1": [600, before, 3600]], nextScope: "account-c") { now in
+            ListeningStore.record("rss:b-1", position: 30, duration: 600, atMs: now, in: defaults)
+        }
+        let restOfB = try rig.shelf.rest(ListeningStore.Resting.self, of: "stands", owner: "account-b")
+        #expect(restOfB?.backups["rss:b-1"]?.first == 30, "what B heard in the window does not rest with B")
+        #expect(restOfB?.backups["rss:a-1"] == nil, "A's stand rests with B")
+        #expect(ListeningStore.positions(in: defaults).isEmpty, "the third account sees \(ListeningStore.positions(in: defaults).keys)")
+        let inTheRows = try await rows.all()
+        #expect(inTheRows.isEmpty, "\(inTheRows.keys)")
     }
 
     @Test("if the stock is not fully read, nothing rests, nothing is replaced and the round stops")

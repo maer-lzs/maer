@@ -137,8 +137,8 @@ import Foundation
         #expect(JellyfinProvider.standMs([nil, book.userData, nil]) == stand)
         #expect(JellyfinProvider.standMs([nil]) == nil)
         // Device A kept minute 10 an hour before device B wrote minute 50.
-        #expect(!SyncRules.shouldRestoreLocalPosition(savedTime: 600, savedAtMs: stand - 3_600_000,
-                                                      serverTime: 3_000, serverUpdateMs: stand),
+        #expect(SyncRules.startStand(serverTime: 3_000, serverUpdateMs: stand, detailIsKept: false,
+                                     saved: SyncRules.DeviceStand(position: 600, atMs: stand - 3_600_000), sent: nil).position == 3_000,
                 "the older backup of this device wins over the server's newer position")
     }
 

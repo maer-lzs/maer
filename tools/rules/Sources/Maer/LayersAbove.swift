@@ -18,7 +18,8 @@ nonisolated enum KeychainStore {
     static func save(_ value: String, forKey key: String) -> Bool { outside("KeychainStore.save") }
     static func load(forKey key: String) -> Secret? { outside("KeychainStore.load") }
     static func read(forKey key: String) -> KeychainRead { outside("KeychainStore.read") }
-    static func delete(forKey key: String) { outside("KeychainStore.delete") }
+    @discardableResult
+    static func delete(forKey key: String) -> Bool { outside("KeychainStore.delete") }
 }
 
 nonisolated enum KeychainRead: Equatable, Sendable {
@@ -39,6 +40,8 @@ nonisolated enum KeychainKey {
 final class UserChoiceCloudSync {
     static let shared = UserChoiceCloudSync()
 
+    var ownerTurn: Int { outside("UserChoiceCloudSync") }
+    func settles() -> Bool { outside("UserChoiceCloudSync") }
     func noteScalar(key: String, value: Any?) { outside("UserChoiceCloudSync") }
     func noteFavorite(_ station: RadioStation, added: Bool) { outside("UserChoiceCloudSync") }
     func noteManualStation(_ station: RadioStation, removed: Bool) { outside("UserChoiceCloudSync") }

@@ -41,8 +41,8 @@ extension SourceFences {
             // The stocks of the catalogue.
             CountedCall(".loadDiagnosed(", "a stock file is read in the one load of the service, off the main thread", [
                 "Sources/ViewModels/CatalogStockService.swift": 1]),
-            CountedCall("indexOnceTheAccessReads(", "the index runs once the sync access reads after the start", [
-                "Sources/ViewModels/AppHousekeeping.swift": 1]),
+            CountedCall("indexOnceTheAccessReads(", "the index runs once the sync access reads, after the start and after the first unlock", [
+                "Sources/ViewModels/AppHousekeeping.swift": 2]),
             CountedCall("if AccessFollowers.followOnceTheAccessReads(by: \"scene active\") {",
                         "the index runs only when the access was read just now, not at every return", [
                 "Sources/ViewModels/AppHousekeeping.swift": 1]),

@@ -112,9 +112,10 @@ struct ZoneGoneTests {
         let zone = CloudKitStandCarrierTests.FakeDatabase()
         let round = CloudZoneRound(database: zone, defaults: own.defaults, tokenKey: "token", subscribedKey: "subscribed",
                                    family: "TEST", fallbackName: "pot")
-        await round.run(by: "first", waiting: "", steps: [])
-        _ = await round.pull(by: "first", waiting: "", restart: {}, take: { _ in })
-        round.saveToken()
+        await round.run(by: "first", waiting: "", steps: [{
+            _ = await round.pull(by: "first", waiting: "", restart: {}, take: { _ in })
+            round.noteToken()
+        }])
         #expect(round.zoneReady && round.token != nil && own.defaults.bool(forKey: "subscribed"), "the precondition: a zone in use")
         #expect(own.defaults.data(forKey: "token") != nil, "the precondition: a kept token")
 

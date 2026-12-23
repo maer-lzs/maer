@@ -124,6 +124,54 @@ struct UserChoiceOwnerTests {
         #expect(text(carrier.pots["account-b"]).contains("author"))
     }
 
+    @Test("the moments of the playlists stay with the account: B hears nothing of A's lists, the way back brings them back")
+    func theListMomentsRestUnderTheirAccount() {
+        let rig = rig()
+        defer { rig.cleanup() }
+        let defaults = rig.defaults
+        var scope: String? = "account-a"
+        var clock = 1000.0
+        let carrier = AccountCarrier(scope: { scope })
+        let sync = UserChoiceCloudSync(defaults: defaults, carrier: carrier, syncEnabled: { true },
+                                       now: { clock += 1; return clock }, identity: { scope },
+                                       serviceAddress: { nil }, shelf: rig.shelf, idFormSettled: { true })
+        sync.sourcesAdopted = {}
+        defaults.set(["list-of-a": 500.0], forKey: AppStorageKeys.playlistPlays)
+        sync.reconcile()
+        #expect(text(carrier.pots["account-a"]).contains("list-of-a"), "the precondition: A's moment travels")
+
+        scope = "account-b"
+        sync.reconcile()
+        #expect(PlaylistPlaysStore.moments(defaults: defaults).isEmpty, "B sees when A heard a list")
+        #expect(!text(carrier.pots["account-b"]).contains("list-of-a"), "A's moment went into B's document")
+        defaults.set(["list-of-b": 600.0], forKey: AppStorageKeys.playlistPlays)
+        sync.reconcile()
+
+        scope = "account-a"
+        sync.reconcile()
+        #expect(PlaylistPlaysStore.moments(defaults: defaults) == ["list-of-a": 500], "A's moments did not come back as they were")
+        #expect(!text(carrier.pots["account-a"]).contains("list-of-b"), "B's moment went into A's document")
+    }
+
+    /// The keys that travel and rest another way, each with its reason.
+    private static let restElsewhere = [
+        "podcastSubscriptions": "rows of their own store, which follow the account before the choices",
+    ]
+
+    @Test("Fence: every stored key that travels rests at a switch of account, or stands here with its reason")
+    func everyTravellingKeyRests() {
+        let rig = rig()
+        defer { rig.cleanup() }
+        let sync = UserChoiceCloudSync(defaults: rig.defaults, carrier: AccountCarrier(scope: { nil }), syncEnabled: { true },
+                                       now: { 1 }, identity: { nil }, serviceAddress: { nil }, shelf: rig.shelf,
+                                       idFormSettled: { true })
+        let resting = Set(sync.restingKeys())
+        let travelling = Set(UserChoiceCatalog.statics.filter { $0.value == .travels }.keys)
+        #expect(travelling.count > 50, "the precondition: the catalogue was read")
+        #expect(travelling.subtracting(resting).sorted() == Self.restElsewhere.keys.sorted(),
+                "a key that travels would go on into the next account")
+    }
+
     @Test("an open replacement of an earlier run and a third account: B's rest carries no choice of A, A's stay with A")
     func aThirdAccountAfterAnOpenReplacement() throws {
         let rig = rig()
@@ -181,6 +229,46 @@ struct UserChoiceOwnerTests {
         #expect(heard.keys.contains("playbackRate.krimi-buch"), "the announcement left out a key that left")
     }
 
+    /// What a switch away from an account that chose one thing tells the
+    /// sources and the lists of stations.
+    @Test("a switch tells the sources and the stations only of what the account before or the next one had",
+          arguments: [("librarySortOption", false, false), ("rssEnabled", true, false), (RadioStore.favoritesKey, false, true)])
+    func aSwitchTellsWhatChanged(key: String, sources: Bool, stations: Bool) throws {
+        let rig = rig()
+        defer { rig.cleanup() }
+        let defaults = rig.defaults
+        var scope: String? = "account-a"
+        let carrier = AccountCarrier(scope: { scope })
+        var clock = 1000.0
+        let sync = UserChoiceCloudSync(defaults: defaults, carrier: carrier, syncEnabled: { true },
+                                       now: { clock += 1; return clock }, identity: { scope },
+                                       serviceAddress: { nil }, shelf: rig.shelf, idFormSettled: { true })
+        @MainActor final class Heard { var sources = 0, stations = 0 }
+        let heard = Heard()
+        sync.sourcesAdopted = { heard.sources += 1 }
+        if key == RadioStore.favoritesKey {
+            RadioStore.replaceFavorites([RadioStation(id: "station-a", name: "A", streamURL: "https://stream.example/a")], defaults: defaults)
+        } else {
+            let chosen: [String: Any] = ["rssEnabled": false, "librarySortOption": "title"]
+            defaults.set(chosen[key], forKey: key)
+        }
+        sync.reconcile()
+        #expect(defaults.object(forKey: key) != nil, "the precondition: A chose")
+        heard.sources = 0
+        // The round runs without a pause on the main thread, so whatever is
+        // said there meanwhile is its own; another case speaks elsewhere.
+        let token = NotificationCenter.default.addObserver(forName: .radioStationsChanged, object: nil, queue: nil) { _ in
+            guard Thread.isMainThread else { return }
+            MainActor.assumeIsolated { heard.stations += 1 }
+        }
+        scope = "account-b"
+        sync.reconcile()
+        NotificationCenter.default.removeObserver(token)
+        #expect(defaults.object(forKey: key) == nil, "the precondition: A's choice left")
+        #expect((heard.sources > 0) == sources, "the sources heard \(heard.sources) times")
+        #expect((heard.stations > 0) == stations, "the stations heard \(heard.stations) times")
+    }
+
     @Test("if the rest cannot be laid, the choices stay and nothing goes to B")
     func anUnlaidRestHoldsTheChoices() throws {
         let rig = rig()
@@ -205,6 +293,128 @@ struct UserChoiceOwnerTests {
         sync.noteScalar(key: "librarySortOption", value: "title")
         #expect(defaults.string(forKey: "librarySortOption") == "title", "the choices left without a rest")
         #expect(carrier.pots["account-b"] == nil, "a held round or note carried A's choices to B")
+    }
+
+    private func signedIn(_ rig: Rig, scope: @escaping () -> String?, _ carrier: AccountCarrier) -> UserChoiceCloudSync {
+        var clock = 1000.0
+        let sync = UserChoiceCloudSync(defaults: rig.defaults, carrier: carrier, syncEnabled: { true },
+                                       now: { clock += 1; return clock }, identity: scope, shelf: rig.shelf, idFormSettled: { true })
+        sync.sourcesAdopted = {}
+        return sync
+    }
+
+    /// The hand-over could not happen at the switch and is still owed when
+    /// the next word is said: the lists of A stand here until then.
+    @Test("a list of A read before a hand-over still owed is not said for B: the known servers, a forgotten one and the cleared searches",
+          arguments: ["servers", "forgotten", "searches"])
+    func aListOfTheHolderIsNotSaidForTheNext(_ list: String) throws {
+        let rig = rig()
+        defer { rig.cleanup() }
+        var scope: String? = "account-a"
+        let carrier = AccountCarrier(scope: { scope })
+        let sync = signedIn(rig, scope: { scope }, carrier)
+        KnownServers.remember("https://music-a.example", service: .subsonic, defaults: rig.defaults)
+        KnownServers.remember("https://books-a.example", service: .audiobookshelf, defaults: rig.defaults)
+        rig.defaults.set(["moorleiche", "geheimsache"], forKey: RecentSearches.storageKey)
+        sync.reconcile()
+        let terms = RecentSearches.list(defaults: rig.defaults)
+        scope = "account-b"
+        switch list {
+        case "servers": sync.noteKnownServers()
+        case "forgotten": sync.noteKnownServers(removed: "subsonic|https://music-a.example")
+        default: sync.noteSearchesCleared(terms)
+        }
+        let ofB = text(carrier.pots["account-b"])
+        for name in ["music-a", "books-a", "moorleiche", "geheimsache"] {
+            #expect(!ofB.contains(name), "\(name) of A was said for B")
+        }
+    }
+
+    @Test("a search made while the hand-over is still owed stands with the account signed in, in its list and in its document, and A's list rests without it")
+    func aSearchGoesToOneAccount() throws {
+        let rig = rig()
+        defer { rig.cleanup() }
+        let defaults = rig.defaults
+        var scope: String? = "account-a"
+        let carrier = AccountCarrier(scope: { scope })
+        let sync = signedIn(rig, scope: { scope }, carrier)
+        RecentSearches.record("moorleiche", defaults: defaults, sync: sync)
+        scope = "account-b"
+        RecentSearches.record("leuchtturm", defaults: defaults, sync: sync)
+        #expect(RecentSearches.list(defaults: defaults) == ["leuchtturm"], "B's word is not in B's list")
+        #expect(text(carrier.pots["account-b"]).contains("leuchtturm"))
+        #expect(!text(carrier.pots["account-b"]).contains("moorleiche"))
+        scope = "account-a"
+        sync.reconcile()
+        #expect(RecentSearches.list(defaults: defaults) == ["moorleiche"], "B's word came to A")
+        #expect(!text(carrier.pots["account-a"]).contains("leuchtturm"), "B's word is in A's document")
+    }
+
+    @Test("a search made while the hand-over cannot happen is kept nowhere: neither in A's list nor in a document")
+    func aSearchDuringAHeldHandOver() throws {
+        let rig = rig()
+        defer { rig.cleanup() }
+        var scope: String? = "account-a"
+        let carrier = AccountCarrier(scope: { scope })
+        let sync = signedIn(rig, scope: { scope }, carrier)
+        RecentSearches.record("moorleiche", defaults: rig.defaults, sync: sync)
+        sync.subscriptionsFollow = { _, _ in false }
+        scope = "account-b"
+        RecentSearches.record("leuchtturm", defaults: rig.defaults, sync: sync)
+        #expect(RecentSearches.list(defaults: rig.defaults) == ["moorleiche"], "B's word lies in A's list")
+        #expect(carrier.pots["account-b"] == nil)
+    }
+
+    @Test("clearing or removing while the hand-over is still owed touches no list of B; without a switch both do what they say", arguments: [true, false])
+    func aClearLeavesTheNextList(all: Bool) throws {
+        let rig = rig()
+        defer { rig.cleanup() }
+        let defaults = rig.defaults
+        var scope: String? = "account-b"
+        let carrier = AccountCarrier(scope: { scope })
+        let sync = signedIn(rig, scope: { scope }, carrier)
+        func clear() {
+            if all { RecentSearches.clear(defaults: defaults, sync: sync) } else { RecentSearches.remove("leuchtturm", defaults: defaults, sync: sync) }
+        }
+        RecentSearches.record("leuchtturm", defaults: defaults, sync: sync)
+        scope = "account-a"
+        sync.reconcile()
+        RecentSearches.record("leuchtturm", defaults: defaults, sync: sync)
+        scope = "account-b"
+        clear()
+        sync.reconcile()
+        #expect(RecentSearches.list(defaults: defaults) == ["leuchtturm"], "B lost its own word")
+        clear()
+        #expect(RecentSearches.list(defaults: defaults).isEmpty)
+    }
+
+    @Test("a search made at a cold start, before the subscriptions are read, stays with its account and reaches its document")
+    func aSearchAtAColdStartStays() throws {
+        let rig = rig()
+        defer { rig.cleanup() }
+        let carrier = AccountCarrier(scope: { "account-a" })
+        RecentSearches.record("moorleiche", defaults: rig.defaults, sync: signedIn(rig, scope: { "account-a" }, carrier))
+        let next = signedIn(rig, scope: { "account-a" }, carrier)
+        next.subscriptionsFollow = { _, _ in false }
+        RecentSearches.record("leuchtturm", defaults: rig.defaults, sync: next)
+        #expect(RecentSearches.list(defaults: rig.defaults) == ["leuchtturm", "moorleiche"], "the word is lost")
+        next.subscriptionsFollow = { _, _ in true }
+        next.reconcile()
+        #expect(RecentSearches.list(defaults: rig.defaults).contains("leuchtturm"))
+        #expect(text(carrier.pots["account-a"]).contains("leuchtturm"), "the word did not go up")
+    }
+
+    @Test("while the hand-over cannot happen, clearing or removing deletes nothing from the list of the account before", arguments: [true, false])
+    func aHeldClearLeavesTheHolderList(all: Bool) throws {
+        let rig = rig()
+        defer { rig.cleanup() }
+        var scope: String? = "account-a"
+        let sync = signedIn(rig, scope: { scope }, AccountCarrier(scope: { scope }))
+        RecentSearches.record("moorleiche", defaults: rig.defaults, sync: sync)
+        sync.subscriptionsFollow = { _, _ in false }
+        scope = "account-b"
+        if all { RecentSearches.clear(defaults: rig.defaults, sync: sync) } else { RecentSearches.remove("moorleiche", defaults: rig.defaults, sync: sync) }
+        #expect(RecentSearches.list(defaults: rig.defaults) == ["moorleiche"], "B deleted A's search")
     }
 }
 #endif

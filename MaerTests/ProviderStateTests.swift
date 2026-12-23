@@ -224,7 +224,7 @@ struct ProviderStateTests {
         #expect(try await open() == ["a", "b", "c", "d"], "a list that broke off took the place of the whole")
         #expect(try await open() == ["a", "b", "c", "d"])
         #expect(try await open() == ["a"], "a server that always answers less keeps its old list for good")
-        _ = await stand.provider.forgetSongCatalog(at: stand.server.url())
+        await stand.provider.forgetSongCatalog(at: stand.server.url(), user: "hoerer")
     }
 
     @Test("a catalog lands only under the server it was fetched for")
@@ -242,7 +242,7 @@ struct ProviderStateTests {
         async let second = Self.titles(stand.provider)
         #expect(try await [first, second] == [["a"], ["a"]])
         #expect(stand.asked("search3").count == 1, "two calls fetch the catalog side by side")
-        _ = await stand.provider.forgetSongCatalog(at: stand.server.url())
+        await stand.provider.forgetSongCatalog(at: stand.server.url(), user: "hoerer")
     }
 
     @Test("a song list that arrives after a change of server does not stand under the next one")
@@ -269,8 +269,8 @@ struct ProviderStateTests {
         #expect(try await Self.titles(provider) == ["next"], "the precondition: the next server answered first")
         #expect(try await underWay.value == ["former"])
         #expect(try await Self.titles(provider) == ["next"], "the former server's songs stand under the next one")
-        _ = await provider.forgetSongCatalog(at: former.server.url())
-        _ = await provider.forgetSongCatalog(at: next.server.url())
+        await provider.forgetSongCatalog(at: former.server.url(), user: "hoerer")
+        await provider.forgetSongCatalog(at: next.server.url(), user: "hoerer")
     }
 
     @Test("the books library is written only for the client that asked")
@@ -384,9 +384,9 @@ struct ProviderStateTests {
 
     /// The audio host breaks off, so nothing is uploaded; while it is asked,
     /// the import's folder stands.
-    @Test("an import loads into the one folder of the rule, whatever the book's id, and goes past an address that does not read")
+    @Test("an import loads into the one folder of the rule, whatever the book's id, and loads nothing for a book with an address that does not read")
     @MainActor
-    func theImportGoesPastAnUnreadableAddress() async throws {
+    func theImportLoadsIntoTheOneFolder() async throws {
         let id = "../../witness-\(UUID().uuidString)"
         let folder = LibriVoxImporter.importFolder(bookId: id, in: FileManager.default.temporaryDirectory)
         let stood = OSAllocatedUnfairLock(initialState: false)
@@ -396,12 +396,20 @@ struct ProviderStateTests {
         }
         defer { audio.stop() }
         let importer = LibriVoxImporter(listing: { _ in [] })
-        importer.start(book: Self.book(["http://[", audio.url("/2.mp3").absoluteString], id: id), itemId: "lv:1", libraryId: "l", folderId: "f")
+        importer.start(book: Self.book([audio.url("/1.mp3").absoluteString, audio.url("/2.mp3").absoluteString], id: id), itemId: "lv:1", libraryId: "l", folderId: "f")
         await eventually("the import ends") { !importer.busy }
         #expect(importer.phase == .failed(String(localized: "Download failed. Check your connection and try again.")))
-        #expect(audio.requests.first?.path == "/2.mp3", "a section after one without an address is not loaded")
+        #expect(audio.requests.first?.path == "/1.mp3", "the import does not ask for the first section")
         #expect(stood.withLock { $0 }, "the import builds its folder from the id as it is")
         #expect(!FileManager.default.fileExists(atPath: folder.path), "the folder stays behind")
+
+        let asked = audio.requests.count
+        let second = LibriVoxImporter(listing: { _ in [] })
+        second.start(book: Self.book(["http://[", audio.url("/2.mp3").absoluteString], id: id), itemId: "lv:1", libraryId: "l", folderId: "f")
+        await eventually("the import of a book with a hole ends") { !second.busy }
+        #expect(second.phase == .failed(String(localized: "Not every chapter of this book could be downloaded. Nothing was imported.")))
+        #expect(audio.requests.count == asked, "a section of a book with a hole was loaded")
+        #expect(!FileManager.default.fileExists(atPath: folder.path), "the folder of a book with a hole stays behind")
     }
 }
 #endif

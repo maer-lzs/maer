@@ -77,5 +77,13 @@ struct StatsPotBoundsTests {
         #expect(ListeningStatsSync.addedHeldPot(own: full, pot: huge)?.secondsPerItem["book"] == Int.max)
     }
 
+    @Test("the own pot taken back at a start is held to what can be true, like a foreign one")
+    func theOwnPotIsBoundedToo() throws {
+        let pot = ListeningStatsData(secondsPerDay: ["2026-10-03": Int.max, "2026-10-04": 120], secondsPerItem: ["radio:rb:x": Int.max])
+        let taken = try #require(ListeningStatsSync.adoptedOwnPot(takesBack: true, own: ListeningStatsData(), pot: pot))
+        #expect(taken.secondsPerDay == ["2026-10-03": ListeningStatsSync.secondsPerDayLimit, "2026-10-04": 120])
+        #expect(taken.secondsPerItem == ["radio:rb:x": ListeningStatsSync.secondsPerDayLimit + 120])
+    }
+
 }
 #endif

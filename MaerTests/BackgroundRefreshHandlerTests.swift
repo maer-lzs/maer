@@ -64,6 +64,47 @@ struct NewEpisodeWatchTests {
         #expect(PodcastRefreshService.newEpisodes(in: [a, b, c], seen: seen).map(\.guid).sorted() == ["b", "c"])
         #expect(PodcastRefreshService.newEpisodes(in: [a], seen: seen).isEmpty)
     }
+
+    private func show(_ id: String, feed: String = "", _ episodes: [PodcastEpisode]) -> PodcastShow {
+        PodcastShow(id: id, title: id, author: nil, artworkURL: nil, description: nil, feedURL: feed, episodes: episodes)
+    }
+
+    @MainActor
+    @Test("shows without a feed address keep a baseline each: a second run with nothing new says nothing, and a new episode is said for its show alone")
+    func showsWithoutAFeedKeepTheirOwnBaseline() {
+        let one = show("abspod:one", [episode("one-1", 10)])
+        let two = show("abspod:two", [episode("two-1", 20), episode("two-2", 30)])
+        let first = PodcastRefreshService.look(at: [one, two], stored: [:], announces: { _ in true })
+        #expect(first.news.isEmpty, "the first contact is only the baseline: \(first.news)")
+        let second = PodcastRefreshService.look(at: [one, two], stored: first.stored, announces: { _ in true })
+        #expect(second.news.isEmpty, "nothing is new, and it said \(second.news)")
+        let grown = show("abspod:two", two.episodes + [episode("two-3", 25)])
+        let third = PodcastRefreshService.look(at: [one, grown], stored: second.stored, announces: { _ in true })
+        #expect(third.news.map(\.title) == ["abspod:two"] && third.news.first?.newCount == 1, "\(third.news)")
+    }
+
+    /// The state an earlier build left: one entry under the empty address,
+    /// written by whichever show came last.
+    @MainActor
+    @Test("the first run after the update announces nothing old for a show without a feed address, and a show with one goes on")
+    func theFirstRunAfterTheUpdateIsQuiet() {
+        let feed = "https://feed.example/a"
+        let stored: [String: Any] = ["": ["newest": 30.0, "guids": ["two-1", "two-2"]] as [String: Any],
+                                     PodcastIdentity.normalizeFeedURL(feed): ["newest": 5.0, "guids": ["a-1"]] as [String: Any]]
+        let shows = [show("abspod:one", [episode("one-1", 10)]),
+                     show("abspod:two", [episode("two-1", 20), episode("two-2", 30)]),
+                     show("feed:a", feed: feed, [episode("a-1", 5), episode("a-2", 6)])]
+        let run = PodcastRefreshService.look(at: shows, stored: stored, announces: { _ in true })
+        #expect(run.news.map(\.title) == ["feed:a"], "old episodes were announced: \(run.news.map(\.title))")
+        #expect(run.stored[""] == nil, "the shared baseline stays")
+        #expect(run.stored.count == 3)
+    }
+
+    @Test("a message about a show without a feed address leads to the latest episodes, not to a show with an empty address")
+    func aShowWithoutAFeedLeadsToTheList() {
+        let news = NewEpisodeDigest.Show(title: "S", feedURL: "", newCount: 1, newestEpisodeTitle: "E")
+        #expect(NewEpisodeDigest.message(for: [news])?.target == .latestEpisodes)
+    }
 }
 
 /// Tiny lock box so the @Sendable closures can record across executors.

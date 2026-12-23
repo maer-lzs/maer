@@ -272,6 +272,7 @@ struct PlaybackNoticesTests {
         await model.load(item: try await server.fetchItemDetail(itemId: id))
         defer { model.stop(); ListeningStore.clearBackup(id) }
         try #require(model.player != nil, "the precondition: the load built a player")
+        model.takesTheSession = {}
         var starts = 0
         let heard = model.playbackStarts.sink { starts += 1 }
         defer { heard.cancel() }

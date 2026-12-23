@@ -72,14 +72,16 @@ extension SourceFences {
             // Only the one place where a server leaves ends its player, forgets its
             // rows, and is asked by the three sign-ins.
             OneDecision(".endPlayback(ownedBy:", in: "Sources/ViewModels/PlayerCoordinator.swift", askedIn: [
-                "Sources/Providers/ServerLeaving.swift": [".endPlayback(ownedBy: owns, replaced: replaced)"],
+                // Alone before the next account's access is stored, and as the
+                // first step of the leaving.
+                "Sources/Providers/ServerLeaving.swift": [".endPlayback(ownedBy: owns, replaced: replaced)", ".endPlayback(ownedBy: owns, replaced: replaced)"],
             ]),
             OneDecision("ContinueRowsWriter.forgetServer(", in: "Sources/Providers/ContinueRowsWriter.swift", askedIn: [
                 "Sources/Providers/ServerLeaving.swift": ["ContinueRowsWriter.forgetServer(owns, allRows: allRows)"],
             ]),
             OneDecision("ServerLeaving.forget(", in: "Sources/Providers/ServerLeaving.swift", askedIn: [
-                "Sources/Providers/JellyfinProvider.swift": ["ServerLeaving.forget(ItemNamespace.isJellyfin, covers: .jellyfin, player: player)"],
-                "Sources/Providers/SubsonicProvider.swift": ["ServerLeaving.forget(ItemNamespace.isSubsonic, covers: .subsonic, player: player)"],
+                "Sources/Providers/JellyfinProvider.swift": ["ServerLeaving.forget(ItemNamespace.isJellyfin, covers: .jellyfin, replaced: true, player: player)"],
+                "Sources/Providers/SubsonicProvider.swift": ["ServerLeaving.forget(ItemNamespace.isSubsonic, covers: .subsonic, replaced: true, player: player)"],
                 "Sources/ViewModels/AuthViewModel.swift": ["ServerLeaving.forget(ItemNamespace.isAudiobookshelf, covers: .audiobookshelf, allRows: true, replaced: replaced, player: player)"],
             ]),
             // Another user at the same address is another account.
@@ -88,7 +90,12 @@ extension SourceFences {
                 "Sources/Providers/JellyfinProvider.swift": [
                     "ServerAddressSwitch.isAccountSwitch(fromAddress: AppStorageKeys.jellyfinServerURLValue, fromUser: storedUser, toAddress: newURL, toUser: newUser ?? storedUser)",
                     "ServerAddressSwitch.isAccountSwitch(fromAddress: builtFor, fromUser: builtUser, toAddress: AppStorageKeys.jellyfinServerURLValue, toUser: AppStorageKeys.jellyfinUsernameValue)",
+                    "ServerAddressSwitch.isAccountSwitch(fromAddress: builtFor, fromUser: builtUser, toAddress: AppStorageKeys.jellyfinServerURLValue, toUser: AppStorageKeys.jellyfinUsernameValue)",
+                    "ServerAddressSwitch.isAccountSwitch(fromAddress: AppStorageKeys.jellyfinServerURLValue, fromUser: AppStorageKeys.jellyfinUsernameValue, toAddress: client.serverURL, toUser: signed.userName)",
                 ],
+                "Sources/Networking/FormSecret.swift": ["ServerAddressSwitch.isAccountSwitch(fromAddress: stored, fromUser: fromUser, toAddress: new, toUser: toUser)"],
+                "Sources/Models/MusicPageState.swift": ["ServerAddressSwitch.isAccountSwitch(fromAddress: writing.address, fromUser: writing.user, toAddress: stored.address, toUser: stored.user)",
+                                                         "ServerAddressSwitch.isAccountSwitch(fromAddress: before.address, fromUser: before.user, toAddress: now.address, toUser: now.user)"],
                 "Sources/Providers/SubsonicProvider.swift": ["ServerAddressSwitch.isAccountSwitch(fromAddress: AppStorageKeys.subsonicServerURLValue, fromUser: storedUser, toAddress: newURL, toUser: newUser ?? storedUser)"],
             ]),
             // Every question about another device's claim names this device's own

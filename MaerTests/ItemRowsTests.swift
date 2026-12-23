@@ -51,6 +51,20 @@ struct ItemRowsTests {
         #expect(later.entry(owner, "li_a") == [[1.0, 2, 3, 4, 5, 6]], "the next start reads the rows")
     }
 
+    @Test("a start that lands before the kept place leaves an entry in the ring, a chosen start over leaves none",
+          .heldTrack, .ownStores, .ownWidgetFiles, arguments: [false, true])
+    func aStartOverIsNoJump(_ restart: Bool) async throws {
+        let id = "ring-\(UUID().uuidString)"
+        let server = HaltStandTests.Server(file: try HeldTrack.address(), position: 5)
+        // Older than the server's stand, so the start takes the server's.
+        ListeningStore.record(id, position: 500, duration: 1000, atMs: server.lastUpdate - 3_600_000)
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: try await server.fetchItemDetail(itemId: id), restart: restart)
+        defer { model.stop() }
+        let ring = JumpRingRows.matching(AppStorageKeys.store).entry(CarrierRowsSpec.entryOwner, id) ?? []
+        #expect(ring.count == (restart ? 0 : 1), "the ring holds \(ring)")
+    }
+
     @Test("one entry changes without touching the others; the last one goes")
     func oneEntryChangesAlone() async throws {
         let (defaults, suite, path) = try place()

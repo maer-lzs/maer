@@ -244,28 +244,21 @@ final class PodcastCloudSync {
         defer { signpost.end() }
 
         // What the carrier holds.
-        var cloud = carrier.stands()
+        let cloud = carrier.stands()
 
         // The travel-set cleanup (finished episodes of unsubscribed shows
         // leave the pot; the device and the history keep theirs). Only
         // with the subscriptions LOADED: an empty store at cold start
         // would read every show as unsubscribed and clear what it must not
         // (the loading-state class).
-        var droppedCount = 0
-        var removed: Set<String> = []
         // Only where room is the reason: the blob holds one megabyte for
         // everything, CloudKit holds a record per stand. In a roomy pot a
         // stand stays, because "unsubscribed here" is not "unsubscribed
         // anywhere".
-        if carrier.hasRoomLimit, let keys = subscribedShowKeys() {
-            let cleanedResult = Self.cleaned(cloud: cloud,
-                                             isSubscribedShow: { keys.contains($0) })
-            removed = Set(cloud.keys).subtracting(cleanedResult.kept.keys)
-            cloud = cleanedResult.kept
-            droppedCount = cleanedResult.droppedCount
-        }
-
-        let outcome = Self.merge(local: local, cloud: cloud)
+        let subscribed = carrier.hasRoomLimit ? subscribedShowKeys() : nil
+        let outcome = Self.exchange(local: local, cloud: cloud, isSubscribedShow: subscribed.map { keys in { keys.contains($0) } })
+        let toCloud = outcome.toCloud
+        let droppedCount = outcome.removed.count
         // Tombstones in mass clear their import marks together, one write
         // per list instead of one per episode.
         ForeignMarks.clearingTogether {
@@ -277,18 +270,9 @@ final class PodcastCloudSync {
                 Self.noteAdoption(id, before: local[id], after: value, by: caller, onlyBackward: true)
             }
         }
-        // What no longer travels is not written back either; otherwise
-        // the very next merge would undo the cleanup from the local side.
-        var toCloud = outcome.toCloud
-        if carrier.hasRoomLimit, let keys = subscribedShowKeys() {
-            toCloud = toCloud.filter {
-                Self.travels(id: $0.key, entry: $0.value,
-                             isSubscribedShow: { keys.contains($0) })
-            }
-        }
         if pushing, !toCloud.isEmpty || droppedCount > 0 {
             // local newer → the carrier, the cleaned entries leave with it
-            carrier.write(upserts: toCloud, removing: removed, by: caller)
+            carrier.write(upserts: toCloud, removing: outcome.removed, by: caller)
             if droppedCount > 0 {
                 Logger.library.notice("KVS cleanup: \(droppedCount) finished episodes of unsubscribed shows left the travel set")
             }
@@ -348,6 +332,18 @@ final class PodcastCloudSync {
         guard parts.count == 3, !parts[1].isEmpty else { return true }
         if isSubscribedShow(String(parts[1])) { return true }
         return !ProgressMark.reachedEnd(stored: entry, currentDuration: 0)
+    }
+
+    nonisolated static func exchange(local: [String: [Double]], cloud: [String: [Double]], isSubscribedShow: ((String) -> Bool)?)
+        -> (toLocal: [String: [Double]], toCloud: [String: [Double]], removed: Set<String>) {
+        guard let isSubscribedShow else {
+            let merged = merge(local: local, cloud: cloud)
+            return (merged.toLocal, merged.toCloud, [])
+        }
+        let kept = cleaned(cloud: cloud, isSubscribedShow: isSubscribedShow).kept
+        let merged = merge(local: local, cloud: kept)
+        let toCloud = merged.toCloud.filter { travels(id: $0.key, entry: $0.value, isSubscribedShow: isSubscribedShow) }
+        return (merged.toLocal, toCloud, Set(cloud.keys).subtracting(kept.keys))
     }
 
     /// The cleanup over the CLOUD blob only. Local positions and the

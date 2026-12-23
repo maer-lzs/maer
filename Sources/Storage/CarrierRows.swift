@@ -92,7 +92,7 @@ final class CarrierRows<Value: Codable & Equatable & Sendable> {
     /// version now, so the next round fetches from the start, and `take`
     /// folds the rows into its memory once they are read (`laterRead`).
     /// Over read rows nothing happens.
-    func forgetUntilRead(_ forget: () -> Void, then take: @escaping @MainActor () -> Void) {
+    func forgetUntilRead(owner: String, _ forget: () -> Void, then take: @escaping @MainActor () -> Void) {
         guard unread else { return }
         forget()
         whenRead(key: "take", take)
@@ -504,6 +504,8 @@ extension CarrierRows where Value == String {
     func body(_ owner: String) -> Data? {
         rows(owner)[CarrierRowsSpec.bodyEntry].map { Data($0.utf8) }
     }
+
+    func bodyFoundLate(_ owner: String) -> Data? { nil }
 
     /// An owner's document as it is now; nil removes it. A body that is no
     /// text (the service writes JSON) is not written: the row before stays,

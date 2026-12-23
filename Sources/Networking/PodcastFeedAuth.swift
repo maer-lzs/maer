@@ -122,6 +122,12 @@ nonisolated enum PodcastFeedAuth {
         return true
     }
 
+    /// Seams: nothing is noted yet.
+    static func takeBack(feedKey: String, removedAtMs: Double?, defaults: UserDefaults = AppStorageKeys.store,
+                         deleting: (String) -> Void = { KeychainStore.delete(forKey: $0) }) {}
+    static func removals(defaults: UserDefaults = AppStorageKeys.store) -> [String: Double] { [:] }
+    static func setRemovals(_ removals: [String: Double], defaults: UserDefaults = AppStorageKeys.store) {}
+
     /// The sentence of a sign-in of this feed the keychain did not take,
     /// with the status of its last failed write.
     static func notStoredSentence(feedKey: String) -> String {

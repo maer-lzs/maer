@@ -176,6 +176,12 @@ struct ServerHeadersWayTests {
             await ask(way, try #require(URL(string: "http://127.0.0.1:\(origin.port)/start-\(tag)")), keys: keys.keys())
             let starts = origin.recorded.filter { $0.contains("/start-\(tag)") }
             let finals = (foreign ? other : origin).recorded.filter { $0.contains("/final-\(tag)") }
+            if foreign, way == .passwordSignIn {
+                // The password rides in the body, so this way leaves its
+                // server on no redirect at all.
+                #expect(!starts.isEmpty && finals.isEmpty, "the sign-in went to a foreign host: \(tag)")
+                continue
+            }
             try #require(!starts.isEmpty && !finals.isEmpty, "the witness reached both addresses: \(tag)")
             #expect(starts.allSatisfy { Self.carried($0) == 1 } == true, "the first request carries the header once: \(tag)")
             let atFinal = finals.map(Self.carried)

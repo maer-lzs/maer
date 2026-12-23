@@ -1048,6 +1048,64 @@ struct RadioListenerCoreTests {
         #expect(vienna.stations.map(\.name) == ["radio 88.6"])
     }
 
+    @Test("a listed station is never replaced by one that shares only its brand or names another region")
+    func neverAForeignStation() {
+        let pool = [
+            rb("bay", "Antenne Bayern", votes: 90_000),
+            rb("chill", "Antenne Bayern - Chillout", votes: 9_000),
+            rb("xmas", "Energy Nrj XMAS", votes: 8_000),
+            rb("swr4bw", "SWR4 - BW", votes: 7_000),
+            rb("mdrsa", "MDR SACHSEN-ANHALT", votes: 6_000),
+            rb("rock", "ROCK ANTENNE", votes: 5_000),
+            rb("ndr1", "NDR 1 Welle Nord", votes: 4_000),
+        ]
+        for name in ["Antenne Thüringen", "Antenne Brandenburg", "ENERGY Sachsen", "ENERGY Hamburg",
+                     "ENERGY Berlin", "SWR4 RP", "MDR Sachsen", "Rock Antenne Hamburg", "NDR 1 Niedersachsen"] {
+            let found = RadioCoreResolve.resolve(core: [name], pool: pool, countryCode: "DE")
+            #expect(found.stations.isEmpty, "\(name) became \(found.stations.map(\.name))")
+            #expect(found.misses == [name], "\(name) is no miss, so nobody looks it up")
+        }
+        // The right one lies in the pool beside the louder foreign one.
+        let own = RadioCoreResolve.resolve(
+            core: ["Antenne Thüringen", "SWR4 RP"],
+            pool: pool + [rb("thu", "antenne Thüringen Mitte", votes: 3), rb("swr4rp", "SWR4 Rheinland-Pfalz", votes: 2)],
+            countryCode: "DE")
+        #expect(own.stations.map(\.name) == ["antenne Thüringen Mitte", "SWR4 Rheinland-Pfalz"])
+        let tirol = RadioCoreResolve.resolve(
+            core: ["Life Radio (Tirol)"],
+            pool: [rb("ooe", "Life Radio", votes: 900, cc: "AT"), rb("tir", "Life Radio Tirol", votes: 9, cc: "AT")],
+            countryCode: "AT")
+        #expect(tirol.stations.map(\.name) == ["Life Radio Tirol"])
+    }
+
+    @Test("a station the pool lacks is looked up, although a foreign one shares its brand")
+    @MainActor
+    func theMissIsLookedUp() async {
+        var asked: [String] = []
+        let wanted = rb("esa", "ENERGY Sachsen", votes: 5)
+        let resolution = await RadioCoreResolve.resolveWithLookups(
+            core: ["ENERGY Sachsen"], pool: [rb("xmas", "Energy Nrj XMAS", votes: 8_000)], countryCode: "DE") { query in
+            asked.append(query)
+            return [wanted]
+        }
+        #expect(asked == ["ENERGY Sachsen"])
+        #expect(resolution.stations.map(\.name) == ["ENERGY Sachsen"])
+        #expect(resolution.misses.isEmpty)
+    }
+
+    @Test("a brand only one listed station carries still finds it without its region")
+    func aBrandOfItsOwn() {
+        let pool = [rb("rsh", "R.SH Live", votes: 283), rb("donau", "Donau 3 FM", votes: 5),
+                    rb("welle", "Landeswelle", votes: 4), rb("eighties", "80s80s", votes: 3),
+                    rb("he", "MDR THÜRINGEN HE-AAC", votes: 2)]
+        let found = RadioCoreResolve.resolve(
+            core: ["R.SH Radio Schleswig-Holstein", "Donau 3 FM Baden-Württemberg", "LandesWelle Thüringen",
+                   "80s80s RADIO", "MDR THÜRINGEN"],
+            pool: pool, countryCode: "DE")
+        #expect(found.stations.map(\.name) == pool.map(\.name))
+        #expect(RadioCoreResolve.regions(in: "MDR SACHSEN-ANHALT", countryCode: "DE") == ["Sachsen-Anhalt"])
+    }
+
     @Test func wikidataCoresAreWellFormedAndProbePlausibly() {
         // Abnahme: UK/FR cores lead with the public broadcaster.
         let gb = RadioWikidataCores.national(countryCode: "GB") ?? []

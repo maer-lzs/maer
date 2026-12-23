@@ -37,7 +37,7 @@ enum AppHousekeeping {
     /// which is why it is its own step instead of being folded into the rest.
     /// The queues and the notices are the app's; a test hands in its own.
     static func flushQueues(provider: any AudioProvider, sync: SyncQueue? = nil, bookmarks: BookmarkQueue? = nil,
-                            notices: PlaybackNotices? = nil) async {
+                            notices: PlaybackNotices? = nil, auth: AuthViewModel? = nil) async {
         // Per entry the provider that owns the id. For an id nobody owns
         // the router answers with a provider that REFUSES, and that one
         // stays out here: an entry without an owner is kept, never offered
@@ -167,6 +167,11 @@ enum AppHousekeeping {
     static func rereadUnknownAccess(auth: AuthViewModel, load: @escaping @MainActor () async -> Void) {
         guard auth.rereadIfUnknown() else { return }
         Task { await load() }
+    }
+
+    /// What a process started before the first unlock could not read, read
+    /// again for the car, which has no return of its own.
+    static func rereadAfterUnlock() {
     }
 
     /// The carriers fetch on the way back. An older service is asked once

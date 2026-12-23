@@ -17,8 +17,9 @@ struct ModelsShowTests {
         #expect(PodcastFeedAddress.carriesAccess(raw), "the precondition: the address carries access")
         let line = CoverTrace.address(try #require(URL(string: raw)))
         #expect(!line.contains("8a7b6c5d4e3f"), "the access in the path stands in the log in clear: \(line)")
-        #expect(CoverTrace.address(try #require(URL(string: "https://img.example/a/b.jpg?w=1"))) == "img.example/a/b.jpg",
-                "an address without access is logged as before")
+        // Also where no word says so: the path is never written.
+        let unnamed = CoverTrace.address(try #require(URL(string: "https://img.example/rss/8a7b6c5d4e3f.jpg")))
+        #expect(unnamed.hasPrefix("https://img.example/… addr=") && !unnamed.contains("8a7b6c5d4e3f"), "\(unnamed)")
     }
 
     @Test("point 12: a block bound to one service by its id or platform blocks nothing in general")

@@ -71,7 +71,7 @@ extension SourceFences {
             "Sources/Providers/PodcastSubscriptions.swift": 1,
             // Adding a feed and its login sheet, on screens only an unlocked
             // device shows.
-            "Sources/Views/PodcastSourceView.swift": 5,
+            "Sources/Views/PodcastSourceView.swift": 4,
             // The class label of a managed feed, on such a screen too.
             "Sources/Views/Podcasts/PremiumFeedsSection.swift": 1,
         ]
@@ -179,6 +179,7 @@ extension SourceFences {
         static let removals: [String: String] = [
             "set": "the person cleared the login",
             "clearRest": "the account's own logins are live again and settled, its resting copies go",
+            "takeBack": "an add that failed takes back the login it had just stored",
             "remove": "the person disconnected the feed",
             "replaceForNewOwner": "another account owns the device; the login rests under the name of the account before, read back",
         ]

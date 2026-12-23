@@ -44,6 +44,31 @@ final class LibriVoxImporter: ObservableObject {
         return number + ext
     }
 
+    nonisolated struct MissingSection: Error, Equatable {
+        let section: Int
+    }
+
+    static func loadSections(_ sections: [LibriVoxBook.Section], into folder: URL,
+                             progress: (Int) -> Void) async throws -> [(filename: String, url: URL)] {
+        var files: [(filename: String, url: URL)] = []
+        for (index, section) in sections.enumerated() {
+            progress(index)
+            guard let remote = URL(string: section.listen_url ?? "") else { continue }
+            let (downloaded, _) = try await HTTP.download(from: remote, lane: .mass)
+            let name = sectionFileName(index: index, remote: remote)
+            let local = folder.appendingPathComponent(name)
+            guard PathComponent.isInside(local, folder) else { continue }
+            try? FileManager.default.removeItem(at: local)
+            try FileManager.default.moveItem(at: downloaded, to: local)
+            files.append((filename: name, url: local))
+        }
+        return files
+    }
+
+    nonisolated static func failureSentence(_ error: Error) -> String {
+        String(localized: "Download failed. Check your connection and try again.")
+    }
+
     static let shared = LibriVoxImporter()
     /// The titles of the target library, asked before anything is loaded.
     private let listing: (String) async throws -> [LibraryItem]

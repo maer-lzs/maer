@@ -96,7 +96,8 @@ extension SourceFences {
             // The corner of a card goes through the button's door, so an
             // empty draw says why.
             "ShufflePlayButton.start(pool: source.shuffleDraw, isOnline: isOnline, coordinator: playerCoordinator, contextSource: source.title)": ["Sources/Views/Music/PlaylistCard.swift": 1],
-            "resuming: []": ["Sources/Providers/RoutinePlayback.swift": 2],
+            "contextSource: list.name, resuming: start.fromRule)": ["Sources/Providers/RoutinePlayback.swift": 2],
+            "contextSource: name, resuming: resuming)": ["Sources/Providers/RoutinePlayback.swift": 2],
             // The page of a list follows each source of the answers.
             "@ObservedObject private var answerSources = RoutineAnswerSources.shared": ["Sources/Views/Music/MusicLibraryPages.swift": 1],
             "RoutineRuleRow(line: line": ["Sources/Views/Music/MusicLibraryPages.swift": 1],

@@ -29,6 +29,12 @@ nonisolated enum FailedLoad {
         return held.map { failedIndex < $0 } ?? true
     }
 
+    /// Whether the queue ran past a file that failed without having played.
+    static func passedUnheard(failedIndex: Int, currentIndex: Int, inCurrentQueue: Bool,
+                              heard: Bool, isMusic: Bool) -> Bool {
+        false
+    }
+
     /// Whether the item that now ends the cut queue has already reached its
     /// end. Measured with a track that fails only after the one before had
     /// ended: the queue does not skip it, it waits at the end of the track

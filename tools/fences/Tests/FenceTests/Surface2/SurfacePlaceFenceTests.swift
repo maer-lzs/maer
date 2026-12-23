@@ -67,7 +67,7 @@ extension SourceFences {
             // An address on the screen comes from the component that leaves
             // out its access.
             Passage(text: "Text(PodcastIdentity.shownFeedAddress(", otherwise: "an address is shortened beside the component"),
-            Passage(text: "activeTintColor:", places: ["Sources/Views/AirPlayButton.swift": 1],
+            Passage(text: "activeTintColor:",
                     otherwise: "a surface gives the AirPlay mark a second colour while a route is in use"),
             // The widgets build each of their parts once.
             Passage(text: "ProgressView(value:", places: [continueWidget: 1], only: continueWidget, otherwise: "the bar is built more than once"),

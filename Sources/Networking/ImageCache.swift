@@ -1691,7 +1691,7 @@ final class ImageCache {
     }
 
     /// Whether a cover exists in the memory cache or on disk (no decode).
-    private func isCached(_ url: URL) -> Bool {
+    func isCached(_ url: URL) -> Bool {
         let cacheKey = key(for: url)
         if memoryCache.object(forKey: cacheKey as NSString) != nil { return true }
         return [persistentDirectory, diskDirectory].contains {

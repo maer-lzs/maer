@@ -148,6 +148,41 @@ struct UserChoiceMergeTests {
         #expect(merged == ["neu", "fremd", "alt2"])
     }
 
+    @Test("search merge: one term in two spellings is one search, the newest statement about it decides")
+    func searchMergeFoldsSpellings() {
+        func merged(_ elements: [(String, Bool, Double)]) -> [String] {
+            UserChoiceMerge.mergedSearches(
+                elements: elements.map { (term: $0.0, entry: UserChoiceEntry(value: $0.1 ? .bool(true) : nil, t: $0.2)) },
+                localOrder: [], cap: 8)
+        }
+        #expect(merged([("Krimi", true, 100), ("krimi", true, 900), ("jazz", true, 500)]) == ["krimi", "jazz"])
+        #expect(merged([("Krimi", true, 100), ("krimi", false, 900)]).isEmpty, "a removed search came back in its other spelling")
+        #expect(merged([("Krimi", true, 950), ("krimi", false, 900)]) == ["Krimi"], "searched again after the removal")
+    }
+
+    @Test("a value of a list or a table that does not read is set aside before a choice of another device is written over it")
+    @MainActor func anUnreadableListIsSetAside() throws {
+        let suite = "choice-aside-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let cloud = UserChoiceFakeCloud()
+        let feed = "feed:aside"
+        cloud.set([UserChoiceCatalog.searchPrefix + "jazz": UserChoiceEntry(value: .bool(true), t: 500).plist,
+                   UserChoiceCatalog.hiddenPrefix + "book": UserChoiceEntry(value: .double(7), t: 500).plist,
+                   UserChoiceCatalog.playlistPlayPrefix + "list": UserChoiceEntry(value: .double(400), t: 500).plist,
+                   UserChoiceCatalog.feedBlockPrefix + feed: UserChoiceEntry(value: .bool(true), t: 500).plist],
+                  forKey: KeyValueChoiceCarrier.blobKey)
+        let keys = [RecentSearches.storageKey, AppStorageKeys.continueHiddenMarkers, AppStorageKeys.playlistPlays,
+                    AppStorageKeys.blockedFeedKeys]
+        for key in keys { defaults.set("not readable", forKey: key) }
+        UserChoiceCloudSync(defaults: defaults, cloud: cloud, syncEnabled: { true }, now: { 1_000 }, idFormSettled: { true }).reconcile()
+        #expect(defaults.stringArray(forKey: AppStorageKeys.blockedFeedKeys) == [feed], "the precondition: the choices were adopted")
+        for key in keys {
+            #expect(defaults.string(forKey: key) == nil, "the precondition: \(key) was written")
+            #expect(defaults.string(forKey: CorruptStore.asideKey(key)) == "not readable", "the unreadable value of \(key) is gone")
+        }
+    }
+
     @Test("Recents merge: a ring without times keeps its local order, a dated foreign station goes first")
     func recentsMergeKeepsLocalOrderOnTies() {
         let a = RadioStation(id: "radio:rb:a", name: "A", streamURL: "http://a")
@@ -812,6 +847,44 @@ struct UserChoiceCloudSyncTests {
         phone.deliver()
         a.sync.reconcile()
         #expect(RecentSearches.list(defaults: a.defaults) == ["dlf"])
+    }
+
+    @Test("Clearing the searches clears the ones the cap pushed off the list too: none comes back, on neither device, and a new search still travels",
+          arguments: [true, false])
+    func clearedSearchesStayGone(syncedAtTheClear: Bool) {
+        let cloud = UserChoiceFakeCloud()
+        let suite = "choice-clear-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        var clock = 1000.0
+        var on = true
+        let a = UserChoiceCloudSync(defaults: defaults, cloud: cloud, syncEnabled: { on },
+                                    now: { clock += 1; return clock }, idFormSettled: { true })
+        let b = device(cloud, now: 5000)
+        defer { cleanup(suite); cleanup(b.suite) }
+        for index in 0..<(RecentSearches.cap + 3) {
+            let term = "term-\(index)"
+            defaults.set(Array(([term] + RecentSearches.list(defaults: defaults)).prefix(RecentSearches.cap)),
+                         forKey: RecentSearches.storageKey)
+            a.noteSearch(term, removed: false)
+        }
+        a.reconcile()
+        b.sync.reconcile()
+        #expect(RecentSearches.list(defaults: b.defaults).count == RecentSearches.cap, "the precondition: the searches arrived")
+
+        on = syncedAtTheClear
+        let listed = RecentSearches.list(defaults: defaults)
+        defaults.removeObject(forKey: RecentSearches.storageKey)
+        a.noteSearchesCleared(listed)
+        on = true
+        a.reconcile()
+        b.sync.reconcile()
+        #expect(RecentSearches.list(defaults: b.defaults).isEmpty, "the other device lists older searches after the clear")
+        #expect(RecentSearches.list(defaults: defaults).isEmpty)
+
+        b.defaults.set(["new"], forKey: RecentSearches.storageKey)
+        b.sync.noteSearch("new", removed: false)
+        a.reconcile()
+        #expect(RecentSearches.list(defaults: defaults) == ["new"], "older searches came back with a new one")
     }
 
     @Test("The standby pointer travels — but never onto a finished item")

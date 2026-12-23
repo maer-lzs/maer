@@ -74,6 +74,45 @@ struct StandbyLiveRefreshTests {
         #expect(defaults.string(forKey: AppStorageKeys.lastPlayedItemId) == nil)
     }
 
+    /// Its old stand is its end until something of it is heard again, and
+    /// the stop of the title before asks the standby question meanwhile.
+    @Test("a heard title opened again stays while it starts, and leaves once a later mark finishes it, unless it plays", arguments: [false, true])
+    func aHeardTitleOpenedAgainStays(playing: Bool) async throws {
+        let id = "rss:standby-test:\(UUID().uuidString)"
+        let defaults = AppStorageKeys.store
+        let coord = CoordinatorRig.make(provider: MockProvider())
+        coord._seedActivePlayerForUITest(item: item(id), detail: detail(id),
+                                         chapters: [], currentChapterIndex: 0, isFallback: false)
+        ListeningStore.store(id, entry: [100.0, 1000.0, 100.0], in: defaults)
+        coord.beginOwnSession(item(id), origin: .gesture)
+        await coord.refreshStandbyFromTruth()
+        #expect(coord.activeItem?.id == id, "the old mark cleared the title just opened")
+        #expect(coord.viewModel != nil)
+
+        // Another device finishes it after the opening, or it ended here.
+        let opened = try #require(coord.ownOpenedAtMs)
+        ListeningStore.store(id, entry: [100.0, opened + 1_000, 100.0], in: defaults)
+        coord.viewModel?.isPlaying = playing
+        await coord.refreshStandbyFromTruth()
+        #expect((coord.activeItem?.id == id) == playing)
+    }
+
+    @Test("the opening of one title does not hold another that is finished")
+    func anOpeningHoldsOnlyItsTitle() async {
+        let id = "rss:standby-test:\(UUID().uuidString)"
+        let defaults = AppStorageKeys.store
+        let coord = CoordinatorRig.make(provider: MockProvider())
+        coord.beginOwnSession(item("rss:standby-test:opened-before"), origin: .gesture)
+        // The mirror brought this one; nobody opened it here.
+        coord._seedActivePlayerForUITest(item: item(id), detail: detail(id),
+                                         chapters: [], currentChapterIndex: 0, isFallback: false)
+        defaults.set(id, forKey: AppStorageKeys.lastPlayedItemId)
+        ListeningStore.store(id, entry: [100.0, 1000.0, 100.0], in: defaults)
+        await coord.refreshStandbyFromTruth()
+        #expect(coord.activeItem == nil)
+        #expect(coord.viewModel == nil)
+    }
+
     /// Measured on 29: the iPad's episode was adopted at t, a book
     /// was opened at t+2 s, and the mirror swapped the book against the
     /// episode in the 1.5 s before `play()` (six times in 25 s). An own
@@ -206,11 +245,193 @@ struct StandbyLiveRefreshTests {
         coord._seedActivePlayerForUITest(item: item(id), detail: detail(id),
                                          chapters: [], currentChapterIndex: 0, isFallback: false)
         defaults.removeObject(forKey: AppStorageKeys.lastPlayedItemId)   // adopted tombstone
+        // An adopted statement is stamped, a removal too.
+        coord.choiceStamps = { [AppStorageKeys.lastPlayedItemId: 5_000] }
 
         await coord.refreshStandbyFromTruth()
 
         #expect(coord.activeItem == nil)
         #expect(coord.viewModel == nil)
+    }
+
+    // MARK: Another account
+
+    /// A title of each server of the person, whose own account stays.
+    nonisolated static let ofEachServer = ["book-standby-test", "abspod:show:standby-test", "sub:album:standby-test", "jf:book:standby-test"]
+
+    /// One document per account, as the sync service keeps them.
+    private final class AccountCarrier: ChoiceCarrier {
+        var name: String { "accounts" }
+        let scope: () -> String?
+        var pots: [String: [String: Any]] = [:]
+        init(scope: @escaping () -> String?) { self.scope = scope }
+        func loadBlob() -> [String: Any] { pots[scope() ?? "-"] ?? [:] }
+        func storeBlob(_ blob: [String: Any]) { pots[scope() ?? "-"] = blob }
+        func flush() {}
+        func start(onChange: @escaping @MainActor () -> Void) {}
+        func stop() {}
+    }
+
+    /// The choices of the account before rest at a switch, the standby
+    /// pointer with them; an account that says nothing about it takes no
+    /// title out of the player.
+    @Test("another sync account without a last title of its own leaves the restored title in the player", arguments: ofEachServer)
+    func anAccountWithoutAPointerKeepsTheTitle(_ id: String) async throws {
+        let defaults = AppStorageKeys.store
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("standby-owner-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) } // bearable, because the system clears its temporary folder
+        var scope: String? = "account-a"
+        var clock = 1000.0
+        let sync = UserChoiceCloudSync(defaults: defaults, carrier: AccountCarrier(scope: { scope }), syncEnabled: { true },
+                                       now: { clock += 1; return clock }, itemIdMap: { $0 }, identity: { scope },
+                                       serviceAddress: { nil }, shelf: RestingShelf(directory: directory), idFormSettled: { true })
+        sync.sourcesAdopted = {}
+        defaults.set(id, forKey: AppStorageKeys.lastPlayedItemId)
+        sync.noteScalar(key: AppStorageKeys.lastPlayedItemId, value: id)
+        sync.reconcile()
+        // Restored at the start: no gesture of this run opened it.
+        let coord = CoordinatorRig.make(provider: MockProvider())
+        coord.choiceStamps = { sync.localStamps() }
+        coord._seedActivePlayerForUITest(item: item(id), detail: detail(id),
+                                         chapters: [], currentChapterIndex: 0, isFallback: false)
+        ListeningStore.store(id, entry: [50.0, 1000.0, 100.0], in: defaults)
+
+        scope = "account-b"
+        sync.reconcile()
+        try #require(defaults.string(forKey: AppStorageKeys.lastPlayedItemId) == nil, "the precondition: the new account names no last title")
+        await coord.refreshStandbyFromTruth()
+
+        #expect(coord.activeItem?.id == id, "the title left the player with the account's choices")
+        #expect(coord.viewModel != nil)
+        #expect(AppStorageKeys.heardLastItemIdValue == nil, "it counts as heard to its end")
+    }
+
+    /// The two halves in one: the round that takes the removal over stamps
+    /// it, and the player reads that stamp. Nothing was said about the
+    /// pointer here before, as in an account that is new on this device.
+    @Test("another device's nothing on standby, taken over by a real round, clears the paused title")
+    func anAdoptedRemovalClearsTheTitle() async {
+        let id = "book-standby-test"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("standby-removal-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) } // bearable, because the system clears its temporary folder
+        let carrier = AccountCarrier(scope: { "account-a" })
+        let sync = UserChoiceCloudSync(defaults: AppStorageKeys.store, carrier: carrier, syncEnabled: { true },
+                                       now: { 1000 }, itemIdMap: { $0 }, identity: { "account-a" },
+                                       serviceAddress: { nil }, shelf: RestingShelf(directory: directory), idFormSettled: { true })
+        sync.sourcesAdopted = {}
+        let coord = CoordinatorRig.make(provider: MockProvider())
+        coord.choiceStamps = { sync.localStamps() }
+        coord._seedActivePlayerForUITest(item: item(id), detail: detail(id),
+                                         chapters: [], currentChapterIndex: 0, isFallback: false)
+        carrier.pots["account-a"] = [AppStorageKeys.lastPlayedItemId: UserChoiceEntry(value: nil, t: 5_000).plist]
+
+        sync.reconcile()
+        await coord.refreshStandbyFromTruth()
+
+        #expect(coord.activeItem == nil, "the other device's statement is not heard")
+        #expect(coord.viewModel == nil)
+    }
+
+    /// A runner of the choices on the case's own settings, and a player that
+    /// notes there; `scope` answers whose the choices are.
+    private func owned(_ carrier: AccountCarrier, in directory: URL) -> (sync: UserChoiceCloudSync, coord: PlayerCoordinator) {
+        let sync = UserChoiceCloudSync(defaults: AppStorageKeys.store, carrier: carrier, syncEnabled: { true },
+                                       now: { Date().timeIntervalSince1970 * 1000 }, itemIdMap: { $0 }, identity: carrier.scope,
+                                       serviceAddress: { nil }, shelf: RestingShelf(directory: directory), idFormSettled: { true })
+        sync.sourcesAdopted = {}
+        let coord = CoordinatorRig.make(provider: MockProvider())
+        coord.choices = { sync }
+        coord.choiceStamps = { sync.localStamps() }
+        return (sync, coord)
+    }
+
+    /// The hand-over could not run at the switch, as while the subscriptions
+    /// are not loaded; the note of the next open is the first to run it.
+    @Test("an open that first hands the choices over to the new sync account keeps its own pointer and its title")
+    func anOpenOverAnOwedHandOverKeepsItsPointer() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("standby-owed-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) } // bearable, because the system clears its temporary folder
+        var scope: String? = "account-a"
+        let carrier = AccountCarrier(scope: { scope })
+        let (sync, coord) = owned(carrier, in: directory)
+        let key = AppStorageKeys.lastPlayedItemId
+        AppStorageKeys.set("book-before", for: key)
+        sync.noteScalar(key: key, value: "book-before")
+        sync.subscriptionsFollow = { _, _ in false }
+        scope = "account-b"
+        sync.followOwner(previous: "account-a")
+        #expect(AppStorageKeys.lastPlayedItemIdValue == "book-before", "the precondition: the hand-over is still owed")
+        sync.subscriptionsFollow = { _, _ in true }
+
+        let opened = "book-opened"
+        coord._seedActivePlayerForUITest(item: item(opened), detail: detail(opened),
+                                         chapters: [], currentChapterIndex: 0, isFallback: false)
+        coord.beginOwnSession(item(opened), origin: .gesture)
+        #expect(AppStorageKeys.lastPlayedItemIdValue == opened, "the hand-over took the pointer of the open")
+        await coord.refreshStandbyFromTruth()
+        #expect(coord.activeItem?.id == opened, "the opened title left the player")
+
+        // It fails after all: the new account had no last title.
+        coord.withdrawOwnSession()
+        #expect(AppStorageKeys.lastPlayedItemIdValue == nil, "a pointer of the account before, or of a title that never played, stands")
+        #expect(UserChoiceEntry.from(plist: carrier.pots["account-b"]?[key])?.value == nil)
+    }
+
+    @Test("an open that fails after another sync account came notes nothing of the account before",
+          arguments: [nil, "book-before"], [true, false])
+    func aFailedOpenAfterTheSwitchNotesNothing(before: String?, handedOver: Bool) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("standby-failed-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) } // bearable, because the system clears its temporary folder
+        var scope: String? = "account-a"
+        let carrier = AccountCarrier(scope: { scope })
+        let (sync, coord) = owned(carrier, in: directory)
+        let key = AppStorageKeys.lastPlayedItemId
+        if let before {
+            AppStorageKeys.set(before, for: key)
+            sync.noteScalar(key: key, value: before)
+        }
+        coord.beginOwnSession(item("book-opened"), origin: .gesture)
+        scope = "account-b"
+        // Otherwise the withdrawal is the first to ask whose the choices are.
+        if handedOver { sync.followOwner(previous: "account-a") }
+
+        coord.withdrawOwnSession()
+
+        #expect(carrier.pots["account-b"]?[key] == nil, "a statement of the account before stands in the new one's document")
+        #expect(sync.localStamps()?[key] == nil, "it is stamped as the new account's")
+        #expect(AppStorageKeys.lastPlayedItemIdValue == nil, "a title of the account before is offered")
+    }
+
+    @Test("a title kept without a pointer leaves once it counts as finished, as one heard to its end")
+    func aKeptTitleThatFinishesIsCleared() {
+        func verdict(finished: Bool, stamp: Double?) -> PlayerCoordinator.StandbyVerdict {
+            PlayerCoordinator.standbyVerdict(stored: nil, held: "book", isPlaying: false, ownOpenedAtMs: nil,
+                                             foreignStampMs: stamp, heldFinished: finished, storedFinished: false)
+        }
+        #expect(verdict(finished: true, stamp: nil) == .clearFinished)
+        #expect(verdict(finished: false, stamp: nil) == .keep)
+        #expect(verdict(finished: true, stamp: 5_000) == .clearTombstone)
+    }
+
+    /// No row, a row of a title nobody began, and rows that do not know the
+    /// title's length, at its end as well.
+    nonisolated static let missingStands: [[Double]?] = [nil, [0, 1000, 100], [50, 1000], [100, 1000]]
+
+    @Test("a stand that is missing is not a finished one: the title and its pointer stay", arguments: ofEachServer, missingStands)
+    func aMissingStandKeepsTheTitle(_ id: String, stand: [Double]?) async {
+        let defaults = AppStorageKeys.store
+        let coord = CoordinatorRig.make(provider: MockProvider())
+        coord._seedActivePlayerForUITest(item: item(id), detail: detail(id),
+                                         chapters: [], currentChapterIndex: 0, isFallback: false)
+        defaults.set(id, forKey: AppStorageKeys.lastPlayedItemId)
+        if let stand { ListeningStore.store(id, entry: stand, in: defaults) }
+
+        await coord.refreshStandbyFromTruth()
+
+        #expect(coord.activeItem?.id == id, "\(String(describing: stand)) counts as finished")
+        #expect(coord.viewModel != nil)
+        #expect(defaults.string(forKey: AppStorageKeys.lastPlayedItemId) == id)
+        #expect(AppStorageKeys.heardLastItemIdValue == nil)
     }
 
     @Test("A finished FOREIGN pointer is never adopted live (guard parity)")

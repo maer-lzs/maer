@@ -173,7 +173,7 @@ extension SourceFences {
         func everyRequestHasARedirectGuard() throws {
             let door = try Tree.shared.file("Sources/Networking/HTTP.swift")
             let guarded = ["RedirectGuard.following()", "redirects ?? RedirectGuard.following()",
-                           "followsRedirects ? RedirectGuard.following() : RedirectGuard.followingNone()"]
+                           "followsRedirects ? RedirectGuard.sameHost(as: prepared.url) : RedirectGuard.followingNone()"]
             Fence.eachFile([door], offenders: [
                 door.replacing("delegate: RedirectGuard.following()", with: "delegate: nil"),
                 door.appending("let answer = try await session(lane).data(for: prepared)"),

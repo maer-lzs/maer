@@ -98,11 +98,6 @@ enum ResumeRequest {
 /// every outside trigger. Quick action, Siri, widget, notification.
 @MainActor
 enum PodcastOpenRequest {
-    /// The key the message carries its show under. It travels in `userInfo`,
-    /// which is untyped. So it is read in exactly one place and as a String.
-    /// `nonisolated` because the tap is delivered off the main actor and reads
-    /// it there; the pending target below stays main-actor state.
-    nonisolated static let feedKey = "maerPodcastFeedURL"
     static var pending: NewEpisodeDigest.Target?
 }
 
@@ -191,18 +186,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 /// `nonisolated` by the same contract as the background-task handler: the
 /// system calls this off the main queue, and under the project's MainActor
 /// default an implicitly isolated conformance would trap at exactly the moment
-/// nobody tests. The first real tap. The untyped payload is read HERE and only
-/// a String crosses the hop.
+/// nobody tests. The first real tap. The untyped payload is read before the
+/// hop (`NewEpisodeDigest.target(payload:)`), and only the target crosses it.
 extension AppDelegate: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let feedURL = response.notification.request.content
-            .userInfo[PodcastOpenRequest.feedKey] as? String
+        let target = NewEpisodeDigest.target(payload: response.notification.request.content.userInfo)
         Task { @MainActor in
-            PodcastOpenRequest.pending = feedURL.map { .show(feedURL: $0) } ?? .latestEpisodes
+            PodcastOpenRequest.pending = target
             NotificationCenter.default.post(name: .podcastNewEpisodesTapped, object: nil)
         }
         completionHandler()

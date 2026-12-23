@@ -45,7 +45,7 @@ extension SourceFences {
             "DownloadManager.swift": (2, "the folder of the downloads on the device"),
             "FeedAuthSync.swift": (1, device),
             "FreeCatalogLoader.swift": (5, "a public catalogue; the Jamendo address carries the app's public client id, no access of the person"),
-            "GPodderSync.swift": (4, "the holder on the device, and the gpodder push whose client turns every transport error into its own (`GPodderError.network`), so no failed address reaches the line"),
+            "GPodderSync.swift": (3, "the holder on the device, and the gpodder push whose client turns every transport error into its own (`GPodderError.network`), so no failed address reaches the line"),
             "JamendoLoader.swift": (2, "Jamendo; its address carries the app's public client id, no access of the person"),
             "LibraryViewModel.swift": (1, device),
             "ListeningStats.swift": (7, device),

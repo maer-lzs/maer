@@ -93,5 +93,93 @@ struct CompletedResumeTests {
         #expect(rig.coordinator.viewModel?.sleepUntilChapterEnd == false, "the sleep waits for a chapter that is over")
         #expect(rig.coordinator.viewModel?.sleepUntilTrackEnd == false, "the sleep waits for a track that is over")
     }
+
+    /// A mark by hand ends the title too: the sleep bound to it is fulfilled,
+    /// and no stopped player is left in the bar.
+    @Test("a title marked as played under a sleep until its chapter's end ends the session and opens nothing",
+          .ownStores, .ownWidgetFiles)
+    @MainActor
+    func aMarkUnderTheSleepEndsTheSession() async throws {
+        let rig = try ChapterEntryWayTests.Rig(stand: 450)
+        defer { rig.end() }
+        let next = "way-next-\(UUID().uuidString)"
+        rig.titles = [next]
+        try await Reachability.$assumed.withValue(true) {
+            await rig.coordinator.open(item: ChapterEntryWayTests.Rig.title(rig.bookId), autoplay: false, preservesContext: true, origin: .mirror)
+            rig.coordinator.orders.playLast(next)
+            let model = try #require(rig.coordinator.viewModel, "the precondition: the book opened")
+            model.startSleepTimerUntilChapterEnd()
+            try #require(model.sleepUntilChapterEnd, "the precondition: the sleep runs to the chapter's end")
+            rig.coordinator.markPlayedAndAdvance(itemId: rig.bookId)
+        }
+        for _ in 0..<20 { await Task.yield() }
+        #expect(rig.coordinator.viewModel == nil, "a stopped player stays in the bar")
+        #expect(rig.coordinator.activeItem == nil)
+        #expect(!rig.coordinator.isChangingTitle, "the next title opens although the sleep ended with this one")
+        #expect(rig.coordinator.orders.ids == [next], "the next title left Up Next unplayed")
+    }
+
+    @Test("a running fixed-minutes timer carries on when a second title is opened before the first one loaded",
+          .ownStores, .ownWidgetFiles)
+    @MainActor
+    func theTimerOutlastsAnOvertakenOpen() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        let ids = ["first", "overtaken", "last"].map { "\($0)-\(UUID().uuidString)" }
+        host.holds = [ids[1]]
+        await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: TitleHost.item(ids[0]), autoplay: false, origin: .mirror)
+            coordinator.viewModel?.startSleepTimer(minutes: 30, remember: false)
+            let overtaken = Task { await coordinator.open(item: TitleHost.item(ids[1]), autoplay: false, origin: .mirror) }
+            await eventually("the second open asks its source") { host.asked.contains(ids[1]) }
+            await coordinator.open(item: TitleHost.item(ids[2]), autoplay: false, origin: .mirror)
+            host.release(ids[1])
+            await overtaken.value
+        }
+        #expect(coordinator.activeItem?.id == ids[2], "the precondition: the last title stands")
+        #expect(coordinator.viewModel?.sleepTimerRemaining == 1_800, "the timer went with the title that was overtaken")
+    }
+
+    @Test("a tap refused offline while no title plays ends the timer the overtaken open carried")
+    func aRefusedOpenEndsTheTimer() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        let ids = ["first", "overtaken", "refused", "later"].map { "\($0)-\(UUID().uuidString)" }
+        host.holds = [ids[1]]
+        await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: TitleHost.item(ids[0]), autoplay: false, origin: .mirror)
+            coordinator.viewModel?.startSleepTimer(minutes: 30, remember: false)
+            let overtaken = Task { await coordinator.open(item: TitleHost.item(ids[1]), autoplay: false, origin: .mirror) }
+            await eventually("the second open asks its source") { host.asked.contains(ids[1]) }
+            await Reachability.$assumed.withValue(false) {
+                await coordinator.open(item: TitleHost.item(ids[2]), autoplay: false, origin: .mirror)
+            }
+            host.release(ids[1])
+            await overtaken.value
+            #expect(coordinator.viewModel == nil, "the precondition: nothing plays")
+            await coordinator.open(item: TitleHost.item(ids[3]), autoplay: false, origin: .mirror)
+        }
+        #expect(coordinator.activeItem?.id == ids[3], "the precondition: the later title stands")
+        #expect(coordinator.viewModel?.sleepTimerRemaining == nil, "a title opened later begins with a timer of long before")
+    }
+
+    /// A source that does not hear its cancellation answers when it likes.
+    @Test("a server that does not answer holds the open of a downloaded title no longer than the limit")
+    func aDeafServerHoldsNoOpen() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let id = "deaf-\(UUID().uuidString)"
+        host.holds = [id]
+        let detail = Task { await PlayerCoordinator.boundedDetail(provider: host, itemId: id, limit: 0.05) }
+        #expect(await TaskWait.ends(detail, within: 5), "the open waits for the server beyond its limit")
+        host.release(id)
+        let found = await detail.value
+        #expect(found == nil, "an answer after the limit is taken")
+        #expect(await PlayerCoordinator.boundedDetail(provider: host, itemId: id, limit: 60)?.id == id, "an answer in time is not taken")
+    }
 }
 #endif

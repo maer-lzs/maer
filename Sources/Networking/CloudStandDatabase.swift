@@ -31,6 +31,13 @@ nonisolated enum CloudStandFailure: Error, Equatable, Sendable {
     /// The zone is not there any more: the person deleted the app's
     /// iCloud data. The next pass creates it again.
     case zoneGone
+    /// The person's iCloud storage is full; nothing goes out until there is
+    /// room again.
+    case full
+    /// The cloud said no for good: the same write meets the same answer
+    /// until the app or the account changes. The code of the answer and the
+    /// server's own sentence.
+    case refused(Int, String)
 }
 
 /// The questions the stand carrier asks its zone: the zone database over

@@ -20,7 +20,7 @@ struct SpeedMenu: View {
         Menu {
             // Picker inside a Menu shows a checkmark on the active rate.
             Picker("Speed", selection: Binding(
-                get: { Double(viewModel.playbackRate) },
+                get: { Self.selected(viewModel.playbackRate) },
                 set: { viewModel.setPlaybackRate(Float($0)) }
             )) {
                 ForEach(Self.rates, id: \.self) { rate in
@@ -50,6 +50,9 @@ struct SpeedMenu: View {
             .environment(\.colorScheme, iconOnly ? colorScheme : .dark)
         }
     }
+
+    /// The step of the menu the running speed stands for.
+    static func selected(_ rate: Float) -> Double { Double(rate) }
 
     static func label(_ rate: Double) -> String {
         var text = String(format: "%.2f", rate)
@@ -99,9 +102,7 @@ struct SleepTimerMenu: View {
                     viewModel.startSleepTimer(minutes: minutes)
                 }
             }
-            // Music has no "chapter" boundary. "Until End of Track"
-            // (below) is the song boundary, so skip the chapter option.
-            if !viewModel.chapters.isEmpty && !viewModel.isMusicItem {
+            if viewModel.canSleepUntilChapterEnd {
                 Button("Until End of Chapter") {
                     viewModel.startSleepTimerUntilChapterEnd()
                 }

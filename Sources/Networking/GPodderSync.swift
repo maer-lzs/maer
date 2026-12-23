@@ -235,7 +235,9 @@ final class GPodderSync {
     /// neither the feeds left on the server nor, without the opt-in, the
     /// token feeds.
     static func conflictSnapshot(serverURLs: [String], localRaw: [String: String],
-                                 premiumOptIn: Bool, leftOnServer: Set<String>) -> ConflictSnapshot {
+                                 local: GPodderVisibleSubscriptions.Result = .init(byNorm: [:], hiddenNorms: []),
+                                 premiumOptIn: Bool, leftOnServer: Set<String>,
+                                 reason: (String) -> PodcastSubscriptions.HomeReason? = GPodderVisibleSubscriptions.homeQuestion()) -> ConflictSnapshot {
         let serverRaw = GPodderVisibleSubscriptions.visibleServerURLs(
             Dictionary(serverURLs.map { (PodcastIdentity.normalizeFeedURL($0), $0) }, uniquingKeysWith: { a, _ in a }),
             premiumOptIn: premiumOptIn, leftOnServer: leftOnServer)
@@ -472,6 +474,8 @@ final class GPodderSync {
         return after.field
     }
 
+    static func takeLoginFromAddress() {}
+
     /// The two markers of the listening history (where the pull asks from,
     /// up to when this device pushed) and the actions parked between
     /// rounds. They belong to one account's history on one server: signing
@@ -484,7 +488,8 @@ final class GPodderSync {
     /// state of the rounds go; nothing changes on the gpodder server. gpodder
     /// then follows the account that holds the subscriptions, so a new
     /// sign-in starts as a first one.
-    func disconnect(shelf: RestingShelf? = MaerDatabase.restingShelf) {
+    @discardableResult
+    func disconnect(shelf: RestingShelf? = MaerDatabase.restingShelf) -> Bool {
         // Disconnecting forgets the consent to send to a plain public address.
         CleartextConsent.forget(AppStorageKeys.gpodderServerURLValue)
         for key in [AppStorageKeys.gpodderServerURL, AppStorageKeys.gpodderUsername,
@@ -500,6 +505,7 @@ final class GPodderSync {
             Logger.gpodder.error("GPODDER disconnect: holder not written reason=\(String(describing: error), privacy: .public)")
         }
         Logger.gpodder.notice("GPODDER disconnected on this device, the server unchanged")
+        return true
     }
 
     /// Reconcile subscriptions (and history – part 2). Idempotent, never two at once.
@@ -568,6 +574,15 @@ final class GPodderSync {
             deviceId: SyncHistoryStore.entryDeviceId, startedAt: syncStarted),
             moved: changed || report.error != nil || report.warning != nil)
         return report
+    }
+
+    /// Whether a failed round may mean that the server does not know this
+    /// device.
+    nonisolated static func mayBeUnknownDevice(_ error: Error) -> Bool { true }
+
+    /// The sentence after a resolution whose feeds did not all arrive here.
+    static var notAllSubscribedSentence: String {
+        String(localized: "Not every chosen feed could be subscribed. Check your connection and try again.")
     }
 
     /// Once per app session automatically, if enabled & configured.

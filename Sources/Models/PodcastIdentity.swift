@@ -50,6 +50,8 @@ nonisolated enum PodcastIdentity {
     nonisolated private static let identityQueryParams: Set<String> =
         PodcastFeedAddress.secretQueryParams.union(["id", "show", "feed", "user", "podcast"])
 
+    nonisolated static func showId(ofEpisode id: String) -> String? { AppStorageKeys.podcastShowId(forEpisodeId: id) }
+
     /// The show behind a statistics key. Episode ids are `rss:<feed key>:<guid>`
     /// and the statistics fold them to `rss:<feed key>`, while a show's own
     /// id is `feed:<feed key>`; the two never matched, so the statistics

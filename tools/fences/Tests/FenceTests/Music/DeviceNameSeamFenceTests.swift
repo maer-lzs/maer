@@ -31,8 +31,8 @@ extension SourceFences {
                     }
                 }
             }
-            // The playlist runner and the claim runner.
-            if seams != 2 { found.append("\(seams) seams take the device name, not 2") }
+            // The playlist runner, the claim runner and gpodder's caption.
+            if seams != 3 { found.append("\(seams) seams take the device name, not 3") }
             if exceptions != 1 { found.append("the exception stands \(exceptions) times, not once") }
             return found
         }

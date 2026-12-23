@@ -76,6 +76,12 @@ struct MaerSyncCarrierTests {
 
         nonisolated static func key(_ kind: String, _ scope: String) -> String { "\(kind)|\(scope)" }
 
+        /// A whole document that says `name` and reads as playlists and as
+        /// choices alike, for cases that only ask which body stands.
+        nonisolated static func document(_ name: String) -> Data {
+            Data(#"{"entries":{"\#(name)":{"t":1}},"tombstones":{"\#(name)":1}}"#.utf8)
+        }
+
         /// A fetch of one of these keys fails as the line does, the
         /// listing and every other way still answer.
         var failFetchOf: Set<String> = []
@@ -869,15 +875,15 @@ struct MaerSyncCarrierTests {
         defer { defaults.removePersistentDomain(forName: name) }
         let transport = FakeTransport(), announcer = FakeAnnouncer()
         transport.documents[FakeTransport.key("playlists", "")] =
-            .init(body: Data("cloud".utf8), format: MaerSyncPlaylistWire.format, version: 1)
+            .init(body: FakeTransport.document("cloud"), format: MaerSyncPlaylistWire.format, version: 1)
         let session = session(transport, announcer, defaults: defaults)
         await session.refresh(by: "test")
         transport.refuseNextWrite = "a newer format"
-        transport.duringWrite = { [weak session] in session?.writePlaylists(Data("newer".utf8), by: "runner") }
-        session.writePlaylists(Data("own".utf8), by: "test")
+        transport.duringWrite = { [weak session] in session?.writePlaylists(FakeTransport.document("newer"), by: "runner") }
+        session.writePlaylists(FakeTransport.document("own"), by: "test")
         await session.refresh(by: "settle")
         await session.refresh(by: "settle")
-        #expect(transport.documents[FakeTransport.key("playlists", "")]?.body == Data("newer".utf8),
+        #expect(transport.documents[FakeTransport.key("playlists", "")]?.body == FakeTransport.document("newer"),
                 "the body queued during the refused write was dropped with it")
     }
 
@@ -887,37 +893,38 @@ struct MaerSyncCarrierTests {
         defer { defaults.removePersistentDomain(forName: name) }
         let transport = FakeTransport(), announcer = FakeAnnouncer()
         transport.documents[FakeTransport.key("choices", "")] =
-            .init(body: Data("cloud".utf8), format: MaerSyncChoiceWire.format, version: 1)
+            .init(body: FakeTransport.document("cloud"), format: MaerSyncChoiceWire.format, version: 1)
         let session = session(transport, announcer, defaults: defaults)
         await session.refresh(by: "test")
         transport.staleNextWrite = true
-        transport.duringWrite = { [weak session] in session?.writeChoices(Data("newer".utf8), by: "runner") }
-        session.writeChoices(Data("own".utf8), by: "test")
+        transport.duringWrite = { [weak session] in session?.writeChoices(FakeTransport.document("newer"), by: "runner") }
+        session.writeChoices(FakeTransport.document("own"), by: "test")
         await session.refresh(by: "settle")
         await session.refresh(by: "settle")
-        #expect(transport.documents[FakeTransport.key("choices", "")]?.body == Data("newer".utf8),
+        #expect(transport.documents[FakeTransport.key("choices", "")]?.body == FakeTransport.document("newer"),
                 "the body queued during the stale write was dropped with it")
     }
 
     /// A write that landed without an answer, then a newer version from
     /// another device that this device reads through an announcement: the
-    /// next round must not send the old body under the new version.
+    /// next round must not send the old body over the new version, it lays
+    /// it under what the other device wrote.
     private func lostAnswerThenNewer(kind: String, format: Int,
                                      write: (MaerSyncSession, Data) -> Void) async throws -> Data? {
         let (defaults, name) = suite()
         defer { defaults.removePersistentDomain(forName: name) }
         let transport = FakeTransport(), announcer = FakeAnnouncer()
         let key = FakeTransport.key(kind, "")
-        transport.documents[key] = .init(body: Data("cloud".utf8), format: format, version: 1)
+        transport.documents[key] = .init(body: FakeTransport.document("cloud"), format: format, version: 1)
         let session = session(transport, announcer, defaults: defaults)
         await session.refresh(by: "test")
         transport.loseNextAnswer = true
         let before = transport.writes.count
-        write(session, Data("own body".utf8))
+        write(session, FakeTransport.document("own body"))
         await eventually("the write reached the service") { transport.writes.count > before }
         await eventually("the answer was lost") { !transport.loseNextAnswer }
-        try #require(transport.documents[key]?.body == Data("own body".utf8), "the precondition: the write landed")
-        transport.documents[key] = .init(body: Data("another device".utf8), format: format, version: 3)
+        try #require(transport.documents[key]?.body == FakeTransport.document("own body"), "the precondition: the write landed")
+        transport.documents[key] = .init(body: FakeTransport.document("another device"), format: format, version: 3)
         let fetched = transport.fetches.count
         // The take of the announced version says when it changed the family
         // (`onChange`); the next round runs after that, not after a time.
@@ -936,7 +943,8 @@ struct MaerSyncCarrierTests {
         let held = try await lostAnswerThenNewer(kind: "playlists", format: MaerSyncPlaylistWire.format) {
             $0.writePlaylists($1, by: "test")
         }
-        #expect(held == Data("another device".utf8), "the old body went out under the new version")
+        #expect(held.map { String(decoding: $0, as: UTF8.self).contains("another device") } == true,
+                "the old body went out over the new version")
     }
 
     @Test("a choices body whose answer was lost does not overwrite a newer version read since", .timeLimit(.minutes(1)))
@@ -944,7 +952,8 @@ struct MaerSyncCarrierTests {
         let held = try await lostAnswerThenNewer(kind: "choices", format: MaerSyncChoiceWire.format) {
             $0.writeChoices($1, by: "test")
         }
-        #expect(held == Data("another device".utf8), "the old body went out under the new version")
+        #expect(held.map { String(decoding: $0, as: UTF8.self).contains("another device") } == true,
+                "the old body went out over the new version")
     }
 
     @Test("a body whose answer was lost, with nothing newer since, stands at the service")
@@ -953,14 +962,14 @@ struct MaerSyncCarrierTests {
         defer { defaults.removePersistentDomain(forName: name) }
         let transport = FakeTransport(), announcer = FakeAnnouncer()
         let key = FakeTransport.key("playlists", "")
-        transport.documents[key] = .init(body: Data("cloud".utf8), format: MaerSyncPlaylistWire.format, version: 1)
+        transport.documents[key] = .init(body: FakeTransport.document("cloud"), format: MaerSyncPlaylistWire.format, version: 1)
         let session = session(transport, announcer, defaults: defaults)
         await session.refresh(by: "test")
         transport.loseNextAnswer = true
-        session.writePlaylists(Data("own body".utf8), by: "test")
+        session.writePlaylists(FakeTransport.document("own body"), by: "test")
         await eventually("the answer was lost") { !transport.loseNextAnswer }
         await session.refresh(by: "next round")
-        #expect(transport.documents[key]?.body == Data("own body".utf8))
+        #expect(transport.documents[key]?.body == FakeTransport.document("own body"))
     }
 
     @Test("a rejected playlist write is repeated even if the re-read reports nothing new")
@@ -969,7 +978,7 @@ struct MaerSyncCarrierTests {
         defer { defaults.removePersistentDomain(forName: name) }
         let transport = FakeTransport(), announcer = FakeAnnouncer()
         transport.documents[FakeTransport.key("playlists", "")] =
-            .init(body: Data("cloud".utf8), format: MaerSyncPlaylistWire.format, version: 1)
+            .init(body: FakeTransport.document("cloud"), format: MaerSyncPlaylistWire.format, version: 1)
         let session = session(transport, announcer, defaults: defaults)
         // This version has already been read, so the re-read will report nothing
         // new. Exactly the precondition at issue.
@@ -982,18 +991,18 @@ struct MaerSyncCarrierTests {
             asked += 1
             // The runner merges and lays down the new state, as the
             // real one does when the result differs from the service state.
-            if asked == 1 { session?.writePlaylists(Data("merged".utf8), by: "runner") }
+            if asked == 1 { session?.writePlaylists(FakeTransport.document("merged"), by: "runner") }
         }
 
         transport.staleNextWrite = true
-        session.writePlaylists(Data("own".utf8), by: "test")
+        session.writePlaylists(FakeTransport.document("own"), by: "test")
         await session.refresh(by: "settle")
 
         #expect(asked >= 1, "der Laeufer wurde nach der Abweisung nie gefragt: der eigene Schrieb ist weg")
         let written = transport.writes.filter { $0.kind == "playlists" }
         #expect(written.count >= 2, "nach der Abweisung kam kein zweiter Versuch (\(written.count))")
         let held = transport.documents[FakeTransport.key("playlists", "")]
-        #expect(held?.body == Data("merged".utf8), "der verschmolzene Stand steht nicht am Dienst")
+        #expect(held?.body == FakeTransport.document("merged"), "der verschmolzene Stand steht nicht am Dienst")
         #expect(held.map { $0.version > 1 } == true, "die Fassung hat sich nie bewegt")
     }
 
@@ -1003,22 +1012,22 @@ struct MaerSyncCarrierTests {
         defer { defaults.removePersistentDomain(forName: name) }
         let transport = FakeTransport(), announcer = FakeAnnouncer()
         transport.documents[FakeTransport.key("choices", "")] =
-            .init(body: Data("cloud".utf8), format: MaerSyncChoiceWire.format, version: 1)
+            .init(body: FakeTransport.document("cloud"), format: MaerSyncChoiceWire.format, version: 1)
         let session = session(transport, announcer, defaults: defaults)
         await session.refresh(by: "test")
 
         var asked = 0
         session.onChoicesChange = { [weak session] in
             asked += 1
-            if asked == 1 { session?.writeChoices(Data("merged".utf8), by: "runner") }
+            if asked == 1 { session?.writeChoices(FakeTransport.document("merged"), by: "runner") }
         }
         transport.staleNextWrite = true
-        session.writeChoices(Data("own".utf8), by: "test")
+        session.writeChoices(FakeTransport.document("own"), by: "test")
         await session.refresh(by: "settle")
 
         #expect(asked >= 1, "der Laeufer wurde nach der Abweisung nie gefragt")
         #expect(transport.writes.filter { $0.kind == "choices" }.count >= 2, "kein zweiter Versuch")
-        #expect(transport.documents[FakeTransport.key("choices", "")]?.body == Data("merged".utf8))
+        #expect(transport.documents[FakeTransport.key("choices", "")]?.body == FakeTransport.document("merged"))
     }
 
     @Test("a rejection is a visible state until a write of the same kind lands")

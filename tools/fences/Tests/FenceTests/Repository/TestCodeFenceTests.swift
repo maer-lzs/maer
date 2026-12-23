@@ -171,12 +171,14 @@ extension SourceFences {
         /// the app, whose tracks lie at a host of the world, or an address
         /// there. Per file, with what the player gets instead.
         static let outsideStock: [String: (count: Int, reason: String)] = [
+            "FailedLoadTests.swift": (2, "the address of www is set after the load and only asked about"),
             "FeedAccessUnknownTests.swift": (1, "asked for a sign-in, no player gets it"),
             "FlawsFromThreeEightTests.swift": (2, "two music servers asked for a cover's address, no player gets them"),
             "GutenbergFirstSoundTests.swift": (6, "the works a player loads lie at the held host (OnThisMachine asks it); the names of the record's format and the one record of a real address are only read"),
             "GutenbergPlaceTests.swift": (1, "every part lies at the held host (OnThisMachine asks it)"),
             "MusopenComposerTests.swift": (1, "its one track is the held one (OnThisMachine asks it)"),
             "ResumeTargetTests.swift": (1, "a link that is only read"),
+            "ScrobbleKeepTests.swift": (1, "a music server on the loopback, no player gets a song of it"),
             "SourceOutageTests.swift": (8, "addresses the rule of the mirror is asked for; the player's track is a file before it is built again"),
             "TrackFileSizeTests.swift": (8, "what the sources say of themselves, no player gets one"),
         ]
@@ -307,11 +309,16 @@ extension SourceFences {
 
         static let silentStock: [String: (count: Int, reason: String)] = [
             "ABSServerSwitchTests.swift": (1, "puts the register of owners back, and there is none to put back"),
+            "AccountFaultTests.swift": (1, "an observer that counts the removals of one server only"),
             "BrowseColumnTitleTests.swift": (1, "the wait before it records the issue itself"),
+            "FailedLoadTests.swift": (1, "a stand-in that renews its access only in the case that wants it"),
             "JellyfinBooksSurfaceTests.swift": (1, "a stand-in that lays its late books only once"),
+            "MaerSyncLostDocumentTests.swift": (1, "a stand-in of the faster device, whose list of writes is used up"),
+            "ResumeTargetTests.swift": (1, "a stand-in that holds only the first open"),
             "ServerJourneys.swift": (1, "a helper that skips when a server does not answer; without an address it leaves the failed sign-in standing"),
             "StorageTwinsTests.swift": (1, "an observer that counts removals only"),
             "TitleHost.swift": (1, "puts the moment of the last title back, and there is none to put back"),
+            "UserChoiceOwnerTests.swift": (1, "an observer that counts what is said on the main thread only"),
             "ViewWindow.swift": (2, "the end of the walk through a view; a wait before the other records the issue itself"),
         ]
 

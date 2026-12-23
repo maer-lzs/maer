@@ -520,6 +520,40 @@ struct CarSceneTests {
                 "a page without an album that loaded reads as an empty one")
     }
 
+    @Test("the list of the shows loads eight pictures at once and never more, and keeps every show in its order", .ownStores)
+    func theShowsLoadEightPicturesAtOnce() async throws {
+        let names = (0..<Self.mostRows).map { "Show \($0)" }
+        let timer = HandTimer()
+        var held = true
+        var asked: Set<String> = []
+        let (scene, stack) = await Self.scene { scene in
+            scene.reads.shows = {
+                names.enumerated().map { index, name in
+                    var show = OwnPodcastStore.show("https://feeds.example/\(index)", title: name)
+                    show.artworkURL = "https://covers.example/\(index)"
+                    return show
+                }
+            }
+            scene.reads.picture = { address in
+                asked.insert(address.lastPathComponent)
+                if held { await timer.pause(1) }
+                return nil
+            }
+        }
+        defer { scene.disconnect() }
+        let page = try #require(scene.pages(for: .podcasts).first { $0.title == String(localized: "Shows") })
+        let opening = Task { await page.open() }
+        await eventually("eight pictures load") { timer.seconds.count >= 8 }
+        // Every load that is let in has begun before they are counted.
+        for _ in 0..<50 { await Task.yield() }
+        #expect(timer.seconds.count == 8, "\(timer.seconds.count) pictures load at once")
+        held = false
+        timer.end()
+        await opening.value
+        #expect(asked.count == names.count, "a show's picture was not asked")
+        #expect(Self.rows(stack.topList).map(\.text) == names)
+    }
+
     // MARK: The stations
 
     @Test("the radio tab fits both sections into one list, favourites first, each station once and by the app's name")
@@ -599,6 +633,87 @@ struct CarSceneTests {
         #expect(!shuffles(), "a song alone has a shuffle")
         player.context.replace(ids: ["sub:song:1", "sub:song:2", "sub:song:3"], source: "Album")
         #expect(shuffles(), "a song with a rest behind it has no shuffle")
+    }
+
+    @Test("a page that waits for its pictures is not laid over a screen opened meanwhile")
+    func aLatePageStaysOff() async throws {
+        let music = MusicUnionTests.Stand(prefix: "sub:", titles: ["Abba"])
+        var opens: (() -> Void)?
+        let (scene, stack) = await Self.scene { scene in
+            scene.reads.music = { music }
+            scene.reads.coverAddress = { _ in URL(string: "https://covers.example/a") }
+            scene.reads.picture = { _ in opens?(); return nil }
+        }
+        defer { scene.disconnect() }
+        opens = { stack.lay(CPListTemplate(title: "Opened meanwhile", sections: [])) }
+        await scene.pushAlbums()
+        #expect(stack.topList?.title == "Opened meanwhile", "a late page covers the screen opened after it")
+        opens = nil
+        await scene.pushAlbums()
+        #expect(stack.topList?.title == String(localized: "Albums"), "a page nobody overtook does not show")
+    }
+
+    nonisolated enum LatePage: CaseIterable { case shows, playlists, titles, artists }
+
+    /// Every page of the car that waits before it shows.
+    @Test("no page is laid over a screen opened while it was asked, and each shows when nothing came between", arguments: LatePage.allCases)
+    func everyLatePageStaysOff(_ page: LatePage) async throws {
+        let music = MusicUnionTests.Stand(prefix: "sub:", titles: ["Abba"])
+        var opens: (() -> Void)?
+        let (scene, stack) = await Self.scene { scene in
+            scene.reads.music = { opens?(); return music }
+            scene.reads.shows = { opens?(); return [] }
+            scene.reads.detail = { id in
+                opens?()
+                return LibraryItemDetail(id: id, media: LibraryItemMedia(metadata: nil, duration: 1, chapters: nil, tracks: nil),
+                                         userMediaProgress: nil)
+            }
+        }
+        defer { scene.disconnect() }
+        let album = Self.title("sub:album:1", "Album")
+        func push() async -> String {
+            switch page {
+            case .shows: await scene.pushShows(); return String(localized: "Shows")
+            case .playlists: await scene.pushPlaylists(); return String(localized: "Playlists")
+            case .titles: await scene.pushTitles(of: album); return album.title
+            case .artists: await scene.pushArtists(); return String(localized: "Artists")
+            }
+        }
+        opens = { stack.lay(CPListTemplate(title: "Opened meanwhile", sections: [])) }
+        _ = await push()
+        #expect(stack.topList?.title == "Opened meanwhile", "a late page covers the screen opened after it")
+        opens = nil
+        let title = await push()
+        #expect(stack.topList?.title == title, "a page nobody overtook does not show")
+    }
+
+    @Test("an artist's page is not laid over a screen opened while its albums were asked")
+    func aLateArtistStaysOff() async throws {
+        let music = MusicUnionTests.Stand(prefix: "sub:", titles: [])
+        var opens: (() -> Void)?
+        let (scene, stack) = await Self.scene { scene in
+            scene.reads.music = { music }
+            scene.reads.artistAlbums = { _ in opens?(); return [] }
+        }
+        defer { scene.disconnect() }
+        opens = { stack.lay(CPListTemplate(title: "Opened meanwhile", sections: [])) }
+        await scene.pushArtists()
+        try await Self.tap(Self.rows(stack.topList).first)
+        #expect(stack.topList?.title == "Opened meanwhile", "a late page covers the screen opened after it")
+    }
+
+    @Test("the first unlock after a restart has the car read again what it could not read, until it disconnects")
+    func theUnlockReadsAgain() async {
+        var reads = 0
+        let center = NotificationCenter()
+        let (scene, _) = await Self.scene { $0.reads.rereadAccess = { reads += 1 } }
+        scene.followUnlock(in: center)
+        center.post(name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
+        await eventually("the access is read again") { reads == 1 }
+        scene.disconnect()
+        center.post(name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
+        for _ in 0..<20 { await Task.yield() }
+        #expect(reads == 1, "a car that is gone reads on")
     }
 }
 #endif

@@ -204,7 +204,7 @@ struct SongListOrderTests {
         #expect(try await Self.ids(second.songPage(offset: 0, size: 50, sort: .nameAZ).items) == ["sub:song:2", "sub:song:1"],
                 "a failure emptied the list held on the device")
         #expect(stand.asked("search3").count >= 3, "the precondition: the second load was tried")
-        _ = await second.forgetSongCatalog(at: stand.server.url())
+        _ = await second.forgetSongCatalog(at: stand.server.url(), user: "hoerer")
     }
 }
 #endif

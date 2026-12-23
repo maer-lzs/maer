@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import Security
 @testable import Maer
 
 /// gpodder after a change of account: its sign-in belongs to the device, so
@@ -75,7 +76,8 @@ struct GPodderAfterSwitchTests {
         let server = ["a": "https://a.example/feed", "s": "https://s.example/feed"]
         let left = GPodderVisibleSubscriptions.leftOnServer(server: Set(server.keys), local: ["s", "b"])
         #expect(left == ["a"])
-        #expect(GPodderVisibleSubscriptions.visibleServerURLs(server, premiumOptIn: true, leftOnServer: left).keys.sorted() == ["s"])
+        #expect(GPodderVisibleSubscriptions.visibleServerURLs(server, premiumOptIn: true, leftOnServer: left,
+                                                              reason: GPodderVisibleSubscriptions.home()).keys.sorted() == ["s"])
         #expect(GPodderVisibleSubscriptions.withoutLeftOnServer(server, left).keys.sorted() == ["s"])
         #expect(GPodderVisibleSubscriptions.stillLeft(left, local: ["s", "a"]).isEmpty,
                 "a left feed this device subscribes itself stays hidden and would read as removed")
@@ -88,11 +90,13 @@ struct GPodderAfterSwitchTests {
         let leftNorm = PodcastIdentity.normalizeFeedURL(left)
         let tokenNorm = PodcastIdentity.normalizeFeedURL(token)
         let off = GPodderSync.conflictSnapshot(serverURLs: [token, plain, left], localRaw: [:],
-                                               premiumOptIn: false, leftOnServer: [leftNorm])
+                                               premiumOptIn: false, leftOnServer: [leftNorm],
+                                               reason: GPodderVisibleSubscriptions.home())
         let seenOff = off.serverNorms
         #expect(seenOff == [PodcastIdentity.normalizeFeedURL(plain)], "without the opt-in: \(seenOff)")
         let on = GPodderSync.conflictSnapshot(serverURLs: [token, plain, left], localRaw: [:],
-                                              premiumOptIn: true, leftOnServer: [leftNorm])
+                                              premiumOptIn: true, leftOnServer: [leftNorm],
+                                              reason: GPodderVisibleSubscriptions.home())
         let seenOn = on.serverNorms
         #expect(seenOn.contains(tokenNorm) && !seenOn.contains(leftNorm), "with the opt-in: \(seenOn)")
     }
@@ -122,6 +126,29 @@ struct GPodderAfterSwitchTests {
         #expect(synced == ["kept"], "the state of the account before changed: \(String(describing: synced))")
         #expect(leftList == ["keptLeft"], "the left feeds changed: \(String(describing: leftList))")
         #expect(pending == ["pending"], "the pending removals went: \(String(describing: pending))")
+    }
+
+    @Test("going on with a password the keychain did not take: its sentence comes back and nothing goes to the server; once the password is kept the server is asked",
+          .ownStores)
+    func aPasswordNotKeptHoldsTheWayOn() async throws {
+        let keychain = try #require(OwnStores.current).keychain
+        let server = try await LoopbackServer.start { _ in .answer(.status(401)) }
+        defer { server.stop() }
+        AppStorageKeys.gpodderServerURLValue = server.url().absoluteString
+        AppStorageKeys.gpodderUsernameValue = "anna"
+        AppStorageKeys.setGpodderPassword("gp-value-1")
+        #expect(AppStorageKeys.gpodderDeviceIdValue != nil, "the precondition: nothing but the password can hold the way on")
+        keychain.refuseWrites()
+        #expect(!AppStorageKeys.setGpodderPassword("gp-value-2"), "the precondition: the keychain refuses")
+        let held = await GPodderSync().continueWithThisAccount()
+        #expect(held == ErrorSentence.notStored(status: errSecInteractionNotAllowed), "\(held ?? "it went on")")
+        #expect(server.requests.isEmpty, "the server was asked with the password from before")
+
+        keychain.refuseWrites(errSecSuccess)
+        #expect(AppStorageKeys.setGpodderPassword("gp-value-2"))
+        let refused = await GPodderSync().continueWithThisAccount()
+        #expect(refused != nil, "the server's refusal says nothing")
+        #expect(!server.requests.isEmpty, "a password that is kept asks nothing")
     }
 
     /// The two owners: A's feed stands on the gpodder server, B holds the

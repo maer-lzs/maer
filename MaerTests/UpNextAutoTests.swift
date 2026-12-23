@@ -256,6 +256,21 @@ struct UpNextAutoTests {
         #expect(queue.ids == ["rss:t:g2"], "the twin was queued again: \(queue.ids)")
     }
 
+    @Test("a choice adopted from another device counts from the first refresh, also one that brings nothing")
+    func anAdoptedChoiceCountsFromTheFirstRefresh() throws {
+        let suite = "upnext-adopted-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let queue = PlayQueue(persists: false, equivalents: { [$0] })
+        let before = Self.show("adopted", episodes: [("e1", 1_000)])
+        let after = Self.show("adopted", episodes: [("e1", 1_000), ("e2", 6_000)])
+        defaults.set(UpNextAuto.Placement.end.rawValue, forKey: UpNextAuto.key(before.id))
+        UpNextArrivals.take([(stored: before, merged: before)], queue: queue, store: defaults, now: 5_000)
+        #expect(UpNextAutoChoice.since(before.id, store: defaults) == 5_000, "the first refresh notes no moment")
+        UpNextArrivals.take([(stored: before, merged: after)], queue: queue, store: defaults, now: 9_000)
+        #expect(queue.ids == [Self.id("adopted", "e2")], "the first new episode after the choice stays out: \(queue.ids)")
+    }
+
     @Test("the queue asks its own check whether an episode can be heard: a text-only episode stays out")
     func theQueueAsksItsOwnPlayableCheck() {
         let queue = PlayQueue(isPlayable: { $0 != "rss:t:text" })

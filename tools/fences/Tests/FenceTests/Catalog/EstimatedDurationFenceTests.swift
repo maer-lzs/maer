@@ -17,6 +17,7 @@ extension SourceFences {
         static let carriers: [String: String] = [
             "Sources/UITestSeed.swift": "seeds of a journey",
             "Sources/Networking/PodcastCloudSync.swift": "a stand of another device",
+            "Sources/Networking/PodcastServerSave.swift": "the player's stand of a podcast episode, carried to the same episode on its server",
             "Sources/Providers/PodcastSubscriptions.swift": "a stand under a new name, or from another app",
             "Sources/Providers/FreeCatalogProvider.swift": "a stand of an album carried to its song",
             "Sources/Views/Podcasts/PodcastPlayState.swift": "a mark on a podcast episode",
@@ -72,7 +73,7 @@ extension SourceFences {
         @Test("the plan of a sync round is told whether the durations are real")
         func thePlanIsToldTheTruth() throws {
             let sync = try Tree.shared.file("Sources/ViewModels/PlayerViewModel+Sync.swift")
-            let told = "durationsEstimated: !StandWrite.allowed(itemId: item.id, provider: provider),"
+            let told = "durationsEstimated: !StandWrite.allowed(itemId: item.id, provider: provider) || durationsEstimated,"
             Fence.eachFile([sync], offenders: [sync.replacing(told, with: "durationsEstimated: false,")]) { file in
                 let parts = file.squeezed.components(separatedBy: "durationsEstimated:").count - 1
                 return parts == 1 && file.squeezed.contains(told) ? [] : ["a plan told otherwise"]

@@ -83,6 +83,21 @@ struct RepeatModeTests {
         #expect(coordinator.resolveAdvance(after: second) == nil, "off: the end")
     }
 
+    @Test("a live stream has no end: the player names no title after it, whatever waits", .ownStores, arguments: [true, false])
+    func aStreamHasNoNext(live: Bool) {
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
+        coordinator.known = { Self.song($0) }
+        coordinator.isOnline = { true }
+        let id = live ? "radio:rb:\(UUID().uuidString)" : "rss:feed:\(UUID().uuidString)"
+        let media = LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: nil)
+        coordinator._seedActivePlayerForUITest(item: LibraryItem(id: id, media: media, addedAt: nil),
+                                               detail: LibraryItemDetail(id: id, media: media, userMediaProgress: nil),
+                                               chapters: [], currentChapterIndex: 0, isFallback: false)
+        defer { coordinator.viewModel?.stop() }
+        coordinator.orders.playLast("rss:feed:waiting")
+        #expect((coordinator.upNextPreview() == nil) == live, "after \(id): \(coordinator.upNextPreview()?.id ?? "nothing")")
+    }
+
     @Test("the repeat holds over Up Next an earlier run left in the app's store", .ownStores)
     func repeatOverALeftoverQueue() async {
         await Leftover.queue { coordinatorFollowsRepeat() }

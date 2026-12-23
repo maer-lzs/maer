@@ -100,7 +100,7 @@ extension SourceFences {
             Wire(rule: "publisher(for: .radioStationsChanged)", surfaces: ["Sources/CarPlay/CarPlaySceneDelegate.swift": 1],
                  without: "a changed station does not reach the car"),
             Wire(rule: "publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)",
-                 surfaces: ["Sources/CarPlay/CarPlaySceneDelegate.swift": 1],
+                 surfaces: ["Sources/CarPlay/CarPlaySceneDelegate.swift": 2],
                  without: "the first unlock does not reach the car"),
             Wire(rule: "queue.shownChanges", surfaces: ["Sources/CarPlay/CarPlaySceneDelegate.swift": 2],
                  without: "the running chapter of the queue does not reach the car"),

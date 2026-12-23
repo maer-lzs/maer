@@ -22,7 +22,7 @@ struct PremiumParityTests {
             show("https://example.org/plain.xml"),
             show("https://premium.example/feed?auth=SECRETTOKEN1234567890"),
             show("https://pinchflat.mesh/feed/a.xml", origin: "pinchflat:home"),
-        ], premiumOptIn: false)
+        ], premiumOptIn: false, reason: GPodderVisibleSubscriptions.home())
         #expect(Set(split.byNorm.values) == ["https://example.org/plain.xml"])
         #expect(split.hiddenNorms.count == 2)
     }
@@ -33,7 +33,7 @@ struct PremiumParityTests {
             show("https://example.org/plain.xml"),
             show("https://premium.example/feed?auth=SECRETTOKEN1234567890"),
             show("https://pinchflat.mesh/feed/a.xml", origin: "pinchflat:home"),
-        ], premiumOptIn: true)
+        ], premiumOptIn: true, reason: GPodderVisibleSubscriptions.home())
         // The token feed now travels along …
         #expect(split.byNorm.count == 2)
         // … the mirror NEVER (its reason is reachability, not secrecy).
