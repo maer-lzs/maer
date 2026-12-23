@@ -825,14 +825,28 @@ final class APIClient {
         // without a token, the server would answer 401, and the doubt and
         // its probe would end in a sign-in that nothing called for.
         guard !accessUnknown else { throw APIError.accessUnknown }
+        // The sign-in this request belongs to: it was built just now, with
+        // no wait between.
+        let started = signIn
+        do {
+            return try await answer(to: request, in: started, repeatable: repeatable)
+        } catch {
+            // Whatever ended it: with another sign-in in its place the
+            // caller must not keep for that one what this request carried.
+            // After a sign-out alone nobody took the place.
+            guard signIn != started, authorization != nil else { throw error }
+            Logger.library.notice("AUTH a request of a sign-in that was replaced ended reason=\(FailureReason.of(error), privacy: .public)")
+            throw SignInLeft()
+        }
+    }
+
+    /// The answer to a request sent under the sign-in `started`.
+    private func answer(to request: URLRequest, in started: Int, repeatable: Bool) async throws -> Data {
         // Nothing goes to a public plain address without the consent: no
         // sign-in, no request in the background.
         guard CleartextConsent.mayReach(baseURL.absoluteString) else {
             throw CleartextRefusal(host: baseURL.host ?? "")
         }
-        // The sign-in this request belongs to: it was built just now, with
-        // no wait between.
-        let started = signIn
         let sent = request.value(forHTTPHeaderField: "Authorization")
         // The door runs the policy (401 probed once, 429 and 5xx backed off
         // twice, transient URL errors likewise) and hands back the LAST

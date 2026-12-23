@@ -1650,6 +1650,7 @@ final class PlayerCoordinator: ObservableObject {
             Logger.player.notice("OPEN withdrawn: its server left, item=\(opening, privacy: .private(mask: .hash))")
         }
         guard let id = activeItem?.id ?? viewModel?.item?.id, owns(id) else { return }
+        if replaced { viewModel?.accountReplaced = true }
         endSession(caller: "its server signed out")
     }
 

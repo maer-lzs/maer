@@ -528,7 +528,7 @@ struct ABSSignInSwitchTests {
         let auth = try FetchAnswerTests.squeezedSource("Sources/ViewModels/AuthViewModel.swift")
         let place = try #require(ABSPodcastRefreshTests.body(of: "static func forgetFormerServer(", in: auth),
                                  "the one place is gone")
-        for step in ["await ServerLeaving.forget(ItemNamespace.isAudiobookshelf, covers: .audiobookshelf, allRows: true, player: player)",
+        for step in ["await ServerLeaving.forget(ItemNamespace.isAudiobookshelf, covers: .audiobookshelf, allRows: true, replaced: replaced, player: player)",
                      "if #available(iOS 27, *) { SpotlightIndex.forgetInLine() }",
                      "ABSPodcastProvider.shared.forgetServerSets()",
                      "AppSession.shared.libraryViewModel.forgetHeldUnfinished()"] {
@@ -539,7 +539,7 @@ struct ABSSignInSwitchTests {
         }
         #expect(auth.contains("AppSession.shared.notifySourcesChanged() Task { await Self.forgetFormerServer() } }"),
                 "the sign out does not forget the former server")
-        #expect(auth.contains("if switched { await Self.forgetFormerServer() } if switched, !serverSwitched { await queue.forgetPending(onServer: formerAddress) queue.release(server: formerAddress) } AppSession.shared.notifySourcesChanged() } catch {"),
+        #expect(auth.contains("if switched { await Self.forgetFormerServer(replaced: true) } if switched, !serverSwitched { await queue.forgetPending(onServer: formerAddress) queue.release(server: formerAddress) } AppSession.shared.notifySourcesChanged() } catch {"),
                 "the switch does not forget the former server before the sources change")
     }
 

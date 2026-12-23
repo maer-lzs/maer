@@ -575,7 +575,7 @@ struct ContinueBySourceTests {
         #expect(forgetting == ["ServerLeaving.swift"], "the former server's titles are forgotten elsewhere: \(forgetting.sorted())")
         #expect(ending == ["ServerLeaving.swift"], "a server's player is ended elsewhere: \(ending.sorted())")
         let one = try FetchAnswerTests.squeezedSource("Sources/Providers/ServerLeaving.swift")
-        #expect(one.contains("(player ?? AppSession.shared.playerCoordinator).endPlayback(ownedBy: owns) await ContinueRowsWriter.forgetServer(owns, allRows: allRows) Artwork.forgetServerCovers(of: covers)"),
+        #expect(one.contains("(player ?? AppSession.shared.playerCoordinator).endPlayback(ownedBy: owns, replaced: replaced) await ContinueRowsWriter.forgetServer(owns, allRows: allRows) Artwork.forgetServerCovers(of: covers)"),
                 "the player does not end before the rows forget, or the purgeable covers of the kind stay")
         for (key, family) in families {
             let place = try FetchAnswerTests.squeezedSource("Sources/Providers/\(family.place).swift")

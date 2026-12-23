@@ -14,11 +14,12 @@ import Foundation
 /// (`Artwork.forgetServerCovers`), since the next server of the kind may
 /// name another picture alike. `owns` is the family's namespace, `covers`
 /// its kind of cover names; `allRows` takes every row, for a sign out the
-/// home page computes nothing after.
+/// home page computes nothing after; `replaced` says that another account
+/// holds the source already, so the player writes no stand with its access.
 enum ServerLeaving {
     static func forget(_ owns: (String) -> Bool, covers: ImageCache.ServerImageKind, allRows: Bool = false,
-                       player: PlayerCoordinator? = nil) async {
-        (player ?? AppSession.shared.playerCoordinator).endPlayback(ownedBy: owns)
+                       replaced: Bool = false, player: PlayerCoordinator? = nil) async {
+        (player ?? AppSession.shared.playerCoordinator).endPlayback(ownedBy: owns, replaced: replaced)
         await ContinueRowsWriter.forgetServer(owns, allRows: allRows)
         Artwork.forgetServerCovers(of: covers)
         DownloadManager.shared.forgetHeld(ownedBy: owns)

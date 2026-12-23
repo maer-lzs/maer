@@ -258,6 +258,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// The place a jump on its way goes to: a queue built meanwhile starts
     /// there, not at the place before the jump.
     private var jumpTarget: Double?
+    /// Another account holds the source of this title now: no round of this
+    /// model writes to the server or into the queue any more.
+    var accountReplaced = false
     /// Every queue built counts, so a step that waited knows whether the
     /// queue it failed in is still the one.
     private var queueBuilds = 0

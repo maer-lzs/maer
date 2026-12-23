@@ -53,6 +53,7 @@ struct WaitStockFenceTests {
         "HomeSectionsTests.swift": (3, "begruendet 3"),
         "HostCourtesyTests.swift": (1, "P 1 (isOwn mit Grenze abgefragt)"),
         "InOrderLoadsTests.swift": (3, "begruendet 3"),
+        "LeftAccountStandTests.swift": (1, "P 1 (waitFor)"),
         "LocalSubscribeDoorTests.swift": (1, "begruendet 1"),
         "MaerSyncAnswerTests.swift": (2, "begruendet 2"),
         "MaerSyncCarrierTests.swift": (1, "begruendet 1 (P: settle)"),

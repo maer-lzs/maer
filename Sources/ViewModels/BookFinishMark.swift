@@ -122,8 +122,10 @@ enum BookFinishMark {
                     Logger.library.error("BOOK finish mark refused on send reason=\(FailureReason.of(error), privacy: .public)")
                     return Outcome(step: .refuse, reason: ErrorSentence.of(error))
                 }
-                await SyncQueue.shared.enqueue(itemId: entry.id, currentTime: currentTime,
-                                               duration: duration, isFinished: target)
+                guard await SyncQueue.shared.enqueue(itemId: entry.id, currentTime: currentTime,
+                                                     duration: duration, isFinished: target, after: error) else {
+                    return Outcome(step: .refuse, reason: ErrorSentence.of(error))
+                }
             }
             libraryViewModel?.noteLocalProgress(itemId: entry.id, currentTime: currentTime,
                                                 duration: duration, isFinished: target)

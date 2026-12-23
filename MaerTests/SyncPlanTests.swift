@@ -183,6 +183,18 @@ struct SyncPlanTests {
         #expect(SyncRules.plan(origin: .pause, state: Self.state(pot: false)).noteLibrary)
     }
 
+    @Test("a title whose account was replaced writes nothing, on every occasion and in every state")
+    func aReplacedAccountWritesNothing() {
+        for state in Self.allStates {
+            var replaced = state
+            replaced.accountReplaced = true
+            for origin in SyncOrigin.allCases {
+                #expect(SyncRules.plan(origin: origin, state: replaced).gate == .accountReplaced, "\(origin)")
+                #expect(SyncRules.plan(origin: origin, state: state).gate != .accountReplaced, "\(origin)")
+            }
+        }
+    }
+
     /// `performSync` carries the plan out and decides nothing of its own:
     /// each branch reads the plan, or the outcome of the write (the item
     /// exists, the refresh read answered, the status changed, the error was
@@ -190,6 +202,7 @@ struct SyncPlanTests {
     nonisolated static let outcomeBranches = [
         "guard let item else { return false }",
         "if raise {",
+        "guard await queue.enqueue(",
         "if let fresh = try? await provider.fetchItemDetail(itemId: item.id),",
         "if syncStatus != .synced {",
         "if NetworkStatus.isOfflineError(error) {",

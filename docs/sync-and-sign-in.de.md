@@ -12,11 +12,11 @@ Jede Fortschritts-Meldung sendet die aktuelle Zeit und den Gehört-Status zusamm
 
 ## Anmelde-Optionen
 
-Die App meldet sich entweder mit deinem Audiobookshelf-**Benutzernamen und Passwort** an (die Vorgabe: sie tauscht sie über `/login` gegen einen Token und speichert nur den Token im Schlüsselbund) oder direkt mit einem **API-Token**. Die Anmeldung mit Passwort bittet den Server um seine Token in der Antwort und läuft in einer eigenen Sitzung, so bleibt kein Cookie der Anmeldung in der App.
+Die App meldet sich entweder mit deinem Audiobookshelf-**Benutzernamen und Passwort** an (die Vorgabe: sie tauscht sie über `/login` gegen einen Token und speichert nur die Token des Servers im Schlüsselbund) oder direkt mit einem **API-Token**. Die Anmeldung mit Passwort bittet den Server um seine Token in der Antwort und läuft in einer eigenen Sitzung, so bleibt kein Cookie der Anmeldung in der App.
 
 Bietet der Server eine **Einmalanmeldung** an (OpenID Connect, in Audiobookshelf eingerichtet), zeigt das Anmeldeformular unter „Verbinden“ einen Knopf dafür. Er öffnet die Seite deines Anbieters im Anmeldefenster des Systems und kehrt mit dem Token des Servers zu Mär zurück; der Server muss Märs eigene Rückkehradresse `maer://oauth` zulassen: sein Administrator trägt sie in den OpenID-Einstellungen des Servers bei den erlaubten Weiterleitungsadressen ein.
 
-Hinweis für Server mit der neuen JWT-Anmeldung (v2.26.0+): die Passwort-Anmeldung bekommt dort einen kurzlebigen Zugangs-Token, also kann die Sitzung ablaufen. Die App behält den Token, zeigt den Zustand an der Audiobookshelf-Quelle und prüft selbst erneut; erst wenn der Server ihn weiter ablehnt, bietet die App eine neue Anmeldung an, vorausgefüllt, und löscht von sich aus nichts. Auf solchen Servern ist ein API-Schlüssel die dauerhaftere Wahl.
+Hinweis für Server mit der neuen JWT-Anmeldung (v2.26.0+): die Passwort-Anmeldung und die Einmalanmeldung können dort einen kurzlebigen Zugangs-Token bekommen (ab 3.0 immer) und dazu einen zweiten Token, der ihn erneuert. Die App erneuert den Zugang selbst, auch während ein Buch läuft. Ist der Server nicht erreichbar, bleibst du angemeldet, und die App fragt später erneut; erst wenn der Server die Erneuerung ablehnt, bietet die App eine neue Anmeldung an, vorausgefüllt, und löscht von sich aus nichts. Ein API-Schlüssel braucht keine Erneuerung.
 
 So findest du deinen Token:
 

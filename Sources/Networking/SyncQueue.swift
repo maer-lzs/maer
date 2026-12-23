@@ -361,8 +361,15 @@ final class SyncQueue {
         await storage.awaitPendingWrites()
     }
 
-    /// Queues a stand whose write failed with `error`; says whether it waits.
+    /// Queues a stand whose write failed with `error`; says whether it
+    /// waits. One of a sign-in that was replaced does not: queued now, it
+    /// would carry the name of the next one and go out with its access. The
+    /// device keeps the stand as before.
     func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool, after error: Error) async -> Bool {
+        guard !(error is SignInLeft) else {
+            Logger.library.notice("SYNCQUEUE not queued: the stand belongs to a sign-in that was replaced item=\(itemId, privacy: .private(mask: .hash))")
+            return false
+        }
         await enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: isFinished)
         return true
     }

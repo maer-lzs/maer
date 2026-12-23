@@ -134,7 +134,7 @@ struct BookmarksSheet: View {
             await reload()
         } catch {
             // Offline/server error: queue it and show it optimistically.
-            BookmarkQueue.shared.enqueue(.create(itemId: itemId, time: pendingTime, title: title))
+            BookmarkQueue.shared.enqueue(.create(itemId: itemId, time: pendingTime, title: title), after: error)
             bookmarks = BookmarkQueue.shared.effectiveBookmarks(forItemId: itemId)
             isOfflineView = BookmarkSheetState.offline(status: (error as? ReportedStatus)?.reportedStatus)
         }
@@ -153,7 +153,7 @@ struct BookmarksSheet: View {
                 // from the server, not from an old cache that still holds it.
                 isOfflineView = BookmarkSheetState.offlineAfterDelete(succeeded: true, wasOffline: isOfflineView)
             } catch {
-                queue.enqueue(.delete(itemId: itemId, time: bookmark.time))
+                queue.enqueue(.delete(itemId: itemId, time: bookmark.time), after: error)
                 isOfflineView = BookmarkSheetState.offline(status: (error as? ReportedStatus)?.reportedStatus)
             }
         }

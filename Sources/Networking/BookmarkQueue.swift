@@ -97,9 +97,15 @@ final class BookmarkQueue {
         save(ops)
     }
 
-    /// Queues an operation whose request failed with `error`; says whether it waits.
+    /// Queues an operation whose request failed with `error`; says whether
+    /// it waits. One of a sign-in that was replaced does not, as a stand
+    /// (`SyncQueue`).
     @discardableResult
     func enqueue(_ op: Operation, after error: Error) -> Bool {
+        guard !(error is SignInLeft) else {
+            Logger.library.notice("bookmark op not queued: it belongs to a sign-in that was replaced")
+            return false
+        }
         enqueue(op)
         return true
     }

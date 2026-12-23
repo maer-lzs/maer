@@ -22,9 +22,10 @@ nonisolated struct SignInLeft: Error {}
 
 nonisolated extension Error {
     /// True for Swift task cancellation and URLSession's cancelled code.
-    /// The two shapes the same event arrives in.
+    /// The two shapes the same event arrives in. A request whose sign-in was
+    /// replaced ends the same way for a page: nothing of it is wanted now.
     var isCancellation: Bool {
-        if self is CancellationError { return true }
+        if self is CancellationError || self is SignInLeft { return true }
         if let urlError = self as? URLError, urlError.code == .cancelled { return true }
         return false
     }

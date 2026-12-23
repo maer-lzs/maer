@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.11.5 (Build 77)
 
 **Books from Audiobookshelf 3.0 keep playing.** From 3.0 on, the server
 gives an access that expires after an hour. A book that played longer than
@@ -13,7 +13,9 @@ and your sleep timer.
 **A late answer no longer reaches another account.** When you changed the
 server or the account while a request was still on its way, its refusal
 could be answered with the access of the new account, or put the new
-sign-in in doubt. Such a request now ends with the sign-in it belongs to.
+sign-in in doubt. Such a request now ends with the sign-in it belongs to,
+and a position you reached with one account is no longer written to the
+next one; it stays on this device.
 
 **A server that cannot be reached is not a refusal.** When the renewal of an
 expired access got no answer, for example without a network, Mär could say

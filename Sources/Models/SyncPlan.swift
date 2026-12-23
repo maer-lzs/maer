@@ -28,6 +28,9 @@ nonisolated struct SyncState: Equatable, Sendable {
     /// Durations before the place are estimated (a Gutenberg work started
     /// before all were read): the place is not a stand yet.
     var durationsEstimated: Bool = false
+    /// The source's access is another account's now: this title was heard
+    /// by the one before.
+    var accountReplaced: Bool = false
 }
 
 /// Everything a sync does, decided before it does it. The player only
@@ -35,6 +38,9 @@ nonisolated struct SyncState: Equatable, Sendable {
 nonisolated struct SyncPlan: Equatable, Sendable {
     enum Gate: Equatable, Sendable {
         case write
+        /// Another account holds the source: nothing of this title goes to
+        /// the server or into the queue, the device keeps its stand.
+        case accountReplaced
         /// Durations before the place are estimated: no stand is written
         /// from them, not even a deliberate one.
         case estimatedDurations
@@ -121,7 +127,9 @@ nonisolated extension SyncRules {
         var gate: SyncPlan.Gate
         // Only a source with a progress server has a queue to wait in; any
         // other unanswered start writes nothing, as before.
-        if !answered, !(origin.queuesUntilAnswered && state.progressSync) {
+        if state.accountReplaced {
+            gate = .accountReplaced
+        } else if !answered, !(origin.queuesUntilAnswered && state.progressSync) {
             gate = .unresolvedStart
         } else if state.durationsEstimated {
             gate = .estimatedDurations

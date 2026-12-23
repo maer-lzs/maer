@@ -523,7 +523,7 @@ final class AuthViewModel: ObservableObject {
             // device's search, as at a sign out, before the sources change,
             // so a pass for the new server writes after them; a sign-in
             // again to the same server keeps them.
-            if switched { await Self.forgetFormerServer() }
+            if switched { await Self.forgetFormerServer(replaced: true) }
             // The stands the user before queued at this server stay theirs;
             // another server keeps its own waiting under its name.
             if switched, !serverSwitched {
@@ -652,8 +652,8 @@ final class AuthViewModel: ObservableObject {
     /// sets the next first answer would compare with (the episodes of each
     /// show, the books and episodes held unfinished). A sign out and a
     /// sign-in to another server both forget it here.
-    static func forgetFormerServer(player: PlayerCoordinator? = nil) async {
-        await ServerLeaving.forget(ItemNamespace.isAudiobookshelf, covers: .audiobookshelf, allRows: true, player: player)
+    static func forgetFormerServer(replaced: Bool = false, player: PlayerCoordinator? = nil) async {
+        await ServerLeaving.forget(ItemNamespace.isAudiobookshelf, covers: .audiobookshelf, allRows: true, replaced: replaced, player: player)
         // In line, not waited for: the index takes seconds on iOS 27, and a
         // pass for the new server asked after runs after it.
         if #available(iOS 27, *) { SpotlightIndex.forgetInLine() }

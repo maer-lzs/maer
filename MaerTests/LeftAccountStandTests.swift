@@ -180,7 +180,7 @@ struct LeftAccountStandTests {
     func theFailureIsHandedOn() throws {
         func code(_ path: String) throws -> String { try FetchAnswerTests.squeezedSource(path) }
         let sync = try code("Sources/ViewModels/PlayerViewModel+Sync.swift")
-        #expect(sync.components(separatedBy: "after: error)").count - 1 == 2, "a round or a mark queues without its failure")
+        #expect(sync.components(separatedBy: "after: error").count - 1 == 2, "a round or a mark queues without its failure")
         #expect(try code("Sources/ViewModels/BookFinishMark.swift").components(separatedBy: "after: error)").count - 1 == 1)
         #expect(try code("Sources/Views/BookmarksSheet.swift").components(separatedBy: "after: error)").count - 1 == 2)
         let auth = try code("Sources/ViewModels/AuthViewModel.swift")

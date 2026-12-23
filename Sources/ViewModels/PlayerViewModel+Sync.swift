@@ -146,7 +146,8 @@ extension PlayerViewModel {
                   owesStand: isPlaying || pauseRecordPending,
                   // No stand from estimated durations: the place counts
                   // seconds over every track before it.
-                  durationsEstimated: !StandWrite.allowed(itemId: item.id, provider: provider))
+                  durationsEstimated: !StandWrite.allowed(itemId: item.id, provider: provider),
+                  accountReplaced: accountReplaced)
     }
 
     /// Carries out the plan of `SyncRules.plan`, and decides nothing of its
@@ -160,6 +161,9 @@ extension PlayerViewModel {
         let plan = SyncRules.plan(origin: origin, state: syncState(for: item))
         let queue = SyncQueue.shared
         switch plan.gate {
+        case .accountReplaced:
+            noteHeld(origin, item.id, because: "its account was replaced")
+            return false
         case .estimatedDurations:
             Logger.player.notice("SYNC skipped: durations before the place are estimated")
             return false
@@ -320,13 +324,16 @@ extension PlayerViewModel {
             // queue so it survives an app kill instead of being lost. It is
             // flushed automatically on the next start or on reconnect (see
             // SyncQueue) and reconciled against the server there. Only the
-            // message and the status differ between the two causes.
-            await queue.enqueue(
+            // message and the status differ between the two causes. Only the
+            // stand of an account that was replaced waits nowhere: the round
+            // took nothing.
+            guard await queue.enqueue(
                 itemId: item.id,
                 currentTime: currentTime,
                 duration: duration,
-                isFinished: reportsFinishedNow
-            )
+                isFinished: reportsFinishedNow,
+                after: error
+            ) else { return false }
             if NetworkStatus.isOfflineError(error) {
                 // Expected, not a real error: no network right now, e.g. while
                 // travelling.
@@ -522,12 +529,13 @@ extension PlayerViewModel {
         } catch {
             // Don't lose the user's status decision: queue it, apply locally
             // anyway. The flush sends it later.
-            await queue.enqueue(
+            guard await queue.enqueue(
                 itemId: item.id,
                 currentTime: writeTime,
                 duration: duration,
-                isFinished: target
-            )
+                isFinished: target,
+                after: error
+            ) else { return false }
             if NetworkStatus.isOfflineError(error) {
                 if syncStatus != .queued { showSourceHint(.queued) }
                 syncStatus = .queued

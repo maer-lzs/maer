@@ -208,7 +208,7 @@ struct LeavingDuringOpenTests {
     @Test("a leaving server withdraws the open on its way and says so", .needsTheSources)
     func theLeavingSaysItWithdraws() throws {
         let code = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerCoordinator.swift")
-        let leaving = code.components(separatedBy: "func endPlayback(ownedBy owns: (String) -> Bool) {").dropFirst().first ?? ""
+        let leaving = code.components(separatedBy: "func endPlayback(ownedBy owns: (String) -> Bool, replaced: Bool = false) {").dropFirst().first ?? ""
         let body = leaving.components(separatedBy: "func close()").first ?? ""
         #expect(!leaving.isEmpty, "the precondition: the leaving reads")
         #expect(body.contains("openGate.withdraw()"), "the leaving does not withdraw the open on its way")

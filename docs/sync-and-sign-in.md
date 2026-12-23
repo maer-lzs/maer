@@ -12,11 +12,11 @@ Every progress write sends the current time and the finished status together, an
 
 ## Sign-in options
 
-The app signs in either with your Audiobookshelf **username and password** (the default: it exchanges them for a token via `/login` and stores only the token in the keychain) or directly with an **API token**. The password sign-in asks the server for its tokens in the answer and runs in a session of its own, so no cookie of the sign-in stays in the app.
+The app signs in either with your Audiobookshelf **username and password** (the default: it exchanges them for a token via `/login` and stores only the server's tokens in the keychain) or directly with an **API token**. The password sign-in asks the server for its tokens in the answer and runs in a session of its own, so no cookie of the sign-in stays in the app.
 
 When the server offers **single sign-on** (OpenID Connect, set up in Audiobookshelf), the sign-in form shows a button for it under Connect. It opens your provider's page in the system's sign-in window and returns to Mär with the server's token; the server must admit Mär's own return address `maer://oauth`: its administrator adds it to the allowed redirect URIs in the server's OpenID settings.
 
-Note for servers on the new JWT authentication (v2.26.0+): the password login receives a short-lived access token there, so the session can expire. The app keeps the token, shows the state at the Audiobookshelf source and checks again by itself; only when the server still refuses it does the app offer a new sign-in, prefilled, and it deletes nothing on its own. On such servers an API key is the more durable choice.
+Note for servers on the new JWT authentication (v2.26.0+): the password login and single sign-on can receive a short-lived access token there (from 3.0 on always), and with it a second token that renews it. The app renews the access by itself, also while a book plays. When the server cannot be reached, the app keeps you signed in and asks again later; only when the server refuses the renewal does the app offer a new sign-in, prefilled, and it deletes nothing on its own. An API key needs no renewal.
 
 How to find your token:
 
