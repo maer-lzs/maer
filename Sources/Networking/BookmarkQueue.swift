@@ -97,6 +97,13 @@ final class BookmarkQueue {
         save(ops)
     }
 
+    /// Queues an operation whose request failed with `error`; says whether it waits.
+    @discardableResult
+    func enqueue(_ op: Operation, after error: Error) -> Bool {
+        enqueue(op)
+        return true
+    }
+
     /// Unread is not empty. These are bookmarks the user made and
     /// the server has not seen yet.
     private var readFailed = false

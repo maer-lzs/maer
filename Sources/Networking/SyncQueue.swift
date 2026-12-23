@@ -361,6 +361,12 @@ final class SyncQueue {
         await storage.awaitPendingWrites()
     }
 
+    /// Queues a stand whose write failed with `error`; says whether it waits.
+    func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool, after error: Error) async -> Bool {
+        await enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: isFinished)
+        return true
+    }
+
     /// The servers a stand is queued under now: the signed-in
     /// Audiobookshelf server and the stored Jellyfin and Subsonic addresses,
     /// from the queue's own store (the app's settings for the app's queue).

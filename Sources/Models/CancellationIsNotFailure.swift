@@ -15,6 +15,11 @@ import Foundation
 /// a moment later. Booking the cancellation shows "check your connection" over
 /// a working network (measured on the device). The rule lives here once; every load
 /// path asks it BEFORE booking a failure.
+/// A request ended without success after another sign-in took the place of
+/// the one it was sent under. What it carried belongs to the account before:
+/// nothing of it may wait for the next one or go out with its access.
+nonisolated struct SignInLeft: Error {}
+
 nonisolated extension Error {
     /// True for Swift task cancellation and URLSession's cancelled code.
     /// The two shapes the same event arrives in.

@@ -364,6 +364,9 @@ final class PlayerCoordinator: ObservableObject {
         if openedHere { ownOpenedAtMs = Date().timeIntervalSince1970 * 1000 }
     }
 
+    /// Witness only: this model is the running session.
+    func _testAdopt(_ model: PlayerViewModel) { viewModel = model }
+
     /// Witness only: runs inside an open right after its network question,
     /// where a newer open can overtake it in the app.
     var _testAfterNetworkQuestion: (() async -> Void)?
@@ -1638,7 +1641,9 @@ final class PlayerCoordinator: ObservableObject {
     /// stays: a sign out chooses nothing to hear, so nothing travels.
     /// An open of one of its titles still on its way is withdrawn: after
     /// its next await it finds itself overtaken and builds nothing.
-    func endPlayback(ownedBy owns: (String) -> Bool) {
+    /// `replaced`: another account holds the source now, so the title's stand
+    /// goes neither to the server nor into the queue.
+    func endPlayback(ownedBy owns: (String) -> Bool, replaced: Bool = false) {
         if let opening = openGate.openingItemId, owns(opening) {
             openGate.withdraw()
             isLoading = false

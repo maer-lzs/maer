@@ -67,7 +67,10 @@ struct HaltStandTests {
             if position == wanted { return }
             await withCheckedContinuation { positionWaiters.append((wanted, $0)) }
         }
+        /// Takes a write in place of this server, for a witness of a real client.
+        var write: ((String, Double, Double, Bool) async throws -> Void)?
         func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {
+            if let write { return try await write(itemId, currentTime, duration, isFinished) }
             if holdsNextWrite {
                 holdsNextWrite = false
                 await withCheckedContinuation {
